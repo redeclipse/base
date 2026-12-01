@@ -749,7 +749,7 @@ static inline void rendermapmodelent(extentity &e, int n, bool tpass)
     mdl.flags = MDL_CULL_VFC|MDL_CULL_DIST;
     getmapmodelstate(e, mdl);
     if(!tpass) mdl.color.a = 1;
-    rendermapmodel(e.attrs[0], mdl, tpass);
+    rendermapmodel(e.attrs[0], mdl, tpass, n);
 }
 
 void rendermapmodels()

@@ -602,67 +602,115 @@ void clear_models()
 
 VARR(mdlrecordtexels, int(sizeof(mdlrecord)/16));
 
-// the stream of instance records model shaders read, appended unsynchronized and orphaned when full, as gle streams its vertices
+int mdlrecordgen = 1; // changes whenever the records already uploaded can't be used again, which a frame starts afresh and orphaning the buffer does
+
+// the stream of instance records and lists of them model shaders read, appended unsynchronized and orphaned when full, as gle streams its vertices
 static struct mdlrecordstream
 {
     GLuint buf = 0, tex = 0;
-    int size = 0, offset = 0; // in records
+    int size = 0, offset = 0; // in texels
     vector<mdlrecord> staged;
+    vector<uint> indices;
 
     void cleanup()
     {
         if(tex) { glDeleteTextures(1, &tex); tex = 0; }
         if(buf) { glDeleteBuffers_(1, &buf); buf = 0; }
         size = offset = 0;
+        mdlrecordgen++;
     }
 
-    void resize(int n)
+    // gives the buffer new storage
+    void orphan()
     {
-        int limit = max(hwtexbuffersize/mdlrecordtexels, 1);
-        size = min(max(size*2, n, int(MDLRECORDSTART)), limit);
         if(!buf) glGenBuffers_(1, &buf);
         glBindBuffer_(GL_TEXTURE_BUFFER, buf);
-        glBufferData_(GL_TEXTURE_BUFFER, size*sizeof(mdlrecord), NULL, GL_STREAM_DRAW);
-        if(!tex) glGenTextures(1, &tex);
-        glActiveTexture_(GL_TEXTURE0 + TEX_MDLRECORDS);
-        glBindTexture(GL_TEXTURE_BUFFER, tex);
-        glTexBuffer_(GL_TEXTURE_BUFFER, GL_RGBA32UI, buf);
-        glActiveTexture_(GL_TEXTURE0);
+        glBufferData_(GL_TEXTURE_BUFFER, size*16, NULL, GL_STREAM_DRAW);
+        glBindBuffer_(GL_TEXTURE_BUFFER, 0);
+        if(!tex)
+        {
+            glGenTextures(1, &tex);
+            glActiveTexture_(GL_TEXTURE0 + TEX_MDLRECORDS);
+            glBindTexture(GL_TEXTURE_BUFFER, tex);
+            glTexBuffer_(GL_TEXTURE_BUFFER, GL_RGBA32UI, buf);
+            glActiveTexture_(GL_TEXTURE0);
+        }
         offset = 0;
+        mdlrecordgen++;
     }
 
-    // uploads the staged records, returning the index of the first
-    int flush()
+    // makes room for n texels at once, so the records already in the buffer stay usable while they're added
+    void reserve(int n)
     {
-        int n = staged.length();
-        if(n <= 0) return 0;
-        if(n > size) resize(n);
-        if(n > size) n = size; // past what the hardware can hold, the rest are dropped
-        if(offset + n > size)
-        {
-            glBindBuffer_(GL_TEXTURE_BUFFER, buf);
-            glBufferData_(GL_TEXTURE_BUFFER, size*sizeof(mdlrecord), NULL, GL_STREAM_DRAW);
-            offset = 0;
-        }
-        else glBindBuffer_(GL_TEXTURE_BUFFER, buf);
-        int len = n*sizeof(mdlrecord);
-        void *dst = glMapBufferRange_(GL_TEXTURE_BUFFER, offset*sizeof(mdlrecord), len, GL_MAP_WRITE_BIT|GL_MAP_INVALIDATE_RANGE_BIT|GL_MAP_UNSYNCHRONIZED_BIT);
+        if(n <= size - offset) return;
+        if(n > size) size = min(max(size*2, n, int(MDLRECORDSTART)*mdlrecordtexels), max(hwtexbuffersize, mdlrecordtexels));
+        orphan();
+    }
+
+    // returns the texel the data starts at
+    int upload(const void *data, int n)
+    {
+        reserve(n);
+        n = min(n, size - offset); // past what the hardware can hold, the rest are dropped
+        glBindBuffer_(GL_TEXTURE_BUFFER, buf);
+        void *dst = glMapBufferRange_(GL_TEXTURE_BUFFER, offset*16, n*16, GL_MAP_WRITE_BIT|GL_MAP_INVALIDATE_RANGE_BIT|GL_MAP_UNSYNCHRONIZED_BIT);
         if(dst)
         {
-            memcpy(dst, staged.getbuf(), len);
+            memcpy(dst, data, n*16);
             glUnmapBuffer_(GL_TEXTURE_BUFFER);
         }
-        else glBufferSubData_(GL_TEXTURE_BUFFER, offset*sizeof(mdlrecord), len, staged.getbuf());
+        else glBufferSubData_(GL_TEXTURE_BUFFER, offset*16, n*16, data);
         glBindBuffer_(GL_TEXTURE_BUFFER, 0);
-        staged.setsize(0);
         int first = offset;
         offset += n;
         return first;
+    }
+
+    // uploads the staged records, returning the texel the first starts at
+    int flush()
+    {
+        if(staged.empty()) return 0;
+        int first = upload(staged.getbuf(), staged.length()*mdlrecordtexels);
+        staged.setsize(0);
+        return first;
+    }
+
+    // uploads a list of the texels records start at, four to a texel, returning the texel it starts at
+    int addindices(const uint *list, int n)
+    {
+        indices.setsize(0);
+        indices.put(list, n);
+        while(indices.length()%4) indices.add(0);
+        return upload(indices.getbuf(), indices.length()/4);
     }
 } mdlrecords;
 
 mdlrecord &addmdlrecord() { return mdlrecords.staged.add(); }
 int flushmdlrecords() { return mdlrecords.flush(); }
+
+// where an instance's record is, for each of the last two models it was drawn with, while they can still be used
+struct mdlrecordcache
+{
+    model *m[2];
+    int record[2], gen[2];
+
+    mdlrecordcache() { gen[0] = gen[1] = 0; m[0] = m[1] = NULL; record[0] = record[1] = 0; }
+
+    int find(model *mdl) const
+    {
+        loopi(2) if(m[i] == mdl && gen[i] == mdlrecordgen) return record[i];
+        return -1;
+    }
+
+    void store(model *mdl, int rec)
+    {
+        int i = m[0] == mdl || gen[0] != mdlrecordgen ? 0 : 1;
+        m[i] = mdl;
+        record[i] = rec;
+        gen[i] = mdlrecordgen;
+    }
+};
+static vector<mdlrecordcache> mapmodelrecords; // by entity, as each light gathers map models again
 
 void cleanupmodels()
 {
@@ -713,7 +761,8 @@ bool modeloccluded(const vec &center, float radius)
 struct batchedmodel
 {
     modelstate state;
-    int attached;
+    int attached, ent; // the map model entity, or -1 where the record cache is its own
+    mdlrecordcache records;
     union
     {
         int visible;
@@ -734,6 +783,7 @@ static vector<modelattach> modelattached;
 
 void resetmodelbatches()
 {
+    mdlrecordgen++;
     batchedmodels.setsize(0);
     batches.setsize(0);
     modelattached.setsize(0);
@@ -780,7 +830,7 @@ static inline void renderbatchedmodel(model *m, batchedmodel &b)
     m->render(batchedanim(b), &b.state, b.d);
 }
 
-VAR(IDF_PERSIST, instancemodels, 0, 1, 1); // draw the models that differ only in their records together, 0 draws each on its own
+VAR(IDF_PERSIST, instancemodels, 0, 1, 1); // draw the models that differ only in their records together, 0 draws each on its own from the same records
 #define MDLINSTANCEMAX 1024 // the most instances one draw takes
 
 int mdlinstdraws = 0, mdlinstances = 0;
@@ -799,9 +849,8 @@ static struct mdlinstancer
 {
     model *m = NULL;
     vector<batchedinstance> pending;
-    int anims[MDLINSTANCEMAX];
-    modelstate *states[MDLINSTANCEMAX];
-    dynent *ds[MDLINSTANCEMAX];
+    uint indices[MDLINSTANCEMAX];
+    int slots[MDLINSTANCEMAX];
 
     static bool samerun(const batchedinstance &a, const batchedinstance &b) { return a.mixer == b.mixer && a.effect == b.effect && a.envmap == b.envmap; }
 
@@ -815,7 +864,7 @@ static struct mdlinstancer
     // draws it now if it can't share a draw, otherwise holds it until flush
     void add(model *bmm, batchedmodel &bm)
     {
-        if(!instancemodels || bm.attached >= 0 || bm.state.flags&MDL_CULL_QUERY || (bm.d && bm.d->ragdoll) || bm.state.anim&(ANIM_RAGDOLL|ANIM_NORENDER) || !bmm->instanceable())
+        if(bm.attached >= 0 || bm.state.flags&MDL_CULL_QUERY || (bm.d && bm.d->ragdoll) || bm.state.anim&(ANIM_RAGDOLL|ANIM_NORENDER) || !bmm->instanceable())
         {
             renderbatchedmodel(bmm, bm);
             return;
@@ -829,21 +878,54 @@ static struct mdlinstancer
         i.envmap = m->envmapped() ? lookupenvmap(closestenvmap(bm.state.o)) : 0;
     }
 
+    mdlrecordcache &records(batchedmodel &bm)
+    {
+        if(bm.ent < 0) return bm.records;
+        while(mapmodelrecords.length() <= bm.ent) mapmodelrecords.add();
+        return mapmodelrecords[bm.ent];
+    }
+
+    // draws n of them at once, from the records earlier passes this frame wrote where they can, the last also giving its animation state
+    void drawrun(batchedinstance *run, int n)
+    {
+        mdlrecords.reserve(n*mdlrecordtexels + (n+3)/4);
+        int staged = 0;
+        loopi(n)
+        {
+            batchedmodel &bm = *run[i].bm;
+            int rec = records(bm).find(m);
+            if(rec >= 0)
+            {
+                indices[i] = rec;
+                slots[i] = -1;
+                if(i == n-1) m->collectinstance(batchedanim(bm), &bm.state, bm.d, false);
+                else if(bm.d) bm.d->lastrendered = lastmillis;
+                continue;
+            }
+            m->collectinstance(batchedanim(bm), &bm.state, bm.d, true);
+            slots[i] = staged++;
+        }
+        int first = mdlrecords.flush();
+        loopi(n) if(slots[i] >= 0)
+        {
+            indices[i] = first + slots[i]*mdlrecordtexels;
+            records(*run[i].bm).store(m, indices[i]);
+        }
+        if(n > 1) GLOBALPARAMI(mdlrecord, mdlrecords.addindices(indices, n), 1);
+        else GLOBALPARAMI(mdlrecord, indices[0], 0);
+        m->drawinstances(&run[n-1].bm->state, run[n-1].bm->d, n);
+    }
+
     void flush()
     {
         if(pending.empty()) return;
         pending.sort(runless);
+        int most = instancemodels ? MDLINSTANCEMAX : 1;
         for(int i = 0; i < pending.length();)
         {
-            int n = 0;
-            for(int j = i; j < pending.length() && n < MDLINSTANCEMAX && samerun(pending[i], pending[j]); j++, n++)
-            {
-                batchedmodel &bm = *pending[j].bm;
-                anims[n] = batchedanim(bm);
-                states[n] = &bm.state;
-                ds[n] = bm.d;
-            }
-            m->renderinstanced(anims, states, ds, n);
+            int n = 1;
+            while(i+n < pending.length() && n < most && samerun(pending[i], pending[i+n])) n++;
+            drawrun(&pending[i], n);
             i += n;
         }
         pending.setsize(0);
@@ -1414,7 +1496,7 @@ model *loadbestlod(model *m, const vec &center, float sqradius, float scale, int
 
 VAR(0, showmapmodels, 0, 1, 1);
 
-void rendermapmodel(int idx, entmodelstate &state, bool tpass)
+void rendermapmodel(int idx, entmodelstate &state, bool tpass, int ent)
 {
     if(!mapmodels.inrange(idx) || (editmode && !showmapmodels)) return;
 
@@ -1456,6 +1538,7 @@ void rendermapmodel(int idx, entmodelstate &state, bool tpass)
     b.visible = visible;
     b.d = NULL;
     b.attached = -1;
+    b.ent = ent;
     b.shadowm = NULL;
     addbatchedmodel(m, b, batchedmodels.length()-1);
 }
@@ -1566,6 +1649,7 @@ hasboundbox:
     b.visible = 0;
     b.shadowm = NULL;
     b.d = d;
+    b.ent = -1;
     b.attached = state.attached ? modelattached.length() : -1;
     if(state.attached) for(int i = 0;; i++) { modelattached.add(state.attached[i]); if(!state.attached[i].tag) break; }
     addbatchedmodel(m, b, batchedmodels.length()-1);

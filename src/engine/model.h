@@ -78,7 +78,8 @@ struct model
 
     virtual void startrender() {}
     virtual void endrender() {}
-    virtual void renderinstanced(const int *anims, modelstate * const *states, dynent * const *ds, int n) {}
+    virtual void collectinstance(int anim, modelstate *state, dynent *d, bool record) {}
+    virtual void drawinstances(modelstate *state, dynent *d, int n) {}
 
     void boundbox(vec &center, vec &radius)
     {

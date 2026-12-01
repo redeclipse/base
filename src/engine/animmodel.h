@@ -1190,7 +1190,7 @@ struct animmodel : model
             r.rows[1] = vec4(m.a.y, m.b.y, m.c.y, m.d.y);
             r.rows[2] = vec4(m.a.z, m.b.z, m.c.z, m.d.z);
             r.size = resize;
-            r.fullbright = state->flags&MDL_FORCEFULLBRIGHT ? 1.0f : (as->cur.anim&ANIM_FULLBRIGHT ? 0.5f*fullbrightmodels/100.0f : 0.0f);
+            r.fullbright = state->flags&MDL_FORCEFULLBRIGHT ? 1.0f : (as->cur.anim&ANIM_FULLBRIGHT || state->flags&MDL_FULLBRIGHT ? 0.5f*fullbrightmodels/100.0f : 0.0f); // not only from the anim, which passes without skins leave it out of
             r.windphase = r.winddist = 0;
             r.wind = r.windback = vec4(0, 0, 0, 0);
             if(model->wind && windmodels)
@@ -1270,10 +1270,10 @@ struct animmodel : model
             matrixstack[matrixpos].transposedtransformnormal(forward, oforward);
 
             if(collecting)
-            {   // renderinstanced draws them all at once, from the records and the last instance's state
+            {   // drawinstances draws them all at once, from the records and the last instance's state
                 if(!(anim&ANIM_NORENDER))
                 {
-                    addrecord(as, state, d, matrixstack[matrixpos], resize, false);
+                    if(collecting == COLLECT_RECORD) addrecord(as, state, d, matrixstack[matrixpos], resize, false);
                     memcpy(collectas, as, sizeof(collectas));
                     collectpitch = pitch;
                     collectaxis = oaxis;
@@ -1283,7 +1283,7 @@ struct animmodel : model
                 return;
             }
 
-            if(!(anim&ANIM_NORENDER)) GLOBALPARAMI(mdlrecord, addrecord(as, state, d, matrixstack[matrixpos], resize));
+            if(!(anim&ANIM_NORENDER)) GLOBALPARAMI(mdlrecord, addrecord(as, state, d, matrixstack[matrixpos], resize), 0);
 
             meshes->render(as, pitch, oaxis, oforward, state, d, this);
 
@@ -1657,19 +1657,21 @@ struct animmodel : model
         return p->meshes && p->meshes->instanceable() && p->links.empty() && !p->animated();
     }
 
-    // draws n instances at once, which must share the mixer, effect and envmap the skins draw with
-    void renderinstanced(const int *anims, modelstate * const *states, dynent * const *ds, int n)
+    // stages an instance's record unless it has one, keeping its animation state for drawinstances
+    void collectinstance(int anim, modelstate *state, dynent *d, bool record)
     {
-        if(n <= 0) return;
-        if(n == 1) { render(anims[0], states[0], ds[0]); return; }
-        collecting = true;
-        loopi(n) render(anims[i], states[i], ds[i]);
-        collecting = false;
-        if(anims[n-1]&ANIM_NORENDER) { flushmdlrecords(); return; }
-        GLOBALPARAMI(mdlrecord, flushmdlrecords());
+        collecting = record ? COLLECT_RECORD : COLLECT_STATE;
+        render(anim, state, d);
+        collecting = COLLECT_NONE;
+    }
+
+    // draws n instances at once from the records mdlrecord gives, which must share the mixer, effect and envmap the last collected drew with
+    void drawinstances(modelstate *state, dynent *d, int n)
+    {
         instancecount = n;
-        parts[0]->meshes->render(collectas, collectpitch, collectaxis, collectforward, states[n-1], ds[n-1], parts[0]);
+        parts[0]->meshes->render(collectas, collectpitch, collectaxis, collectforward, state, d, parts[0]);
         instancecount = 1;
+        if(n <= 1) return;
         mdlinstdraws++;
         mdlinstances += n;
     }
@@ -2031,8 +2033,8 @@ struct animmodel : model
     static float sizescale, windscale;
     static GLuint lastvbuf, lasttcbuf, lastxbuf, lastbbuf, lastebuf, lastcolbuf, lastenvmaptex, closestenvmaptex;
     static Texture *lasttex, *lastdecal, *lastmasks, *lastmixer, *lastnormalmap;
-    static int matrixpos, effecttype, instancecount;
-    static bool collecting;
+    enum { COLLECT_NONE = 0, COLLECT_RECORD, COLLECT_STATE };
+    static int matrixpos, effecttype, instancecount, collecting;
     static animstate collectas[MAXANIMPARTS];
     static float collectpitch;
     static vec collectaxis, collectforward;
@@ -2181,8 +2183,7 @@ float animmodel::windscale = 1;
 GLuint animmodel::lastvbuf = 0, animmodel::lasttcbuf = 0, animmodel::lastxbuf = 0, animmodel::lastbbuf = 0, animmodel::lastebuf = 0,
        animmodel::lastcolbuf = 0, animmodel::lastenvmaptex = 0, animmodel::closestenvmaptex = 0;
 Texture *animmodel::lasttex = NULL, *animmodel::lastdecal = NULL, *animmodel::lastmasks = NULL, *animmodel::lastmixer = NULL, *animmodel::lastnormalmap = NULL;
-int animmodel::matrixpos = 0, animmodel::instancecount = 1;
-bool animmodel::collecting = false;
+int animmodel::matrixpos = 0, animmodel::instancecount = 1, animmodel::collecting = animmodel::COLLECT_NONE;
 animmodel::animstate animmodel::collectas[MAXANIMPARTS];
 float animmodel::collectpitch = 0;
 vec animmodel::collectaxis(1, 0, 0), animmodel::collectforward(0, 1, 0);

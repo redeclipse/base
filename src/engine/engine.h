@@ -1141,6 +1141,7 @@ extern int mdlrecordtexels;
 
 extern mdlrecord &addmdlrecord();
 extern int flushmdlrecords();
+extern int mdlrecordgen;
 extern int mdlinstdraws, mdlinstances; // the instanced draws of models this frame, and the instances they drew
 extern void resetmodelbatches();
 extern void startmodelquery(occludequery *query);
@@ -1156,7 +1157,7 @@ extern void renderauramaskbatches();
 extern void clearauramodels();
 extern bool mapmodelvisible(extentity &e, int n, int colvis = 0, bool shadowpass = false);
 extern void getmapmodelstate(extentity &e, entmodelstate &mdl);
-extern void rendermapmodel(int idx, entmodelstate &state, bool tpass = false);
+extern void rendermapmodel(int idx, entmodelstate &state, bool tpass = false, int ent = -1);
 extern void clearbatchedmapmodels();
 extern void preloadusedmapmodels(bool msg = false, bool bih = false);
 extern int batcheddynamicmodels();
