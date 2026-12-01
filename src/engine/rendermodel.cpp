@@ -604,13 +604,12 @@ VARR(mdlrecordtexels, int(sizeof(mdlrecord)/16));
 
 int mdlrecordgen = 1; // changes whenever the records already uploaded can't be used again, which a frame starts afresh and orphaning the buffer does
 
-// the stream of instance records and lists of them model shaders read, appended unsynchronized and orphaned when full, as gle streams its vertices
+// the stream of instance records and lists of them model shaders read, appended to and orphaned when full
 static struct mdlrecordstream
 {
     GLuint buf = 0, tex = 0;
     int size = 0, offset = 0; // in texels
-    vector<mdlrecord> staged;
-    vector<uint> indices;
+    vector<uint> staged; // records and lists to upload together, as the words of texels
 
     void cleanup()
     {
@@ -647,45 +646,41 @@ static struct mdlrecordstream
         orphan();
     }
 
-    // returns the texel the data starts at
-    int upload(const void *data, int n)
+    mdlrecord &addrecord()
     {
+        int at = staged.length();
+        staged.pad(sizeof(mdlrecord)/sizeof(uint));
+        return *(mdlrecord *)&staged[at];
+    }
+
+    // the texel the next staged texel goes to, once room has been reserved for everything staged
+    int next() const { return offset + staged.length()/4; }
+
+    // adds a list of the texels records start at, four to a texel
+    void addlist(const uint *list, int n)
+    {
+        staged.put(list, n);
+        while(staged.length()%4) staged.add(0);
+    }
+
+    // uploads everything staged, returning the texel it starts at
+    int flush()
+    {
+        if(staged.empty()) return offset;
+        int n = staged.length()/4;
         reserve(n);
         n = min(n, size - offset); // past what the hardware can hold, the rest are dropped
         glBindBuffer_(GL_TEXTURE_BUFFER, buf);
-        void *dst = glMapBufferRange_(GL_TEXTURE_BUFFER, offset*16, n*16, GL_MAP_WRITE_BIT|GL_MAP_INVALIDATE_RANGE_BIT|GL_MAP_UNSYNCHRONIZED_BIT);
-        if(dst)
-        {
-            memcpy(dst, data, n*16);
-            glUnmapBuffer_(GL_TEXTURE_BUFFER);
-        }
-        else glBufferSubData_(GL_TEXTURE_BUFFER, offset*16, n*16, data);
+        glBufferSubData_(GL_TEXTURE_BUFFER, offset*16, n*16, staged.getbuf()); // cheaper than mapping for the few records a pass has, and never mixed with it, which makes drivers wait
         glBindBuffer_(GL_TEXTURE_BUFFER, 0);
+        staged.setsize(0);
         int first = offset;
         offset += n;
         return first;
     }
-
-    // uploads the staged records, returning the texel the first starts at
-    int flush()
-    {
-        if(staged.empty()) return 0;
-        int first = upload(staged.getbuf(), staged.length()*mdlrecordtexels);
-        staged.setsize(0);
-        return first;
-    }
-
-    // uploads a list of the texels records start at, four to a texel, returning the texel it starts at
-    int addindices(const uint *list, int n)
-    {
-        indices.setsize(0);
-        indices.put(list, n);
-        while(indices.length()%4) indices.add(0);
-        return upload(indices.getbuf(), indices.length()/4);
-    }
 } mdlrecords;
 
-mdlrecord &addmdlrecord() { return mdlrecords.staged.add(); }
+mdlrecord &addmdlrecord() { return mdlrecords.addrecord(); }
 int flushmdlrecords() { return mdlrecords.flush(); }
 
 // where an instance's record is, for each of the last two models it was drawn with, while they can still be used
@@ -839,97 +834,134 @@ int mdlinstdraws = 0, mdlinstances = 0;
 struct batchedinstance
 {
     batchedmodel *bm;
+    model *m;
     Texture *mixer;
-    int effect;
+    int effect, aamask; // aamask is -1 where the pass leaves it alone
     GLuint envmap;
+    uint record;
 };
 
-// holds the models of a batch that can share draws, then draws them in runs that share a mixer, effect and envmap
+// a run of batched instances drawn at once
+struct instancerun
+{
+    int first, count;
+    uint list; // the texel its list of records starts at, or its record where it has one instance
+};
+
+// holds the models of a pass that can share draws, then uploads the records they lack and the lists of where each run's are at once, and draws them in runs that share a model, mixer, effect and envmap
 static struct mdlinstancer
 {
-    model *m = NULL;
     vector<batchedinstance> pending;
-    uint indices[MDLINSTANCEMAX];
-    int slots[MDLINSTANCEMAX];
+    vector<instancerun> runs;
+    vector<uint> lists;
+    vector<int> slots;
 
-    static bool samerun(const batchedinstance &a, const batchedinstance &b) { return a.mixer == b.mixer && a.effect == b.effect && a.envmap == b.envmap; }
+    static bool samerun(const batchedinstance &a, const batchedinstance &b) { return a.m == b.m && a.mixer == b.mixer && a.effect == b.effect && a.envmap == b.envmap && a.aamask == b.aamask; }
 
     static bool runless(const batchedinstance &a, const batchedinstance &b)
     {
+        if(a.m != b.m) return a.m < b.m;
+        if(a.aamask != b.aamask) return a.aamask < b.aamask;
         if(a.mixer != b.mixer) return a.mixer < b.mixer;
         if(a.effect != b.effect) return a.effect < b.effect;
         return a.envmap < b.envmap;
     }
 
-    // draws it now if it can't share a draw, otherwise holds it until flush
-    void add(model *bmm, batchedmodel &bm)
-    {
-        if(bm.attached >= 0 || bm.state.flags&MDL_CULL_QUERY || (bm.d && bm.d->ragdoll) || bm.state.anim&(ANIM_RAGDOLL|ANIM_NORENDER) || !bmm->instanceable())
-        {
-            renderbatchedmodel(bmm, bm);
-            return;
-        }
-        if(bmm != m) flush();
-        m = bmm;
-        batchedinstance &i = pending.add();
-        i.bm = &bm;
-        i.mixer = bm.state.mixer;
-        i.effect = bm.state.effecttype >= 0 && !bm.state.effectparams.iszero() ? bm.state.effecttype : -1;
-        i.envmap = m->envmapped() ? lookupenvmap(closestenvmap(bm.state.o)) : 0;
-    }
-
-    mdlrecordcache &records(batchedmodel &bm)
+    static mdlrecordcache &records(batchedmodel &bm)
     {
         if(bm.ent < 0) return bm.records;
         while(mapmodelrecords.length() <= bm.ent) mapmodelrecords.add();
         return mapmodelrecords[bm.ent];
     }
 
-    // draws n of them at once, from the records earlier passes this frame wrote where they can, the last also giving its animation state
-    void drawrun(batchedinstance *run, int n)
+    // draws it now if it can't share a draw, otherwise holds it until flush
+    void add(model *m, batchedmodel &bm, int aamask = -1)
     {
-        mdlrecords.reserve(n*mdlrecordtexels + (n+3)/4);
-        int staged = 0;
-        loopi(n)
+        if(bm.attached >= 0 || bm.state.flags&MDL_CULL_QUERY || (bm.d && bm.d->ragdoll) || bm.state.anim&(ANIM_RAGDOLL|ANIM_NORENDER) || !m->instanceable())
         {
-            batchedmodel &bm = *run[i].bm;
-            int rec = records(bm).find(m);
-            if(rec >= 0)
-            {
-                indices[i] = rec;
-                slots[i] = -1;
-                if(i == n-1) m->collectinstance(batchedanim(bm), &bm.state, bm.d, false);
-                else if(bm.d) bm.d->lastrendered = lastmillis;
-                continue;
-            }
-            m->collectinstance(batchedanim(bm), &bm.state, bm.d, true);
-            slots[i] = staged++;
+            if(aamask >= 0) setaamask(aamask != 0);
+            renderbatchedmodel(m, bm);
+            return;
         }
-        int first = mdlrecords.flush();
-        loopi(n) if(slots[i] >= 0)
-        {
-            indices[i] = first + slots[i]*mdlrecordtexels;
-            records(*run[i].bm).store(m, indices[i]);
-        }
-        if(n > 1) GLOBALPARAMI(mdlrecord, mdlrecords.addindices(indices, n), 1);
-        else GLOBALPARAMI(mdlrecord, indices[0], 0);
-        m->drawinstances(&run[n-1].bm->state, run[n-1].bm->d, n);
+        batchedinstance &i = pending.add();
+        i.bm = &bm;
+        i.m = m;
+        i.mixer = bm.state.mixer;
+        i.effect = bm.state.effecttype >= 0 && !bm.state.effectparams.iszero() ? bm.state.effecttype : -1;
+        i.aamask = aamask;
+        i.envmap = m->envmapped() ? lookupenvmap(closestenvmap(bm.state.o)) : 0;
     }
 
     void flush()
     {
         if(pending.empty()) return;
         pending.sort(runless);
-        int most = instancemodels ? MDLINSTANCEMAX : 1;
+
+        // the runs, and room for every record and list at once, so the records already in the buffer stay usable
+        runs.setsize(0);
+        int most = instancemodels ? MDLINSTANCEMAX : 1, listtexels = 0;
         for(int i = 0; i < pending.length();)
         {
             int n = 1;
             while(i+n < pending.length() && n < most && samerun(pending[i], pending[i+n])) n++;
-            drawrun(&pending[i], n);
+            instancerun &r = runs.add();
+            r.first = i;
+            r.count = n;
+            if(n > 1) listtexels += (n+3)/4;
             i += n;
         }
+        mdlrecords.reserve(pending.length()*mdlrecordtexels + listtexels);
+
+        // the records earlier passes this frame wrote, and the rest worked out, then the lists, all uploaded at once
+        slots.setsize(0);
+        int staged = 0, first = mdlrecords.next();
+        loopv(pending)
+        {
+            batchedinstance &inst = pending[i];
+            int rec = records(*inst.bm).find(inst.m);
+            if(rec >= 0) { inst.record = rec; slots.add(-1); }
+            else
+            {
+                inst.m->collectinstance(batchedanim(*inst.bm), &inst.bm->state, inst.bm->d);
+                slots.add(staged++);
+            }
+            if(inst.bm->d) inst.bm->d->lastrendered = lastmillis;
+        }
+        loopv(pending) if(slots[i] >= 0)
+        {
+            batchedinstance &inst = pending[i];
+            inst.record = first + slots[i]*mdlrecordtexels;
+            records(*inst.bm).store(inst.m, inst.record);
+        }
+
+        loopv(runs)
+        {
+            instancerun &r = runs[i];
+            if(r.count <= 1) { r.list = pending[r.first].record; continue; }
+            lists.setsize(0);
+            loopj(r.count) lists.add(pending[r.first+j].record);
+            r.list = mdlrecords.next();
+            mdlrecords.addlist(lists.getbuf(), lists.length());
+        }
+        mdlrecords.flush();
+
+        model *m = NULL;
+        loopv(runs)
+        {
+            instancerun &r = runs[i];
+            batchedinstance &last = pending[r.first + r.count - 1];
+            if(last.m != m)
+            {
+                if(m) m->endrender();
+                m = last.m;
+                m->startrender();
+            }
+            if(last.aamask >= 0) setaamask(last.aamask != 0);
+            GLOBALPARAMI(mdlrecord, r.list, r.count > 1 ? 1 : 0);
+            m->drawinstances(batchedanim(*last.bm), &last.bm->state, last.bm->d, r.count, last.envmap);
+        }
+        if(m) m->endrender();
         pending.setsize(0);
-        m = NULL;
     }
 } mdlinstancer;
 
@@ -1149,10 +1181,10 @@ void rendershadowmodelbatches(bool dynmodel)
                 j = bm.next;
                 if(bm.visible&(1<<shadowside) && !(bm.state.flags&MDL_NOSHADOW) && (bm.shadowm ? bm.shadowm : b.m) == m) mdlinstancer.add(m, bm);
             }
-            mdlinstancer.flush();
             m->endrender();
         }
     }
+    mdlinstancer.flush();
 }
 
 // models drawn straight away instead of batched, like the first person avatar, with the projection they used
@@ -1246,12 +1278,12 @@ void rendermapmodelbatches()
         for(int j = b.batched; j >= 0;)
         {
             batchedmodel &bm = batchedmodels[j];
-            if(!(bm.state.flags&MDL_ONLYSHADOW)) mdlinstancer.add(b.m, bm);
+            if(!(bm.state.flags&MDL_ONLYSHADOW)) mdlinstancer.add(b.m, bm, isbatchdynamic(b) ? 1 : 0);
             j = bm.next;
         }
-        mdlinstancer.flush();
         b.m->endrender();
     }
+    mdlinstancer.flush();
     disableaamask();
 }
 
@@ -1307,9 +1339,8 @@ void rendermodelbatches()
                     continue;
                 }
             }
-            mdlinstancer.add(b.m, bm);
+            mdlinstancer.add(b.m, bm, 1);
         }
-        mdlinstancer.flush();
         if(rendered) b.m->endrender();
         if(b.flags&MDL_CULL_QUERY)
         {
@@ -1332,6 +1363,7 @@ void rendermodelbatches()
             if(queried) disablecullmodelquery();
         }
     }
+    mdlinstancer.flush();
     disableaamask();
 }
 

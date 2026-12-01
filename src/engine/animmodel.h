@@ -1270,15 +1270,8 @@ struct animmodel : model
             matrixstack[matrixpos].transposedtransformnormal(forward, oforward);
 
             if(collecting)
-            {   // drawinstances draws them all at once, from the records and the last instance's state
-                if(!(anim&ANIM_NORENDER))
-                {
-                    if(collecting == COLLECT_RECORD) addrecord(as, state, d, matrixstack[matrixpos], resize, false);
-                    memcpy(collectas, as, sizeof(collectas));
-                    collectpitch = pitch;
-                    collectaxis = oaxis;
-                    collectforward = oforward;
-                }
+            {   // drawinstances draws them all at once from the records
+                if(!(anim&ANIM_NORENDER)) addrecord(as, state, d, matrixstack[matrixpos], resize, false);
                 matrixpos = oldpos;
                 return;
             }
@@ -1639,7 +1632,7 @@ struct animmodel : model
             }
         }
 
-        if(depthoffset && !enabledepthoffset)
+        if(depthoffset && !enabledepthoffset && !collecting)
         {
             enablepolygonoffset(GL_POLYGON_OFFSET_FILL);
             enabledepthoffset = true;
@@ -1657,19 +1650,37 @@ struct animmodel : model
         return p->meshes && p->meshes->instanceable() && p->links.empty() && !p->animated();
     }
 
-    // stages an instance's record unless it has one, keeping its animation state for drawinstances
-    void collectinstance(int anim, modelstate *state, dynent *d, bool record)
+    // stages an instance's record
+    void collectinstance(int anim, modelstate *state, dynent *d)
     {
-        collecting = record ? COLLECT_RECORD : COLLECT_STATE;
+        collecting = true;
         render(anim, state, d);
-        collecting = COLLECT_NONE;
+        collecting = false;
     }
 
-    // draws n instances at once from the records mdlrecord gives, which must share the mixer, effect and envmap the last collected drew with
-    void drawinstances(modelstate *state, dynent *d, int n)
+    // draws n instances at once from the records mdlrecord gives, which must share the mixer, effect and envmap the state and envmap give,
+    // with the animation state worked out here as instanceable models have no animations
+    void drawinstances(int anim, modelstate *state, dynent *d, int n, GLuint envmap)
     {
+        part *p = parts[0];
+        animstate as[MAXANIMPARTS];
+        loopi(p->numanimparts)
+        {
+            animinfo info;
+            int aitime = animationinterpolationtime;
+            if(!p->calcanim(i, anim, state->basetime, state->basetime2, state->speed, state->speed2, NULL, -1, info, aitime)) return;
+            as[i].owner = p;
+            as[i].cur.setframes(info);
+            as[i].interp = 1;
+        }
+        if(!(anim&ANIM_NOSKIN) && envmapped()) closestenvmaptex = envmap;
+        if(depthoffset && !enabledepthoffset)
+        {
+            enablepolygonoffset(GL_POLYGON_OFFSET_FILL);
+            enabledepthoffset = true;
+        }
         instancecount = n;
-        parts[0]->meshes->render(collectas, collectpitch, collectaxis, collectforward, state, d, parts[0]);
+        p->meshes->render(as, 0, vec(1, 0, 0), vec(0, 1, 0), state, d, p);
         instancecount = 1;
         if(n <= 1) return;
         mdlinstdraws++;
@@ -2033,11 +2044,8 @@ struct animmodel : model
     static float sizescale, windscale;
     static GLuint lastvbuf, lasttcbuf, lastxbuf, lastbbuf, lastebuf, lastcolbuf, lastenvmaptex, closestenvmaptex;
     static Texture *lasttex, *lastdecal, *lastmasks, *lastmixer, *lastnormalmap;
-    enum { COLLECT_NONE = 0, COLLECT_RECORD, COLLECT_STATE };
-    static int matrixpos, effecttype, instancecount, collecting;
-    static animstate collectas[MAXANIMPARTS];
-    static float collectpitch;
-    static vec collectaxis, collectforward;
+    static int matrixpos, effecttype, instancecount;
+    static bool collecting;
     static matrix4 matrixstack[64];
 
     void startrender()
@@ -2183,10 +2191,8 @@ float animmodel::windscale = 1;
 GLuint animmodel::lastvbuf = 0, animmodel::lasttcbuf = 0, animmodel::lastxbuf = 0, animmodel::lastbbuf = 0, animmodel::lastebuf = 0,
        animmodel::lastcolbuf = 0, animmodel::lastenvmaptex = 0, animmodel::closestenvmaptex = 0;
 Texture *animmodel::lasttex = NULL, *animmodel::lastdecal = NULL, *animmodel::lastmasks = NULL, *animmodel::lastmixer = NULL, *animmodel::lastnormalmap = NULL;
-int animmodel::matrixpos = 0, animmodel::instancecount = 1, animmodel::collecting = animmodel::COLLECT_NONE;
-animmodel::animstate animmodel::collectas[MAXANIMPARTS];
-float animmodel::collectpitch = 0;
-vec animmodel::collectaxis(1, 0, 0), animmodel::collectforward(0, 1, 0);
+int animmodel::matrixpos = 0, animmodel::instancecount = 1;
+bool animmodel::collecting = false;
 matrix4 animmodel::matrixstack[64];
 
 static inline uint hthash(const animmodel::shaderparams &k)
