@@ -1874,7 +1874,7 @@ void drawminimap()
     glEnable(GL_CULL_FACE);
     glEnable(GL_DEPTH_TEST);
 
-    xtravertsva = xtraverts = glde = gbatches = vtris = vverts = 0;
+    xtravertsva = xtraverts = glde = gbatches = vtris = vverts = mdlinstdraws = mdlinstances = 0;
     flipqueries();
 
     ldrscale = 1;
@@ -1961,7 +1961,7 @@ void drawcubemap(int size, const vec &o, float yaw, float pitch, bool onlysky)
     glEnable(GL_CULL_FACE);
     glEnable(GL_DEPTH_TEST);
 
-    xtravertsva = xtraverts = glde = gbatches = vtris = vverts = 0;
+    xtravertsva = xtraverts = glde = gbatches = vtris = vverts = mdlinstdraws = mdlinstances = 0;
     flipqueries();
 
     ldrscale = 1;
@@ -2196,7 +2196,7 @@ void gl_drawview()
         viewh = gh;
     }
 
-    xtravertsva = xtraverts = glde = gbatches = vtris = vverts = 0;
+    xtravertsva = xtraverts = glde = gbatches = vtris = vverts = mdlinstdraws = mdlinstances = 0;
     if(!drawtex || isoqstate()) flipqueries();
 
     int fogmat, abovemat;

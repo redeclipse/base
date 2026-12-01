@@ -766,16 +766,90 @@ static inline bool isbatchdynamic(modelbatch &b)
     return b.m->animated() || b.flags&MDL_FORCEDYNAMIC;
 }
 
-static inline void renderbatchedmodel(model *m, batchedmodel &b)
+static inline int batchedanim(const batchedmodel &b)
 {
-    if(b.attached>=0) b.state.attached = &modelattached[b.attached];
-
     int anim = b.state.anim;
     if(shadowmapping > SM_REFLECT || drawtex == DRAWTEX_AURA || transdepthmodels) anim |= ANIM_NOSKIN;
     else if(b.state.flags&MDL_FULLBRIGHT) anim |= ANIM_FULLBRIGHT;
-
-    m->render(anim, &b.state, b.d);
+    return anim;
 }
+
+static inline void renderbatchedmodel(model *m, batchedmodel &b)
+{
+    if(b.attached>=0) b.state.attached = &modelattached[b.attached];
+    m->render(batchedanim(b), &b.state, b.d);
+}
+
+VAR(IDF_PERSIST, instancemodels, 0, 1, 1); // draw the models that differ only in their records together, 0 draws each on its own
+#define MDLINSTANCEMAX 1024 // the most instances one draw takes
+
+int mdlinstdraws = 0, mdlinstances = 0;
+
+// a batched model waiting to share a draw, with what it must share with the others in it
+struct batchedinstance
+{
+    batchedmodel *bm;
+    Texture *mixer;
+    int effect;
+    GLuint envmap;
+};
+
+// holds the models of a batch that can share draws, then draws them in runs that share a mixer, effect and envmap
+static struct mdlinstancer
+{
+    model *m = NULL;
+    vector<batchedinstance> pending;
+    int anims[MDLINSTANCEMAX];
+    modelstate *states[MDLINSTANCEMAX];
+    dynent *ds[MDLINSTANCEMAX];
+
+    static bool samerun(const batchedinstance &a, const batchedinstance &b) { return a.mixer == b.mixer && a.effect == b.effect && a.envmap == b.envmap; }
+
+    static bool runless(const batchedinstance &a, const batchedinstance &b)
+    {
+        if(a.mixer != b.mixer) return a.mixer < b.mixer;
+        if(a.effect != b.effect) return a.effect < b.effect;
+        return a.envmap < b.envmap;
+    }
+
+    // draws it now if it can't share a draw, otherwise holds it until flush
+    void add(model *bmm, batchedmodel &bm)
+    {
+        if(!instancemodels || bm.attached >= 0 || bm.state.flags&MDL_CULL_QUERY || (bm.d && bm.d->ragdoll) || bm.state.anim&(ANIM_RAGDOLL|ANIM_NORENDER) || !bmm->instanceable())
+        {
+            renderbatchedmodel(bmm, bm);
+            return;
+        }
+        if(bmm != m) flush();
+        m = bmm;
+        batchedinstance &i = pending.add();
+        i.bm = &bm;
+        i.mixer = bm.state.mixer;
+        i.effect = bm.state.effecttype >= 0 && !bm.state.effectparams.iszero() ? bm.state.effecttype : -1;
+        i.envmap = m->envmapped() ? lookupenvmap(closestenvmap(bm.state.o)) : 0;
+    }
+
+    void flush()
+    {
+        if(pending.empty()) return;
+        pending.sort(runless);
+        for(int i = 0; i < pending.length();)
+        {
+            int n = 0;
+            for(int j = i; j < pending.length() && n < MDLINSTANCEMAX && samerun(pending[i], pending[j]); j++, n++)
+            {
+                batchedmodel &bm = *pending[j].bm;
+                anims[n] = batchedanim(bm);
+                states[n] = &bm.state;
+                ds[n] = bm.d;
+            }
+            m->renderinstanced(anims, states, ds, n);
+            i += n;
+        }
+        pending.setsize(0);
+        m = NULL;
+    }
+} mdlinstancer;
 
 VAR(0, maxmodelradiusdistance, 10, 256, 1000);
 
@@ -991,8 +1065,9 @@ void rendershadowmodelbatches(bool dynmodel)
             {
                 batchedmodel &bm = batchedmodels[j];
                 j = bm.next;
-                if(bm.visible&(1<<shadowside) && !(bm.state.flags&MDL_NOSHADOW) && (bm.shadowm ? bm.shadowm : b.m) == m) renderbatchedmodel(m, bm);
+                if(bm.visible&(1<<shadowside) && !(bm.state.flags&MDL_NOSHADOW) && (bm.shadowm ? bm.shadowm : b.m) == m) mdlinstancer.add(m, bm);
             }
+            mdlinstancer.flush();
             m->endrender();
         }
     }
@@ -1089,9 +1164,10 @@ void rendermapmodelbatches()
         for(int j = b.batched; j >= 0;)
         {
             batchedmodel &bm = batchedmodels[j];
-            if(!(bm.state.flags&MDL_ONLYSHADOW)) renderbatchedmodel(b.m, bm);
+            if(!(bm.state.flags&MDL_ONLYSHADOW)) mdlinstancer.add(b.m, bm);
             j = bm.next;
         }
+        mdlinstancer.flush();
         b.m->endrender();
     }
     disableaamask();
@@ -1149,8 +1225,9 @@ void rendermodelbatches()
                     continue;
                 }
             }
-            renderbatchedmodel(b.m, bm);
+            mdlinstancer.add(b.m, bm);
         }
+        mdlinstancer.flush();
         if(rendered) b.m->endrender();
         if(b.flags&MDL_CULL_QUERY)
         {

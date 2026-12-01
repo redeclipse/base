@@ -40,6 +40,7 @@ struct model
     virtual BIH *setBIH() { return NULL; }
     virtual bool envmapped() const { return false; }
     virtual bool skeletal() const { return false; }
+    virtual bool instanceable() const { return false; } // its instances differ only in what their records hold, so they can share draws
     virtual bool animated() const
     {
         if(spinyaw || spinpitch || spinroll || wind) return true;
@@ -77,6 +78,7 @@ struct model
 
     virtual void startrender() {}
     virtual void endrender() {}
+    virtual void renderinstanced(const int *anims, modelstate * const *states, dynent * const *ds, int n) {}
 
     void boundbox(vec &center, vec &radius)
     {

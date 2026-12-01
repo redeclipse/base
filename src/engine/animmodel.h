@@ -721,6 +721,7 @@ struct animmodel : model
         }
 
         virtual void *animkey() { return this; }
+        virtual bool instanceable() const { return false; } // nothing it draws differs between instances but their records
         virtual int totalframes() const { return 1; }
         bool hasframe(int i) const { return i>=0 && i<totalframes(); }
         bool hasframes(int i, int n) const { return i>=0 && i+n<=totalframes(); }
@@ -1181,8 +1182,8 @@ struct animmodel : model
             render(anim, basetime, basetime2, speed, speed2, pitch, axis, forward, state, d, as);
         }
 
-        // uploads the record this part draws with, returning its index
-        int addrecord(const animstate *as, const modelstate *state, dynent *d, const matrix4 &m, float resize)
+        // stages the record this part draws with, and uploads it returning its index unless more follow it
+        int addrecord(const animstate *as, const modelstate *state, dynent *d, const matrix4 &m, float resize, bool flush = true)
         {
             mdlrecord &r = addmdlrecord();
             r.rows[0] = vec4(m.a.x, m.b.x, m.c.x, m.d.x);
@@ -1218,7 +1219,7 @@ struct animmodel : model
             r.rimlight = vec4(0, 0, 0, 0);
             if(drawtex == DRAWTEX_NONE && rimlights && rimlightbright > 0 && state->rimlight.a > 0)
                 r.rimlight = vec4(vec(state->rimlight).clamp(0.0f, 1.0f).mul(clamp(state->rimlight.a, 0.0f, 1.0f)*rimlightbright), rimlightsharp);
-            return flushmdlrecords();
+            return flush ? flushmdlrecords() : -1;
         }
 
         void render(int anim, int basetime, int basetime2, float speed, float speed2, float pitch, const vec &axis, const vec &forward, modelstate *state, dynent *d, animstate *as)
@@ -1267,6 +1268,20 @@ struct animmodel : model
                 matrixstack[matrixpos].translate(model->translate, resize);
             }
             matrixstack[matrixpos].transposedtransformnormal(forward, oforward);
+
+            if(collecting)
+            {   // renderinstanced draws them all at once, from the records and the last instance's state
+                if(!(anim&ANIM_NORENDER))
+                {
+                    addrecord(as, state, d, matrixstack[matrixpos], resize, false);
+                    memcpy(collectas, as, sizeof(collectas));
+                    collectpitch = pitch;
+                    collectaxis = oaxis;
+                    collectforward = oforward;
+                }
+                matrixpos = oldpos;
+                return;
+            }
 
             if(!(anim&ANIM_NORENDER)) GLOBALPARAMI(mdlrecord, addrecord(as, state, d, matrixstack[matrixpos], resize));
 
@@ -1635,6 +1650,30 @@ struct animmodel : model
         if(d) d->lastrendered = lastmillis;
     }
 
+    bool instanceable() const
+    {
+        if(parts.length() != 1) return false;
+        const part *p = parts[0];
+        return p->meshes && p->meshes->instanceable() && p->links.empty() && !p->animated();
+    }
+
+    // draws n instances at once, which must share the mixer, effect and envmap the skins draw with
+    void renderinstanced(const int *anims, modelstate * const *states, dynent * const *ds, int n)
+    {
+        if(n <= 0) return;
+        if(n == 1) { render(anims[0], states[0], ds[0]); return; }
+        collecting = true;
+        loopi(n) render(anims[i], states[i], ds[i]);
+        collecting = false;
+        if(anims[n-1]&ANIM_NORENDER) { flushmdlrecords(); return; }
+        GLOBALPARAMI(mdlrecord, flushmdlrecords());
+        instancecount = n;
+        parts[0]->meshes->render(collectas, collectpitch, collectaxis, collectforward, states[n-1], ds[n-1], parts[0]);
+        instancecount = 1;
+        mdlinstdraws++;
+        mdlinstances += n;
+    }
+
     vector<part *> parts;
 
     animmodel(const char *name) : model(name)
@@ -1992,7 +2031,11 @@ struct animmodel : model
     static float sizescale, windscale;
     static GLuint lastvbuf, lasttcbuf, lastxbuf, lastbbuf, lastebuf, lastcolbuf, lastenvmaptex, closestenvmaptex;
     static Texture *lasttex, *lastdecal, *lastmasks, *lastmixer, *lastnormalmap;
-    static int matrixpos, effecttype;
+    static int matrixpos, effecttype, instancecount;
+    static bool collecting;
+    static animstate collectas[MAXANIMPARTS];
+    static float collectpitch;
+    static vec collectaxis, collectforward;
     static matrix4 matrixstack[64];
 
     void startrender()
@@ -2138,7 +2181,11 @@ float animmodel::windscale = 1;
 GLuint animmodel::lastvbuf = 0, animmodel::lasttcbuf = 0, animmodel::lastxbuf = 0, animmodel::lastbbuf = 0, animmodel::lastebuf = 0,
        animmodel::lastcolbuf = 0, animmodel::lastenvmaptex = 0, animmodel::closestenvmaptex = 0;
 Texture *animmodel::lasttex = NULL, *animmodel::lastdecal = NULL, *animmodel::lastmasks = NULL, *animmodel::lastmixer = NULL, *animmodel::lastnormalmap = NULL;
-int animmodel::matrixpos = 0;
+int animmodel::matrixpos = 0, animmodel::instancecount = 1;
+bool animmodel::collecting = false;
+animmodel::animstate animmodel::collectas[MAXANIMPARTS];
+float animmodel::collectpitch = 0;
+vec animmodel::collectaxis(1, 0, 0), animmodel::collectforward(0, 1, 0);
 matrix4 animmodel::matrixstack[64];
 
 static inline uint hthash(const animmodel::shaderparams &k)

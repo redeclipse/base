@@ -9,7 +9,7 @@ namespace hud
     VAR(IDF_PERSIST, showdemoplayback, 0, 1, 1);
     FVAR(IDF_PERSIST, edgesize, 0, 0.005f, 1000);
 
-    const int NUMSTATS = 42;
+    const int NUMSTATS = 44;
     int prevstats[NUMSTATS] = {0}, curstats[NUMSTATS] = {0};
     VAR(IDF_PERSIST, statrate, 1, 100, 1000);
 
@@ -29,7 +29,8 @@ namespace hud
             int(vec(game::focus->vel).add(game::focus->falling).magnitude()*0.45f),
             int(camera1->o.x), int(camera1->o.y), int(camera1->o.z), int(camera1->yaw), int(camera1->pitch), int(camera1->roll),
             sel.o.x, sel.o.y, sel.o.z, sel.s.x, sel.s.y, sel.s.z, sel.cx, sel.cxs, sel.cy, sel.cys,
-            selchildcount, selchildmat[0], sel.corner, sel.orient, sel.grid
+            selchildcount, selchildmat[0], sel.corner, sel.orient, sel.grid,
+            mdlinstdraws, mdlinstances
         };
         loopi(NUMSTATS) if(prevstats[i] == curstats[i]) curstats[i] = nextstats[i];
     }
@@ -40,7 +41,8 @@ namespace hud
         "fps", "best", "worst", "ents", "entsel", "wp", "pvs", "vel", "mps", "kmh",
         "posx", "posy", "posz", "yaw", "pitch", "roll",
         "selox", "seloy", "seloz", "selsx", "selsy", "selsz", "selcx", "selcxs", "selcy", "selcys",
-        "cube", "mat", "corner", "orient", "grid"
+        "cube", "mat", "corner", "orient", "grid",
+        "mdl", "mdli"
     };
     ICOMMAND(0, getenginestatname, "i", (int *n), result(*n >= 0 && *n < NUMSTATS ? enginestats[*n]: ""));
     #define LOOPENGSTATS(name,op) \

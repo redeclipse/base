@@ -1141,6 +1141,7 @@ extern int mdlrecordtexels;
 
 extern mdlrecord &addmdlrecord();
 extern int flushmdlrecords();
+extern int mdlinstdraws, mdlinstances; // the instanced draws of models this frame, and the instances they drew
 extern void resetmodelbatches();
 extern void startmodelquery(occludequery *query);
 extern void endmodelquery();
