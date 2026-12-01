@@ -294,7 +294,7 @@ namespace docs
 }
 
 // texture
-extern int hwtexsize, hwcubetexsize, hwmaxaniso, maxtexsize, hwtexunits, hwvtexunits;
+extern int hwtexsize, hwcubetexsize, hwmaxaniso, maxtexsize, hwtexunits, hwvtexunits, hwtexbuffersize;
 extern bool loadedshaders;
 
 extern Texture *textureloaded(const char *name);
@@ -1120,6 +1120,27 @@ extern float transmdlsx1, transmdlsy1, transmdlsx2, transmdlsy2;
 extern uint transmdltiles[LIGHTTILE_MAXH];
 
 extern void loadskin(const char *dir, const char *altdir, Texture *&skin, Texture *&masks);
+
+// a model draw's per-instance state, which model shaders fetch from a texture buffer as mdlrecordtexels RGBA32UI texels, in the layout config/glsl/model.cfg reads
+#define TEX_MDLRECORDS 15 // the texture unit the records are bound to
+struct mdlrecord
+{
+    vec4 rows[3];        // the model-to-world transform, as rows with the translation last
+    float size;          // the scale the transform leaves out
+    float fullbright;    // how much fullbright the instance asks for, where the skin doesn't set it
+    float windphase, winddist; // the sway's phase offset, and how much of the wind shows at its distance
+    vec4 wind;           // the wind pushing it, in world space
+    vec4 windback;       // the side the wind can't push it past
+    vec4 color;
+    uint material[4];    // each RGBA8
+    vec4 matbright, effectcolor, effectparams, rimlight;
+};
+static_assert(sizeof(mdlrecord)%16 == 0, "mdlrecord must be whole RGBA32UI texels");
+
+extern int mdlrecordtexels;
+
+extern mdlrecord &addmdlrecord();
+extern int flushmdlrecords();
 extern void resetmodelbatches();
 extern void startmodelquery(occludequery *query);
 extern void endmodelquery();

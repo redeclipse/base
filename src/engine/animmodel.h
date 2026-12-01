@@ -199,41 +199,21 @@ struct animmodel : model
             LOCALPARAMF(texscroll, scrollu*lastmillis/1000.0f, scrollv*lastmillis/1000.0f, spinuv*lastmillis/1000.0f);
             if(alphatested()) LOCALPARAMF(alphatest, alphatest);
 
-            if(color.r < 0) LOCALPARAMF(colorscale, colorscale.r, colorscale.g, colorscale.b, colorscale.a*blend);
-            else LOCALPARAMF(colorscale, color.r, color.g, color.b, colorscale.a*blend);
+            // a negative colour takes the instance's own, its alpha always scales by the skin's blend
+            LOCALPARAMF(colorparams, color.r, color.g, color.b, blend);
 
-            if(drawtex == DRAWTEX_AURA || mixed())
-            {   // RGBA mask that supports all four colours at once
-                LOCALPARAM(material1, modelmaterial[0].tocolor().mul(matbright.x));
-                LOCALPARAM(material2, modelmaterial[1].tocolor().mul(matbright.y));
-                LOCALPARAM(material3, modelmaterial[2].tocolor().mul(matbright.z));
-                LOCALPARAM(material4, modelmaterial[3].tocolor().mul(matbright.w));
-            }
-            else
-            {   // Grayscale mask that picks three colours with a defined split point
-                if(matsplit > 0.0f)
-                {
-                    float splitv = clamp(matsplit, 0.0f, 0.5f), splitc = 1.0f - splitv;
-                    LOCALPARAMF(matsplit, splitv, splitc, 1.0f / splitv, 1.0f / ((splitc - splitv) * 0.5f));
-                }
-                else LOCALPARAMF(matsplit, 0, 0, 0, 0);
-
-                LOCALPARAM(material1, material1 > 0 ? modelmaterial[min(material1, int(MAXMDLMATERIALS))-1].tocolor().mul(matbright.x) : vec(matbright.x));
-                LOCALPARAM(material2, material2 > 0 ? modelmaterial[min(material2, int(MAXMDLMATERIALS))-1].tocolor().mul(matbright.y) : vec(matbright.y));
-                LOCALPARAM(material3, material3 > 0 ? modelmaterial[min(material3, int(MAXMDLMATERIALS))-1].tocolor().mul(matbright.z) : vec(matbright.z));
-            }
-
-            if(effect())
+            // which of the instance's colours the grayscale mask's three take, where the mixer and aura masks take all four in order
+            LOCALPARAMF(materialslots, min(material1, int(MAXMDLMATERIALS)), min(material2, int(MAXMDLMATERIALS)), min(material3, int(MAXMDLMATERIALS)));
+            if(matsplit > 0.0f)
             {
-                LOCALPARAM(effectcolor, effectcolor);
-                LOCALPARAM(effectparams, effectparams);
+                float splitv = clamp(matsplit, 0.0f, 0.5f), splitc = 1.0f - splitv;
+                LOCALPARAMF(matsplit, splitv, splitc, 1.0f / splitv, 1.0f / ((splitc - splitv) * 0.5f));
             }
+            else LOCALPARAMF(matsplit, 0, 0, 0, 0);
 
             if(!skinned) return;
 
-            if(fullbright) LOCALPARAMF(fullbright, 0.0f, fullbright);
-            else LOCALPARAMF(fullbright, 1.0f, modelfullbright);
-            LOCALPARAM(rimlight, rimlightparams);
+            LOCALPARAMF(fullbright, fullbright ? 0.0f : 1.0f, fullbright); // 1 takes the instance's fullbright in place of the skin's
             LOCALPARAMF(rimlightglow, rimlightglow);
 
             float curglow = glow;
@@ -335,50 +315,10 @@ struct animmodel : model
 
         void bind(mesh &b, const animstate *as, modelstate *state)
         {
-            bool invalidate = false;
-            
-            if(colorscale != state->color)
-            {
-                colorscale = state->color;
-                invalidate = true;
-            }
-            if(memcmp(modelmaterial, state->material, sizeof(state->material)))
-            {
-                memcpy(modelmaterial, state->material, sizeof(state->material));
-                invalidate = true;
-            }
-            if(matbright != state->matbright)
-            {
-                matbright = state->matbright;
-                invalidate = true;
-            }
+            bool invalidate = false; // the instance's state is in its record, but the effect it shows picks the shader
             if(effecttype != state->effecttype)
             {
                 effecttype = state->effecttype;
-                invalidate = true;
-            }
-            if(effectcolor != state->effectcolor)
-            {
-                effectcolor = state->effectcolor;
-                invalidate = true;
-            }
-            if(effectparams != state->effectparams)
-            {
-                effectparams = state->effectparams;
-                invalidate = true;
-            }
-            float fullbrightness = state->flags&MDL_FORCEFULLBRIGHT ? 1.0f : (as->cur.anim&ANIM_FULLBRIGHT ? 0.5f*fullbrightmodels/100.0f : 0.0f);
-            if(modelfullbright != fullbrightness)
-            {
-                modelfullbright = fullbrightness;
-                invalidate = true;
-            }
-            vec4 rimlight(0, 0, 0, 0);
-            if(drawtex == DRAWTEX_NONE && rimlights && rimlightbright > 0 && state->rimlight.a > 0)
-                rimlight = vec4(vec(state->rimlight).clamp(0.0f, 1.0f).mul(clamp(state->rimlight.a, 0.0f, 1.0f)*rimlightbright), rimlightsharp);
-            if(rimlightparams != rimlight)
-            {
-                rimlightparams = rimlight;
                 invalidate = true;
             }
 
@@ -1241,6 +1181,46 @@ struct animmodel : model
             render(anim, basetime, basetime2, speed, speed2, pitch, axis, forward, state, d, as);
         }
 
+        // uploads the record this part draws with, returning its index
+        int addrecord(const animstate *as, const modelstate *state, dynent *d, const matrix4 &m, float resize)
+        {
+            mdlrecord &r = addmdlrecord();
+            r.rows[0] = vec4(m.a.x, m.b.x, m.c.x, m.d.x);
+            r.rows[1] = vec4(m.a.y, m.b.y, m.c.y, m.d.y);
+            r.rows[2] = vec4(m.a.z, m.b.z, m.c.z, m.d.z);
+            r.size = resize;
+            r.fullbright = state->flags&MDL_FORCEFULLBRIGHT ? 1.0f : (as->cur.anim&ANIM_FULLBRIGHT ? 0.5f*fullbrightmodels/100.0f : 0.0f);
+            r.windphase = r.winddist = 0;
+            r.wind = r.windback = vec4(0, 0, 0, 0);
+            if(model->wind && windmodels)
+            {
+                vec pos = m.gettranslation();
+                int animdist = getwindanimdist() + windanimfalloff;
+                float dist = camera1->o.dist(pos);
+                r.winddist = max(1.0f - dist/animdist, 0.0f);
+                r.windphase = d ? 0 : pos.magnitude();
+                if(r.winddist > 0)
+                {
+                    float falloff = 1.0f;
+                    if(windanimfalloff) falloff = 1.0f - clamp((dist-getwindanimdist())/windanimfalloff, 0.0f, 1.0f);
+                    if(falloff > 0) r.wind = vec4(getwind(pos, d).mul(resize * windscale * falloff), 0);
+                }
+                vec windback;
+                m.transformnormal(model->windback, windback);
+                r.windback = vec4(windback.safenormalize(), 0);
+                gle::colorf(0, 0, 0, 0);
+            }
+            r.color = state->color;
+            loopk(MAXMDLMATERIALS) r.material[k] = state->material[k].r | (state->material[k].g<<8) | (state->material[k].b<<16) | (0xFFU<<24);
+            r.matbright = state->matbright;
+            r.effectcolor = state->effectcolor;
+            r.effectparams = state->effectparams;
+            r.rimlight = vec4(0, 0, 0, 0);
+            if(drawtex == DRAWTEX_NONE && rimlights && rimlightbright > 0 && state->rimlight.a > 0)
+                r.rimlight = vec4(vec(state->rimlight).clamp(0.0f, 1.0f).mul(clamp(state->rimlight.a, 0.0f, 1.0f)*rimlightbright), rimlightsharp);
+            return flushmdlrecords();
+        }
+
         void render(int anim, int basetime, int basetime2, float speed, float speed2, float pitch, const vec &axis, const vec &forward, modelstate *state, dynent *d, animstate *as)
         {
             if((anim&ANIM_REUSE) != ANIM_REUSE) loopi(numanimparts)
@@ -1288,49 +1268,7 @@ struct animmodel : model
             }
             matrixstack[matrixpos].transposedtransformnormal(forward, oforward);
 
-            if(!(anim&ANIM_NORENDER))
-            {
-                matrix4 modelmatrix;
-                modelmatrix.mul(shadowmapping ? shadowmatrix : camprojmatrix, matrixstack[matrixpos]);
-                if(resize!=1) modelmatrix.scale(resize);
-                GLOBALPARAM(modelmatrix, modelmatrix);
-
-                if(!(anim&ANIM_NOSKIN))
-                {
-                    GLOBALPARAM(modelworld, matrix3(matrixstack[matrixpos]));
-
-                    vec modelcamera;
-                    matrixstack[matrixpos].transposedtransform(camera1->o, modelcamera);
-                    modelcamera.div(resize);
-                    GLOBALPARAM(modelcamera, modelcamera);
-                }
-                if(model->wind && windmodels)
-                {
-                    vec pos = matrixstack[matrixpos].gettranslation();
-                    int animdist = getwindanimdist() + windanimfalloff;
-                    float dist = camera1->o.dist(pos);
-                    float distfactor = max(1.0f - dist/animdist, 0.0f);
-                    
-                    GLOBALPARAMF(windparams, distfactor, d ? 0 : pos.magnitude());
-                    
-                    vec wind(0, 0, 0);
-                    if(distfactor > 0)
-                    {
-                        float falloff = 1.0f;
-                        if(windanimfalloff)
-                            falloff = 1.0f - clamp((dist-getwindanimdist())/windanimfalloff, 0.0f, 1.0f);
-                        
-                        if(falloff > 0)
-                            wind = getwind(pos, d).mul(resize * windscale * falloff);
-                    }
-                    
-                    GLOBALPARAM(windvec, wind);
-                    vec windback;
-                    matrixstack[matrixpos].transformnormal(model->windback, windback);
-                    GLOBALPARAM(windback, windback.safenormalize());
-                    gle::colorf(0, 0, 0, 0);
-                }
-            }
+            if(!(anim&ANIM_NORENDER)) GLOBALPARAMI(mdlrecord, addrecord(as, state, d, matrixstack[matrixpos], resize));
 
             meshes->render(as, pitch, oaxis, oforward, state, d, this);
 
@@ -2051,9 +1989,7 @@ struct animmodel : model
     }
 
     static bool enabletc, enablecullface, enabletangents, enablebones, enabledepthoffset, enablecolor;
-    static float sizescale, windscale, modelfullbright;
-    static vec4 colorscale, effectcolor, effectparams, matbright, rimlightparams;
-    static bvec modelmaterial[MAXMDLMATERIALS];
+    static float sizescale, windscale;
     static GLuint lastvbuf, lasttcbuf, lastxbuf, lastbbuf, lastebuf, lastcolbuf, lastenvmaptex, closestenvmaptex;
     static Texture *lasttex, *lastdecal, *lastmasks, *lastmixer, *lastnormalmap;
     static int matrixpos, effecttype;
@@ -2066,6 +2002,7 @@ struct animmodel : model
         lastvbuf = lasttcbuf = lastxbuf = lastbbuf = lastebuf = lastcolbuf = lastenvmaptex = closestenvmaptex = 0;
         lasttex = lastdecal = lastmasks = lastmixer = lastnormalmap = NULL;
         shaderparamskey::invalidate();
+        GLOBALPARAM(camera, camera1->o); // model shaders find the camera from it in each instance's own space
     }
 
     static void disablebones()
@@ -2198,9 +2135,6 @@ bool animmodel::enabletc = false, animmodel::enabletangents = false, animmodel::
      animmodel::enablecullface = true, animmodel::enabledepthoffset = false, animmodel::enablecolor = false;
 float animmodel::sizescale = 1;
 float animmodel::windscale = 1;
-float animmodel::modelfullbright = 0;
-vec4 animmodel::colorscale = vec4(1, 1, 1, 1), animmodel::effectcolor = vec4(1, 1, 1, 1), animmodel::effectparams = vec4(0, 0, 0, 0), animmodel::matbright = vec4(1, 1, 1, 1), animmodel::rimlightparams = vec4(0, 0, 0, 0);
-bvec animmodel::modelmaterial[MAXMDLMATERIALS] = { bvec(255, 255, 255), bvec(255, 255, 255), bvec(255, 255, 255), bvec(255, 255, 255) };
 GLuint animmodel::lastvbuf = 0, animmodel::lasttcbuf = 0, animmodel::lastxbuf = 0, animmodel::lastbbuf = 0, animmodel::lastebuf = 0,
        animmodel::lastcolbuf = 0, animmodel::lastenvmaptex = 0, animmodel::closestenvmaptex = 0;
 Texture *animmodel::lasttex = NULL, *animmodel::lastdecal = NULL, *animmodel::lastmasks = NULL, *animmodel::lastmixer = NULL, *animmodel::lastnormalmap = NULL;

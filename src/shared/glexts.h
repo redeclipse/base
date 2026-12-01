@@ -733,6 +733,8 @@ typedef void (APIENTRYP PFNGLCOPYBUFFERSUBDATAPROC) (GLenum readTarget, GLenum w
 extern PFNGLDRAWARRAYSINSTANCEDPROC glDrawArraysInstanced_;
 extern PFNGLDRAWELEMENTSINSTANCEDPROC glDrawElementsInstanced_;
 
+extern PFNGLTEXBUFFERPROC glTexBuffer_;
+
 #ifndef GL_ARB_vertex_array_object
 #define GL_ARB_vertex_array_object 1
 #define GL_VERTEX_ARRAY_BINDING           0x85B5

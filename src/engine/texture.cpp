@@ -721,6 +721,7 @@ VAR(0, hwcubetexsize, 1, 0, 0);
 VAR(0, hwmaxaniso, 1, 0, 0);
 VAR(0, hwtexunits, 1, 0, 0);
 VAR(0, hwvtexunits, 1, 0, 0);
+VAR(0, hwtexbuffersize, 1, 0, 0);
 VARF(IDF_PERSIST, maxtexsize, 0, 0, 1<<12, initwarning("texture quality", INIT_LOAD));
 VARF(IDF_PERSIST, reducefilter, 0, 1, 1, initwarning("texture quality", INIT_LOAD));
 VARF(IDF_PERSIST, texreduce, 0, 0, 12, initwarning("texture quality", INIT_LOAD));

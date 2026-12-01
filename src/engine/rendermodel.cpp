@@ -598,9 +598,76 @@ void clear_models()
     enumerate(models, model *, m, delete m);
 }
 
+#define MDLRECORDSTART 4096 // records the stream starts with room for
+
+VARR(mdlrecordtexels, int(sizeof(mdlrecord)/16));
+
+// the stream of instance records model shaders read, appended unsynchronized and orphaned when full, as gle streams its vertices
+static struct mdlrecordstream
+{
+    GLuint buf = 0, tex = 0;
+    int size = 0, offset = 0; // in records
+    vector<mdlrecord> staged;
+
+    void cleanup()
+    {
+        if(tex) { glDeleteTextures(1, &tex); tex = 0; }
+        if(buf) { glDeleteBuffers_(1, &buf); buf = 0; }
+        size = offset = 0;
+    }
+
+    void resize(int n)
+    {
+        int limit = max(hwtexbuffersize/mdlrecordtexels, 1);
+        size = min(max(size*2, n, int(MDLRECORDSTART)), limit);
+        if(!buf) glGenBuffers_(1, &buf);
+        glBindBuffer_(GL_TEXTURE_BUFFER, buf);
+        glBufferData_(GL_TEXTURE_BUFFER, size*sizeof(mdlrecord), NULL, GL_STREAM_DRAW);
+        if(!tex) glGenTextures(1, &tex);
+        glActiveTexture_(GL_TEXTURE0 + TEX_MDLRECORDS);
+        glBindTexture(GL_TEXTURE_BUFFER, tex);
+        glTexBuffer_(GL_TEXTURE_BUFFER, GL_RGBA32UI, buf);
+        glActiveTexture_(GL_TEXTURE0);
+        offset = 0;
+    }
+
+    // uploads the staged records, returning the index of the first
+    int flush()
+    {
+        int n = staged.length();
+        if(n <= 0) return 0;
+        if(n > size) resize(n);
+        if(n > size) n = size; // past what the hardware can hold, the rest are dropped
+        if(offset + n > size)
+        {
+            glBindBuffer_(GL_TEXTURE_BUFFER, buf);
+            glBufferData_(GL_TEXTURE_BUFFER, size*sizeof(mdlrecord), NULL, GL_STREAM_DRAW);
+            offset = 0;
+        }
+        else glBindBuffer_(GL_TEXTURE_BUFFER, buf);
+        int len = n*sizeof(mdlrecord);
+        void *dst = glMapBufferRange_(GL_TEXTURE_BUFFER, offset*sizeof(mdlrecord), len, GL_MAP_WRITE_BIT|GL_MAP_INVALIDATE_RANGE_BIT|GL_MAP_UNSYNCHRONIZED_BIT);
+        if(dst)
+        {
+            memcpy(dst, staged.getbuf(), len);
+            glUnmapBuffer_(GL_TEXTURE_BUFFER);
+        }
+        else glBufferSubData_(GL_TEXTURE_BUFFER, offset*sizeof(mdlrecord), len, staged.getbuf());
+        glBindBuffer_(GL_TEXTURE_BUFFER, 0);
+        staged.setsize(0);
+        int first = offset;
+        offset += n;
+        return first;
+    }
+} mdlrecords;
+
+mdlrecord &addmdlrecord() { return mdlrecords.staged.add(); }
+int flushmdlrecords() { return mdlrecords.flush(); }
+
 void cleanupmodels()
 {
     enumerate(models, model *, m, m->cleanup());
+    mdlrecords.cleanup();
 }
 
 void clearmodel(const char *name, bool msg)

@@ -228,6 +228,7 @@ static void bindtexlocs(Shader &s)
     static const char * const texnames[16] = { "tex0", "tex1", "tex2", "tex3", "tex4", "tex5", "tex6", "tex7", "tex8", "tex9", "tex10", "tex11", "tex12", "tex13", "tex14", "tex15" };
 
     loopi(16) UNIFORMTEX(texnames[i], i);
+    UNIFORMTEX("mdlrecords", TEX_MDLRECORDS);
 
     if(s.type&SHADER_WORLD)
     {

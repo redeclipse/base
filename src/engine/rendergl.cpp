@@ -207,6 +207,9 @@ PFNGLBINDBUFFERRANGEPROC         glBindBufferRange_         = NULL;
 PFNGLDRAWARRAYSINSTANCEDPROC   glDrawArraysInstanced_   = NULL;
 PFNGLDRAWELEMENTSINSTANCEDPROC glDrawElementsInstanced_ = NULL;
 
+// GL_ARB_texture_buffer_object
+PFNGLTEXBUFFERPROC glTexBuffer_ = NULL;
+
 // GL_EXT_depth_bounds_test
 PFNGLDEPTHBOUNDSEXTPROC glDepthBounds_ = NULL;
 
@@ -520,6 +523,10 @@ void gl_checkextensions()
     glGetIntegerv(GL_MAX_DRAW_BUFFERS, &drawbufs);
     maxdrawbufs = drawbufs;
     if(maxdrawbufs < 4) fatal("Hardware does not support at least 4 draw buffers.");
+    GLint texbuffersize = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, &texbuffersize);
+    hwtexbuffersize = texbuffersize;
+    conoutf(colourwhite, "Texture buffers: %d texels", hwtexbuffersize);
 
     glBindVertexArray_ =    (PFNGLBINDVERTEXARRAYPROC)   getprocaddress("glBindVertexArray");
     glDeleteVertexArrays_ = (PFNGLDELETEVERTEXARRAYSPROC)getprocaddress("glDeleteVertexArrays");
@@ -580,6 +587,8 @@ void gl_checkextensions()
 
     glDrawArraysInstanced_   = (PFNGLDRAWARRAYSINSTANCEDPROC)  getprocaddress("glDrawArraysInstanced");
     glDrawElementsInstanced_ = (PFNGLDRAWELEMENTSINSTANCEDPROC)getprocaddress("glDrawElementsInstanced");
+
+    glTexBuffer_ = (PFNGLTEXBUFFERPROC)getprocaddress("glTexBuffer");
 
     glTexImage2DMultisample_ = (PFNGLTEXIMAGE2DMULTISAMPLEPROC)getprocaddress("glTexImage2DMultisample");
     glTexImage3DMultisample_ = (PFNGLTEXIMAGE3DMULTISAMPLEPROC)getprocaddress("glTexImage3DMultisample");
