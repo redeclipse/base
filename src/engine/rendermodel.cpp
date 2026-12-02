@@ -596,6 +596,7 @@ model *loadmodel(const char *name, int i, bool msg, model *parent)
 void clear_models()
 {
     enumerate(models, model *, m, delete m);
+    changedmapmodels();
 }
 
 #define MDLRECORDSTART 4096 // records the stream starts with room for
@@ -726,6 +727,7 @@ void clearmodel(const char *name, bool msg)
     models.remove(name);
     m->cleanup();
     delete m;
+    changedmapmodels();
     if(msg) conoutf(colouryellow, "Cleared model %s", name);
 }
 

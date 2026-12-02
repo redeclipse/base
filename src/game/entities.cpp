@@ -2185,6 +2185,7 @@ namespace entities
 
     void fixentity(int n, bool recurse, bool create, bool alter)
     {
+        changedmapmodels(); // it may drop links
         gameentity &e = *(gameentity *)ents[n];
         cleansound(n);
         e.attrs.setsize(numattrs(e.type), 0);
@@ -2785,6 +2786,7 @@ namespace entities
     {
         if(ents.inrange(index) && ents.inrange(node) && index != node && canlink(index, node, local && verbose))
         {
+            changedmapmodels(); // linked map models can be triggered, so shadows hold nothing of them across frames
             gameentity &e = *(gameentity *)ents[index], &f = *(gameentity *)ents[node];
             bool recip = (enttype[e.type].reclink&(1<<f.type)) || (enttype[f.type].reclink&(1<<e.type));
             int g = -1, h = -1;

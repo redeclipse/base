@@ -79,6 +79,7 @@ extern bool emptymap(int scale, bool force = false, const char *mname = NULL, bo
 extern bool enlargemap(bool split = false, bool force = false);
 extern int findentity(int type, int index, vector<int> &attr);
 extern void mpeditent(int i, const vec &o, int type, attrvector &attr, bool local = true);
+extern void changedmapmodels(int ent = -1); // what shadows hold of map models across frames, for one entity or all of them
 
 // octa
 extern int lookupmaterial(const vec &o);

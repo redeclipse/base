@@ -1881,6 +1881,7 @@ void allchanged(bool load)
     if(allchangeddeferred && !load) { allchangedwanted = true; return; }
     allchangedwanted = false;
     if(!connected()) load = false;
+    changedmapmodels();
     changedselchild();
     progress(-20, "Recalculating world..");
     updateworldcols(); // the shaders, envmaps and minimap below are made from them

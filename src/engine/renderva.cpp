@@ -590,9 +590,10 @@ bool mapmodeltransparent(extentity &e)
 VAR(IDF_PERSIST, mmshadowdist, 0, 1, 1);
 FVAR(IDF_PERSIST, mmshadowdistfactor, 0.01f, 1.0f, 100.0f);
 
-static inline float mmshadowreject(extentity &e, model *m)
+// how far from the camera a map model casts a shadow, or 0 for any distance
+static inline float mmshadowmaxdist(extentity &e, model *m)
 {
-    if(e.attrs[21] <= 0) return false;
+    if(!mmshadowdist || e.attrs[21] <= 0) return 0;
 
     vec center, radius;
     m->boundbox(center, radius);
@@ -609,9 +610,13 @@ static inline float mmshadowreject(extentity &e, model *m)
     const float x0 = 351.7057f * 0.01f;
     const float x1 = 12.45513f * 0.01f;
     const float x2 = -0.01459957f * 0.01f;
-    float maxdist = max(x0 + x1*size + x2*size*size, 0.0f) * mmshadowdistfactor * e.attrs[21];
+    return max(max(x0 + x1*size + x2*size*size, 0.0f) * mmshadowdistfactor * e.attrs[21], 1e-3f);
+}
 
-    return camera1->o.squaredist(e.o) > maxdist*maxdist;
+static inline bool mmshadowreject(extentity &e, model *m)
+{
+    float maxdist = mmshadowmaxdist(e, m);
+    return maxdist > 0 && camera1->o.squaredist(e.o) > maxdist*maxdist;
 }
 
 bool mapmodelvisible(extentity &e, int n, int colvis, bool shadowpass)
@@ -640,7 +645,7 @@ bool mapmodelvisible(extentity &e, int n, int colvis, bool shadowpass)
     mapmodelinfo &mmi = mapmodels[e.attrs[0]];
     model *m = mmi.m ? mmi.m : loadmodel(mmi.name);
     if(!m) return false;
-    if(shadowpass && mmshadowdist && mmshadowreject(e, m)) return false;
+    if(shadowpass && mmshadowreject(e, m)) return false;
     return true;
 }
 
@@ -1479,32 +1484,51 @@ void findshadowmms()
     }
 }
 
-// what every light's shadow takes of each map model, worked out once for each view rather than for each light:
-// the compact part each light reads for every map model in it, kept together so walking them stays in cache,
-// and the state only the ones it batches are given
+// what every light's shadow takes of each map model: the compact part each light reads for every map model in it,
+// kept together so walking them stays in cache, and the state only the ones it batches are given;
+// held across frames for map models that can't change during play, and worked out again each view for the rest
 struct shadowmapmodel
 {
-    vec center;
+    vec center, o;
     float radius, lodscale;
+    float maxdist; // the squared distance from the camera it casts a shadow to, or 0 for any
     model *m; // NULL where it casts no shadow
-    int gen, stamp; // the view it was worked out for, and the last light that batched it, as a map model can be in more than one node
+    int gen; // the view it was worked out for, or where it's fixed, the epoch
+    int stamp; // the last light that batched it, as a map model can be in more than one node
     int flags; // its EF_NOSHADOW, EF_NOVIS and EF_SHADOWMESH
-    bool nolod;
+    bool nolod, fixed;
 
-    shadowmapmodel() : m(NULL), gen(-1), stamp(-1) {}
+    shadowmapmodel() : m(NULL), gen(-1), stamp(-1), fixed(false) {}
 };
 static vector<shadowmapmodel> shadowmapmodels;
 static vector<entmodelstate> shadowmapmodelstates;
-static int shadowmapmodelstamp = 0;
+static vector<uchar> shadowmapmodellinked; // linked map models can be triggered
+static int shadowmapmodelstamp = 0, shadowmapmodelepoch = 0, shadowmapmodellinkepoch = -1;
+
+void changedmapmodels(int ent)
+{
+    if(ent < 0) shadowmapmodelepoch++;
+    else if(shadowmapmodels.inrange(ent)) shadowmapmodels[ent].gen = -1;
+}
+
+// what of a map model may change during play, without the map being edited or reloaded
+static bool shadowmapmodelchanges(const extentity &e, int n)
+{
+    if(editmode || drawtex || e.lastemit || e.dynamic() || shadowmapmodellinked[n]) return true; // views like the minimap colour some palettes differently
+    if(e.attrs[10] || e.attrs[11] || e.attrs[12]) return true; // spins with the time
+    if(!e.attrs[8] && e.attrs[9] > 0) return true; // the rainbow palettes pulse
+    return false;
+}
 
 static shadowmapmodel &getshadowmapmodel(const vector<extentity *> &ents, int n)
 {
     shadowmapmodel &s = shadowmapmodels[n];
-    if(s.gen == modelbatchgen) return s;
-    s.gen = modelbatchgen;
-    s.m = NULL;
+    if(s.fixed ? s.gen == shadowmapmodelepoch : s.gen == modelbatchgen) return s;
     extentity &e = *ents[n];
-    if(!mapmodelvisible(e, n, 0, true) || mapmodeltransparent(e)) return s;
+    s.fixed = !shadowmapmodelchanges(e, n);
+    s.gen = s.fixed ? shadowmapmodelepoch : modelbatchgen;
+    s.m = NULL;
+    if(!mapmodelvisible(e, n) || mapmodeltransparent(e)) return s; // the distance it casts a shadow to is checked for each light, as the camera moves
     entmodelstate &state = shadowmapmodelstates[n];
     state = entmodelstate();
     state.o = e.o;
@@ -1517,6 +1541,13 @@ static shadowmapmodel &getshadowmapmodel(const vector<extentity *> &ents, int n)
     s.lodscale = state.lodscale;
     s.nolod = (state.flags&MDL_NOLOD) != 0;
     s.flags = e.flags&(EF_NOSHADOW|EF_NOVIS|EF_SHADOWMESH);
+    s.o = e.o;
+    if(s.m)
+    {
+        mapmodelinfo &mmi = mapmodels[e.attrs[0]];
+        float maxdist = mmshadowmaxdist(e, mmi.m ? mmi.m : s.m);
+        s.maxdist = maxdist*maxdist;
+    }
     return s;
 }
 
@@ -1528,6 +1559,27 @@ void batchshadowmapmodels(bool skipmesh)
     const vector<extentity *> &ents = entities::getents();
     while(shadowmapmodels.length() < ents.length()) shadowmapmodels.add();
     while(shadowmapmodelstates.length() < ents.length()) shadowmapmodelstates.add();
+    static int lasteditmode = -1, lastanimoverride = 0, lastshadowdist = -1;
+    static float lastshadowdistfactor = -1;
+    if(editmode != lasteditmode || mmanimoverride != lastanimoverride || mmshadowdist != lastshadowdist || mmshadowdistfactor != lastshadowdistfactor)
+    {
+        lasteditmode = editmode;
+        lastanimoverride = mmanimoverride;
+        lastshadowdist = mmshadowdist;
+        lastshadowdistfactor = mmshadowdistfactor;
+        changedmapmodels();
+    }
+    if(shadowmapmodellinkepoch != shadowmapmodelepoch || shadowmapmodellinked.length() < ents.length())
+    {
+        shadowmapmodellinkepoch = shadowmapmodelepoch;
+        shadowmapmodellinked.setsize(0);
+        loopv(ents) shadowmapmodellinked.add(0);
+        loopv(ents) if(!ents[i]->links.empty())
+        {
+            shadowmapmodellinked[i] = 1;
+            loopvj(ents[i]->links) if(shadowmapmodellinked.inrange(ents[i]->links[j])) shadowmapmodellinked[ents[i]->links[j]] = 1;
+        }
+    }
     int stamp = ++shadowmapmodelstamp;
     for(octaentities *oe = shadowmms; oe; oe = oe->rnext) loopvk(oe->mapmodels)
     {
@@ -1535,6 +1587,7 @@ void batchshadowmapmodels(bool skipmesh)
         shadowmapmodel &s = getshadowmapmodel(ents, n);
         if(!s.m || s.flags&nflags || s.stamp == stamp) continue;
         s.stamp = stamp;
+        if(s.maxdist > 0 && camera1->o.squaredist(s.o) > s.maxdist) continue;
         int visible = 0;
         model *m = shadowmapmodellod(s.m, s.center, s.radius, s.lodscale, s.nolod, visible);
         if(m) addmapmodelbatch(m, shadowmapmodelstates[n], visible, false, n);
@@ -3500,6 +3553,7 @@ static void genshadowmesh(int idx, extentity &e)
 
 void clearshadowmeshes()
 {
+    changedmapmodels(); // shadows hold which map models have their own shadow mesh
     if(shadowvbos.length()) { glDeleteBuffers_(shadowvbos.length(), shadowvbos.getbuf()); shadowvbos.setsize(0); }
     if(shadowmeshes.numelems)
     {
