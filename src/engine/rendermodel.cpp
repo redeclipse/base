@@ -776,9 +776,12 @@ static vector<batchedmodel> batchedmodels;
 static vector<modelbatch> batches;
 static vector<modelattach> modelattached;
 
+int modelbatchgen = 0; // changes each time the batches are reset, which every view does before its shadows
+
 void resetmodelbatches()
 {
     mdlrecordgen++;
+    modelbatchgen++;
     batchedmodels.setsize(0);
     batches.setsize(0);
     modelattached.setsize(0);
@@ -1538,13 +1541,14 @@ model *loadbestlod(model *m, const vec &center, float sqradius, float scale, int
 
 VAR(0, showmapmodels, 0, 1, 1);
 
-void rendermapmodel(int idx, entmodelstate &state, bool tpass, int ent)
+// the map model's model and the centre and radius of its bounds, which don't depend on the light a shadow pass draws for
+model *prepmapmodel(int idx, entmodelstate &state)
 {
-    if(!mapmodels.inrange(idx) || (editmode && !showmapmodels)) return;
+    if(!mapmodels.inrange(idx) || (editmode && !showmapmodels)) return NULL;
 
     mapmodelinfo &mmi = mapmodels[idx];
     model *m = mmi.m ? mmi.m : loadmodel(mmi.name);
-    if(!m) return;
+    if(!m) return NULL;
 
     vec bbradius;
     m->boundbox(state.center, bbradius);
@@ -1555,7 +1559,11 @@ void rendermapmodel(int idx, entmodelstate &state, bool tpass, int ent)
     state.center.rotate_around_z(state.yaw*RAD);
     state.center.add(state.o);
     state.radius *= state.size;
+    return m;
+}
 
+void batchmapmodel(model *m, const entmodelstate &state, bool tpass, int ent)
+{
     int visible = 0;
     if(shadowmapping)
     {
@@ -1583,6 +1591,12 @@ void rendermapmodel(int idx, entmodelstate &state, bool tpass, int ent)
     b.ent = ent;
     b.shadowm = NULL;
     addbatchedmodel(m, b, batchedmodels.length()-1);
+}
+
+void rendermapmodel(int idx, entmodelstate &state, bool tpass, int ent)
+{
+    model *m = prepmapmodel(idx, state);
+    if(m) batchmapmodel(m, state, tpass, ent);
 }
 
 void rendermodel(const char *mdl, modelstate &state, dynent *d)

@@ -1479,6 +1479,32 @@ void findshadowmms()
     }
 }
 
+// what every light's shadow takes of each map model, worked out once for each view rather than for each light
+struct shadowmapmodel
+{
+    int gen = -1;
+    model *m = NULL; // NULL where it casts no shadow
+    entmodelstate state;
+};
+static vector<shadowmapmodel> shadowmapmodels;
+
+static shadowmapmodel &getshadowmapmodel(extentity &e, int n)
+{
+    while(shadowmapmodels.length() <= n) shadowmapmodels.add();
+    shadowmapmodel &s = shadowmapmodels[n];
+    if(s.gen == modelbatchgen) return s;
+    s.gen = modelbatchgen;
+    s.m = NULL;
+    if(!mapmodelvisible(e, n, 0, true) || mapmodeltransparent(e)) return s;
+    s.state = entmodelstate();
+    s.state.o = e.o;
+    s.state.flags = MDL_CULL_VFC|MDL_CULL_DIST;
+    getmapmodelstate(e, s.state);
+    s.state.color.a = 1;
+    s.m = prepmapmodel(e.attrs[0], s.state);
+    return s;
+}
+
 void batchshadowmapmodels(bool skipmesh)
 {
     if(!shadowmms) return;
@@ -1488,14 +1514,15 @@ void batchshadowmapmodels(bool skipmesh)
     for(octaentities *oe = shadowmms; oe; oe = oe->rnext) loopvk(oe->mapmodels)
     {
         extentity &e = *ents[oe->mapmodels[k]];
-        if(e.flags&nflags || !mapmodelvisible(e, oe->mapmodels[k], 0, true)) continue;
+        if(e.flags&nflags || !getshadowmapmodel(e, oe->mapmodels[k]).m) continue;
         e.flags |= EF_RENDER;
     }
     for(octaentities *oe = shadowmms; oe; oe = oe->rnext) loopvj(oe->mapmodels)
     {
         extentity &e = *ents[oe->mapmodels[j]];
         if(!(e.flags&EF_RENDER)) continue;
-        rendermapmodelent(e, oe->mapmodels[j], false);
+        shadowmapmodel &s = shadowmapmodels[oe->mapmodels[j]];
+        batchmapmodel(s.m, s.state, false, oe->mapmodels[j]);
         e.flags &= ~EF_RENDER;
     }
 }
