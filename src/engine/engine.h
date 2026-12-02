@@ -1125,15 +1125,18 @@ extern void loadskin(const char *dir, const char *altdir, Texture *&skin, Textur
 #define TEX_MDLRECORDS 15 // the texture unit the records are bound to
 struct mdlrecord
 {
-    vec4 rows[3];        // the model-to-world transform, as rows with the translation last
-    float size;          // the scale the transform leaves out
-    float fullbright;    // how much fullbright the instance asks for, where the skin doesn't set it
-    float windphase, winddist; // the sway's phase offset, and how much of the wind shows at its distance
-    vec4 wind;           // the wind pushing it, in world space
-    vec4 windback;       // the side the wind can't push it past
-    vec4 color;
-    uint material[4];    // each RGBA8
-    vec4 matbright, effectcolor, effectparams, rimlight;
+    vec pos;             // the model's origin in the world
+    float size;          // the scale the rotation leaves out
+    short rotation[4];   // the rotation as a quaternion, each snorm16
+    float windphase;     // the sway's phase offset
+    half fullbright;     // how much fullbright the instance asks for, where the skin doesn't set it
+    half winddist;       // how much of the wind shows at its distance
+    vec wind;            // the wind pushing it, in world space
+    uint windback;       // the side the wind can't push it past, snorm 10:10:10
+    hvec4 color, matbright;
+    uint material[3];    // four RGB8 colours, the fourth in the top byte of each
+    uint rimlight;       // RGB8 colour and its strength
+    hvec4 effectcolor, effectparams;
 };
 static_assert(sizeof(mdlrecord)%16 == 0, "mdlrecord must be whole RGBA32UI texels");
 

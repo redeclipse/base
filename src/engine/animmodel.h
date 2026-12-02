@@ -1186,39 +1186,50 @@ struct animmodel : model
         int addrecord(const animstate *as, const modelstate *state, dynent *d, const matrix4 &m, float resize, bool flush = true)
         {
             mdlrecord &r = addmdlrecord();
-            r.rows[0] = vec4(m.a.x, m.b.x, m.c.x, m.d.x);
-            r.rows[1] = vec4(m.a.y, m.b.y, m.c.y, m.d.y);
-            r.rows[2] = vec4(m.a.z, m.b.z, m.c.z, m.d.z);
-            r.size = resize;
-            r.fullbright = state->flags&MDL_FORCEFULLBRIGHT ? 1.0f : (as->cur.anim&ANIM_FULLBRIGHT || state->flags&MDL_FULLBRIGHT ? 0.5f*fullbrightmodels/100.0f : 0.0f); // not only from the anim, which passes without skins leave it out of
-            r.windphase = r.winddist = 0;
-            r.wind = r.windback = vec4(0, 0, 0, 0);
+            r.pos = m.gettranslation();
+            matrix3 rot(m);
+            float scale = (rot.a.magnitude() + rot.b.magnitude() + rot.c.magnitude())/3; // tags blended between frames shrink a little
+            if(scale > 0) { rot.a.div(scale); rot.b.div(scale); rot.c.div(scale); }
+            r.size = resize*scale;
+            quat q(rot);
+            q.normalize();
+            if(q.w < 0) q.neg();
+            r.rotation[0] = short(roundf(q.x*32767)); r.rotation[1] = short(roundf(q.y*32767));
+            r.rotation[2] = short(roundf(q.z*32767)); r.rotation[3] = short(roundf(q.w*32767));
+            r.fullbright = half(state->flags&MDL_FORCEFULLBRIGHT ? 1.0f : (as->cur.anim&ANIM_FULLBRIGHT || state->flags&MDL_FULLBRIGHT ? 0.5f*fullbrightmodels/100.0f : 0.0f)); // not only from the anim, which passes without skins leave it out of
+            r.windphase = 0;
+            r.winddist = half(0.0f);
+            r.wind = vec(0, 0, 0);
+            r.windback = 0;
             if(model->wind && windmodels)
             {
-                vec pos = m.gettranslation();
                 int animdist = getwindanimdist() + windanimfalloff;
-                float dist = camera1->o.dist(pos);
-                r.winddist = max(1.0f - dist/animdist, 0.0f);
-                r.windphase = d ? 0 : pos.magnitude();
-                if(r.winddist > 0)
+                float dist = camera1->o.dist(r.pos), winddist = max(1.0f - dist/animdist, 0.0f);
+                r.winddist = half(winddist);
+                r.windphase = d ? 0 : r.pos.magnitude();
+                if(winddist > 0)
                 {
                     float falloff = 1.0f;
                     if(windanimfalloff) falloff = 1.0f - clamp((dist-getwindanimdist())/windanimfalloff, 0.0f, 1.0f);
-                    if(falloff > 0) r.wind = vec4(getwind(pos, d).mul(resize * windscale * falloff), 0);
+                    if(falloff > 0) r.wind = getwind(r.pos, d).mul(resize * windscale * falloff);
                 }
                 vec windback;
                 m.transformnormal(model->windback, windback);
-                r.windback = vec4(windback.safenormalize(), 0);
+                windback.safenormalize();
+                loopk(3) r.windback |= (uint(int(roundf(clamp(windback[k], -1.0f, 1.0f)*511))) & 0x3FFU) << (k*10);
                 gle::colorf(0, 0, 0, 0);
             }
-            r.color = state->color;
-            loopk(MAXMDLMATERIALS) r.material[k] = state->material[k].r | (state->material[k].g<<8) | (state->material[k].b<<16) | (0xFFU<<24);
-            r.matbright = state->matbright;
-            r.effectcolor = state->effectcolor;
-            r.effectparams = state->effectparams;
-            r.rimlight = vec4(0, 0, 0, 0);
+            r.color = hvec4(state->color);
+            r.matbright = hvec4(state->matbright);
+            loopk(3) r.material[k] = state->material[k].r | (state->material[k].g<<8) | (state->material[k].b<<16) | (uint(state->material[3][k])<<24);
+            r.effectcolor = hvec4(state->effectcolor);
+            r.effectparams = hvec4(state->effectparams);
+            r.rimlight = 0;
             if(drawtex == DRAWTEX_NONE && rimlights && rimlightbright > 0 && state->rimlight.a > 0)
-                r.rimlight = vec4(vec(state->rimlight).clamp(0.0f, 1.0f).mul(clamp(state->rimlight.a, 0.0f, 1.0f)*rimlightbright), rimlightsharp);
+            {   // the shader scales it by rimlightbright, and takes rimlightsharp, from rimlightparams
+                vec rim = vec(state->rimlight).clamp(0.0f, 1.0f);
+                r.rimlight = uint(rim.r*255) | (uint(rim.g*255)<<8) | (uint(rim.b*255)<<16) | (uint(clamp(state->rimlight.a, 0.0f, 1.0f)*255)<<24);
+            }
             return flush ? flushmdlrecords() : -1;
         }
 
@@ -2056,6 +2067,7 @@ struct animmodel : model
         lasttex = lastdecal = lastmasks = lastmixer = lastnormalmap = NULL;
         shaderparamskey::invalidate();
         GLOBALPARAM(camera, camera1->o); // model shaders find the camera from it in each instance's own space
+        GLOBALPARAMF(rimlightparams, rimlightbright, rimlightsharp);
     }
 
     static void disablebones()
