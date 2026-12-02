@@ -855,6 +855,7 @@ static struct mdlinstancer
     vector<instancerun> runs;
     vector<uint> lists;
     vector<int> slots;
+    bool shadow = false; // shadow passes bind no mixer, effect or envmap, and get their models grouped already
 
     static bool samerun(const batchedinstance &a, const batchedinstance &b) { return a.m == b.m && a.mixer == b.mixer && a.effect == b.effect && a.envmap == b.envmap && a.aamask == b.aamask; }
 
@@ -886,16 +887,23 @@ static struct mdlinstancer
         batchedinstance &i = pending.add();
         i.bm = &bm;
         i.m = m;
+        i.aamask = aamask;
+        if(shadow)
+        {
+            i.mixer = NULL;
+            i.effect = -1;
+            i.envmap = 0;
+            return;
+        }
         i.mixer = bm.state.mixer;
         i.effect = bm.state.effecttype >= 0 && !bm.state.effectparams.iszero() ? bm.state.effecttype : -1;
-        i.aamask = aamask;
         i.envmap = m->envmapped() ? lookupenvmap(closestenvmap(bm.state.o)) : 0;
     }
 
     void flush()
     {
         if(pending.empty()) return;
-        pending.sort(runless);
+        if(!shadow) pending.sort(runless); // a model a shadow pass has in more than one place just gets more than one run
 
         // the runs, and room for every record and list at once, so the records already in the buffer stay usable
         runs.setsize(0);
@@ -1157,6 +1165,7 @@ int batcheddynamicmodelbounds(int mask, vec &bbmin, vec &bbmax)
 void rendershadowmodelbatches(bool dynmodel)
 {
     static vector<model *> lods;
+    mdlinstancer.shadow = true;
     loopv(batches)
     {
         modelbatch &b = batches[i];
@@ -1185,6 +1194,7 @@ void rendershadowmodelbatches(bool dynmodel)
         }
     }
     mdlinstancer.flush();
+    mdlinstancer.shadow = false;
 }
 
 // models drawn straight away instead of batched, like the first person avatar, with the projection they used
