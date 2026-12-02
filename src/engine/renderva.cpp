@@ -1479,29 +1479,44 @@ void findshadowmms()
     }
 }
 
-// what every light's shadow takes of each map model, worked out once for each view rather than for each light
+// what every light's shadow takes of each map model, worked out once for each view rather than for each light:
+// the compact part each light reads for every map model in it, kept together so walking them stays in cache,
+// and the state only the ones it batches are given
 struct shadowmapmodel
 {
-    int gen = -1;
-    model *m = NULL; // NULL where it casts no shadow
-    entmodelstate state;
+    vec center;
+    float radius, lodscale;
+    model *m; // NULL where it casts no shadow
+    int gen, stamp; // the view it was worked out for, and the last light that batched it, as a map model can be in more than one node
+    int flags; // its EF_NOSHADOW, EF_NOVIS and EF_SHADOWMESH
+    bool nolod;
+
+    shadowmapmodel() : m(NULL), gen(-1), stamp(-1) {}
 };
 static vector<shadowmapmodel> shadowmapmodels;
+static vector<entmodelstate> shadowmapmodelstates;
+static int shadowmapmodelstamp = 0;
 
-static shadowmapmodel &getshadowmapmodel(extentity &e, int n)
+static shadowmapmodel &getshadowmapmodel(const vector<extentity *> &ents, int n)
 {
-    while(shadowmapmodels.length() <= n) shadowmapmodels.add();
     shadowmapmodel &s = shadowmapmodels[n];
     if(s.gen == modelbatchgen) return s;
     s.gen = modelbatchgen;
     s.m = NULL;
+    extentity &e = *ents[n];
     if(!mapmodelvisible(e, n, 0, true) || mapmodeltransparent(e)) return s;
-    s.state = entmodelstate();
-    s.state.o = e.o;
-    s.state.flags = MDL_CULL_VFC|MDL_CULL_DIST;
-    getmapmodelstate(e, s.state);
-    s.state.color.a = 1;
-    s.m = prepmapmodel(e.attrs[0], s.state);
+    entmodelstate &state = shadowmapmodelstates[n];
+    state = entmodelstate();
+    state.o = e.o;
+    state.flags = MDL_CULL_VFC|MDL_CULL_DIST;
+    getmapmodelstate(e, state);
+    state.color.a = 1;
+    s.m = prepmapmodel(e.attrs[0], state);
+    s.center = state.center;
+    s.radius = state.radius;
+    s.lodscale = state.lodscale;
+    s.nolod = (state.flags&MDL_NOLOD) != 0;
+    s.flags = e.flags&(EF_NOSHADOW|EF_NOVIS|EF_SHADOWMESH);
     return s;
 }
 
@@ -1511,19 +1526,18 @@ void batchshadowmapmodels(bool skipmesh)
     int nflags = EF_NOVIS|EF_NOSHADOW;
     if(skipmesh) nflags |= EF_SHADOWMESH;
     const vector<extentity *> &ents = entities::getents();
+    while(shadowmapmodels.length() < ents.length()) shadowmapmodels.add();
+    while(shadowmapmodelstates.length() < ents.length()) shadowmapmodelstates.add();
+    int stamp = ++shadowmapmodelstamp;
     for(octaentities *oe = shadowmms; oe; oe = oe->rnext) loopvk(oe->mapmodels)
     {
-        extentity &e = *ents[oe->mapmodels[k]];
-        if(e.flags&nflags || !getshadowmapmodel(e, oe->mapmodels[k]).m) continue;
-        e.flags |= EF_RENDER;
-    }
-    for(octaentities *oe = shadowmms; oe; oe = oe->rnext) loopvj(oe->mapmodels)
-    {
-        extentity &e = *ents[oe->mapmodels[j]];
-        if(!(e.flags&EF_RENDER)) continue;
-        shadowmapmodel &s = shadowmapmodels[oe->mapmodels[j]];
-        batchmapmodel(s.m, s.state, false, oe->mapmodels[j]);
-        e.flags &= ~EF_RENDER;
+        int n = oe->mapmodels[k];
+        shadowmapmodel &s = getshadowmapmodel(ents, n);
+        if(!s.m || s.flags&nflags || s.stamp == stamp) continue;
+        s.stamp = stamp;
+        int visible = 0;
+        model *m = shadowmapmodellod(s.m, s.center, s.radius, s.lodscale, s.nolod, visible);
+        if(m) addmapmodelbatch(m, shadowmapmodelstates[n], visible, false, n);
     }
 }
 

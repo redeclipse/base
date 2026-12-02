@@ -1163,6 +1163,8 @@ extern void rendermapmodel(int idx, entmodelstate &state, bool tpass = false, in
 extern int modelbatchgen;
 extern model *prepmapmodel(int idx, entmodelstate &state);
 extern void batchmapmodel(model *m, const entmodelstate &state, bool tpass = false, int ent = -1);
+extern model *shadowmapmodellod(model *m, const vec &center, float radius, float lodscale, bool nolod, int &visible);
+extern void addmapmodelbatch(model *m, const entmodelstate &state, int visible, bool tpass = false, int ent = -1);
 extern void clearbatchedmapmodels();
 extern void preloadusedmapmodels(bool msg = false, bool bih = false);
 extern int batcheddynamicmodels();

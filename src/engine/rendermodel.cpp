@@ -1561,25 +1561,17 @@ model *prepmapmodel(int idx, entmodelstate &state)
     return m;
 }
 
-void batchmapmodel(model *m, const entmodelstate &state, bool tpass, int ent)
+// the LOD a map model casts the shadow being drawn with, and the sides of it, or NULL where it casts none
+model *shadowmapmodellod(model *m, const vec &center, float radius, float lodscale, bool nolod, int &visible)
 {
-    int visible = 0;
-    if(shadowmapping)
-    {
-        visible = shadowmaskmodel(state.center, state.radius);
-        if(!visible || shadowculled(state.center, state.radius, visible)) return;
-    }
+    visible = shadowmaskmodel(center, radius);
+    if(!visible || shadowculled(center, radius, visible)) return NULL;
+    if(!nolod) m = loadbestlod(m, center, radius*radius, lodscale, visible);
+    return m->shadow ? m : NULL;
+}
 
-    if(!(state.flags&MDL_NOLOD))
-        m = loadbestlod(m, state.center, state.radius*state.radius, state.lodscale, visible);
-
-    if(shadowmapping)
-    {
-        if(!m->shadow) return;
-    }
-    else if(state.flags&(MDL_CULL_VFC|MDL_CULL_DIST|MDL_CULL_OCCLUDED) && cullmodel(m, state.center, state.radius, state.flags))
-        return;
-
+void addmapmodelbatch(model *m, const entmodelstate &state, int visible, bool tpass, int ent)
+{
     batchedmodel &b = batchedmodels.add();
     (entmodelstate &)b.state = state;
     b.state.flags |= tpass ? MDL_FORCETRANSPARENT : MDL_MAPMODEL;
@@ -1590,6 +1582,22 @@ void batchmapmodel(model *m, const entmodelstate &state, bool tpass, int ent)
     b.ent = ent;
     b.shadowm = NULL;
     addbatchedmodel(m, b, batchedmodels.length()-1);
+}
+
+void batchmapmodel(model *m, const entmodelstate &state, bool tpass, int ent)
+{
+    int visible = 0;
+    if(shadowmapping)
+    {
+        m = shadowmapmodellod(m, state.center, state.radius, state.lodscale, (state.flags&MDL_NOLOD) != 0, visible);
+        if(!m) return;
+    }
+    else
+    {
+        if(!(state.flags&MDL_NOLOD)) m = loadbestlod(m, state.center, state.radius*state.radius, state.lodscale);
+        if(state.flags&(MDL_CULL_VFC|MDL_CULL_DIST|MDL_CULL_OCCLUDED) && cullmodel(m, state.center, state.radius, state.flags)) return;
+    }
+    addmapmodelbatch(m, state, visible, tpass, ent);
 }
 
 void rendermapmodel(int idx, entmodelstate &state, bool tpass, int ent)
