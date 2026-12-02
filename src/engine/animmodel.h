@@ -1182,10 +1182,11 @@ struct animmodel : model
             render(anim, basetime, basetime2, speed, speed2, pitch, axis, forward, state, d, as);
         }
 
-        // stages the record this part draws with, and uploads it returning its index unless more follow it
-        int addrecord(const animstate *as, const modelstate *state, dynent *d, const matrix4 &m, float resize, bool flush = true)
+        static_assert(sizeof(mdlrecord) <= sizeof(GlobalShaderParamState::buf), "a model draw's record must fit in the mdlrecordu uniform");
+
+        // fills in the record this part draws with
+        void fillrecord(mdlrecord &r, const animstate *as, const modelstate *state, dynent *d, const matrix4 &m, float resize)
         {
-            mdlrecord &r = addmdlrecord();
             r.pos = m.gettranslation();
             matrix3 rot(m);
             float scale = (rot.a.magnitude() + rot.b.magnitude() + rot.c.magnitude())/3; // tags blended between frames shrink a little
@@ -1230,7 +1231,6 @@ struct animmodel : model
                 vec rim = vec(state->rimlight).clamp(0.0f, 1.0f);
                 r.rimlight = uint(rim.r*255) | (uint(rim.g*255)<<8) | (uint(rim.b*255)<<16) | (uint(clamp(state->rimlight.a, 0.0f, 1.0f)*255)<<24);
             }
-            return flush ? flushmdlrecords() : -1;
         }
 
         void render(int anim, int basetime, int basetime2, float speed, float speed2, float pitch, const vec &axis, const vec &forward, modelstate *state, dynent *d, animstate *as)
@@ -1282,12 +1282,18 @@ struct animmodel : model
 
             if(collecting)
             {   // drawinstances draws them all at once from the records
-                if(!(anim&ANIM_NORENDER)) addrecord(as, state, d, matrixstack[matrixpos], resize, false);
+                if(!(anim&ANIM_NORENDER)) fillrecord(addmdlrecord(), as, state, d, matrixstack[matrixpos], resize);
                 matrixpos = oldpos;
                 return;
             }
 
-            if(!(anim&ANIM_NORENDER)) GLOBALPARAMI(mdlrecord, addrecord(as, state, d, matrixstack[matrixpos], resize), 0);
+            if(!(anim&ANIM_NORENDER))
+            {   // drawn on its own, it takes its record as a uniform, as uploading it into the stream the GPU is reading from makes the GPU wait
+                mdlrecord r;
+                fillrecord(r, as, state, d, matrixstack[matrixpos], resize);
+                GLOBALPARAMV(mdlrecordu, &r, 1);
+                GLOBALPARAMI(mdlrecord, 0, -1);
+            }
 
             meshes->render(as, pitch, oaxis, oforward, state, d, this);
 

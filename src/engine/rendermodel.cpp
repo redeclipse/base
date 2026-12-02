@@ -681,7 +681,6 @@ static struct mdlrecordstream
 } mdlrecords;
 
 mdlrecord &addmdlrecord() { return mdlrecords.addrecord(); }
-int flushmdlrecords() { return mdlrecords.flush(); }
 
 // where an instance's record is, for each of the last two models it was drawn with, while they can still be used
 struct mdlrecordcache

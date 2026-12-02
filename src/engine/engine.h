@@ -1143,7 +1143,6 @@ static_assert(sizeof(mdlrecord)%16 == 0, "mdlrecord must be whole RGBA32UI texel
 extern int mdlrecordtexels;
 
 extern mdlrecord &addmdlrecord();
-extern int flushmdlrecords();
 extern int mdlrecordgen;
 extern int mdlinstdraws, mdlinstances; // the instanced draws of models this frame, and the instances they drew
 extern void resetmodelbatches();
