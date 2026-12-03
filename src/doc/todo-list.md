@@ -53,7 +53,6 @@
 - Pack model tangents and world normals as `GL_INT_2_10_10_10_REV` vertex attributes
 - `glDrawElementsBaseVertex` to pack model meshes into shared vertex buffers, alongside instanced mapmodels
 - `GL_TIMESTAMP` queries so GPU timers can nest
-- Instanced draws for repeated static mapmodels, with transforms in a uniform buffer (mapmodels were about 4% of the main thread on Bloodlust on both a fast and a weak machine)
 - Sort model and light draws to cut shader program switches; `Shader::bindprograms` was about 6% of the main thread on NVIDIA and 2% on Mesa radeonsi
 - Draw all the sides of a point light's cube shadow in one pass, with `gl_ClipDistance` keeping each side in its own atlas tile, instead of a draw per model for each side; lights with swaying wind models near the camera redraw every side each frame, and those draws were most of the model shadow time on conquest with many mapmodels (each side's face culling is flipped differently, and the world geometry is still drawn per side)
 
