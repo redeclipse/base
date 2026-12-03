@@ -1680,8 +1680,6 @@ struct animmodel : model
         collecting = false;
     }
 
-    // draws n instances at once from the records mdlrecord gives, which must share the mixer, effect and envmap the state and envmap give,
-    // with the animation state worked out here as instanceable models have no animations
     // refreshes the wind of a held record, which is all of it that changes each frame
     void patchwind(mdlrecord &r, const modelstate *state, dynent *d)
     {
@@ -1690,6 +1688,8 @@ struct animmodel : model
         part::fillwind(r, scale * state->size, d);
     }
 
+    // draws n instances at once from the records mdlrecord gives, which must share the mixer, effect and envmap the state and envmap give,
+    // with the animation state worked out here as instanceable models have no animations
     void drawinstances(int anim, modelstate *state, dynent *d, int n, GLuint envmap)
     {
         part *p = parts[0];
@@ -1704,6 +1704,7 @@ struct animmodel : model
             as[i].interp = 1;
         }
         if(!(anim&ANIM_NOSKIN) && envmapped()) closestenvmaptex = envmap;
+        if(wind && windmodels) gle::colorf(0, 0, 0, 0); // what the wind reads of meshes without vertex colours, which records made in earlier passes or frames didn't set
         if(depthoffset && !enabledepthoffset)
         {
             enablepolygonoffset(GL_POLYGON_OFFSET_FILL);
