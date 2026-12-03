@@ -664,6 +664,8 @@ static struct mdlrecordstream
         return *(mdlrecord *)&staged[at];
     }
 
+    const mdlrecord &last() const { return *(const mdlrecord *)&staged[staged.length() - sizeof(mdlrecord)/sizeof(uint)]; }
+
     // the texel the next staged texel goes to, once room has been reserved for everything staged
     int next() const { return offset + staged.length()/4; }
 
@@ -717,6 +719,37 @@ struct mdlrecordcache
     }
 };
 static vector<mdlrecordcache> mapmodelrecords; // by entity, as each light gathers map models again
+
+// copies of the records of map models that can't change during play, for each of the last two models they were drawn with,
+// so they're copied into the stream each frame rather than worked out again
+struct mdlheldrecord
+{
+    model *m[2];
+    int epoch[2];
+    mdlrecord r[2];
+
+    mdlheldrecord() { m[0] = m[1] = NULL; epoch[0] = epoch[1] = -1; }
+
+    const mdlrecord *find(model *mdl, int ep) const
+    {
+        loopi(2) if(m[i] == mdl && epoch[i] == ep) return &r[i];
+        return NULL;
+    }
+
+    void store(model *mdl, int ep, const mdlrecord &rec)
+    {
+        int i = m[0] == mdl || epoch[0] != ep ? 0 : 1;
+        m[i] = mdl;
+        epoch[i] = ep;
+        r[i] = rec;
+    }
+};
+static vector<mdlheldrecord> mapmodelheld;
+
+void forgetmapmodelrecords(int ent)
+{
+    if(mapmodelheld.inrange(ent)) mapmodelheld[ent] = mdlheldrecord();
+}
 
 void cleanupmodels()
 {
@@ -949,7 +982,15 @@ static struct mdlinstancer
             if(rec >= 0) { inst.record = rec; slots.add(-1); }
             else
             {
-                inst.m->collectinstance(batchedanim(*inst.bm), &inst.bm->state, inst.bm->d);
+                int hold = inst.bm->ent >= 0 && !inst.bm->d && !inst.m->wind ? mapmodelhold(inst.bm->ent) : -1; // wind follows the camera and the time
+                if(hold >= 0) while(mapmodelheld.length() <= inst.bm->ent) mapmodelheld.add();
+                const mdlrecord *held = hold >= 0 ? mapmodelheld[inst.bm->ent].find(inst.m, hold) : NULL;
+                if(held) addmdlrecord() = *held;
+                else
+                {
+                    inst.m->collectinstance(batchedanim(*inst.bm), &inst.bm->state, inst.bm->d);
+                    if(hold >= 0) mapmodelheld[inst.bm->ent].store(inst.m, hold, mdlrecords.last());
+                }
                 slots.add(staged++);
             }
             if(inst.bm->d) inst.bm->d->lastrendered = lastmillis;

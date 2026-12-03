@@ -759,6 +759,7 @@ static inline void rendermapmodelent(extentity &e, int n, bool tpass)
 
 void rendermapmodels()
 {
+    updatemapmodelholds();
     static int skipoq = 0;
     bool doquery = (!drawtex || isoqstate()) && oqfrags && oqmm;
     const vector<extentity *> &ents = entities::getents();
@@ -1505,10 +1506,17 @@ static vector<entmodelstate> shadowmapmodelstates;
 static vector<uchar> shadowmapmodellinked; // linked map models can be triggered
 static int shadowmapmodelstamp = 0, shadowmapmodelepoch = 0, shadowmapmodellinkepoch = -1;
 
+static vector<int> mapmodelholds; // for each entity, the epoch it was checked in, shifted up a bit, with the bit set where its records can be held
+
 void changedmapmodels(int ent)
 {
     if(ent < 0) shadowmapmodelepoch++;
-    else if(shadowmapmodels.inrange(ent)) shadowmapmodels[ent].gen = -1;
+    else
+    {
+        if(shadowmapmodels.inrange(ent)) shadowmapmodels[ent].gen = -1;
+        if(mapmodelholds.inrange(ent)) mapmodelholds[ent] = -1;
+        forgetmapmodelrecords(ent);
+    }
 }
 
 // what of a map model may change during play, without the map being edited or reloaded
@@ -1518,6 +1526,46 @@ static bool shadowmapmodelchanges(const extentity &e, int n)
     if(e.attrs[10] || e.attrs[11] || e.attrs[12]) return true; // spins with the time
     if(!e.attrs[8] && e.attrs[9] > 0) return true; // the rainbow palettes pulse
     return false;
+}
+
+// notices the settings what's held depends on changing, and works out which map models are linked once for each epoch
+void updatemapmodelholds()
+{
+    const vector<extentity *> &ents = entities::getents();
+    static int lasteditmode = -1, lastanimoverride = 0, lastshadowdist = -1, lastfullbright = -1;
+    static float lastshadowdistfactor = -1;
+    if(editmode != lasteditmode || mmanimoverride != lastanimoverride || mmshadowdist != lastshadowdist || mmshadowdistfactor != lastshadowdistfactor || fullbrightmodels != lastfullbright)
+    {
+        lasteditmode = editmode;
+        lastanimoverride = mmanimoverride;
+        lastshadowdist = mmshadowdist;
+        lastshadowdistfactor = mmshadowdistfactor;
+        lastfullbright = fullbrightmodels;
+        changedmapmodels();
+    }
+    if(shadowmapmodellinkepoch != shadowmapmodelepoch || shadowmapmodellinked.length() < ents.length())
+    {
+        shadowmapmodellinkepoch = shadowmapmodelepoch;
+        shadowmapmodellinked.setsize(0);
+        loopv(ents) shadowmapmodellinked.add(0);
+        loopv(ents) if(!ents[i]->links.empty())
+        {
+            shadowmapmodellinked[i] = 1;
+            loopvj(ents[i]->links) if(shadowmapmodellinked.inrange(ents[i]->links[j])) shadowmapmodellinked[ents[i]->links[j]] = 1;
+        }
+    }
+}
+
+// the epoch a map model's records can be held through, or -1 where they may change during play
+int mapmodelhold(int n)
+{
+    if(drawtex) return -1; // views like the minimap colour some palettes differently
+    const vector<extentity *> &ents = entities::getents();
+    if(!ents.inrange(n) || !shadowmapmodellinked.inrange(n)) return -1;
+    while(mapmodelholds.length() <= n) mapmodelholds.add(-1);
+    int &h = mapmodelholds[n];
+    if(h < 0 || (h>>1) != shadowmapmodelepoch) h = (shadowmapmodelepoch<<1) | (shadowmapmodelchanges(*ents[n], n) ? 0 : 1);
+    return h&1 ? shadowmapmodelepoch : -1;
 }
 
 static shadowmapmodel &getshadowmapmodel(const vector<extentity *> &ents, int n)
@@ -1559,27 +1607,7 @@ void batchshadowmapmodels(bool skipmesh)
     const vector<extentity *> &ents = entities::getents();
     while(shadowmapmodels.length() < ents.length()) shadowmapmodels.add();
     while(shadowmapmodelstates.length() < ents.length()) shadowmapmodelstates.add();
-    static int lasteditmode = -1, lastanimoverride = 0, lastshadowdist = -1;
-    static float lastshadowdistfactor = -1;
-    if(editmode != lasteditmode || mmanimoverride != lastanimoverride || mmshadowdist != lastshadowdist || mmshadowdistfactor != lastshadowdistfactor)
-    {
-        lasteditmode = editmode;
-        lastanimoverride = mmanimoverride;
-        lastshadowdist = mmshadowdist;
-        lastshadowdistfactor = mmshadowdistfactor;
-        changedmapmodels();
-    }
-    if(shadowmapmodellinkepoch != shadowmapmodelepoch || shadowmapmodellinked.length() < ents.length())
-    {
-        shadowmapmodellinkepoch = shadowmapmodelepoch;
-        shadowmapmodellinked.setsize(0);
-        loopv(ents) shadowmapmodellinked.add(0);
-        loopv(ents) if(!ents[i]->links.empty())
-        {
-            shadowmapmodellinked[i] = 1;
-            loopvj(ents[i]->links) if(shadowmapmodellinked.inrange(ents[i]->links[j])) shadowmapmodellinked[ents[i]->links[j]] = 1;
-        }
-    }
+    updatemapmodelholds();
     int stamp = ++shadowmapmodelstamp;
     for(octaentities *oe = shadowmms; oe; oe = oe->rnext) loopvk(oe->mapmodels)
     {
