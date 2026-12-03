@@ -212,6 +212,84 @@ if(s && s->invalid()) conoutf(colourred, "Shader failed to compile: %s", s->name
 if(s && s->loaded()) s->set();                   // not deferred and not invalid
 ```
 
+## Model Instance Records
+
+Model shaders don't get a model's transform, colours or other per-instance state as uniforms. Every model draw reads them from an instance record. Draws of the same model that differ only in their records share one `glDrawElementsInstanced` call, so a map with many copies of a prop draws them in a few instanced runs per pass.
+
+### Where a Record Comes From
+A record is `mdlrecordtexels` RGBA32UI texels, laid out as `struct mdlrecord` in `src/engine/engine.h`. The `ivec2 mdlrecord` uniform says where the vertex shader finds it:
+
+```cpp
+// mdlrecord.y > 0: an instanced run. mdlrecord.x is the texel of a list of where each instance's record starts,
+//                  four indices to a texel, read with gl_InstanceID
+// mdlrecord.y == 0: mdlrecord.x is the texel the record starts at (instances follow it, mdlrecordtexels apart)
+// mdlrecord.y < 0: the record is in the uvec4 mdlrecordu[mdlrecordtexels] uniform instead,
+//                  as models drawn on their own have theirs
+GLOBALPARAMI(mdlrecord, list, count > 1 ? 1 : 0);   // a batched run (src/engine/rendermodel.cpp)
+GLOBALPARAMV(mdlrecordu, &record, 1);               // a model drawn on its own (src/engine/animmodel.h)
+GLOBALPARAMI(mdlrecord, 0, -1);
+```
+
+The batched records live in one streamed texture buffer, bound as `usamplerBuffer mdlrecords` on texture unit `TEX_MDLRECORDS`. Each pass stages its records and run lists and uploads them with a single `glBufferSubData`. When the buffer is full it is orphaned and restarted; it grows when one view's records don't fit. Never upload a record into the stream for each draw: writing into the buffer while queued draws read it makes the GPU wait, which is why models drawn on their own use the uniform.
+
+### Record Layout
+Each line is one texel. Halves are 16-bit floats; the shader helpers below unpack them.
+
+```cpp
+// 0: position (vec3), size (float)
+// 1: rotation as a quaternion of four snorm16, wind phase (float), fullbright and wind distance as halves
+// 2: wind (vec3), the side the wind can't push it past as snorm 10:10:10
+// 3: colour and material brightness, four halves each
+// 4: four RGB8 material colours (the fourth spread over the top bytes), rimlight colour as RGB8 with its strength
+// 5: effect colour and effect parameters, four halves each
+```
+
+The rotation's quaternion and the size together replace a model-to-world matrix. A model's rimlight brightness and sharpness are settings, not per instance, so the shader takes them from the `rimlightparams` uniform.
+
+### CubeScript Helpers
+`config/glsl/model.cfg` builds every model shader from these:
+
+```cubescript
+// vertex shader declarations: the record sampler, mdlrecord, mdlrecordu, the view-projection uniform named by
+// the argument, and mdlrecordtexel(rec, texel), which reads a texel from the stream or from mdlrecordu
+@(mdlrecordvertdefs "camprojmatrix")
+
+// in main(): finds the record (int mdlrec), reads texels 0 and 1 (vec4 mdlorigin, uvec4 mdlparams),
+// builds mat3 modelworld from the quaternion and sets gl_Position
+@(mdlrecordvert "camprojmatrix")
+
+// after mdlrecordvert: vec3 modelcamera, the camera in the instance's own space (needs the camera uniform)
+@(mdlrecordworld)
+
+// unpacking, from mdlrecorddefs (included by mdlrecordvertdefs):
+//   mdlrecordhalf(uint) -> vec2, mdlrecordhalf4(uvec2) -> vec4
+//   mdlrecordsnorm16(uvec2) -> vec4, mdlrecordsnorm10(uint) -> vec3
+//   mdlrecordmaterials(uvec4) -> uvec4 of four RGB8 colours
+// and from mdlrecordcolourdefs, for fragment shaders too: mdlrecordcolour(uint) -> vec3
+```
+
+Shadow shaders pass `"shadowmatrix"` and RSM shaders `"rsmmatrix"` instead of `"camprojmatrix"`. Wind (`windanim`) reads texel 2 only when the wind distance in texel 1 is above 0.
+
+Fragment shaders never read the record. The vertex shader fetches the texels it needs and passes them on as flat varyings (`mdlcolorv`, `mdlbrightv`, `mdlmaterialsv`, `mdlrimlightv`, `mdlfullbrightv`, and `mdleffectcolorv`/`mdleffectparamsv` in effect variants). Fetching them for every pixel cost far more GPU time than once per vertex.
+
+```cubescript
+// in a vertex shader, after mdlrecordvert
+uvec4 mdlcolors = mdlrecordtexel(mdlrec, 3);
+mdlcolorv = mdlrecordhalf4(mdlcolors.xy);
+mdlbrightv = mdlrecordhalf4(mdlcolors.zw);
+```
+
+### Writing Records in C++
+`animmodel::part::fillrecord` in `src/engine/animmodel.h` fills a record from the model's matrix and its `modelstate`. The instancer (`mdlinstancer` in `src/engine/rendermodel.cpp`) gathers each pass's models, sorts them into runs, stages the records it doesn't already have this frame, uploads once and draws the runs. Models with a pose of their own (animated, with attachments, or under `MDL_CULL_QUERY`) are drawn one at a time with their record in `mdlrecordu`. `instancemodels 0` draws every record on its own, for comparing against instanced runs.
+
+Map models that can't change during play keep a copy of their record across frames, which is copied into the stream rather than worked out again; only the wind and how much of it shows are refreshed for those with wind (`patchwind`). Anything that changes what a held record depends on has to invalidate it with `changedmapmodels()`, for one entity or for all of them.
+
+### Changing the Record
+- Keep `struct mdlrecord` in `engine.h`, `fillrecord` and the unpacking in `model.cfg` in step. `mdlrecordtexels` follows the struct's size, and the struct must stay whole texels and fit in `mdlrecordu` (both are checked by `static_assert`).
+- Keep the record small. Every texel a vertex shader fetches costs GPU time for every vertex of every model, so pack values (halves, snorm, RGB8) and fetch only the texels a shader uses.
+- A value that's the same for every instance belongs in a uniform, as with `rimlightparams`, not in the record.
+- If the new value can change during play, make sure held records are refreshed or invalidated when it does.
+
 ## Deferred Rendering Integration
 
 ### Deferred Shader Patterns
