@@ -789,9 +789,11 @@ static vector<modelbatch> batches;
 static vector<modelattach> modelattached;
 
 int modelbatchgen = 0; // changes each time the batches are reset, which every view does before its shadows
+static int shadowlistgen = 0; // changes whenever the batches or which shadows their models are in do
 
 void resetmodelbatches()
 {
+    shadowlistgen++;
     mdlrecords.startview();
     mdlrecordgen++;
     modelbatchgen++;
@@ -802,6 +804,7 @@ void resetmodelbatches()
 
 void addbatchedmodel(model *m, batchedmodel &bm, int idx)
 {
+    shadowlistgen++;
     modelbatch *b = NULL;
     if(batches.inrange(m->batch))
     {
@@ -1076,6 +1079,7 @@ static model *shadowbatchedlod(model *m, const batchedmodel &b)
 
 void shadowmaskbatchedmodels(bool dynshadow, bool noavatar)
 {
+    shadowlistgen++;
     loopv(batches)
     {
         modelbatch &mb = batches[i];
@@ -1178,37 +1182,77 @@ int batcheddynamicmodelbounds(int mask, vec &bbmin, vec &bbmax)
     return vis;
 }
 
-void rendershadowmodelbatches(bool dynmodel)
+// what each side of a light's shadow draws of the batches: the model, with its LOD for the shadow, and the sides it's in,
+// kept in the order the batches and their LODs give, and made once for all the light's sides
+struct shadowentry
+{
+    model *m;
+    int bm, sides;
+};
+static vector<shadowentry> shadowentries;
+
+static void makeshadowentries(bool dynmodel)
 {
     static vector<model *> lods;
-    mdlinstancer.shadow = true;
+    static vector<shadowentry> batchentries;
+    static vector<int> batchlods;
+    shadowentries.setsize(0);
     loopv(batches)
     {
         modelbatch &b = batches[i];
         if(!dynmodel && (!(b.flags&MDL_MAPMODEL) || isbatchdynamic(b))) continue;
         lods.setsize(0);
+        batchentries.setsize(0);
+        batchlods.setsize(0);
         for(int j = b.batched; j >= 0;)
         {
             batchedmodel &bm = batchedmodels[j];
+            int idx = j;
             j = bm.next;
-            if(!(bm.visible&(1<<shadowside)) || bm.state.flags&MDL_NOSHADOW) continue;
+            if(!bm.visible || bm.state.flags&MDL_NOSHADOW) continue;
             model *m = bm.shadowm ? bm.shadowm : b.m;
-            if(lods.find(m) < 0) lods.add(m);
+            int lod = lods.find(m);
+            if(lod < 0) { lod = lods.length(); lods.add(m); }
+            shadowentry &e = batchentries.add();
+            e.m = m;
+            e.bm = idx;
+            e.sides = bm.visible;
+            batchlods.add(lod);
         }
-        loopvk(lods) // one run per LOD the batch's models have in this shadow
+        loopvk(lods) // one run per LOD the batch's models have in the shadow
         {
-            model *m = lods[k];
-            if(!m->shadow || m->alphablended()) continue;
-            m->startrender();
-            for(int j = b.batched; j >= 0;)
-            {
-                batchedmodel &bm = batchedmodels[j];
-                j = bm.next;
-                if(bm.visible&(1<<shadowside) && !(bm.state.flags&MDL_NOSHADOW) && (bm.shadowm ? bm.shadowm : b.m) == m) mdlinstancer.add(m, bm);
-            }
-            m->endrender();
+            if(!lods[k]->shadow || lods[k]->alphablended()) continue;
+            loopvj(batchentries) if(batchlods[j] == k) shadowentries.add(batchentries[j]);
         }
     }
+}
+
+void rendershadowmodelbatches(bool dynmodel)
+{
+    static int lastgen = -1;
+    static bool lastdynmodel = false;
+    if(lastgen != shadowlistgen || lastdynmodel != dynmodel)
+    {
+        makeshadowentries(dynmodel);
+        lastgen = shadowlistgen;
+        lastdynmodel = dynmodel;
+    }
+    mdlinstancer.shadow = true;
+    model *m = NULL;
+    int side = 1<<shadowside;
+    loopv(shadowentries)
+    {
+        shadowentry &e = shadowentries[i];
+        if(!(e.sides&side)) continue;
+        if(e.m != m)
+        {
+            if(m) m->endrender();
+            m = e.m;
+            m->startrender();
+        }
+        mdlinstancer.add(m, batchedmodels[e.bm]);
+    }
+    if(m) m->endrender();
     mdlinstancer.flush();
     mdlinstancer.shadow = false;
 }
@@ -1499,12 +1543,14 @@ void endmodelquery()
     modelquery = NULL;
     batches.setsize(modelquerybatches);
     batchedmodels.setsize(modelquerymodels);
+    shadowlistgen++;
     modelattached.setsize(modelqueryattached);
     disableaamask();
 }
 
 void clearbatchedmapmodels()
 {
+    shadowlistgen++;
     loopv(batches)
     {
         modelbatch &b = batches[i];
