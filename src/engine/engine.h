@@ -1171,8 +1171,7 @@ extern model *shadowmapmodellod(model *m, const vec &center, float radius, float
 extern void addmapmodelbatch(model *m, const entmodelstate &state, int visible, bool tpass = false, int ent = -1);
 extern void clearbatchedmapmodels();
 extern void preloadusedmapmodels(bool msg = false, bool bih = false);
-extern int batcheddynamicmodels();
-extern void batchedstaticshadows(uint *sides);
+extern int batchedshadowmodels(uint *sides);
 extern int batcheddynamicmodelbounds(int mask, vec &bbmin, vec &bbmax);
 extern void cleanupmodels();
 extern void clearmodel(const char *name, bool msg);

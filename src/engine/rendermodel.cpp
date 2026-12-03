@@ -1230,15 +1230,19 @@ static inline bool isbatchedmodelmoving(modelbatch &b, batchedmodel &bm)
     return camera1->o.dist(bm.state.o) < getwindanimdist() + windanimfalloff + bm.state.radius;
 }
 
-// which still models are in each side of a light's shadow, for it to redo a cached side when they change, like a pickup being taken,
+// what decides which sides of a light's shadow it can keep cached, in one walk of the models batched for it: the sides moving models are in, returned,
+// and a hash of the still models in each side in sides, for it to redo a cached side when they change, like a pickup being taken,
 // or a map model coming within the distance from the camera it casts a shadow to, or changing the LOD it casts it with
-void batchedstaticshadows(uint *sides)
+int batchedshadowmodels(uint *sides)
 {
+    int moving = 0;
     loopi(6) sides[i] = 0;
     loopv(batchedmodels)
     {
         batchedmodel &b = batchedmodels[i];
-        if(!b.visible || b.state.flags&MDL_MAPMODEL || !isbatchedstaticshadow(b)) continue;
+        if(b.state.flags&MDL_MAPMODEL) continue;
+        if(!isbatchedstaticshadow(b)) { moving |= b.visible; continue; }
+        if(!b.visible) continue;
         uint hash = hthash(b.state.o);
         loopj(6) if(b.visible&(1<<j)) sides[j] += hash;
     }
@@ -1246,39 +1250,19 @@ void batchedstaticshadows(uint *sides)
     {
         modelbatch &b = batches[i];
         if(!(b.flags&MDL_MAPMODEL)) continue;
+        bool dynamic = isbatchdynamic(b);
         uint lod = hthash(int(size_t(b.m)>>4));
         for(int j = b.batched; j >= 0;)
         {
             batchedmodel &bm = batchedmodels[j];
             j = bm.next;
+            if(dynamic && isbatchedmodelmoving(b, bm)) moving |= bm.visible;
             if(!bm.visible || bm.state.flags&MDL_NOSHADOW) continue;
             uint hash = hthash(bm.ent)^lod;
             loopk(6) if(bm.visible&(1<<k)) sides[k] += hash;
         }
     }
-}
-
-int batcheddynamicmodels()
-{
-    int visible = 0;
-    loopv(batchedmodels)
-    {
-        batchedmodel &b = batchedmodels[i];
-        if(b.state.flags&MDL_MAPMODEL || isbatchedstaticshadow(b)) continue;
-        visible |= b.visible;
-    }
-    loopv(batches)
-    {
-        modelbatch &b = batches[i];
-        if(!(b.flags&MDL_MAPMODEL) || !isbatchdynamic(b)) continue;
-        for(int j = b.batched; j >= 0;)
-        {
-            batchedmodel &bm = batchedmodels[j];
-            j = bm.next;
-            if(isbatchedmodelmoving(b, bm)) visible |= bm.visible;
-        }
-    }
-    return visible;
+    return moving;
 }
 
 int batcheddynamicmodelbounds(int mask, vec &bbmin, vec &bbmax)
