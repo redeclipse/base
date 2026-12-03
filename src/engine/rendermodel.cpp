@@ -600,6 +600,7 @@ void clear_models()
 }
 
 #define MDLRECORDSTART 4096 // records the stream starts with room for
+#define MDLRECORDLIMIT (1<<29) // the most texels the stream holds, as list entries keep their top 3 bits for a shadow side
 
 VARR(mdlrecordtexels, int(sizeof(mdlrecord)/16));
 
@@ -645,7 +646,7 @@ static struct mdlrecordstream
     {
         if(n <= size - offset) return;
         // filling it partway through a view loses the records the view already has, so it grows until a view fits
-        if(n > size || viewused > 0) size = min(max(size*2, n, int(MDLRECORDSTART)*mdlrecordtexels), max(hwtexbuffersize, mdlrecordtexels));
+        if(n > size || viewused > 0) size = min(max(size*2, n, int(MDLRECORDSTART)*mdlrecordtexels), max(min(hwtexbuffersize, int(MDLRECORDLIMIT)), mdlrecordtexels));
         orphan();
     }
 
@@ -891,14 +892,25 @@ struct batchedinstance
     int effect, aamask; // aamask is -1 where the pass leaves it alone
     GLuint envmap;
     uint record;
+    int sides; // the sides of a point light's shadow it's drawn into at once, or 0 for a pass that has one view
+    GLenum cull; // the faces culled for those sides, or 0 where the pass leaves it alone
 };
 
 // a run of batched instances drawn at once
 struct instancerun
 {
-    int first, count;
+    int first, count, draws; // draws counts each instance once for each of its sides
     uint list; // the texel its list of records starts at, or its record where it has one instance
 };
+
+// packs the sides into shadowsides, three bits each, for instances to pick from by gl_InstanceID, returning how many there are
+static inline int setshadowsides(int sides)
+{
+    int packed = 0, n = 0;
+    loopk(6) if(sides&(1<<k)) packed |= k<<(3*n++);
+    GLOBALPARAMI(shadowsides, packed);
+    return n;
+}
 
 // holds the models of a pass that can share draws, then uploads the records they lack and the lists of where each run's are at once, and draws them in runs that share a model, mixer, effect and envmap
 static struct mdlinstancer
@@ -909,7 +921,7 @@ static struct mdlinstancer
     vector<int> slots;
     bool shadow = false; // shadow passes bind no mixer, effect or envmap, and get their models grouped already
 
-    static bool samerun(const batchedinstance &a, const batchedinstance &b) { return a.m == b.m && a.mixer == b.mixer && a.effect == b.effect && a.envmap == b.envmap && a.aamask == b.aamask; }
+    static bool samerun(const batchedinstance &a, const batchedinstance &b) { return a.m == b.m && a.mixer == b.mixer && a.effect == b.effect && a.envmap == b.envmap && a.aamask == b.aamask && a.cull == b.cull; }
 
     static bool runless(const batchedinstance &a, const batchedinstance &b)
     {
@@ -941,18 +953,24 @@ static struct mdlinstancer
     }
 
     // draws it now if it can't share a draw, otherwise holds it until flush
-    void add(model *m, batchedmodel &bm, int aamask = -1)
+    // with sides, it's drawn into each of those sides of a point light's shadow, culling the faces cull gives
+    void add(model *m, batchedmodel &bm, int aamask = -1, int sides = 0, GLenum cull = 0)
     {
         if(bm.attached >= 0 || bm.state.flags&MDL_CULL_QUERY || (bm.d && bm.d->ragdoll) || bm.state.anim&(ANIM_RAGDOLL|ANIM_NORENDER) || !m->instanceable())
         {
             if(aamask >= 0) setaamask(aamask != 0);
+            if(cull) glCullFace(cull);
+            if(sides) animmodel::instancecount = setshadowsides(sides); // its record is a uniform, so its instances are its sides
             renderbatchedmodel(m, bm);
+            animmodel::instancecount = 1;
             return;
         }
         batchedinstance &i = pending.add();
         i.bm = &bm;
         i.m = m;
         i.aamask = aamask;
+        i.sides = sides;
+        i.cull = cull;
         if(shadow)
         {
             i.mixer = NULL;
@@ -980,7 +998,9 @@ static struct mdlinstancer
             instancerun &r = runs.add();
             r.first = i;
             r.count = n;
-            if(n > 1) listtexels += (n+3)/4;
+            r.draws = 0;
+            loopj(n) r.draws += pending[i+j].sides ? POPCOUNT(pending[i+j].sides) : 1;
+            if(n > 1) listtexels += (r.draws+3)/4;
             i += n;
         }
         mdlrecords.reserve(pending.length()*mdlrecordtexels + listtexels);
@@ -1027,19 +1047,26 @@ static struct mdlinstancer
         loopv(runs)
         {
             instancerun &r = runs[i];
-            if(r.count <= 1) { r.list = pending[r.first].record; continue; }
+            if(r.count <= 1) { r.list = pending[r.first].record; continue; } // its sides, if any, come from shadowsides, so it needs no list uploaded
             lists.setsize(0);
-            loopj(r.count) lists.add(pending[r.first+j].record);
+            loopj(r.count)
+            {
+                batchedinstance &inst = pending[r.first+j];
+                if(!inst.sides) { lists.add(inst.record); continue; }
+                loopk(6) if(inst.sides&(1<<k)) lists.add(inst.record | (uint(k)<<29));
+            }
             r.list = mdlrecords.next();
             mdlrecords.addlist(lists.getbuf(), lists.length());
         }
         mdlrecords.flush();
 
         model *m = NULL;
+        GLenum cull = 0;
         loopv(runs)
         {
             instancerun &r = runs[i];
             batchedinstance &last = pending[r.first + r.count - 1];
+            if(last.cull && last.cull != cull) glCullFace(cull = last.cull);
             if(last.m != m)
             {
                 if(m) m->endrender();
@@ -1047,8 +1074,9 @@ static struct mdlinstancer
                 m->startrender();
             }
             if(last.aamask >= 0) setaamask(last.aamask != 0);
+            if(r.count <= 1 && last.sides) setshadowsides(last.sides);
             GLOBALPARAMI(mdlrecord, r.list, r.count > 1 ? 1 : 0);
-            m->drawinstances(batchedanim(*last.bm), &last.bm->state, last.bm->d, r.count, last.envmap);
+            m->drawinstances(batchedanim(*last.bm), &last.bm->state, last.bm->d, r.draws, last.envmap);
         }
         if(m) m->endrender();
         pending.setsize(0);
@@ -1305,7 +1333,11 @@ static void makeshadowentries(bool dynmodel)
     }
 }
 
-void rendershadowmodelbatches(bool dynmodel)
+extern int smcullside;
+
+// with cubesides, draws the models into all those sides of a point light's shadow at once, a draw for the sides that cull front faces and one for those that cull back faces,
+// uploading what they need of the stream once, as each upload makes the GPU wait for the draws reading it
+void rendershadowmodelbatches(bool dynmodel, int cubesides)
 {
     static int lastgen = -1;
     static bool lastdynmodel = false;
@@ -1316,21 +1348,27 @@ void rendershadowmodelbatches(bool dynmodel)
         lastdynmodel = dynmodel;
     }
     mdlinstancer.shadow = true;
-    model *m = NULL;
-    int side = 1<<shadowside;
-    loopv(shadowentries)
+    // the sides that keep and flip the culling of +X, as the sides' views don't all have the same handedness
+    int groups[2] = { cubesides ? cubesides&0x25 : 1<<shadowside, cubesides&0x1A };
+    loopk(2) if(groups[k])
     {
-        shadowentry &e = shadowentries[i];
-        if(!(e.sides&side)) continue;
-        if(e.m != m)
+        GLenum cull = cubesides ? (k ^ smcullside ? GL_FRONT : GL_BACK) : 0;
+        model *m = NULL;
+        loopv(shadowentries)
         {
-            if(m) m->endrender();
-            m = e.m;
-            m->startrender();
+            shadowentry &e = shadowentries[i];
+            int sides = e.sides&groups[k];
+            if(!sides) continue;
+            if(e.m != m)
+            {
+                if(m) m->endrender();
+                m = e.m;
+                m->startrender();
+            }
+            mdlinstancer.add(m, batchedmodels[e.bm], -1, cubesides ? sides : 0, cull);
         }
-        mdlinstancer.add(m, batchedmodels[e.bm]);
+        if(m) m->endrender();
     }
-    if(m) m->endrender();
     mdlinstancer.flush();
     mdlinstancer.shadow = false;
 }

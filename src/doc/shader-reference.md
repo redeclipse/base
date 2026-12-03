@@ -221,8 +221,9 @@ A record is `mdlrecordtexels` RGBA32UI texels, laid out as `struct mdlrecord` in
 
 ```cpp
 // mdlrecord.y > 0: an instanced run. mdlrecord.x is the texel of a list of where each instance's record starts,
-//                  four indices to a texel, read with gl_InstanceID
-// mdlrecord.y == 0: mdlrecord.x is the texel the record starts at (instances follow it, mdlrecordtexels apart)
+//                  four indices to a texel, read with gl_InstanceID, with a point light shadow side in the top 3 bits
+// mdlrecord.y == 0: mdlrecord.x is the texel the record starts at, which every instance of the draw uses
+//                  (in a point light's shadow, each instance is one of its sides, from shadowsides)
 // mdlrecord.y < 0: the record is in the uvec4 mdlrecordu[mdlrecordtexels] uniform instead,
 //                  as models drawn on their own have theirs
 GLOBALPARAMI(mdlrecord, list, count > 1 ? 1 : 0);   // a batched run (src/engine/rendermodel.cpp)
@@ -269,6 +270,14 @@ The rotation's quaternion and the size together replace a model-to-world matrix.
 ```
 
 Shadow shaders pass `"shadowmatrix"` and RSM shaders `"rsmmatrix"` instead of `"camprojmatrix"`. Wind (`windanim`) reads texel 2 only when the wind distance in texel 1 is above 0.
+
+### Point Light Shadows
+A point light's models are drawn into all the sides of its cube shadow it redraws at once, not once per side. The shadow model vertex shader places them in the world with `mdlrecordvert "mat4(1.0)"`, then projects them itself:
+
+- With `shadowcube.w` above 0 (a point light's origin and 1/radius), it takes the side from the top 3 bits of the instance's list entry. A run of one model, and a model drawn on its own, have no list, and take it from `shadowsides` (three bits per instance, picked with `gl_InstanceID`), so they need nothing uploaded. It applies that side's view from `cubeshadowviewmatrix` and the projection in `shadowcubeproj`, moves the result into the side's tile of the 3x2 block one viewport covers, and writes four `gl_ClipDistance` values that keep it inside that tile.
+- Otherwise it projects by `shadowmatrix`, as spot lights, sun cascades and every other shadow pass do.
+
+The sides' views don't all have the same handedness, so `rendershadowmodelbatches` draws each mesh twice, once for the sides that keep the culling of +X and once for those that flip it, switching `glCullFace` between runs. It uploads both groups' lists at once, as every upload into the stream makes the GPU wait for the draws reading it. The record offset in a list entry has the other 29 bits, so the stream never grows past 2^29 texels. Keep `cubeshadowviewmatrix` in `src/engine/renderlights.cpp` and the views in `shadowmodelvertexshader` in step. `smonepass 0` draws each side on its own through the same shader, for comparisons.
 
 Fragment shaders never read the record. The vertex shader fetches the texels it needs and passes them on as flat varyings (`mdlcolorv`, `mdlbrightv`, `mdlmaterialsv`, `mdlrimlightv`, `mdlfullbrightv`, and `mdleffectcolorv`/`mdleffectparamsv` in effect variants). Fetching them for every pixel cost far more GPU time than once per vertex.
 

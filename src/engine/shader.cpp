@@ -29,6 +29,8 @@ void loadshaders()
     // uniforms only bind to globals that exist when a shader links, and these are first set while rendering
     static const char * const blendmapglobals[] = { "blendmapparams", "blendindexparams", "blendatlasparams", "camera" };
     loopi(sizeof(blendmapglobals)/sizeof(blendmapglobals[0])) getglobalparam(blendmapglobals[i]);
+    static const char * const shadowcubeglobals[] = { "shadowcube", "shadowcubeproj", "shadowsides" };
+    loopi(sizeof(shadowcubeglobals)/sizeof(shadowcubeglobals[0])) getglobalparam(shadowcubeglobals[i]);
 
     standardshaders = true;
     execfile("config/glsl.cfg");
