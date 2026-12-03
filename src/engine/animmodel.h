@@ -1644,7 +1644,7 @@ struct animmodel : model
             return;
         }
 
-        if(!(anim&ANIM_NOSKIN))
+        if(!(anim&ANIM_NOSKIN) && !collecting) // staging a record draws nothing, and its run is drawn with the envmap the instancer found
         {
             if(envmapped()) closestenvmaptex = lookupenvmap(closestenvmap(state->o));
             else if(state->attached) for(int i = 0; state->attached[i].tag; i++) if(state->attached[i].m && state->attached[i].m->envmapped())
