@@ -1738,7 +1738,7 @@ void addmapmodelbatch(model *m, const entmodelstate &state, int visible, bool tp
     batchedmodel &b = batchedmodels.add();
     (entmodelstate &)b.state = state;
     b.state.flags |= tpass ? MDL_FORCETRANSPARENT : MDL_MAPMODEL;
-    if(!m->shadow || m->alphablended()) b.state.flags |= MDL_NOSHADOW; // rendershadowmodelbatches skips it, so it must not redo the cached shadows of lights
+    if(!m->shadow || m->alphablended()) b.state.flags |= MDL_NOSHADOW; // no light's shadow draws it, so it must not redo the sides they've cached either
     b.visible = visible;
     b.culled = 0;
     b.d = NULL;
