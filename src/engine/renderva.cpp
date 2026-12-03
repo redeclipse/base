@@ -1601,6 +1601,8 @@ static shadowmapmodel &getshadowmapmodel(const vector<extentity *> &ents, int n)
     return s;
 }
 
+#define SHADOWMMPREFETCHAHEAD 4 // map models ahead in a node whose records are asked for
+
 void batchshadowmapmodels(bool skipmesh)
 {
     if(!shadowmms) return;
@@ -1613,6 +1615,8 @@ void batchshadowmapmodels(bool skipmesh)
     int stamp = ++shadowmapmodelstamp;
     for(octaentities *oe = shadowmms; oe; oe = oe->rnext) loopvk(oe->mapmodels)
     {
+        if(!k && oe->rnext) PREFETCH(oe->rnext);
+        if(k + SHADOWMMPREFETCHAHEAD < oe->mapmodels.length()) PREFETCH(&shadowmapmodels[oe->mapmodels[k + SHADOWMMPREFETCHAHEAD]]); // the records are in entity order, not the order the nodes list them in
         int n = oe->mapmodels[k];
         shadowmapmodel &s = getshadowmapmodel(ents, n);
         if(!s.m || s.flags&nflags || s.stamp == stamp) continue;
