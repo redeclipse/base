@@ -159,13 +159,6 @@ void mdlblendmode(int *blendmode)
 }
 COMMAND(0, mdlblendmode, "f");
 
-void mdldepthoffset(int *offset)
-{
-    checkmdl;
-    loadingmodel->depthoffset = *offset!=0;
-}
-COMMAND(0, mdldepthoffset, "i");
-
 void mdlglow(float *percent, float *delta, float *pulse)
 {
     checkmdl;

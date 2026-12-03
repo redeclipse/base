@@ -1654,12 +1654,6 @@ struct animmodel : model
             }
         }
 
-        if(depthoffset && !enabledepthoffset && !collecting)
-        {
-            enablepolygonoffset(GL_POLYGON_OFFSET_FILL);
-            enabledepthoffset = true;
-        }
-
         render(anim, state->basetime, state->basetime2, state->speed, state->speed2, state->pitch, axis, forward, state, d);
 
         if(d) d->lastrendered = lastmillis;
@@ -1705,11 +1699,6 @@ struct animmodel : model
         }
         if(!(anim&ANIM_NOSKIN) && envmapped()) closestenvmaptex = envmap;
         if(wind && windmodels) gle::colorf(0, 0, 0, 0); // what the wind reads of meshes without vertex colours, which records made in earlier passes or frames didn't set
-        if(depthoffset && !enabledepthoffset)
-        {
-            enablepolygonoffset(GL_POLYGON_OFFSET_FILL);
-            enabledepthoffset = true;
-        }
         instancecount = n;
         p->meshes->render(as, 0, vec(1, 0, 0), vec(0, 1, 0), state, d, p);
         instancecount = 1;
@@ -2071,7 +2060,7 @@ struct animmodel : model
         loopv(parts) parts[i]->loaded();
     }
 
-    static bool enabletc, enablecullface, enabletangents, enablebones, enabledepthoffset, enablecolor;
+    static bool enabletc, enablecullface, enabletangents, enablebones, enablecolor;
     static float sizescale, windscale;
     static GLuint lastvbuf, lasttcbuf, lastxbuf, lastbbuf, lastebuf, lastcolbuf, lastenvmaptex, closestenvmaptex;
     static Texture *lasttex, *lastdecal, *lastmasks, *lastmixer, *lastnormalmap;
@@ -2081,7 +2070,7 @@ struct animmodel : model
 
     void startrender()
     {
-        enabletc = enabletangents = enablebones = enabledepthoffset = enablecolor = false;
+        enabletc = enabletangents = enablebones = enablecolor = false;
         enablecullface = true;
         lastvbuf = lasttcbuf = lastxbuf = lastbbuf = lastebuf = lastcolbuf = lastenvmaptex = closestenvmaptex = 0;
         lasttex = lastdecal = lastmasks = lastmixer = lastnormalmap = NULL;
@@ -2137,7 +2126,6 @@ struct animmodel : model
     {
         if(lastvbuf || lastebuf) disablevbo();
         if(!enablecullface) glEnable(GL_CULL_FACE);
-        if(enabledepthoffset) disablepolygonoffset(GL_POLYGON_OFFSET_FILL);
     }
 
     struct lodmdl
@@ -2220,7 +2208,7 @@ hashnameset<animmodel::meshgroup *> animmodel::meshgroups;
 int animmodel::intersectresult = -1, animmodel::intersectmode = 0, animmodel::effecttype = -1;
 float animmodel::intersectdist = 0, animmodel::intersectscale = 1;
 bool animmodel::enabletc = false, animmodel::enabletangents = false, animmodel::enablebones = false,
-     animmodel::enablecullface = true, animmodel::enabledepthoffset = false, animmodel::enablecolor = false;
+     animmodel::enablecullface = true, animmodel::enablecolor = false;
 float animmodel::sizescale = 1;
 float animmodel::windscale = 1;
 GLuint animmodel::lastvbuf = 0, animmodel::lasttcbuf = 0, animmodel::lastxbuf = 0, animmodel::lastbbuf = 0, animmodel::lastebuf = 0,
