@@ -997,7 +997,7 @@ static struct mdlinstancer
             if(rec >= 0) { inst.record = rec; slots.add(-1); }
             else
             {
-                int hold = inst.bm->ent >= 0 && !inst.bm->d ? mapmodelhold(inst.bm->ent) : -1;
+                int hold = inst.bm->ent >= 0 && !inst.bm->d && !inst.m->spins() ? mapmodelhold(inst.bm->ent) : -1; // a model that spins by itself turns every frame
                 if(hold >= 0) while(mapmodelheld.length() <= inst.bm->ent) mapmodelheld.add();
                 const mdlrecord *held = hold >= 0 ? mapmodelheld[inst.bm->ent].find(inst.m, hold) : NULL;
                 if(held)
