@@ -31,6 +31,7 @@ void loadshaders()
     loopi(sizeof(blendmapglobals)/sizeof(blendmapglobals[0])) getglobalparam(blendmapglobals[i]);
     static const char * const shadowcubeglobals[] = { "shadowcube", "shadowcubeproj", "shadowsides" };
     loopi(sizeof(shadowcubeglobals)/sizeof(shadowcubeglobals[0])) getglobalparam(shadowcubeglobals[i]);
+    GLOBALPARAMF(shadowcube, 0, 0, 0, 0); // a w of 0 projects by shadowmatrix until a point light's shadow sets it, rather than the NaN globals start as
 
     standardshaders = true;
     execfile("config/glsl.cfg");
