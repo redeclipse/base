@@ -985,7 +985,20 @@ static struct mdlinstancer
     void flush()
     {
         if(pending.empty()) return;
-        if(!shadow) pending.sort(runless); // a model a shadow pass has in more than one place just gets more than one run
+        // the passes add each model's instances together, so only the spans of one model whose mixer, effect or envmap differ need sorting,
+        // and shadow passes bind none of them; a model a pass has in more than one place just gets more than one run
+        if(!shadow) for(int i = 0; i < pending.length();)
+        {
+            int n = 1;
+            bool same = true;
+            while(i+n < pending.length() && pending[i+n].m == pending[i].m && pending[i+n].aamask == pending[i].aamask)
+            {
+                if(same && !samerun(pending[i+n], pending[i+n-1])) same = false;
+                n++;
+            }
+            if(!same) pending.sort(runless, i, n);
+            i += n;
+        }
 
         // the runs, and room for every record and list at once, so the records already in the buffer stay usable
         runs.setsize(0);
