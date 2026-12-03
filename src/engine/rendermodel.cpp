@@ -797,11 +797,8 @@ struct batchedmodel
     modelstate state;
     int attached, ent; // the map model entity, or -1 where the record cache is its own
     mdlrecordcache records;
-    union
-    {
-        int visible;
-        int culled;
-    };
+    int visible; // the sides or splits of the shadow being drawn it's in
+    int culled; // the test the main pass culled it by, if any, which the later passes of the view take theirs from
     dynent *d;
     int next;
     model *shadowm; // the LOD drawn in the shadow pass under way, when it isn't the batch's
@@ -1131,6 +1128,10 @@ static inline void disablecullmodelquery()
     endbb();
 }
 
+// whether the main pass culled a model for a later pass that leaves out the tests in skip, as cullmodel returns the first test that culls it,
+// so it passed every test before that one
+static inline bool culledwithout(int culled, int skip) { return (culled&~skip) != 0; }
+
 static inline int cullmodel(model *m, const vec &center, float radius, int flags, dynent *d = NULL)
 {
     if(flags&MDL_CULL_DIST && center.dist(camera1->o)/max(radius, 1.0f) > maxmodelradiusdistance) return MDL_CULL_DIST;
@@ -1418,10 +1419,9 @@ void renderauramaskbatches()
             batchedmodel &bm = batchedmodels[j];
             j = bm.next;
             if(bm.state.aura.a <= 0 || bm.state.flags&MDL_ONLYSHADOW) continue;
-            // culling results stored in the batch are overwritten by shadow passes, and queries may not be ready yet
+            // queries may not be ready yet, and an aura on top shows through what occludes its model
             bool ontop = (bm.state.flags&MDL_AURA_TOP) != 0;
-            int cullflags = bm.state.flags&~(MDL_CULL_QUERY|(ontop ? MDL_CULL_OCCLUDED : 0));
-            if(cullmodel(b.m, bm.state.center, bm.state.radius, cullflags, bm.d)) continue;
+            if(culledwithout(bm.culled, MDL_CULL_QUERY|(ontop ? MDL_CULL_OCCLUDED : 0))) continue;
             batchedmodel mask = bm;
             setauramask(mask.state, ontop);
             if(!rendered) { b.m->startrender(); rendered = true; }
@@ -1558,8 +1558,7 @@ void rendertransdepthmodelbatches()
             batchedmodel &bm = batchedmodels[j];
             j = bm.next;
             if(!(bm.state.color.a < 1 || bm.state.flags&MDL_FORCETRANSPARENT) || bm.state.flags&MDL_ONLYSHADOW) continue;
-            // culling results stored in the batch are overwritten by shadow passes, and queries are left to the transparent pass
-            if(cullmodel(b.m, bm.state.center, bm.state.radius, bm.state.flags&~MDL_CULL_QUERY, bm.d)) continue;
+            if(culledwithout(bm.culled, MDL_CULL_QUERY)) continue; // queries are left to the transparent pass
             if(!rendered) { b.m->startrender(); rendered = true; }
             renderbatchedmodel(b.m, bm);
         }
@@ -1580,7 +1579,6 @@ void rendertransparentmodelbatches(int stencil)
         {
             batchedmodel &bm = batchedmodels[j];
             j = bm.next;
-            bm.culled = cullmodel(b.m, bm.state.center, bm.state.radius, bm.state.flags, bm.d);
             if(bm.culled || !(bm.state.color.a < 1 || bm.state.flags&MDL_FORCETRANSPARENT) || bm.state.flags&MDL_ONLYSHADOW) continue;
             if(!rendered)
             {
@@ -1742,6 +1740,7 @@ void addmapmodelbatch(model *m, const entmodelstate &state, int visible, bool tp
     b.state.flags |= tpass ? MDL_FORCETRANSPARENT : MDL_MAPMODEL;
     if(!m->shadow || m->alphablended()) b.state.flags |= MDL_NOSHADOW; // rendershadowmodelbatches skips it, so it must not redo the cached shadows of lights
     b.visible = visible;
+    b.culled = 0;
     b.d = NULL;
     b.attached = -1;
     b.ent = ent;
@@ -1875,6 +1874,7 @@ hasboundbox:
     b.state = state;
     if(!(m->parentlod ? m->parentlod : m)->shadow || m->alphablended()) b.state.flags |= MDL_NOSHADOW; // shadows pick their own LOD, which may cast one
     b.visible = 0;
+    b.culled = 0;
     b.shadowm = NULL;
     b.d = d;
     b.ent = -1;
