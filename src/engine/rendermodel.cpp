@@ -919,6 +919,23 @@ static struct mdlinstancer
     vector<instancerun> runs;
     vector<uint> lists;
     bool shadow = false; // shadow passes bind no mixer, effect or envmap, and get their models grouped already
+    model *started = NULL; // the model whose render state is set up for draws on their own, which flush and the draws it makes set up again
+
+    // sets up the render state for drawing m on its own, only when a pass draws one, as the instanced runs set up their own
+    void begin(model *m)
+    {
+        if(started == m) return;
+        end();
+        m->startrender();
+        started = m;
+    }
+
+    void end()
+    {
+        if(!started) return;
+        started->endrender();
+        started = NULL;
+    }
 
     static bool samerun(const batchedinstance &a, const batchedinstance &b) { return a.m == b.m && a.mixer == b.mixer && a.effect == b.effect && a.envmap == b.envmap && a.aamask == b.aamask && a.cull == b.cull; }
 
@@ -957,6 +974,7 @@ static struct mdlinstancer
     {
         if(bm.attached >= 0 || bm.state.flags&MDL_CULL_QUERY || (bm.d && bm.d->ragdoll) || bm.state.anim&(ANIM_RAGDOLL|ANIM_NORENDER) || !m->instanceable())
         {
+            begin(m);
             if(aamask >= 0) setaamask(aamask != 0);
             if(cull) glCullFace(cull);
             if(sides) animmodel::instancecount = setshadowsides(sides); // its record is a uniform, so its instances are its sides
@@ -984,6 +1002,7 @@ static struct mdlinstancer
 
     void flush()
     {
+        end();
         if(pending.empty()) return;
         // the passes add each model's instances together, so only the spans of one model whose mixer, effect or envmap differ need sorting,
         // and shadow passes bind none of them; a model a pass has in more than one place just gets more than one run
@@ -1360,21 +1379,12 @@ void rendershadowmodelbatches(bool dynmodel, int cubesides)
     loopk(2) if(groups[k])
     {
         GLenum cull = cubesides ? (k ^ smcullside ? GL_FRONT : GL_BACK) : 0;
-        model *m = NULL;
         loopv(shadowentries)
         {
             shadowentry &e = shadowentries[i];
             int sides = e.sides&groups[k];
-            if(!sides) continue;
-            if(e.m != m)
-            {
-                if(m) m->endrender();
-                m = e.m;
-                m->startrender();
-            }
-            mdlinstancer.add(m, batchedmodels[e.bm], -1, cubesides ? sides : 0, cull);
+            if(sides) mdlinstancer.add(e.m, batchedmodels[e.bm], -1, cubesides ? sides : 0, cull);
         }
-        if(m) m->endrender();
     }
     mdlinstancer.flush();
     mdlinstancer.shadow = false;
@@ -1466,15 +1476,13 @@ void rendermapmodelbatches()
     {
         modelbatch &b = batches[i];
         if(!(b.flags&MDL_MAPMODEL)) continue;
-        b.m->startrender();
-        setaamask(isbatchdynamic(b));
+        int aamask = isbatchdynamic(b) ? 1 : 0;
         for(int j = b.batched; j >= 0;)
         {
             batchedmodel &bm = batchedmodels[j];
-            if(!(bm.state.flags&MDL_ONLYSHADOW)) mdlinstancer.add(b.m, bm, isbatchdynamic(b) ? 1 : 0);
+            if(!(bm.state.flags&MDL_ONLYSHADOW)) mdlinstancer.add(b.m, bm, aamask);
             j = bm.next;
         }
-        b.m->endrender();
     }
     mdlinstancer.flush();
     disableaamask();
@@ -1515,17 +1523,14 @@ void rendermodelbatches()
                 }
                 continue;
             }
-            if(!rendered)
-            {
-                b.m->startrender();
-                rendered = true;
-                setaamask(true);
-            }
+            rendered = true;
             if(bm.state.flags&MDL_CULL_QUERY)
             {
                 bm.d->query = newquery(bm.d);
                 if(bm.d->query)
                 {
+                    mdlinstancer.begin(b.m);
+                    setaamask(true);
                     startquery(bm.d->query);
                     renderbatchedmodel(b.m, bm);
                     endquery(bm.d->query);
@@ -1534,7 +1539,6 @@ void rendermodelbatches()
             }
             mdlinstancer.add(b.m, bm, 1);
         }
-        if(rendered) b.m->endrender();
         if(b.flags&MDL_CULL_QUERY)
         {
             bool queried = false;
@@ -1546,6 +1550,7 @@ void rendermodelbatches()
                 {
                     if(!queried)
                     {
+                        mdlinstancer.end(); // the queries draw boxes, not models
                         if(rendered) setaamask(false);
                         enablecullmodelquery();
                         queried = true;
