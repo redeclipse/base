@@ -1161,7 +1161,7 @@ extern bool mapmodelvisible(extentity &e, int n, int colvis = 0, bool shadowpass
 extern void getmapmodelstate(extentity &e, entmodelstate &mdl);
 extern void rendermapmodel(int idx, entmodelstate &state, bool tpass = false, int ent = -1);
 extern int modelbatchgen;
-extern int fullbrightmodels;
+extern int fullbrightmodels, windmodels;
 extern void updatemapmodelholds();
 extern int mapmodelhold(int n);
 extern void forgetmapmodelrecords(int ent);

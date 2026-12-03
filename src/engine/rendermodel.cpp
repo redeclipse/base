@@ -982,10 +982,15 @@ static struct mdlinstancer
             if(rec >= 0) { inst.record = rec; slots.add(-1); }
             else
             {
-                int hold = inst.bm->ent >= 0 && !inst.bm->d && !inst.m->wind ? mapmodelhold(inst.bm->ent) : -1; // wind follows the camera and the time
+                int hold = inst.bm->ent >= 0 && !inst.bm->d ? mapmodelhold(inst.bm->ent) : -1;
                 if(hold >= 0) while(mapmodelheld.length() <= inst.bm->ent) mapmodelheld.add();
                 const mdlrecord *held = hold >= 0 ? mapmodelheld[inst.bm->ent].find(inst.m, hold) : NULL;
-                if(held) addmdlrecord() = *held;
+                if(held)
+                {
+                    mdlrecord &r = addmdlrecord();
+                    r = *held;
+                    if(inst.m->wind) inst.m->patchwind(r, &inst.bm->state, inst.bm->d); // the wind follows the camera and the time
+                }
                 else
                 {
                     inst.m->collectinstance(batchedanim(*inst.bm), &inst.bm->state, inst.bm->d);

@@ -1532,15 +1532,16 @@ static bool shadowmapmodelchanges(const extentity &e, int n)
 void updatemapmodelholds()
 {
     const vector<extentity *> &ents = entities::getents();
-    static int lasteditmode = -1, lastanimoverride = 0, lastshadowdist = -1, lastfullbright = -1;
+    static int lasteditmode = -1, lastanimoverride = 0, lastshadowdist = -1, lastfullbright = -1, lastwindmodels = -1;
     static float lastshadowdistfactor = -1;
-    if(editmode != lasteditmode || mmanimoverride != lastanimoverride || mmshadowdist != lastshadowdist || mmshadowdistfactor != lastshadowdistfactor || fullbrightmodels != lastfullbright)
+    if(editmode != lasteditmode || mmanimoverride != lastanimoverride || mmshadowdist != lastshadowdist || mmshadowdistfactor != lastshadowdistfactor || fullbrightmodels != lastfullbright || windmodels != lastwindmodels)
     {
         lasteditmode = editmode;
         lastanimoverride = mmanimoverride;
         lastshadowdist = mmshadowdist;
         lastshadowdistfactor = mmshadowdistfactor;
         lastfullbright = fullbrightmodels;
+        lastwindmodels = windmodels;
         changedmapmodels();
     }
     if(shadowmapmodellinkepoch != shadowmapmodelepoch || shadowmapmodellinked.length() < ents.length())

@@ -1184,6 +1184,19 @@ struct animmodel : model
 
         static_assert(sizeof(mdlrecord) <= sizeof(GlobalShaderParamState::buf), "a model draw's record must fit in the mdlrecordu uniform");
 
+        // fills in what of a record changes with the wind and the camera, which held records have refreshed each frame
+        static void fillwind(mdlrecord &r, float resize, dynent *d)
+        {
+            int animdist = getwindanimdist() + windanimfalloff;
+            float dist = camera1->o.dist(r.pos), winddist = max(1.0f - dist/animdist, 0.0f);
+            r.winddist = half(winddist);
+            r.wind = vec(0, 0, 0);
+            if(winddist <= 0) return;
+            float falloff = 1.0f;
+            if(windanimfalloff) falloff = 1.0f - clamp((dist-getwindanimdist())/windanimfalloff, 0.0f, 1.0f);
+            if(falloff > 0) r.wind = getwind(r.pos, d).mul(resize * windscale * falloff);
+        }
+
         // fills in the record this part draws with
         void fillrecord(mdlrecord &r, const animstate *as, const modelstate *state, dynent *d, const matrix4 &m, float resize)
         {
@@ -1204,16 +1217,8 @@ struct animmodel : model
             r.windback = 0;
             if(model->wind && windmodels)
             {
-                int animdist = getwindanimdist() + windanimfalloff;
-                float dist = camera1->o.dist(r.pos), winddist = max(1.0f - dist/animdist, 0.0f);
-                r.winddist = half(winddist);
+                fillwind(r, resize, d);
                 r.windphase = d ? 0 : r.pos.magnitude();
-                if(winddist > 0)
-                {
-                    float falloff = 1.0f;
-                    if(windanimfalloff) falloff = 1.0f - clamp((dist-getwindanimdist())/windanimfalloff, 0.0f, 1.0f);
-                    if(falloff > 0) r.wind = getwind(r.pos, d).mul(resize * windscale * falloff);
-                }
                 vec windback;
                 m.transformnormal(model->windback, windback);
                 windback.safenormalize();
@@ -1677,6 +1682,14 @@ struct animmodel : model
 
     // draws n instances at once from the records mdlrecord gives, which must share the mixer, effect and envmap the state and envmap give,
     // with the animation state worked out here as instanceable models have no animations
+    // refreshes the wind of a held record, which is all of it that changes each frame
+    void patchwind(mdlrecord &r, const modelstate *state, dynent *d)
+    {
+        if(!wind || !windmodels) return;
+        windscale = state->windscale;
+        part::fillwind(r, scale * state->size, d);
+    }
+
     void drawinstances(int anim, modelstate *state, dynent *d, int n, GLuint envmap)
     {
         part *p = parts[0];
