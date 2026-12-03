@@ -414,7 +414,7 @@ namespace game
     FVAR(IDF_PERSIST, playerghostblend, 0, 0.35f, 1);
 
     VAR(IDF_PERSIST, playershadow, 0, 2, 2);
-    VAR(IDF_PERSIST, playershadowdist, 32, 512, VAR_MAX);
+    FVAR(IDF_PERSIST, playershadowdist, 32, 512, FVAR_MAX);
 
     VAR(IDF_PERSIST, playertonebody, -1, CTONE_BODY, CTONE_MAX-1);
     FVAR(IDF_PERSIST, playertonebodylevel, 0.f, 1.f, 10.f);
