@@ -1525,6 +1525,7 @@ static bool shadowmapmodelchanges(const extentity &e, int n)
     if(editmode || drawtex || e.lastemit || e.dynamic() || shadowmapmodellinked[n]) return true; // views like the minimap colour some palettes differently
     if(e.attrs[10] || e.attrs[11] || e.attrs[12]) return true; // spins with the time
     if(!e.attrs[8] && e.attrs[9] > 0) return true; // the rainbow palettes pulse
+    if(e.attrs[8] == 3) return true; // world colours follow the world colour entities and the darkness every frame
     return false;
 }
 
