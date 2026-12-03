@@ -2086,8 +2086,11 @@ struct animmodel : model
         lastvbuf = lasttcbuf = lastxbuf = lastbbuf = lastebuf = lastcolbuf = lastenvmaptex = closestenvmaptex = 0;
         lasttex = lastdecal = lastmasks = lastmixer = lastnormalmap = NULL;
         shaderparamskey::invalidate();
-        GLOBALPARAM(camera, camera1->o); // model shaders find the camera from it in each instance's own space
-        GLOBALPARAMF(rimlightparams, rimlightbright, rimlightsharp);
+        // set only when they change, as setting a global makes every shader that uses it upload it again
+        extern GlobalShaderParamState *getglobalparam(const char *name);
+        static GlobalShaderParamState *camparam = getglobalparam("camera"), *rimparam = getglobalparam("rimlightparams");
+        if(memcmp(camparam->fval, camera1->o.v, sizeof(camera1->o.v))) GLOBALPARAM(camera, camera1->o); // model shaders find the camera from it in each instance's own space
+        if(rimparam->fval[0] != rimlightbright || rimparam->fval[1] != rimlightsharp) GLOBALPARAMF(rimlightparams, rimlightbright, rimlightsharp);
     }
 
     static void disablebones()
