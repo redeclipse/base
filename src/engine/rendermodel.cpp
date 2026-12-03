@@ -610,6 +610,7 @@ static struct mdlrecordstream
 {
     GLuint buf = 0, tex = 0;
     int size = 0, offset = 0; // in texels
+    int viewused = 0; // texels the view being drawn has uploaded
     vector<uint> staged; // records and lists to upload together, as the words of texels
 
     void cleanup()
@@ -643,8 +644,17 @@ static struct mdlrecordstream
     void reserve(int n)
     {
         if(n <= size - offset) return;
-        if(n > size) size = min(max(size*2, n, int(MDLRECORDSTART)*mdlrecordtexels), max(hwtexbuffersize, mdlrecordtexels));
+        // filling it partway through a view loses the records the view already has, so it grows until a view fits
+        if(n > size || viewused > 0) size = min(max(size*2, n, int(MDLRECORDSTART)*mdlrecordtexels), max(hwtexbuffersize, mdlrecordtexels));
         orphan();
+    }
+
+    // a view starts, which gives the buffer new storage now if what the last one used wouldn't fit in what's left
+    void startview()
+    {
+        int lastused = viewused;
+        viewused = 0;
+        if(buf && size - offset < lastused + lastused/4) orphan();
     }
 
     mdlrecord &addrecord()
@@ -677,6 +687,7 @@ static struct mdlrecordstream
         staged.setsize(0);
         int first = offset;
         offset += n;
+        viewused += n;
         return first;
     }
 } mdlrecords;
@@ -781,6 +792,7 @@ int modelbatchgen = 0; // changes each time the batches are reset, which every v
 
 void resetmodelbatches()
 {
+    mdlrecords.startview();
     mdlrecordgen++;
     modelbatchgen++;
     batchedmodels.setsize(0);
