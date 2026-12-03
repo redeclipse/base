@@ -918,7 +918,6 @@ static struct mdlinstancer
     vector<batchedinstance> pending;
     vector<instancerun> runs;
     vector<uint> lists;
-    vector<int> slots;
     bool shadow = false; // shadow passes bind no mixer, effect or envmap, and get their models grouped already
 
     static bool samerun(const batchedinstance &a, const batchedinstance &b) { return a.m == b.m && a.mixer == b.mixer && a.effect == b.effect && a.envmap == b.envmap && a.aamask == b.aamask && a.cull == b.cull; }
@@ -1006,7 +1005,6 @@ static struct mdlinstancer
         mdlrecords.reserve(pending.length()*mdlrecordtexels + listtexels);
 
         // the records earlier passes this frame wrote, and the rest worked out, then the lists, all uploaded at once
-        slots.setsize(0);
         int staged = 0, first = mdlrecords.next();
         loopi(min(pending.length(), int(MDLPREFETCHAHEAD))) prefetchrecords(*pending[i].bm);
         loopv(pending)
@@ -1014,7 +1012,7 @@ static struct mdlinstancer
             if(i + MDLPREFETCHAHEAD < pending.length()) prefetchrecords(*pending[i + MDLPREFETCHAHEAD].bm);
             batchedinstance &inst = pending[i];
             int rec = records(*inst.bm).find(inst.m);
-            if(rec >= 0) { inst.record = rec; slots.add(-1); }
+            if(rec >= 0) inst.record = rec;
             else
             {
                 int hold = inst.bm->ent >= 0 && !inst.bm->d && !inst.m->spins() ? mapmodelhold(inst.bm->ent) : -1; // a model that spins by itself turns every frame
@@ -1033,15 +1031,11 @@ static struct mdlinstancer
                     if(mdlrecords.staged.length() == before) memset((void *)&addmdlrecord(), 0, sizeof(mdlrecord)); // one that can't be drawn still takes its slot, so the rest stay where they're expected, and its size of 0 draws nothing
                     else if(hold >= 0) mapmodelheld[inst.bm->ent].store(inst.m, hold, mdlrecords.last());
                 }
-                slots.add(staged++);
+                // where it'll be once uploaded, kept now so an instance a pass has more than once, like one in both a point light's cull groups, finds it
+                inst.record = first + staged++*mdlrecordtexels;
+                records(*inst.bm).store(inst.m, inst.record);
             }
             if(inst.bm->d) inst.bm->d->lastrendered = lastmillis;
-        }
-        loopv(pending) if(slots[i] >= 0)
-        {
-            batchedinstance &inst = pending[i];
-            inst.record = first + slots[i]*mdlrecordtexels;
-            records(*inst.bm).store(inst.m, inst.record);
         }
 
         loopv(runs)
