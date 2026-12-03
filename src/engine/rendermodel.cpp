@@ -920,6 +920,19 @@ static struct mdlinstancer
         return a.envmap < b.envmap;
     }
 
+    #define MDLPREFETCHAHEAD 8 // instances ahead whose records are asked for, as they're found by entity rather than in the order they're drawn
+
+    static void prefetchrecords(const batchedmodel &bm)
+    {
+        if(bm.ent < 0) return;
+        if(mapmodelrecords.inrange(bm.ent)) PREFETCH(&mapmodelrecords[bm.ent]);
+        if(mapmodelheld.inrange(bm.ent))
+        {
+            const char *held = (const char *)&mapmodelheld[bm.ent];
+            for(size_t k = 0; k < sizeof(mdlheldrecord); k += 64) PREFETCH(held + k);
+        }
+    }
+
     static mdlrecordcache &records(batchedmodel &bm)
     {
         if(bm.ent < 0) return bm.records;
@@ -975,8 +988,10 @@ static struct mdlinstancer
         // the records earlier passes this frame wrote, and the rest worked out, then the lists, all uploaded at once
         slots.setsize(0);
         int staged = 0, first = mdlrecords.next();
+        loopi(min(pending.length(), int(MDLPREFETCHAHEAD))) prefetchrecords(*pending[i].bm);
         loopv(pending)
         {
+            if(i + MDLPREFETCHAHEAD < pending.length()) prefetchrecords(*pending[i + MDLPREFETCHAHEAD].bm);
             batchedinstance &inst = pending[i];
             int rec = records(*inst.bm).find(inst.m);
             if(rec >= 0) { inst.record = rec; slots.add(-1); }
