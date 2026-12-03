@@ -200,7 +200,7 @@ struct animmodel : model
             if(alphatested()) LOCALPARAMF(alphatest, alphatest);
 
             // a negative colour takes the instance's own, its alpha always scales by the skin's blend
-            LOCALPARAMF(colorparams, color.r, color.g, color.b, blend);
+            LOCALPARAMF(mdlcolorparams, color.r, color.g, color.b, blend);
 
             // which of the instance's colours the grayscale mask's three take, where the mixer and aura masks take all four in order
             LOCALPARAMF(materialslots, min(material1, int(MAXMDLMATERIALS)), min(material2, int(MAXMDLMATERIALS)), min(material3, int(MAXMDLMATERIALS)));
