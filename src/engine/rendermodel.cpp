@@ -1008,8 +1008,10 @@ static struct mdlinstancer
                 }
                 else
                 {
+                    int before = mdlrecords.staged.length();
                     inst.m->collectinstance(batchedanim(*inst.bm), &inst.bm->state, inst.bm->d);
-                    if(hold >= 0) mapmodelheld[inst.bm->ent].store(inst.m, hold, mdlrecords.last());
+                    if(mdlrecords.staged.length() == before) memset(&addmdlrecord(), 0, sizeof(mdlrecord)); // one that can't be drawn still takes its slot, so the rest stay where they're expected, and its size of 0 draws nothing
+                    else if(hold >= 0) mapmodelheld[inst.bm->ent].store(inst.m, hold, mdlrecords.last());
                 }
                 slots.add(staged++);
             }
