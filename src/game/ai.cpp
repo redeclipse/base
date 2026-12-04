@@ -547,7 +547,7 @@ namespace ai
         if(d->ai->enemy != e->clientnum)
         {
             gameent *f = game::getclient(d->ai->enemy);
-            if(f && (d->o.squaredist(e->o) < d->o.squaredist(f->o) || (d->ai->enemyseen && lastmillis - d->ai->enemyseen <= (d->skill * 10) + 1000))) return false;
+            if(f && targetable(d, f) && (d->o.squaredist(f->o) <= d->o.squaredist(e->o) || (d->ai->enemyseen && lastmillis - d->ai->enemyseen <= (d->skill * 10) + 1000))) return false;
         }
 
         if(pursue && d->actortype < A_ENVIRONMENT)
