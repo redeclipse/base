@@ -148,6 +148,29 @@ namespace ai
         return d->ai->rolls[clamp(n, 0, AI_R_MAX-1)];
     }
 
+    static bool holdthrow(gameent *d, gameent *e)
+    { // a thrown trident lands as a pickup, so careful bots only throw it where they can get it back and while they have something else to fight with
+        if(airoll(d, AI_R_CARELESS) >= d->skill) return false;
+
+        int sweap = m_weapon(d->actortype, game::gamemode, game::mutators);
+        bool other = false;
+        loopi(W_ITEM)
+        {
+            int weap = i;
+            if(weap == W_TRIDENT || weap == W_CLAW || !d->hasweap(weap, sweap, 3)) continue;
+            other = true;
+            break;
+        }
+        if(!other) return true;
+
+        vec dir = vec(e->o).sub(d->o);
+        if(dir.iszero()) return true;
+        dir.normalize();
+        float maxdist = W2(W_TRIDENT, aidist, true), dist = raycube(d->o, dir, maxdist, RAY_CLIPMAT|RAY_POLY);
+        if(dist >= maxdist) return true; // it would fly on out of reach if it missed
+        return closestwaypoint(vec(dir).mul(dist).add(d->o), CLOSEDIST, true) < 0; // or land where it can't be got back
+    }
+
     bool altfire(gameent *d, gameent *e)
     {
         int weap = d->weapselect;
@@ -163,6 +186,7 @@ namespace ai
                 chance += ((secondary < primary ? 100 : 0) - chance)*clamp(d->skill, 0, 100)/200.f;
             alt = airoll(d, AI_R_ALT) < chance;
         }
+        if(alt && weap == W_TRIDENT && holdthrow(d, e)) return false;
         return alt;
     }
 

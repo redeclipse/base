@@ -238,7 +238,7 @@ namespace ai
 
     const int NUMPREVNODES = 8;
 
-    enum { AI_R_ALT = 0, AI_R_MAX }; // a bot's dice for its next shot
+    enum { AI_R_ALT = 0, AI_R_CARELESS, AI_R_MAX }; // a bot's dice for its next shot
 
     struct aiinfo
     {
