@@ -5312,7 +5312,7 @@ namespace game
             mdl.effectcolor = vec4(pulsehexcol(d, PULSE_HEALTH, 50), playereffectblend);
             mdl.effectparams = vec4(previewfade, playereffectslice, playereffectfade / playereffectslice, playereffectbright);
         }
-        else if(regentime && d->lastregen && playerregenslice > 0)
+        else if(playerregeneffects && regentime && d->lastregen)
         {
             int regenoffset = lastmillis - d->lastregen, regenscaled = int(ceilf(regentime * playerregentime));
             if(regenoffset <= regenscaled)
