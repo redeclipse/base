@@ -2000,7 +2000,7 @@ VAR(0, smused, 1, 0, 0);
 VAR(0, smquery, 0, 1, 1);
 VARF(0, smcullside, 0, 1, 1, cleanupshadowatlas());
 VARF(0, smcache, 0, 1, 2, cleanupshadowatlas());
-VAR(0, smonepass, 0, 1, 1); // draw a point light's models into all its shadow sides, and the sun's into all its cascade splits, at once, 0 draws them into each on its own
+VAR(0, smonepass, 0, 1, 1); // draw a point light's world and models into all its shadow sides, and the sun's models into all its cascade splits, at once, 0 draws them into each on its own
 VARF(IDF_PERSIST, smfilter, 0, 2, 3, { cleardeferredlightshaders(); cleanupshadowatlas(); cleanupvolumetric(); });
 VARF(IDF_PERSIST, smgather, 0, 0, 1, { cleardeferredlightshaders(); cleanupshadowatlas(); cleanupvolumetric(); });
 VAR(0, smnoshadow, 0, 0, 1);
@@ -4811,22 +4811,30 @@ int calcshadowinfo(const extentity &e, vec &origin, float &radius, vec &spotloc,
 
 matrix4 shadowmatrix;
 
-// draws a point light's models into the shadow sides in sides, with one viewport over all its sides, where the model shadow shaders place each instance in its side's tile
-// and clip it to that tile, so with more than one side they're drawn into all of them at once
-static void rendershadowcubemodels(const shadowmapinfo &sm, const lightinfo &l, int sides, int border, float smnearclip, float smfarclip)
+// sets up drawing into the shadow sides in sides of a point light at once, with one viewport over all its sides, where the shadow shaders place each instance
+// in its side's tile and clip it to that tile
+static void beginshadowcube(const shadowmapinfo &sm, const lightinfo &l, int sides, int border, float smnearclip, float smfarclip)
 {
     glViewport(sm.x, sm.y, 3*sm.size, 2*sm.size);
-    bool onepass = (sides&(sides-1)) != 0;
-    if(onepass)
+    if(sides&(sides-1))
     {
         glScissor(sm.x, sm.y, 3*sm.size, 2*sm.size);
         loopi(4) glEnable(GL_CLIP_DISTANCE0 + i);
     }
+    else
+    {
+        int side = 0;
+        while(!(sides&(1<<side))) side++;
+        glScissor(sm.x + (side>>1)*sm.size, sm.y + (side&1)*sm.size, sm.size, sm.size);
+    }
     GLOBALPARAMF(shadowcube, l.o.x, l.o.y, l.o.z, 1.0f/l.radius);
     GLOBALPARAMF(shadowcubeproj, float(sm.size - border) / sm.size, -(smfarclip + smnearclip) / (smfarclip - smnearclip), -2*smnearclip*smfarclip / (smfarclip - smnearclip));
-    rendershadowmodelbatches(true, sides);
+}
+
+static void endshadowcube(int sides)
+{
     GLOBALPARAMF(shadowcube, 0, 0, 0, 0);
-    if(onepass) loopi(4) glDisable(GL_CLIP_DISTANCE0 + i);
+    if(sides&(sides-1)) loopi(4) glDisable(GL_CLIP_DISTANCE0 + i);
 }
 
 void rendershadowmaps(int offset = 0)
@@ -4960,7 +4968,24 @@ void rendershadowmaps(int offset = 0)
                 glScissor(sm.x + cx1, sm.y + cy1, cx2 - cx1, cy2 - cy1);
                 glClear(GL_DEPTH_BUFFER_BIT);
             }
-            loop(side, 6) if(sidemask&(1<<side))
+            if(smonepass)
+            {
+                if(cachemask) loop(side, 6) if(sidemask&(1<<side))
+                {
+                    glScissor(sm.x + (side>>1)*sm.size, sm.y + (side&1)*sm.size, sm.size, sm.size);
+                    glClear(GL_DEPTH_BUFFER_BIT);
+                }
+                beginshadowcube(sm, l, sidemask, border, smnearclip, smfarclip);
+                loopk(2) if(sidemask&SHADOWSIDEGROUP(k))
+                {
+                    int sides = sidemask&SHADOWSIDEGROUP(k);
+                    glCullFace(k ^ smcullside ? GL_FRONT : GL_BACK);
+                    if(mesh) rendershadowmesh(mesh, sides); else rendershadowmapworld(sides);
+                }
+                rendershadowmodelbatches(true, sidemask);
+                endshadowcube(sidemask);
+            }
+            else loop(side, 6) if(sidemask&(1<<side))
             {
                 int sidex = (side>>1)*sm.size, sidey = (side&1)*sm.size;
                 glViewport(sm.x + sidex, sm.y + sidey, sm.size, sm.size);
@@ -4978,9 +5003,10 @@ void rendershadowmaps(int offset = 0)
                 shadowside = side;
 
                 if(mesh) rendershadowmesh(mesh); else rendershadowmapworld();
-                if(!smonepass) rendershadowcubemodels(sm, l, 1<<side, border, smnearclip, smfarclip);
+                beginshadowcube(sm, l, 1<<side, border, smnearclip, smfarclip);
+                rendershadowmodelbatches(true, 1<<side);
+                endshadowcube(1<<side);
             }
-            if(smonepass) rendershadowcubemodels(sm, l, sidemask, border, smnearclip, smfarclip);
             if(shadowtransparent)
             {
                 setupshadowtransparent();

@@ -546,6 +546,7 @@ static inline void masktiles(uint *tiles, float sx1, float sy1, float sx2, float
 }
 
 enum { SM_NONE = 0, SM_REFLECT, SM_CUBEMAP, SM_CASCADE, SM_SPOT };
+#define SHADOWSIDEGROUP(k) ((k) ? 0x1A : 0x25) // the sides of a point light's shadow that keep (0) and flip (1) the culling of +X, as their views don't all have the same handedness
 
 extern int shadowmapping, shadowmapsize, smfilter, smborder, smborder2, lodmodels, lodmodelshadow;
 
@@ -568,7 +569,7 @@ extern void findshadowmms();
 extern int calcshadowinfo(const extentity &e, vec &origin, float &radius, vec &spotloc, int &spotangle, float &bias);
 extern int dynamicshadowvas();
 extern int dynamicshadowvabounds(int mask, vec &bbmin, vec &bbmax);
-extern void rendershadowmapworld();
+extern void rendershadowmapworld(int sides = 0);
 extern void batchshadowmapmodels(bool skipmesh = false);
 extern void rendershadowatlas();
 extern void renderrsmgeom(bool dyntex = false);
@@ -793,7 +794,7 @@ extern void clearshadowmeshes();
 extern void genshadowmeshes(bool loading = true);
 extern void changedshadowmeshes();
 extern shadowmesh *findshadowmesh(int idx, extentity &e);
-extern void rendershadowmesh(shadowmesh *m);
+extern void rendershadowmesh(shadowmesh *m, int sides = 0);
 
 // dynlight
 

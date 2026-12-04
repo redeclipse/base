@@ -1354,7 +1354,7 @@ void rendershadowmodelbatches(bool dynmodel, int sides)
     mdlinstancer.shadow = true;
     // the sides that keep and flip the culling of +X, as a point light's sides' views don't all have the same handedness, while the splits' all do
     bool cube = sides && shadowmapping == SM_CUBEMAP;
-    int groups[2] = { cube ? sides&0x25 : (sides ? sides : 1<<shadowside), cube ? sides&0x1A : 0 };
+    int groups[2] = { cube ? sides&SHADOWSIDEGROUP(0) : (sides ? sides : 1<<shadowside), cube ? sides&SHADOWSIDEGROUP(1) : 0 };
     loopk(2) if(groups[k])
     {
         GLenum cull = cube ? (k ^ smcullside ? GL_FRONT : GL_BACK) : 0;

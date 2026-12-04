@@ -1403,14 +1403,45 @@ void findshadowvas(bool transparent)
     sortshadowvas();
 }
 
-void rendershadowmapworld()
+static int shadowworldsides = -1; // the sides shadowsides holds for the world's draws, which the models' draws change too
+
+// sets shadowsides to the sides of a point light's shadow a world draw goes into, where they differ from the last draw's, returning how many there are
+static inline int setshadowworldsides(int sides)
+{
+    if(sides != shadowworldsides)
+    {
+        shadowworldsides = sides;
+        int packed = 0, n = 0;
+        loopk(6) if(sides&(1<<k)) packed |= k<<(3*n++);
+        GLOBALPARAMI(shadowsides, packed);
+        Shader::lastshader->flushparams();
+    }
+    return POPCOUNT(sides);
+}
+
+// with sides, draws into all those sides of a point light's shadow at once, an instance for each, where the shader places each in its side's tile
+static inline void drawshadowtris(GLsizei numindices, const GLvoid *indices, ushort minvert, ushort maxvert, int sides)
+{
+    int count = sides ? setshadowworldsides(sides) : 1;
+    if(count > 1)
+    {
+        glDrawElementsInstanced_(GL_TRIANGLES, numindices, GL_UNSIGNED_SHORT, indices, count);
+        glde++;
+    }
+    else drawtris(numindices, indices, minvert, maxvert);
+}
+
+// with sides, draws into all those sides of a point light's shadow that each vertex array is in at once, which must cull the same way, otherwise into shadowside
+void rendershadowmapworld(int sides)
 {
     SETSHADER(smworld);
+    shadowworldsides = -1;
+    int mask = sides ? sides : 1<<shadowside;
 
     gle::enablevertex();
 
     vtxarray *prev = NULL;
-    for(vtxarray *va = shadowva; va; va = va->rnext) if(va->tris && va->shadowmask&(1<<shadowside))
+    for(vtxarray *va = shadowva; va; va = va->rnext) if(va->tris && va->shadowmask&mask)
     {
         if(!prev || va->vbuf != prev->vbuf)
         {
@@ -1420,7 +1451,7 @@ void rendershadowmapworld()
             gle::vertexpointer(sizeof(vertex), ptr->pos.v);
         }
 
-        if(!smnodraw) drawvatris(va, 3*va->tris, 0);
+        if(!smnodraw) drawshadowtris(3*va->tris, (ushort *)0 + va->eoffset, va->minvert, va->maxvert, sides ? va->shadowmask&sides : 0);
         xtravertsva += va->verts;
 
         prev = va;
@@ -1429,7 +1460,7 @@ void rendershadowmapworld()
     if(getskyshadow())
     {
         prev = NULL;
-        for(vtxarray *va = shadowva; va; va = va->rnext) if(va->sky && va->shadowmask&(1<<shadowside))
+        for(vtxarray *va = shadowva; va; va = va->rnext) if(va->sky && va->shadowmask&mask)
         {
             if(!prev || va->vbuf != prev->vbuf)
             {
@@ -1439,7 +1470,7 @@ void rendershadowmapworld()
                 gle::vertexpointer(sizeof(vertex), ptr->pos.v);
             }
 
-            if(!smnodraw) drawvaskytris(va);
+            if(!smnodraw) drawshadowtris(va->sky, (ushort *)0 + va->skyoffset, va->minvert, va->maxvert, sides ? va->shadowmask&sides : 0);
             xtravertsva += va->sky/3;
 
             prev = va;
@@ -3364,7 +3395,7 @@ struct shadowmesh
     vec spotloc;
     int spotangle;
     int type;
-    int draws[6];
+    int draws[2]; // a spot light's one list, or a point light's two, for the sides that keep and flip the culling of +X, as in SHADOWSIDEGROUP
 };
 
 struct shadowdraw
@@ -3372,6 +3403,7 @@ struct shadowdraw
     GLuint ebuf, vbuf;
     int offset, tris, next;
     ushort minvert, maxvert;
+    int sides; // the sides of a point light's shadow its triangles are in
 };
 
 struct shadowverts
@@ -3400,25 +3432,25 @@ struct shadowverts
         return table[h] = verts.length()-1;
     }
 } shadowverts;
-vector<ushort> shadowtris[6];
+vector<ushort> shadowtris[2];
 vector<GLuint> shadowvbos;
 hashtable<int, shadowmesh> shadowmeshes;
 vector<shadowdraw> shadowdraws;
 
 struct shadowdrawinfo
 {
-    int last;
+    int last, sides;
     ushort minvert, maxvert;
 
     shadowdrawinfo() : last(-1) { reset(); }
 
-    void reset() { minvert = USHRT_MAX; maxvert = 0; }
+    void reset() { minvert = USHRT_MAX; maxvert = 0; sides = 0; }
 };
 
-static void flushshadowmeshdraws(shadowmesh &m, int sides, shadowdrawinfo draws[6])
+static void flushshadowmeshdraws(shadowmesh &m, int lists, shadowdrawinfo draws[2])
 {
     int numindexes = 0;
-    loopi(sides) numindexes += shadowtris[i].length();
+    loopi(lists) numindexes += shadowtris[i].length();
     if(!numindexes) return;
 
     GLuint ebuf = 0, vbuf = 0;
@@ -3426,7 +3458,7 @@ static void flushshadowmeshdraws(shadowmesh &m, int sides, shadowdrawinfo draws[
     glGenBuffers_(1, &vbuf);
     ushort *indexes = new ushort[numindexes];
     int offset = 0;
-    loopi(sides) if(shadowtris[i].length())
+    loopi(lists) if(shadowtris[i].length())
     {
         if(draws[i].last < 0) m.draws[i] = shadowdraws.length();
         else shadowdraws[draws[i].last].next = shadowdraws.length();
@@ -3439,6 +3471,7 @@ static void flushshadowmeshdraws(shadowmesh &m, int sides, shadowdrawinfo draws[
         d.tris = shadowtris[i].length()/3;
         d.minvert = draws[i].minvert;
         d.maxvert = draws[i].maxvert;
+        d.sides = draws[i].sides;
         d.next = -1;
 
         memcpy(indexes + offset, shadowtris[i].getbuf(), shadowtris[i].length()*sizeof(ushort));
@@ -3462,7 +3495,7 @@ static void flushshadowmeshdraws(shadowmesh &m, int sides, shadowdrawinfo draws[
     shadowvbos.add(vbuf);
 }
 
-static inline void addshadowmeshtri(shadowmesh &m, int sides, shadowdrawinfo draws[6], const vec &v0, const vec &v1, const vec &v2)
+static inline void addshadowmeshtri(shadowmesh &m, int lists, shadowdrawinfo draws[2], const vec &v0, const vec &v1, const vec &v2)
 {
     extern int smcullside;
     vec l0 = vec(v0).sub(shadoworigin);
@@ -3478,28 +3511,31 @@ static inline void addshadowmeshtri(shadowmesh &m, int sides, shadowdrawinfo dra
         case SM_CUBEMAP: sidemask = calctrisidemask(l0.div(shadowradius), l1.div(shadowradius), l2.div(shadowradius), shadowbias); break;
     }
     if(!sidemask) return;
-    if(shadowverts.verts.length() + 3 >= int(USHRT_MAX)) flushshadowmeshdraws(m, sides, draws);
+    if(shadowverts.verts.length() + 3 >= int(USHRT_MAX)) flushshadowmeshdraws(m, lists, draws);
     int i0 = shadowverts.add(v0), i1 = shadowverts.add(v1), i2 = shadowverts.add(v2);
     ushort minvert = min(i0, min(i1, i2)), maxvert = max(i0, max(i1, i2));
-    loopk(sides) if(sidemask&(1<<k))
+    loopk(lists)
     {
+        int insides = m.type == SM_CUBEMAP ? sidemask&SHADOWSIDEGROUP(k) : sidemask; // a point light's lists each hold the triangles in any side of their group, drawn into all of them at once
+        if(!insides) continue;
         shadowdrawinfo &d = draws[k];
         d.minvert = min(d.minvert, minvert);
         d.maxvert = max(d.maxvert, maxvert);
+        d.sides |= insides;
         shadowtris[k].add(i0);
         shadowtris[k].add(i1);
         shadowtris[k].add(i2);
     }
 }
 
-static void genshadowmeshtris(shadowmesh &m, int sides, shadowdrawinfo draws[6], ushort *edata, int numtris, vertex *vdata)
+static void genshadowmeshtris(shadowmesh &m, int lists, shadowdrawinfo draws[2], ushort *edata, int numtris, vertex *vdata)
 {
-    for(int j = 0; j < 3*numtris; j += 3) addshadowmeshtri(m, sides, draws, vdata[edata[j]].pos, vdata[edata[j+1]].pos, vdata[edata[j+2]].pos);
+    for(int j = 0; j < 3*numtris; j += 3) addshadowmeshtri(m, lists, draws, vdata[edata[j]].pos, vdata[edata[j+1]].pos, vdata[edata[j+2]].pos);
 }
 
 static vector<uchar> shadowmeshlinked; // map models with links, or linked to, which rails can move and triggers can change, so they're left out of the meshes
 
-static void genshadowmeshmapmodels(shadowmesh &m, int sides, shadowdrawinfo draws[6])
+static void genshadowmeshmapmodels(shadowmesh &m, int lists, shadowdrawinfo draws[2])
 {
     const vector<extentity *> &ents = entities::getents();
     for(octaentities *oe = shadowmms; oe; oe = oe->rnext) loopvk(oe->mapmodels)
@@ -3550,7 +3586,7 @@ static void genshadowmeshmapmodels(shadowmesh &m, int sides, shadowdrawinfo draw
         loopv(tris)
         {
             triangle &t = tris[i];
-            addshadowmeshtri(m, sides, draws, t.a, t.b, t.c);
+            addshadowmeshtri(m, lists, draws, t.a, t.b, t.c);
         }
 
         e.flags |= EF_SHADOWMESH;
@@ -3574,15 +3610,15 @@ static void genshadowmesh(int idx, extentity &e)
     findshadowvas();
     findshadowmms();
 
-    int sides = m.type == SM_SPOT ? 1 : 6;
-    shadowdrawinfo draws[6];
+    int lists = m.type == SM_SPOT ? 1 : 2;
+    shadowdrawinfo draws[2];
     for(vtxarray *va = shadowva; va; va = va->rnext) if(va->shadowmask)
     {
-        if(va->tris) genshadowmeshtris(m, sides, draws, va->edata + va->eoffset, va->tris, va->vdata);
-        if(getskyshadow() && va->sky) genshadowmeshtris(m, sides, draws, va->skydata + va->skyoffset, va->sky/3, va->vdata);
+        if(va->tris) genshadowmeshtris(m, lists, draws, va->edata + va->eoffset, va->tris, va->vdata);
+        if(getskyshadow() && va->sky) genshadowmeshtris(m, lists, draws, va->skydata + va->skyoffset, va->sky/3, va->vdata);
     }
-    if(shadowmms) genshadowmeshmapmodels(m, sides, draws);
-    flushshadowmeshdraws(m, sides, draws);
+    if(shadowmms) genshadowmeshmapmodels(m, lists, draws);
+    flushshadowmeshdraws(m, lists, draws);
 
     shadowmeshes[idx] = m;
 
@@ -3656,12 +3692,14 @@ shadowmesh *findshadowmesh(int idx, extentity &e)
     return m;
 }
 
-void rendershadowmesh(shadowmesh *m)
+// with sides, draws a point light's mesh into all those sides at once, which must cull the same way, otherwise into shadowside
+void rendershadowmesh(shadowmesh *m, int sides)
 {
-    int draw = m->draws[shadowside];
+    int mask = m->type == SM_CUBEMAP ? (sides ? sides : 1<<shadowside) : 0, draw = m->draws[mask&SHADOWSIDEGROUP(1) ? 1 : 0];
     if(draw < 0) return;
 
     SETSHADER(smworld);
+    shadowworldsides = -1;
 
     gle::enablevertex();
 
@@ -3671,9 +3709,10 @@ void rendershadowmesh(shadowmesh *m)
         shadowdraw &d = shadowdraws[draw];
         if(ebuf != d.ebuf) { gle::bindebo(d.ebuf); ebuf = d.ebuf; }
         if(vbuf != d.vbuf) { gle::bindvbo(d.vbuf); vbuf = d.vbuf; gle::vertexpointer(sizeof(vec), 0); }
-        drawtris(3*d.tris, (ushort *)0 + d.offset, d.minvert, d.maxvert);
-        xtravertsva += 3*d.tris;
         draw = d.next;
+        if(mask && !(d.sides&mask)) continue;
+        drawshadowtris(3*d.tris, (ushort *)0 + d.offset, d.minvert, d.maxvert, sides ? d.sides&sides : 0);
+        xtravertsva += 3*d.tris;
     }
 
     gle::disablevertex();
