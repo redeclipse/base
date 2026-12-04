@@ -272,7 +272,7 @@ The rotation's quaternion and the size together replace a model-to-world matrix.
 Shadow shaders pass `"shadowmatrix"` and RSM shaders `"rsmmatrix"` instead of `"camprojmatrix"`. Wind (`windanim`) reads texel 2 only when the wind distance in texel 1 is above 0.
 
 ### One-Pass Shadows
-A point light's world geometry and models are drawn into all the sides of its cube shadow it redraws at once, and the sun's models into all its cascade splits, not once per side or split. Both `smworld` and the shadow model vertex shaders do it through `shadowsidedefs` and `shadowsidevert` in `config/glsl/shared.cfg`. The model shaders first place a vertex in the world with `mdlrecordvert "mat4(1.0)"`, then `shadowsidevert` projects it:
+A point light's world geometry and models are drawn into all the sides of its cube shadow it redraws at once, and the sun's world geometry and models into all its cascade splits, not once per side or split. Grass is still drawn per split. Both `smworld` and the shadow model vertex shaders do it through `shadowsidedefs` and `shadowsidevert` in `config/glsl/shared.cfg`. The model shaders first place a vertex in the world with `mdlrecordvert "mat4(1.0)"`, then `shadowsidevert` projects it:
 
 - With `shadowcube.w` above 0 (a point light's origin and 1/radius), it applies the side's view from `cubeshadowviewmatrix` and the projection in `shadowcubeproj`.
 - With `shadowcube.w` of -1, `shadowmatrix` projects only the depth the sun's splits share, and `shadowsplits` scales and offsets it across into the split's tile.
