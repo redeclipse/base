@@ -520,20 +520,33 @@ namespace ai
         return randomnode(d, b, getbottom(d), guard, wander);
     }
 
+    static float targetscore(gameent *d, gameent *e, bool visible)
+    { // the enemy's distance times how much less it's worth for each thing that makes it a better target, lowest first
+        float weight = 1;
+        if(visible) weight *= G(aitargetvisible);
+        if(d->dominator.find(e) >= 0) weight *= G(aitargetrevenge);
+        if(d->lastattacker == e->clientnum && lastmillis-d->lastpain <= G(aitargethurttime)) weight *= G(aitargethurt);
+        if(physics::hasaffinity(e)) weight *= G(aitargetcarrier);
+        if(e->health <= e->gethealth(game::gamemode, game::mutators)/2) weight *= G(aitargetweak);
+        return d->o.dist(e->o)*weight;
+    }
+
     bool enemy(gameent *d, aistate &b, const vec &pos, float guard, int pursue, bool force, bool retry = false)
     {
         if(d->ai->enemy >= 0 && lastmillis - d->ai->enemymillis >= (111 - d->skill) * 50) return false;
 
         gameent *t = NULL, *e = NULL;
-        float mindist = guard * guard, bestdist = 1e16f;
+        float mindist = guard * guard, bestscore = 0;
         int numdyns = game::numdynents();
         loopi(numdyns) if((e = (gameent *)game::iterdynents(i)) && targetable(d, e))
         {
-            float dist = d->o.squaredist(e->o);
-            if(dist < bestdist && (force || dist <= mindist || cansee(d, d->o, e->o, d->actortype >= A_ENEMY)))
+            bool visible = cansee(d, d->o, e->o, d->actortype >= A_ENEMY);
+            if(!force && !visible && d->o.squaredist(e->o) > mindist) continue;
+            float score = targetscore(d, e, visible);
+            if(!t || score < bestscore)
             {
                 t = e;
-                bestdist = dist;
+                bestscore = score;
             }
         }
 
@@ -594,7 +607,7 @@ namespace ai
         if(d->ai->enemy != e->clientnum)
         {
             gameent *f = game::getclient(d->ai->enemy);
-            if(f && targetable(d, f) && (d->o.squaredist(f->o) <= d->o.squaredist(e->o) || (d->ai->enemyseen && lastmillis - d->ai->enemyseen <= (d->skill * 10) + 1000))) return false;
+            if(f && targetable(d, f) && (targetscore(d, f, false) <= targetscore(d, e, false) || (d->ai->enemyseen && lastmillis - d->ai->enemyseen <= (d->skill * 10) + 1000))) return false;
         }
 
         if(pursue && d->actortype < A_ENVIRONMENT)
@@ -618,20 +631,15 @@ namespace ai
     struct targcache
     {
         gameent *d;
-        bool dominated, visible;
-        float dist;
+        bool revenge;
+        float score;
 
-        targcache() : d(NULL), dominated(false), visible(false), dist(0) {}
+        targcache() : d(NULL), revenge(false), score(0) {}
         ~targcache() {}
 
         static bool tcsort(targcache &a,  targcache &b)
         {
-            if(a.dominated && !b.dominated) return true;
-            if(!a.dominated && b.dominated) return false;
-            if(a.visible && !b.visible) return true;
-            if(!a.visible && b.visible) return false;
-            if(a.dist < b.dist) return true;
-            return false;
+            return a.score < b.score;
         }
     };
 
@@ -646,9 +654,8 @@ namespace ai
         {
             targcache &c = targets.add();
             c.d = e;
-            c.dist = d->o.squaredist(e->o);
-            if(c.d->dominator.find(d) >= 0) c.dominated = true;
-            c.visible = force || cansee(d, d->o, e->o, d->actortype >= A_ENEMY);
+            c.revenge = d->dominator.find(e) >= 0;
+            c.score = targetscore(d, e, force || cansee(d, d->o, e->o, d->actortype >= A_ENEMY));
         }
 
         if(targets.empty()) return false;
@@ -657,7 +664,7 @@ namespace ai
         int enemy = d->ai->enemy, enemyseen = d->ai->enemyseen, enemymillis = d->ai->enemymillis;
         d->ai->enemy = -1;
         d->ai->enemymillis = d->ai->enemyseen = 0;
-        loopv(targets) if(violence(d, b, targets[i].d, pursue || targets[i].dominated ? 1 : 0))
+        loopv(targets) if(violence(d, b, targets[i].d, pursue || targets[i].revenge ? 1 : 0))
         {
             if(d->ai->enemy == enemy)
             {   // same enemy, keep when we last saw them
