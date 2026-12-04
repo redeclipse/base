@@ -765,6 +765,8 @@ namespace ai
         }
     }
 
+    extern const char *stnames[AI_S_MAX], *sttypes[AI_T_MAX+1];
+
     bool find(gameent *d, aistate &b)
     {
         static vector<interest> interests; interests.setsize(0);
@@ -818,6 +820,8 @@ namespace ai
                 }
                 if(!(A(d->actortype, abilities)&(1<<A_A_MOVE)) || makeroute(d, b, n.node))
                 {
+                    if(aidebug >= 6 && dbgfocus(d))
+                        conoutf(colourwhite, "%s goal %s %s %d priority %d score %.1f", game::colourname(d), stnames[n.state], sttypes[n.targtype+1], n.target, n.priority, n.score);
                     d->ai->switchstate(b, n.state, n.targtype, n.target, n.acttype);
                     return true;
                 }
@@ -2303,7 +2307,7 @@ namespace ai
     const char *stnames[AI_S_MAX] = {
         "wait", "defend", "pursue", "interest", "override"
     }, *sttypes[AI_T_MAX+1] = {
-        "none", "node", "actor", "affinity", "entity", "drop"
+        "none", "node", "actor", "affinity", "entity", "drop", "junk", "home"
     }, *attypes[AI_A_MAX] = {
         "normal", "idle", "lockon", "protect", "haste"
     };
