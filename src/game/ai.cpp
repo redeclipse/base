@@ -209,19 +209,27 @@ namespace ai
     }
 
     vec &getaimpos(gameent *d, gameent *e, bool alt)
-    {
-        d->ai->aimpos = e->o;
-
-        if(!(A(d->actortype, abilities)&(1<<A_A_KAMIKAZE)) && d->skill < 100 && lastmillis >= d->ai->lastaimpos)
+    { // aim off by as much as the bot is unskilled, in a ball around the target that changes now and then, ahead of where it's going and above it for shots that fall
+        int weap = d->weapselect;
+        if(A(d->actortype, abilities)&(1<<A_A_KAMIKAZE) || d->skill >= 100) d->ai->aimoff = vec(0, 0, 0);
+        else if(lastmillis >= d->ai->lastaimpos)
         {
-            int radius = ceilf(e->radius * W2(d->weapselect, aiskew, alt));
-            float scale = (101 - d->skill) / 100.f;
-            loopk(3) d->ai->aimpos[k] += (rnd((radius * 2) + 1) - radius) * scale;
+            float radius = e->radius*W2(weap, aiskew, alt)*(101 - d->skill)/100.f;
+            d->ai->aimoff = vec(rnd(2001)-1000, rnd(2001)-1000, rnd(2001)-1000).safenormalize().mul(radius*cbrtf(rnd(1001)/1000.f));
             int dur = max(d->skill * 2, 30) * 5;
             d->ai->lastaimpos = lastmillis + dur + rnd(dur);
         }
 
-        d->ai->aimpos.add(vec(e->vel).mul(W2(d->weapselect, aileadvel, alt)).mul(clamp(d->o.dist(e->o) / W2(d->weapselect, aileaddist, alt), 0.f, 1.f)));
+        float dist = d->o.dist(e->o);
+        d->ai->aimpos = vec(e->o).add(d->ai->aimoff);
+        d->ai->aimpos.add(vec(e->vel).mul(W2(weap, aileadvel, alt)).mul(clamp(dist / W2(weap, aileaddist, alt), 0.f, 1.f)));
+
+        float speed = W2(weap, speed, alt), weight = WF(false, weap, weight, alt);
+        if(speed > 0 && weight > 0)
+        {
+            float secs = dist/speed, fall = PHYS(gravity)*(weight/100.f)*0.5f*secs*secs;
+            d->ai->aimpos.z += min(fall, dist);
+        }
 
         return d->ai->aimpos;
     }

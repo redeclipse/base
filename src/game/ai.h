@@ -244,7 +244,7 @@ namespace ai
     {
         vector<aistate> state;
         vector<int> route;
-        vec target, spot, views, aimpos, bottom;
+        vec target, spot, views, aimpos, aimoff, bottom;
         int enemy, enemyseen, enemymillis, prevnodes[NUMPREVNODES], targnode, targlast, targtime, targseq,
             lastrun, lastaction, lastcheck, jumpseed, blocktime, blockseq, blocklast, lastaimpos, lastmelee, lastturn, lastbottom, fleeseen,
             rollshot, rolls[AI_R_MAX];
@@ -257,7 +257,7 @@ namespace ai
         {
             clean();
             reset();
-            loopk(3) views[k] = aimpos[k] = 0.f;
+            loopk(3) views[k] = aimpos[k] = aimoff[k] = 0.f;
         }
         ~aiinfo() {}
 
