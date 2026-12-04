@@ -1006,10 +1006,20 @@ void checkinput()
     }
 }
 
+bool pixeling = false;
+int pixelingx, pixelingy;
+bvec pixel(0, 0, 0);
+char *pixelact = NULL;
+
 void swapbuffers(bool overlay)
 {
     recorder::capture(overlay);
     if(overlay) takescreenshots();
+    if(overlay && pixeling && editmode) // before the swap, as the back buffer's contents are undefined after it
+    {
+        glBindFramebuffer_(GL_FRAMEBUFFER, 0);
+        glReadPixels(pixelingx, pixelingy, 1, 1, GL_RGB, GL_UNSIGNED_BYTE, &pixel.v[0]);
+    }
     gle::disable();
     SDL_GL_SwapWindow(screen);
     if(overlay) finishscreenshots();
@@ -1246,11 +1256,6 @@ progresskip:
     consolevars = oldconvars;
 }
 
-
-bool pixeling = false;
-int pixelingx, pixelingy;
-bvec pixel(0, 0, 0);
-char *pixelact = NULL;
 
 ICOMMAND(0, printpixel, "", (void), conoutf(colourwhite, "Pixel = 0x%.6X (%d, %d, %d)", pixel.tohexcolor(), pixel.r, pixel.g, pixel.b));
 ICOMMAND(0, getpixel, "i", (int *n),
@@ -1582,11 +1587,7 @@ int main(int argc, char **argv)
 
                     if(pixeling)
                     {
-                        if(editmode)
-                        {
-                            glReadPixels(pixelingx, pixelingy, 1, 1, GL_RGB, GL_UNSIGNED_BYTE, &pixel.v[0]);
-                            if(pixelact) execute(pixelact);
-                        }
+                        if(editmode && pixelact) execute(pixelact);
                         if(pixelact) delete[] pixelact;
                         pixelact = NULL;
                         pixeling = false;
