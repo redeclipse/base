@@ -242,10 +242,10 @@ Each line is one texel. Halves are 16-bit floats; the shader helpers below unpac
 // 2: wind (vec3), the side the wind can't push it past as snorm 10:10:10
 // 3: colour and material brightness, four halves each
 // 4: four RGB8 material colours (the fourth spread over the top bytes), rimlight colour as RGB8 with its strength
-// 5: effect colour and effect parameters, four halves each
+// 5: the streak's colour scaled by its brightness and its blend as four halves, then how far it has swept as a half
 ```
 
-The rotation's quaternion and the size together replace a model-to-world matrix. A model's rimlight brightness and sharpness are settings, not per instance, so the shader takes them from the `rimlightparams` uniform.
+The rotation's quaternion and the size together replace a model-to-world matrix. A model's rimlight brightness and sharpness are settings, not per instance, so the shader takes them from the `rimlightparams` uniform. The streak works the same way: its sharpness and the camera's right vector, which it swings the rim light's angle around to sweep a line of light across the model, come from the `streakparams` uniform. Every model shader draws the streak, so it adds no shader variant and never splits a batch.
 
 ### CubeScript Helpers
 `config/glsl/model.cfg` builds every model shader from these:
@@ -282,7 +282,7 @@ A model takes its side or split from the top 3 bits of the instance's list entry
 
 A point light's sides' views don't all have the same handedness, so `SHADOWSIDEGROUP` splits them into the sides that keep the culling of +X and those that flip it, drawn apart with their own `glCullFace`. `rendershadowmodelbatches` draws each mesh once per group, uploading both groups' lists at once, as every upload into the stream makes the GPU wait for the draws reading it. A light's static shadow mesh keeps one list per group, each draw knowing the sides its triangles are in. The record offset in a list entry has the other 29 bits, so the stream never grows past 2^29 texels. Keep `cubeshadowviewmatrix` in `src/engine/renderlights.cpp` and the views in `shadowsidevert` in step. `smonepass 0` draws each side or split on its own through the same shaders, for comparisons.
 
-Fragment shaders never read the record. The vertex shader fetches the texels it needs and passes them on as flat varyings (`mdlcolorv`, `mdlbrightv`, `mdlmaterialsv`, `mdlrimlightv`, `mdlfullbrightv`, and `mdleffectcolorv`/`mdleffectparamsv` in effect variants). Fetching them for every pixel cost far more GPU time than once per vertex.
+Fragment shaders never read the record. The vertex shader fetches the texels it needs and passes them on as flat varyings (`mdlcolorv`, `mdlbrightv`, `mdlmaterialsv`, `mdlrimlightv`, `mdlfullbrightv`, `mdlstreakv` and `mdlstreakprogressv`). Fetching them for every pixel cost far more GPU time than once per vertex.
 
 ```cubescript
 // in a vertex shader, after mdlrecordvert
