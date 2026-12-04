@@ -1405,21 +1405,21 @@ void findshadowvas(bool transparent)
 
 static int shadowworldsides = -1; // the sides shadowsides holds for the world's draws, which the models' draws change too
 
-// sets shadowsides to the sides of a point light's shadow a world draw goes into, where they differ from the last draw's, returning how many there are
+// sets shadowsides to the sides of a point light's shadow, or the sun's cascade splits, a world draw goes into, where they differ from the last draw's, returning how many there are
 static inline int setshadowworldsides(int sides)
 {
     if(sides != shadowworldsides)
     {
         shadowworldsides = sides;
         int packed = 0, n = 0;
-        loopk(6) if(sides&(1<<k)) packed |= k<<(3*n++);
+        loopk(8) if(sides&(1<<k)) packed |= k<<(3*n++);
         GLOBALPARAMI(shadowsides, packed);
         Shader::lastshader->flushparams();
     }
     return POPCOUNT(sides);
 }
 
-// with sides, draws into all those sides of a point light's shadow at once, an instance for each, where the shader places each in its side's tile
+// with sides, draws into all those sides of a point light's shadow, or the sun's cascade splits, at once, an instance for each, where the shader places each in its tile
 static inline void drawshadowtris(GLsizei numindices, const GLvoid *indices, ushort minvert, ushort maxvert, int sides)
 {
     int count = sides ? setshadowworldsides(sides) : 1;
@@ -1431,7 +1431,7 @@ static inline void drawshadowtris(GLsizei numindices, const GLvoid *indices, ush
     else drawtris(numindices, indices, minvert, maxvert);
 }
 
-// with sides, draws into all those sides of a point light's shadow that each vertex array is in at once, which must cull the same way, otherwise into shadowside
+// with sides, draws into all those sides of a point light's shadow, which must cull the same way, or the sun's cascade splits, that each vertex array is in at once, otherwise into shadowside
 void rendershadowmapworld(int sides)
 {
     SETSHADER(smworld);

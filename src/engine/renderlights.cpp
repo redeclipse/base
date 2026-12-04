@@ -4629,9 +4629,10 @@ void rendershadowtransparent(int idx, int side, bool cullside = false, bool clea
     if(smfilter) shadowcolorblurs.add(idx * 6 + side);
 }
 
-// draws the models into all the sun's cascade splits in splits at once, with one viewport over the atlas, where the model shadow shaders place each instance
-// in its split's tile and clip it to that tile; shadowmatrix projects the depth alone, which the splits share, and each split scales and offsets it across
-static void rendershadowsplitmodels(int splits)
+// draws the world geometry and models into all the sun's cascade splits in splits at once, with a viewport for each split's tile where vertex shaders can pick
+// one, otherwise one viewport over the atlas, where the shadow shaders place each instance in its split's tile and clip it to that tile; shadowmatrix projects
+// the depth alone, which the splits share, and each split scales and offsets it across
+static void rendershadowsplits(int splits)
 {
     matrix4 depthproj;
     depthproj.identity();
@@ -4684,6 +4685,7 @@ static void rendershadowsplitmodels(int splits)
     }
     GLOBALPARAMF(shadowcube, 0, 0, 0, -1);
     GLOBALPARAMI(shadowviewports, viewports ? 1 : 0);
+    rendershadowmapworld(splits);
     rendershadowmodelbatches(true, splits);
     GLOBALPARAMF(shadowcube, 0, 0, 0, 0);
     if(onepass && !viewports) loopi(4) glDisable(GL_CLIP_DISTANCE0 + i);
@@ -4747,12 +4749,15 @@ void rendercsmshadowmaps()
 
         shadowside = i;
 
-        rendershadowmapworld();
         rendershadowgrass(1/split.scale.x);
         if(smonepass) splitmask |= 1<<i;
-        else rendershadowmodelbatches();
+        else
+        {
+            rendershadowmapworld();
+            rendershadowmodelbatches();
+        }
     }
-    if(splitmask) rendershadowsplitmodels(splitmask);
+    if(splitmask) rendershadowsplits(splitmask);
 
     if(shadowtransparent || envshadow)
     {
