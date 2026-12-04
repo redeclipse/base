@@ -276,6 +276,9 @@ WPSVAR(IDF_GAMEMOD, 0, name, // keep this incase longname is too long
     "Claw",     "Pistol",   "Sword",    "Shotgun",  "SMG",      "Flamer",   "Plasma",   "Zapper",   "Rifle",    "Corroder","Trident",  "Grenade",  "Mine",     "Rocket",   "Minigun",  "Jetsaw",    "Eclipse",  "Melee"
 );
 
+WPVAR(IDF_GAMEMOD, 0, aialtchance, 0, 100,
+    50,         100,        50,         50,         50,         50,         50,         50,         0,          0,          50,         50,         50,         0,          50,         50,         50,         0
+);
 WPFVARM(IDF_GAMEMOD, 0, aidist, 0, FVAR_MAX,
     16.0f,      512.0f,     48.0f,      128.0f,     320.0f,     64.0f,      512.0f,     512.0f,     512.0f,     128.0f,     48.0f,      384.0f,     128.0f,     1024.0f,    320.0f,     48.0f,      512.0f,     16.0f,
     16.0f,      40.0f,      48.0f,      256.0f,     320.0f,     32.0f,      128.0f,     128.0f,     2048.0f,    128.0f,     384.0f,     128.0f,     128.0f,     512.0f,     320.0f,     48.0f,      128.0f,     16.0f

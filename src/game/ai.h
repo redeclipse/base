@@ -238,13 +238,16 @@ namespace ai
 
     const int NUMPREVNODES = 8;
 
+    enum { AI_R_ALT = 0, AI_R_MAX }; // a bot's dice for its next shot
+
     struct aiinfo
     {
         vector<aistate> state;
         vector<int> route;
         vec target, spot, views, aimpos, bottom;
         int enemy, enemyseen, enemymillis, prevnodes[NUMPREVNODES], targnode, targlast, targtime, targseq,
-            lastrun, lastaction, lastcheck, jumpseed, blocktime, blockseq, blocklast, lastaimpos, lastmelee, lastturn, lastbottom, fleeseen;
+            lastrun, lastaction, lastcheck, jumpseed, blocktime, blockseq, blocklast, lastaimpos, lastmelee, lastturn, lastbottom, fleeseen,
+            rollshot, rolls[AI_R_MAX];
         float targyaw, targpitch;
         bool dontmove, tryreset;
         vector<ivec2> spots; // who this actor last spotted, and when
@@ -263,6 +266,8 @@ namespace ai
             lastaction = lastcheck = enemyseen = enemymillis = 0;
             blocktime = blockseq = blocklast = targtime = targseq = 0;
             lastaimpos = lastmelee = lastturn = lastbottom = fleeseen = 0;
+            rollshot = -1;
+            loopi(AI_R_MAX) rolls[i] = 0;
             lastrun = jumpseed = lastmillis;
             targnode = targlast = enemy = -1;
         }

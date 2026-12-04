@@ -138,29 +138,32 @@ namespace ai
         return isweap(weap) && weap >= W_OFFSET && weap < W_ITEM && d->hasweap(weap, m_weapon(d->actortype, game::gamemode, game::mutators));
     }
 
+    static int airoll(gameent *d, int n)
+    { // a bot's dice for its next shot, kept until it fires so it doesn't change its mind every frame
+        if(d->ai->rollshot != d->lastshoot)
+        {
+            d->ai->rollshot = d->lastshoot;
+            loopi(AI_R_MAX) d->ai->rolls[i] = rnd(100);
+        }
+        return d->ai->rolls[clamp(n, 0, AI_R_MAX-1)];
+    }
+
     bool altfire(gameent *d, gameent *e)
     {
-        if(e && !(W2(d->weapselect, cooked, true)&W_C_ZOOM) && canshoot(d, e, true))
-        {
-            if(d->weapstate[d->weapselect] == W_S_POWER || d->weapstate[d->weapselect] == W_S_ZOOM)
-            {
-                if(d->action[AC_SECONDARY] && (!d->action[AC_PRIMARY] || d->actiontime[AC_SECONDARY] > d->actiontime[AC_PRIMARY]))
-                    return true;
-            }
-            switch(d->weapselect)
-            {
-                case W_PISTOL: return true; break;
-                case W_ROCKET: default: return false; break;
-                case W_CLAW: case W_SWORD: case W_SHOTGUN: case W_SMG: case W_FLAMER: case W_PLASMA: case W_ZAPPER: case W_TRIDENT:
-                case W_GRENADE: case W_MINE:
-                case W_MINIGUN: case W_JETSAW: case W_ECLIPSE:
-                    if(rnd(d->skill*2) <= d->skill) return false;
-                    break;
-                case W_RIFLE: case W_CORRODER: if(weaprange(d, d->weapselect, false, e->o.squaredist(d->o))) return false; break;
-            }
-            return true;
+        int weap = d->weapselect;
+        if(!e || !isweap(weap) || W2(weap, cooked, true)&W_C_ZOOM || !canshoot(d, e, true)) return false;
+        if((d->weapstate[weap] == W_S_POWER || d->weapstate[weap] == W_S_ZOOM) && d->action[AC_SECONDARY] && (!d->action[AC_PRIMARY] || d->actiontime[AC_SECONDARY] > d->actiontime[AC_PRIMARY]))
+            return true; // keep charging
+
+        bool alt = true; // when only the secondary reaches
+        if(canshoot(d, e, false))
+        { // both reach, so choose by the weapon's chance, which skilled bots move towards the mode made for the closer range
+            float chance = clamp(W(weap, aialtchance), 0, 100), primary = W2(weap, aidist, false), secondary = W2(weap, aidist, true);
+            if(chance > 0 && chance < 100 && primary != secondary)
+                chance += ((secondary < primary ? 100 : 0) - chance)*clamp(d->skill, 0, 100)/200.f;
+            alt = airoll(d, AI_R_ALT) < chance;
         }
-        return false;
+        return alt;
     }
 
     bool hastarget(gameent *d, aistate &b, gameent *e, bool alt, bool insight, float yaw, float pitch)
