@@ -893,7 +893,10 @@ namespace ai
             {
                 interest &n = interests[best];
                 if(aidebug >= 6 && dbgfocus(d))
-                    conoutf(colourwhite, "%s goal %s %s %d priority %d score %.1f route %.1f", game::colourname(d), stnames[n.state], sttypes[n.targtype+1], n.target, n.priority, n.score, bestscore);
+                {
+                    int attr = (n.targtype == AI_T_ENTITY || n.targtype == AI_T_DROP) && entities::ents.inrange(n.target) && entities::ents[n.target]->type == WEAPON ? m_attr(WEAPON, entities::ents[n.target]->attrs[0]) : -1;
+                    conoutf(colourwhite, "%s goal %s %s %d%s%s priority %d score %.1f route %.1f", game::colourname(d), stnames[n.state], sttypes[n.targtype+1], n.target, isweap(attr) ? " " : "", isweap(attr) ? W(attr, name) : "", n.priority, n.score, bestscore);
+                }
                 d->ai->switchstate(b, n.state, n.targtype, n.target, n.acttype);
                 return true;
             }
