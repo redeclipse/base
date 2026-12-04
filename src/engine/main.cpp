@@ -247,19 +247,66 @@ bool initwarning(const char *desc, int level, int type)
 VAR(IDF_PERSIST, compresslevel, 0, 9, 9);
 VAR(IDF_PERSIST, imageformat, IFMT_NONE+1, IFMT_PNG, IFMT_MAX-1);
 
-void screenshot(char *sname)
+struct screenshotinfo
 {
-    ImageData image(renderw, renderh, 3);
-    glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    glReadPixels(0, 0, renderw, renderh, GL_RGB, GL_UNSIGNED_BYTE, image.data);
+    char *name, *after;
+};
+
+// shots wait for the frame being drawn and are read just before it is swapped, as the back buffer's contents are undefined after a swap (black on Mesa)
+struct screenshotstate
+{
+    vector<screenshotinfo> pending;
+    bool quitting;
+
+    screenshotstate() : quitting(false) {}
+} screenshots;
+
+void screenshot(char *sname, char *after)
+{
     string fname;
     if(sname && *sname) copystring(fname, sname);
     else formatstring(fname, "screenshots/%s", *filetimeformat ? gettime(filetimelocal ? currenttime : clocktime, filetimeformat) : (*mapname ? mapname : "screen"));
-    saveimage(fname, image, imageformat, compresslevel, true);
+    screenshotinfo &s = screenshots.pending.add();
+    s.name = newstring(fname);
+    s.after = after && *after ? newstring(after) : NULL;
 }
 
-ICOMMAND(0, screenshot, "s", (char *s), screenshot(s));
-ICOMMAND(IDF_NOECHO, quit, "", (void), quit());
+static void takescreenshots()
+{
+    if(screenshots.pending.empty()) return;
+    glBindFramebuffer_(GL_FRAMEBUFFER, 0);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    loopv(screenshots.pending)
+    {
+        ImageData image(renderw, renderh, 3);
+        glReadPixels(0, 0, renderw, renderh, GL_RGB, GL_UNSIGNED_BYTE, image.data);
+        saveimage(screenshots.pending[i].name, image, imageformat, compresslevel, true);
+    }
+}
+
+static void finishscreenshots()
+{
+    if(screenshots.pending.empty()) return;
+    vector<screenshotinfo> done;
+    done.move(screenshots.pending); // an after body may queue another shot
+    loopv(done)
+    {
+        if(done[i].after) execute(done[i].after);
+        DELETEA(done[i].name);
+        DELETEA(done[i].after);
+    }
+    if(screenshots.quitting && screenshots.pending.empty()) quit();
+}
+
+ICOMMAND(0, screenshot, "ss", (char *s, char *a), screenshot(s, a));
+
+static void quitcmd()
+{
+    // a script's "screenshot; quit" waits for the shot, unless no frame will be drawn to take it from
+    if(screenshots.pending.length() && (!minimized || renderunfocused)) screenshots.quitting = true;
+    else quit();
+}
+COMMANDN(IDF_NOECHO, quit, quitcmd, "");
 
 #define SCR_MINW 320
 #define SCR_MINH 200
@@ -962,8 +1009,10 @@ void checkinput()
 void swapbuffers(bool overlay)
 {
     recorder::capture(overlay);
+    if(overlay) takescreenshots();
     gle::disable();
     SDL_GL_SwapWindow(screen);
+    if(overlay) finishscreenshots();
 }
 
 int frameloops = 0;
