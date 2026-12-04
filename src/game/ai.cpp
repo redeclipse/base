@@ -191,15 +191,19 @@ namespace ai
     }
 
     bool hastarget(gameent *d, aistate &b, gameent *e, bool alt, bool insight, float yaw, float pitch)
-    { // add margins of error
-        if(insight && weaprange(d, d->weapselect, alt, e->o.squaredist(d->o)))
+    { // fire once the aim is inside a cone as wide as the bot is unskilled, narrowing the longer it tracks its target
+        int weap = d->weapselect;
+        if(insight && weaprange(d, weap, alt, e->o.squaredist(d->o)))
         {
-            if(W2(d->weapselect, aidist, alt) < CLOSEDIST) return true;
-            float skew = clamp(float(lastmillis-d->ai->enemymillis)/float((d->skill*W(d->weapselect, delayreload)/5000.f)+(d->skill*W2(d->weapselect, delayattack, alt)/500.f)), 0.f, weaptype[d->weapselect].thrown[alt ? 1 : 0] ? 0.25f : 1e16f),
-                offy = yaw-d->yaw, offp = pitch-d->pitch;
+            if(W2(weap, aidist, alt) < CLOSEDIST) return true;
+            float skill = clamp(d->skill, 0, 100)/100.f,
+                  tracked = G(aiconetime) > 0 ? clamp(float(lastmillis-d->ai->enemymillis)/G(aiconetime), 0.f, 1.f) : 1.f,
+                  cone = (G(aiconewide) + (G(aiconenarrow) - G(aiconewide))*skill)*(1 - tracked*clamp(G(aiconesettle), 0.f, 1.f)),
+                  offy = yaw-d->yaw, offp = pitch-d->pitch;
+            if(weaptype[weap].thrown[alt ? 1 : 0]) cone = min(cone, 0.25f);
             if(offy > 180) offy -= 360;
             else if(offy < -180) offy += 360;
-            if(fabs(offy) <= d->ai->views[0]*skew && fabs(offp) <= d->ai->views[1]*skew) return true;
+            if(fabs(offy) <= d->ai->views[0]*cone && fabs(offp) <= d->ai->views[1]*cone) return true;
         }
         return false;
     }

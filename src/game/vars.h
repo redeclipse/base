@@ -497,6 +497,10 @@ GFVAR(IDF_GAMEMOD, 0, aigoalitem, 0, 4, FVAR_MAX); // how far away bots treat a 
 GFVAR(IDF_GAMEMOD, 0, aigoalobjective, 0, 1, FVAR_MAX); // how far away bots treat an objective, against its distance
 GFVAR(IDF_GAMEMOD, 0, aigoalheal, 0, 0.1f, FVAR_MAX); // multiplies aigoalobjective for hurt bots guarding where they regenerate
 GFVAR(IDF_GAMEMOD, 0, aigoalassist, 0, 2, FVAR_MAX); // how far away bots treat a team mate to escort, against their distance
+GFVAR(IDF_GAMEMOD, 0, aiconewide, 0, 0.5f, FVAR_MAX); // how far off a skill 0 bot's aim may be when it fires, as a fraction of its view
+GFVAR(IDF_GAMEMOD, 0, aiconenarrow, 0, 0.1f, FVAR_MAX); // how far off a skill 100 bot's aim may be when it fires, as a fraction of its view
+GFVAR(IDF_GAMEMOD, 0, aiconesettle, 0, 0.5f, 1); // how much of that a bot no longer allows itself once it has tracked its target for aiconetime
+GVAR(IDF_GAMEMOD, 0, aiconetime, 0, 1000, VAR_MAX); // how long a bot tracks its target before its aim is as settled as it gets
 
 GVAR(IDF_GAMEMOD, 0, botbalance, -1, -1, VAR_MAX); // -1 = always use numplayers, 0 = don't balance, 1 or more = fill only with this many
 GFVAR(IDF_GAMEMOD, 0, botbalancescale, FVAR_NONZERO, 1, FVAR_MAX); // use balance*this
