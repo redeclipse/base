@@ -133,6 +133,11 @@ namespace ai
         return false;
     }
 
+    static bool carried(gameent *d, int weap)
+    { // a loadout weapon the bot spawned with or picked up, which may not be in its loadout when that was filled at random
+        return isweap(weap) && weap >= W_OFFSET && weap < W_ITEM && d->hasweap(weap, m_weapon(d->actortype, game::gamemode, game::mutators));
+    }
+
     bool altfire(gameent *d, gameent *e)
     {
         if(e && !(W2(d->weapselect, cooked, true)&W_C_ZOOM) && canshoot(d, e, true))
@@ -210,7 +215,7 @@ namespace ai
         {
             int weapnum = min(m_maxcarry(d->actortype, game::gamemode, game::mutators), d->loadweap.length()),
                 weaphas = d->loadweap.find(weap);
-            if(weaphas < 0 || weaphas >= m_maxcarry(d->actortype, game::gamemode, game::mutators))
+            if(!carried(d, weap) && (weaphas < 0 || weaphas >= m_maxcarry(d->actortype, game::gamemode, game::mutators)))
             {
                 bool force = false;
                 if(m_classic(game::gamemode, game::mutators))
