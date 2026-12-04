@@ -665,6 +665,11 @@ namespace ai
         return false;
     }
 
+    static bool ownthrown(gameent *d, projent &proj, int weap)
+    { // a trident a bot threw lands as its own drop, while it still holds the trident with nothing to throw
+        return proj.owner == d && weap == W_TRIDENT && d->hasweap(weap, m_weapon(d->actortype, game::gamemode, game::mutators)) && d->getammo(weap, 0, true) <= 0;
+    }
+
     static void itemscore(gameent *d, interest &n, int weap, float dist, bool force, bool isarmed)
     {
         if(wantsweap(d, weap))
@@ -704,7 +709,8 @@ namespace ai
             gameentity &e = *(gameentity *)entities::ents[proj.id];
             if(enttype[e.type].usetype != EU_ITEM || e.type != WEAPON || !entities::isallowed(e)) continue;
             int attr = m_attr(e.type, e.attrs[0]);
-            if(isweap(attr) && wantsweap(d, attr, !force) && proj.owner != d && (force || !isarmed || !d->hasweap(attr, sweap, 3)))
+            bool thrown = ownthrown(d, proj, attr);
+            if(isweap(attr) && wantsweap(d, attr, !force) && (proj.owner != d || thrown) && (force || !isarmed || !d->hasweap(attr, sweap, 3)))
             { // go get a weapon upgrade
                 interest &n = interests.add();
                 n.state = AI_S_INTEREST;
@@ -712,6 +718,11 @@ namespace ai
                 n.target = proj.id;
                 n.targtype = AI_T_DROP;
                 itemscore(d, n, attr, pos.dist(proj.o), force, isarmed);
+                if(thrown)
+                { // their own trident is worth a little more than other weapons
+                    n.score *= G(aigoaltrident);
+                    n.weight *= G(aigoaltrident);
+                }
                 n.tolerance = 0;
             }
         }
@@ -1135,11 +1146,11 @@ namespace ai
                 loopvj(projs::typeprojs[PROJ_ENTITY]) if(projs::typeprojs[PROJ_ENTITY][j]->projtype == PROJ_ENTITY && projs::typeprojs[PROJ_ENTITY][j]->ready() && projs::typeprojs[PROJ_ENTITY][j]->id == b.target)
                 {
                     projent &proj = *projs::typeprojs[PROJ_ENTITY][j];
-                    if(!entities::ents.inrange(proj.id) || proj.owner == d) return false;
+                    if(!entities::ents.inrange(proj.id)) return false;
                     gameentity &e = *(gameentity *)entities::ents[proj.id];
                     if(enttype[entities::ents[proj.id]->type].usetype != EU_ITEM || e.type != WEAPON || !entities::isallowed(e)) return false;
                     int attr = m_attr(e.type, e.attrs[0]);
-                    if(!isweap(attr) || !wantsweap(d, attr, false)) return false;
+                    if(!isweap(attr) || !wantsweap(d, attr, false) || (proj.owner == d && !ownthrown(d, proj, attr))) return false;
                     return makeroute(d, b, proj.o);
                 }
                 break;

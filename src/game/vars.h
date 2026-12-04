@@ -492,6 +492,7 @@ GFVAR(0, PRIV_MODERATOR, aiweightpull, 0, 1, FVAR_MAX);
 GVAR(IDF_GAMEMOD, 0, aihunttime, 0, 5000, VAR_MAX); // how long bots chase or escort in objective modes before re-evaluating
 GFVAR(IDF_GAMEMOD, 0, aigoalweapon, 0, 0.25f, FVAR_MAX); // how far away bots without a loadout weapon with ammo treat one they want, against its distance
 GFVAR(IDF_GAMEMOD, 0, aigoalrestock, 0, 1.5f, FVAR_MAX); // how far away armed bots treat a loadout weapon they want back, against its distance
+GFVAR(IDF_GAMEMOD, 0, aigoaltrident, 0, 0.75f, FVAR_MAX); // multiplies how far away bots treat the trident they threw, against other weapons they want
 GFVAR(IDF_GAMEMOD, 0, aigoalitem, 0, 4, FVAR_MAX); // how far away bots treat a weapon outside their loadout, against its distance
 GFVAR(IDF_GAMEMOD, 0, aigoalobjective, 0, 1, FVAR_MAX); // how far away bots treat an objective, against its distance
 GFVAR(IDF_GAMEMOD, 0, aigoalheal, 0, 0.1f, FVAR_MAX); // multiplies aigoalobjective for hurt bots guarding where they regenerate
