@@ -2000,7 +2000,7 @@ VAR(0, smused, 1, 0, 0);
 VAR(0, smquery, 0, 1, 1);
 VARF(0, smcullside, 0, 1, 1, cleanupshadowatlas());
 VARF(0, smcache, 0, 1, 2, cleanupshadowatlas());
-VAR(0, smonepass, 0, 1, 1); // draw a point light's models into all its shadow sides at once, 0 draws them into each side on its own
+VAR(0, smonepass, 0, 1, 1); // draw a point light's models into all its shadow sides, and the sun's into all its cascade splits, at once, 0 draws them into each on its own
 VARF(IDF_PERSIST, smfilter, 0, 2, 3, { cleardeferredlightshaders(); cleanupshadowatlas(); cleanupvolumetric(); });
 VARF(IDF_PERSIST, smgather, 0, 0, 1, { cleardeferredlightshaders(); cleanupshadowatlas(); cleanupvolumetric(); });
 VAR(0, smnoshadow, 0, 0, 1);
@@ -4628,6 +4628,48 @@ void rendershadowtransparent(int idx, int side, bool cullside = false, bool clea
     if(smfilter) shadowcolorblurs.add(idx * 6 + side);
 }
 
+// draws the models into all the sun's cascade splits in splits at once, with one viewport over the atlas, where the model shadow shaders place each instance
+// in its split's tile and clip it to that tile; shadowmatrix projects the depth alone, which the splits share, and each split scales and offsets it across
+static void rendershadowsplitmodels(int splits)
+{
+    matrix4 depthproj;
+    depthproj.identity();
+    loopi(csmsplits) if(splits&(1<<i))
+    {
+        const cascadedshadowmap::splitinfo &split = csm.splits[i];
+        depthproj.settranslation(0, 0, 2*split.offset.z - 1);
+        depthproj.setscale(1, 1, 2*split.scale.z);
+        break;
+    }
+    shadowmatrix.mul(depthproj, csm.model);
+    GLOBALPARAM(shadowmatrix, shadowmatrix);
+
+    static GlobalShaderParam shadowsplits("shadowsplits"), shadowsplittiles("shadowsplittiles");
+    vec4 *splitv = shadowsplits.reserve<vec4>(CSM_MAXSPLITS), *tilev = shadowsplittiles.reserve<vec4>(CSM_MAXSPLITS);
+    int x1 = INT_MAX, y1 = INT_MAX, x2 = 0, y2 = 0;
+    float aw = shadowatlaspacker.w, ah = shadowatlaspacker.h;
+    loopi(csmsplits) if(splits&(1<<i))
+    {
+        const cascadedshadowmap::splitinfo &split = csm.splits[i];
+        const shadowmapinfo &sm = shadowmaps[split.idx];
+        splitv[i] = vec4(2*split.scale.x/sm.size, 2*split.scale.y/sm.size, 2*split.offset.x/sm.size - 1, 2*split.offset.y/sm.size - 1);
+        tilev[i] = vec4(sm.size/aw, sm.size/ah, (2*sm.x + sm.size)/aw - 1, (2*sm.y + sm.size)/ah - 1);
+        x1 = min(x1, int(sm.x));
+        y1 = min(y1, int(sm.y));
+        x2 = max(x2, sm.x + sm.size);
+        y2 = max(y2, sm.y + sm.size);
+    }
+
+    glViewport(0, 0, shadowatlaspacker.w, shadowatlaspacker.h);
+    glScissor(x1, y1, x2 - x1, y2 - y1);
+    bool onepass = (splits&(splits-1)) != 0;
+    if(onepass) loopi(4) glEnable(GL_CLIP_DISTANCE0 + i);
+    GLOBALPARAMF(shadowcube, 0, 0, 0, -1);
+    rendershadowmodelbatches(true, splits);
+    GLOBALPARAMF(shadowcube, 0, 0, 0, 0);
+    if(onepass) loopi(4) glDisable(GL_CLIP_DISTANCE0 + i);
+}
+
 void rendercsmshadowmaps()
 {
     if(csminoq && !debugshadowatlas && !inoq && shouldworkinoq()) return;
@@ -4671,6 +4713,7 @@ void rendercsmshadowmaps()
     shadowmaskbatchedmodels(smdynshadow!=0);
     batchshadowmapmodels();
 
+    int splitmask = 0;
     loopi(csmsplits) if(csm.splits[i].idx >= 0)
     {
         const cascadedshadowmap::splitinfo &split = csm.splits[i];
@@ -4687,8 +4730,10 @@ void rendercsmshadowmaps()
 
         rendershadowmapworld();
         rendershadowgrass(1/split.scale.x);
-        rendershadowmodelbatches();
+        if(smonepass) splitmask |= 1<<i;
+        else rendershadowmodelbatches();
     }
+    if(splitmask) rendershadowsplitmodels(splitmask);
 
     if(shadowtransparent || envshadow)
     {

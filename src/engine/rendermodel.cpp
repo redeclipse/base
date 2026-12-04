@@ -897,7 +897,7 @@ struct instancerun
 static inline int setshadowsides(int sides)
 {
     int packed = 0, n = 0;
-    loopk(6) if(sides&(1<<k)) packed |= k<<(3*n++);
+    loopk(8) if(sides&(1<<k)) packed |= k<<(3*n++);
     GLOBALPARAMI(shadowsides, packed);
     return n;
 }
@@ -959,7 +959,7 @@ static struct mdlinstancer
     }
 
     // draws it now if it can't share a draw, otherwise holds it until flush
-    // with sides, it's drawn into each of those sides of a point light's shadow, culling the faces cull gives
+    // with sides, it's drawn into each of those sides of a point light's shadow or splits of the sun's, culling the faces cull gives
     void add(model *m, batchedmodel &bm, int aamask = -1, int sides = 0, GLenum cull = 0)
     {
         if(bm.attached >= 0 || bm.state.flags&MDL_CULL_QUERY || (bm.d && bm.d->ragdoll) || bm.state.anim&(ANIM_RAGDOLL|ANIM_NORENDER) || !m->instanceable())
@@ -1069,7 +1069,7 @@ static struct mdlinstancer
             {
                 batchedinstance &inst = pending[r.first+j];
                 if(!inst.sides) { lists.add(inst.record); continue; }
-                loopk(6) if(inst.sides&(1<<k)) lists.add(inst.record | (uint(k)<<29));
+                loopk(8) if(inst.sides&(1<<k)) lists.add(inst.record | (uint(k)<<29));
             }
             r.list = mdlrecords.next();
             mdlrecords.addlist(lists.getbuf(), lists.length());
@@ -1339,9 +1339,9 @@ static void makeshadowentries(bool dynmodel)
 
 extern int smcullside;
 
-// with cubesides, draws the models into all those sides of a point light's shadow at once, a draw for the sides that cull front faces and one for those that cull back faces,
-// uploading what they need of the stream once, as each upload makes the GPU wait for the draws reading it
-void rendershadowmodelbatches(bool dynmodel, int cubesides)
+// with sides, draws the models into all those sides of a point light's shadow, or splits of the sun's, at once, uploading what they need of the stream once,
+// as each upload makes the GPU wait for the draws reading it; a point light's take a draw for the sides that cull front faces and one for those that cull back faces
+void rendershadowmodelbatches(bool dynmodel, int sides)
 {
     static int lastgen = -1;
     static bool lastdynmodel = false;
@@ -1352,16 +1352,17 @@ void rendershadowmodelbatches(bool dynmodel, int cubesides)
         lastdynmodel = dynmodel;
     }
     mdlinstancer.shadow = true;
-    // the sides that keep and flip the culling of +X, as the sides' views don't all have the same handedness
-    int groups[2] = { cubesides ? cubesides&0x25 : 1<<shadowside, cubesides&0x1A };
+    // the sides that keep and flip the culling of +X, as a point light's sides' views don't all have the same handedness, while the splits' all do
+    bool cube = sides && shadowmapping == SM_CUBEMAP;
+    int groups[2] = { cube ? sides&0x25 : (sides ? sides : 1<<shadowside), cube ? sides&0x1A : 0 };
     loopk(2) if(groups[k])
     {
-        GLenum cull = cubesides ? (k ^ smcullside ? GL_FRONT : GL_BACK) : 0;
+        GLenum cull = cube ? (k ^ smcullside ? GL_FRONT : GL_BACK) : 0;
         loopv(shadowentries)
         {
             shadowentry &e = shadowentries[i];
-            int sides = e.sides&groups[k];
-            if(sides) mdlinstancer.add(e.m, batchedmodels[e.bm], -1, cubesides ? sides : 0, cull);
+            int drawn = e.sides&groups[k];
+            if(drawn) mdlinstancer.add(e.m, batchedmodels[e.bm], -1, sides ? drawn : 0, cull);
         }
     }
     mdlinstancer.flush();

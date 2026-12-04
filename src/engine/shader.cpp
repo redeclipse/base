@@ -29,7 +29,7 @@ void loadshaders()
     // uniforms only bind to globals that exist when a shader links, and these are first set while rendering
     static const char * const blendmapglobals[] = { "blendmapparams", "blendindexparams", "blendatlasparams", "camera" };
     loopi(sizeof(blendmapglobals)/sizeof(blendmapglobals[0])) getglobalparam(blendmapglobals[i]);
-    static const char * const shadowcubeglobals[] = { "shadowcube", "shadowcubeproj", "shadowsides" };
+    static const char * const shadowcubeglobals[] = { "shadowcube", "shadowcubeproj", "shadowsides", "shadowsplits", "shadowsplittiles" };
     loopi(sizeof(shadowcubeglobals)/sizeof(shadowcubeglobals[0])) getglobalparam(shadowcubeglobals[i]);
     GLOBALPARAMF(shadowcube, 0, 0, 0, 0); // a w of 0 projects by shadowmatrix until a point light's shadow sets it, rather than the NaN globals start as
     // where model shaders find each draw's instance record, which models drawn on their own, such as players, first set when one is drawn

@@ -1148,7 +1148,7 @@ extern int mdlinstdraws, mdlinstances; // the instanced draws of models this fra
 extern void resetmodelbatches();
 extern void startmodelquery(occludequery *query);
 extern void endmodelquery();
-extern void rendershadowmodelbatches(bool dynmodel = true, int cubesides = 0);
+extern void rendershadowmodelbatches(bool dynmodel = true, int sides = 0);
 extern void shadowmaskbatchedmodels(bool dynshadow = true, bool noavatar = false);
 extern void rendermapmodelbatches();
 extern void rendermodelbatches();
