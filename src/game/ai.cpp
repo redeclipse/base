@@ -816,7 +816,7 @@ namespace ai
                     static vector<int> targets; targets.setsize(0);
                     int others = checkothers(targets, d, n.state, n.targtype, n.target, n.team, &members);
                     if(d->actortype == A_BOT && n.state == AI_S_DEFEND && members == 1) continue;
-                    if(others >= int(ceilf(members*n.tolerance))) continue;
+                    if(others >= max(int(ceilf(members*n.tolerance)), 1)) continue; // a tolerance of none still lets one go
                 }
                 if(!(A(d->actortype, abilities)&(1<<A_A_MOVE)) || makeroute(d, b, n.node))
                 {
