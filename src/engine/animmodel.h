@@ -122,7 +122,6 @@ struct animmodel : model
     {
         enum
         {
-            ENABLE_EFFECT   = 1<<0,
             ALLOW_MIXER     = 1<<1,
             ENABLE_MIXER    = 1<<2,
             INHERIT_MIXER   = 1<<3,
@@ -153,14 +152,6 @@ struct animmodel : model
         bool alphablended() const { return blendmode == MDL_BLEND_ALPHA || blend < 1.0f; }
         bool dithered() const { return (flags&DITHER) != 0; }
         bool decaled() const { return decal != NULL; }
-
-        bool effect() const { return effecttype >= 0 && (flags&ENABLE_EFFECT) != 0; }
-
-        inline bool caneffect(const modelstate *state, const animstate *as) const
-        {
-            if(!state || state->effecttype < 0 || state->effectparams.iszero()) return false;
-            return !(state->flags&MDL_NOEFFECT) || firstmodel(as);
-        }
 
         bool mixed() const { return (flags&ENABLE_MIXER) != 0; }
 
@@ -215,6 +206,7 @@ struct animmodel : model
 
             LOCALPARAMF(fullbright, fullbright ? 0.0f : 1.0f, fullbright); // 1 takes the instance's fullbright in place of the skin's
             LOCALPARAMF(rimlightglow, rimlightglow);
+            LOCALPARAMF(streakglow, streakglow);
 
             float curglow = glow;
             if(glowpulse > 0)
@@ -269,7 +261,6 @@ struct animmodel : model
             if(bumpmapped()) opts[optslen++] = 'n';
             if(masked() || envmapped()) opts[optslen++] = 'm';
             if(envmapped()) opts[optslen++] = 'e';
-            if(effect()) opts[optslen++] = '0' + effecttype;
             if(mixed()) opts[optslen++] = 'x';
             if(doublesided()) opts[optslen++] = 'c';
             opts[optslen++] = '\0';
@@ -315,13 +306,6 @@ struct animmodel : model
 
         void bind(mesh &b, const animstate *as, modelstate *state)
         {
-            bool invalidate = false; // the instance's state is in its record, but the effect it shows picks the shader
-            if(effecttype != state->effecttype)
-            {
-                effecttype = state->effecttype;
-                invalidate = true;
-            }
-
             if(shouldcullface())
             {
                 if(!enablecullface) { glEnable(GL_CULL_FACE); enablecullface = true; }
@@ -346,7 +330,6 @@ struct animmodel : model
                     else if(owner->model->wind) SETMODELSHADER(b, windsolidtransdepthmodel);
                     else SETMODELSHADER(b, transdepthmodel);
 
-                    if(invalidate) shaderparamskey::invalidate();
                     setshaderparams(b, as, false);
                 }
                 else if(drawtex == DRAWTEX_AURA)
@@ -365,7 +348,6 @@ struct animmodel : model
                     else if(owner->model->wind) SETMODELSHADER(b, windsolidauramodel);
                     else SETMODELSHADER(b, auramodel);
 
-                    if(invalidate) shaderparamskey::invalidate();
                     setshaderparams(b, as, false);
                 }
                 else if(alphatested() && owner->model->alphashadow)
@@ -379,14 +361,12 @@ struct animmodel : model
                     if(owner->model->wind) SETMODELSHADER(b, windshadowmodel);
                     else SETMODELSHADER(b, alphashadowmodel);
                     
-                    if(invalidate) shaderparamskey::invalidate();
                     setshaderparams(b, as, false);
                 }
                 else if(owner->model->wind)
                 {
                     SETMODELSHADER(b, windsolidshadowmodel);
 
-                    if(invalidate) shaderparamskey::invalidate();
                     setshaderparams(b, as, false);
                 }
                 else
@@ -430,9 +410,6 @@ struct animmodel : model
 
             int oldflags = flags;
 
-            if(caneffect(state, as)) flags |= ENABLE_EFFECT;
-            else flags &= ~ENABLE_EFFECT;
-
             Texture *curmixer = mixertex(state, as);
             if(curmixer)
             {
@@ -460,8 +437,7 @@ struct animmodel : model
             }
 
             if(activetmu != 0) glActiveTexture_(GL_TEXTURE0);
-            setshader(b, as, invalidate || flags != oldflags);
-            if(invalidate) shaderparamskey::invalidate();
+            setshader(b, as, flags != oldflags);
             setshaderparams(b, as);
         }
     };
@@ -1228,8 +1204,12 @@ struct animmodel : model
             r.color = hvec4(state->color);
             r.matbright = hvec4(state->matbright);
             loopk(3) r.material[k] = state->material[k].r | (state->material[k].g<<8) | (state->material[k].b<<16) | (uint(state->material[3][k])<<24);
-            r.effectcolor = hvec4(state->effectcolor);
-            r.effectparams = hvec4(state->effectparams);
+            r.streak = hvec4(0, 0, 0, 0);
+            r.streakprogress = half(clamp(state->streakprogress, 0.0f, 1.0f));
+            r.streakpad = half(0.0f);
+            r.streakpad2 = 0;
+            if(drawtex == DRAWTEX_NONE && state->streak.a > 0) // the shader takes the colour's brightest channel as its strength, as it does the rim light's
+                r.streak = hvec4(vec(state->streak).max(0.0f), clamp(state->streak.a, 0.0f, 1.0f));
             r.rimlight = 0;
             if(drawtex == DRAWTEX_NONE && rimlights && rimlightbright > 0 && state->rimlight.a > 0)
             {   // the shader scales it by rimlightbright, and takes rimlightsharp, from rimlightparams
@@ -2064,7 +2044,7 @@ struct animmodel : model
     static float sizescale, windscale;
     static GLuint lastvbuf, lasttcbuf, lastxbuf, lastbbuf, lastebuf, lastcolbuf, lastenvmaptex, closestenvmaptex;
     static Texture *lasttex, *lastdecal, *lastmasks, *lastmixer, *lastnormalmap;
-    static int matrixpos, effecttype, instancecount;
+    static int matrixpos, instancecount;
     static bool collecting;
     static matrix4 matrixstack[64];
 
@@ -2077,9 +2057,10 @@ struct animmodel : model
         shaderparamskey::invalidate();
         // set only when they change, as setting a global makes every shader that uses it upload it again
         extern GlobalShaderParamState *getglobalparam(const char *name);
-        static GlobalShaderParamState *camparam = getglobalparam("camera"), *rimparam = getglobalparam("rimlightparams");
+        static GlobalShaderParamState *camparam = getglobalparam("camera"), *rimparam = getglobalparam("rimlightparams"), *streakparam = getglobalparam("streakparams");
         if(memcmp(camparam->fval, camera1->o.v, sizeof(camera1->o.v))) GLOBALPARAM(camera, camera1->o); // model shaders find the camera from it in each instance's own space
         if(rimparam->fval[0] != rimlightbright || rimparam->fval[1] != rimlightsharp) GLOBALPARAMF(rimlightparams, rimlightbright, rimlightsharp);
+        if(memcmp(streakparam->fval, camright.v, sizeof(camright.v)) || streakparam->fval[3] != streaksharp) GLOBALPARAMF(streakparams, camright.x, camright.y, camright.z, streaksharp); // the streak sweeps across from the camera's left
     }
 
     static void disablebones()
@@ -2205,7 +2186,7 @@ struct animmodel : model
 };
 
 hashnameset<animmodel::meshgroup *> animmodel::meshgroups;
-int animmodel::intersectresult = -1, animmodel::intersectmode = 0, animmodel::effecttype = -1;
+int animmodel::intersectresult = -1, animmodel::intersectmode = 0;
 float animmodel::intersectdist = 0, animmodel::intersectscale = 1;
 bool animmodel::enabletc = false, animmodel::enabletangents = false, animmodel::enablebones = false,
      animmodel::enablecullface = true, animmodel::enablecolor = false;

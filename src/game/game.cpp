@@ -454,20 +454,16 @@ namespace game
     FVAR(IDF_PERSIST, playerrotmaxinertia, 0, 32.0f, FVAR_MAX);
     FVAR(IDF_PERSIST, playerrotthresh, FVAR_NONZERO, 5, FVAR_MAX);
 
-    VAR(IDF_PERSIST, playerregeneffects, 0, 1, 1);
-    FVAR(IDF_PERSIST, playerregentime, 0, 1, 1);
-    FVAR(IDF_PERSIST, playerregenfade, 0, 1.0f, 16);
-    FVAR(IDF_PERSIST, playerregenslice, 0, 0.125f, 1);
-    FVAR(IDF_PERSIST, playerregenblend, 0, 0.25f, 1);
-    FVAR(IDF_PERSIST, playerregendecayblend, 0, 0.5f, 1);
-    FVAR(IDF_PERSIST, playerregenbright, -16, 1.0f, 16);
-    FVAR(IDF_PERSIST, playerregendecaybright, -16, -1.0f, 16);
+    VAR(IDF_PERSIST, playerregenstreak, 0, 1, 1);
+    FVAR(IDF_PERSIST, playerregenstreaktime, 0, 1, 1);
+    FVAR(IDF_PERSIST, playerregenstreakblend, 0, 1.0f, 1);
+    FVAR(IDF_PERSIST, playerregenstreakbright, 0, 1.0f, 16);
+    FVAR(IDF_PERSIST, playerregendecaystreakblend, 0, 0.75f, 1);
+    FVAR(IDF_PERSIST, playerregendecaystreakbright, 0, 1.0f, 16);
 
-    VAR(IDF_PERSIST, playereffect, 0, 1, 1);
-    FVAR(IDF_PERSIST, playereffectfade, 0, 1.0f, 16);
-    FVAR(IDF_PERSIST, playereffectslice, 0, 0.125f, 1);
-    FVAR(IDF_PERSIST, playereffectblend, 0, 1.0f, 1);
-    FVAR(IDF_PERSIST, playereffectbright, -16, 0.75f, 16);
+    VAR(IDF_PERSIST, playerstreak, 0, 1, 1);
+    FVAR(IDF_PERSIST, playerstreakblend, 0, 1.0f, 1);
+    FVAR(IDF_PERSIST, playerstreakbright, 0, 1.0f, 16);
 
     FVAR(IDF_PERSIST, affinityfadeat, 0, 64, FVAR_MAX);
     FVAR(IDF_PERSIST, affinityfadecut, 0, 16, FVAR_MAX);
@@ -5304,46 +5300,35 @@ namespace game
         }
     }
 
-    void getplayereffects(gameent *d, modelstate &mdl)
+    void getplayerstreak(gameent *d, modelstate &mdl)
     {
-        if(d == previewent && previewfade < 1)
-        {   // materialise like a spawn
-            mdl.effecttype = MDLFX_SHIMMER;
-            mdl.effectcolor = vec4(pulsehexcol(d, PULSE_HEALTH, 50), playereffectblend);
-            mdl.effectparams = vec4(previewfade, playereffectslice, playereffectfade / playereffectslice, playereffectbright);
-        }
-        else if(playerregeneffects && regentime && d->lastregen)
+        if(d == previewent && previewfade < 1) // materialise like a spawn
+            setstreak(mdl, vec::fromcolor(pulsehexcol(d, PULSE_BUFF)), playerstreakblend, playerstreakbright, previewfade);
+        else if(playerregenstreak && regentime && d->lastregen)
         {
-            int regenoffset = lastmillis - d->lastregen, regenscaled = int(ceilf(regentime * playerregentime));
+            int regenoffset = lastmillis - d->lastregen, regenscaled = int(ceilf(regentime * playerregenstreaktime));
             if(regenoffset <= regenscaled)
             {
-                int regenpulse = PULSE_HEALTH;
+                int regenpulse = d->lastbuff ? PULSE_BUFF : PULSE_REGEN; // a buff regenerates health too
                 bool regendecay = d->lastregenamt < 0;
                 float regenamt = regenoffset / float(regenscaled),
-                    regenblend = playerregenblend, regenbright = playerregenbright;
+                    regenblend = playerregenstreakblend, regenbright = playerregenstreakbright;
 
                 if(regendecay)
-                {
-                    regenpulse = PULSE_DECAY;
-                    regenblend = playerregendecayblend;
-                    regenbright = playerregendecaybright;
+                {   // sweeps back the other way
+                    regenpulse = PULSE_HIT;
+                    regenblend = playerregendecaystreakblend;
+                    regenbright = playerregendecaystreakbright;
                     regenamt = 1.0f - regenamt;
                 }
 
-                mdl.effecttype = MDLFX_SHIMMER;
-                mdl.effectcolor = vec4(pulsehexcol(d, regenpulse, 50), regenblend);
-                mdl.effectparams = vec4(regenamt, playerregenslice, playerregenfade / playerregenslice, regenbright);
+                setstreak(mdl, vec::fromcolor(pulsehexcol(d, regenpulse)), regenblend, regenbright, regenamt);
             }
         }
-        else if(playereffect)
+        else if(playerstreak)
         {
             float fade = d->isalive() ? protectfade(d) : spawnfade(d);
-            if(fade < 1.0f)
-            {
-                mdl.effecttype = MDLFX_SHIMMER;
-                mdl.effectcolor = vec4(pulsehexcol(d, d->isalive() ? PULSE_HEALTH : PULSE_DECAY, 50), playereffectblend);
-                mdl.effectparams = vec4(fade, playereffectslice, playereffectfade / playereffectslice, playereffectbright);
-            }
+            if(fade < 1.0f) setstreak(mdl, vec::fromcolor(pulsehexcol(d, d->isalive() ? PULSE_BUFF : PULSE_HIT)), playerstreakblend, playerstreakbright, fade);
         }
     }
 
@@ -5417,6 +5402,14 @@ namespace game
         mdl.rimlight = vec4(colour, alpha);
     }
 
+    // a line of light swept across the model from the viewer's left as progress goes from 0 to 1, whatever the rim light settings
+    void setstreak(modelstate &mdl, const vec &colour, float blend, float bright, float progress)
+    {
+        if(blend <= 0 || bright <= 0) return;
+        mdl.streak = vec4(vec(colour).mul(bright), blend);
+        mdl.streakprogress = clamp(progress, 0.0f, 1.0f);
+    }
+
     bool rimlightallow(const vec &o, gameent *d, bool justtest, bool firstperson)
     {
         if(!rimlights) return false;
@@ -5444,7 +5437,7 @@ namespace game
         mdl.color = color;
         getplayermixer(d, mdl, third);
         getplayermaterials(d, mdl);
-        getplayereffects(d, mdl);
+        getplayerstreak(d, mdl);
 
         if(actors[d->actortype].mdlflags > 0) mdl.flags |= actors[d->actortype].mdlflags;
 

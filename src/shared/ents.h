@@ -179,7 +179,6 @@ enum
     MDL_NOSHADOW            = 1<<9,
     MDL_FORCESHADOW         = 1<<10,
     MDL_FORCETRANSPARENT    = 1<<11,
-    MDL_NOEFFECT            = 1<<12,
     MDL_NOMIXER             = 1<<12,
     MDL_FORCEDYNAMIC        = 1<<13,
     MDL_AURA_TOP            = 1<<14,
@@ -230,14 +229,10 @@ struct entmodelstate
     }
 };
 
-#define MDLFX_ENUM(en, um) \
-    en(um, Shimmer, SHIMMER) en(um, Max, MAX)
-ENUM_DLN(MDLFX);
-
 struct modelstate : entmodelstate
 {
-    int effecttype;
-    vec4 effectcolor, effectparams, matbright, aura, rimlight;
+    vec4 matbright, aura, rimlight, streak; // streak is its colour scaled by its brightness, and its blend
+    float streakprogress; // how far across the streak has swept, 0 to 1
     Texture *mixer;
     modelattach *attached;
 
@@ -247,9 +242,9 @@ struct modelstate : entmodelstate
     {
         entmodelstate::reset();
 
-        effecttype = -1;
-        effectcolor = matbright = vec4(1, 1, 1, 1);
-        effectparams = aura = rimlight = vec4(0, 0, 0, 0);
+        matbright = vec4(1, 1, 1, 1);
+        aura = rimlight = streak = vec4(0, 0, 0, 0);
+        streakprogress = 0;
         mixer = NULL;
         attached = NULL;
     }

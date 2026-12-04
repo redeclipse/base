@@ -879,7 +879,7 @@ struct batchedinstance
     batchedmodel *bm;
     model *m;
     Texture *mixer;
-    int effect, aamask; // aamask is -1 where the pass leaves it alone
+    int aamask; // aamask is -1 where the pass leaves it alone
     GLuint envmap;
     uint record;
     int sides; // the sides of a point light's shadow it's drawn into at once, or 0 for a pass that has one view
@@ -902,13 +902,13 @@ static inline int setshadowsides(int sides)
     return n;
 }
 
-// holds the models of a pass that can share draws, then uploads the records they lack and the lists of where each run's are at once, and draws them in runs that share a model, mixer, effect and envmap
+// holds the models of a pass that can share draws, then uploads the records they lack and the lists of where each run's are at once, and draws them in runs that share a model, mixer and envmap
 static struct mdlinstancer
 {
     vector<batchedinstance> pending;
     vector<instancerun> runs;
     vector<uint> lists;
-    bool shadow = false; // shadow passes bind no mixer, effect or envmap, and get their models grouped already
+    bool shadow = false; // shadow passes bind no mixer or envmap, and get their models grouped already
     model *started = NULL; // the model whose render state is set up for draws on their own, which flush and the draws it makes set up again
 
     // sets up the render state for drawing m on its own, only when a pass draws one, as the instanced runs set up their own
@@ -927,14 +927,13 @@ static struct mdlinstancer
         started = NULL;
     }
 
-    static bool samerun(const batchedinstance &a, const batchedinstance &b) { return a.m == b.m && a.mixer == b.mixer && a.effect == b.effect && a.envmap == b.envmap && a.aamask == b.aamask && a.cull == b.cull; }
+    static bool samerun(const batchedinstance &a, const batchedinstance &b) { return a.m == b.m && a.mixer == b.mixer && a.envmap == b.envmap && a.aamask == b.aamask && a.cull == b.cull; }
 
     static bool runless(const batchedinstance &a, const batchedinstance &b)
     {
         if(a.m != b.m) return a.m < b.m;
         if(a.aamask != b.aamask) return a.aamask < b.aamask;
         if(a.mixer != b.mixer) return a.mixer < b.mixer;
-        if(a.effect != b.effect) return a.effect < b.effect;
         return a.envmap < b.envmap;
     }
 
@@ -981,12 +980,10 @@ static struct mdlinstancer
         if(shadow)
         {
             i.mixer = NULL;
-            i.effect = -1;
             i.envmap = 0;
             return;
         }
         i.mixer = bm.state.mixer;
-        i.effect = bm.state.effecttype >= 0 && !bm.state.effectparams.iszero() ? bm.state.effecttype : -1;
         i.envmap = m->envmapped() ? lookupenvmap(closestenvmap(bm.state.o)) : 0;
     }
 
@@ -994,7 +991,7 @@ static struct mdlinstancer
     {
         end();
         if(pending.empty()) return;
-        // the passes add each model's instances together, so only the spans of one model whose mixer, effect or envmap differ need sorting,
+        // the passes add each model's instances together, so only the spans of one model whose mixer or envmap differ need sorting,
         // and shadow passes bind none of them; a model a pass has in more than one place just gets more than one run
         if(!shadow) for(int i = 0; i < pending.length();)
         {
@@ -1405,7 +1402,7 @@ static void setauramask(modelstate &state, bool ontop)
     loopk(MAXMDLMATERIALS) state.material[k] = colour;
     state.matbright = vec4(1, 1, 1, 1);
     state.color = vec4(1, 1, 1, ontop ? 1 : 0);
-    state.effecttype = -1;
+    state.streak = vec4(0, 0, 0, 0);
 }
 
 void renderauramaskbatches()

@@ -3127,14 +3127,16 @@ namespace game
     extern void setaura(modelstate &mdl, const vec &o, const vec &colour, bool ontop);
     extern bool auraallow(const vec &o, gameent *d, bool justtest = false, bool firstperson = false);
     extern void setrimlight(modelstate &mdl, const vec &o, const vec &colour);
+    extern void setstreak(modelstate &mdl, const vec &colour, float blend, float bright, float progress);
     extern bool rimlightallow(const vec &o, gameent *d, bool justtest = false, bool firstperson = false);
 }
 
 namespace entities
 {
     extern vector<inanimate *> inanimates;
-    extern int showentfull, showentweapons, entityeffect;
-    extern float showentavailable, showentunavailable, entityeffecttime, entityeffectblend, entityeffectfade, entityeffectslice, entityeffectbright;
+    extern int showentfull, showentweapons;
+    extern float showentavailable, showentunavailable;
+    extern void setitemstreak(modelstate &mdl, int millis, int colour);
     extern void physents(physent *d);
     extern void runrails();
     extern void updaterails();

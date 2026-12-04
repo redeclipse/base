@@ -2704,22 +2704,6 @@ namespace projs
                     mdlname = entities::entmdlname(e.type, e.attrs);
                     fadeproj(proj, mdl.color.a, mdl.size);
 
-                    if(entities::entityeffect && enttype[e.type].usetype == EU_ITEM)
-                    {
-                        int millis = proj.lifemillis - proj.lifetime, timeoffset = int(ceilf(entities::entityeffecttime * itemfadetime));
-                        
-                        if(millis < timeoffset)
-                        {
-                            int partoffset = timeoffset / 2;
-                            float partamt = millis / float(partoffset);
-                            if(partamt >= 1.0f) partamt = 2.0f - partamt;
-                            
-                            mdl.effecttype = MDLFX_SHIMMER;
-                            mdl.effectcolor = vec4(pulsehexcol(PULSE_HEALTH), entities::entityeffectblend);
-                            mdl.effectparams = vec4(partamt, entities::entityeffectslice, entities::entityeffectfade / entities::entityeffectslice, entities::entityeffectbright);
-                        }
-                    }
-
                     int colour = 0;
                     if(e.type == WEAPON)
                     {
@@ -2727,7 +2711,7 @@ namespace projs
                         if(isweap(attr))
                         {
                             colour = W(attr, colour);
-                            mdl.effectcolor.mul(vec::fromcolor(colour));
+                            if(enttype[e.type].usetype == EU_ITEM) entities::setitemstreak(mdl, proj.lifemillis - proj.lifetime, colour);
 
                             if(game::focus->isobserver() || game::focus->canuse(game::gamemode, game::mutators, e.type, attr, e.attrs, sweap, lastmillis, W_S_ALL, !entities::showentfull))
                             {

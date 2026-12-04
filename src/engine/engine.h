@@ -1138,7 +1138,9 @@ struct mdlrecord
     hvec4 color, matbright;
     uint material[3];    // four RGB8 colours, the fourth in the top byte of each
     uint rimlight;       // RGB8 colour and its strength
-    hvec4 effectcolor, effectparams;
+    hvec4 streak;        // the streak's colour scaled by its brightness, and its blend
+    half streakprogress, streakpad; // how far across the streak has swept, 0 to 1
+    uint streakpad2;
 };
 static_assert(sizeof(mdlrecord)%16 == 0, "mdlrecord must be whole RGBA32UI texels");
 
@@ -1442,7 +1444,7 @@ struct RenderSurface
 extern int debugaura;
 extern int auradist;
 extern int rimlights, rimlightdist;
-extern float rimlightbright, rimlightsharp, rimlightglow;
+extern float rimlightbright, rimlightsharp, rimlightglow, streaksharp, streakglow;
 
 struct AuraSurface : RenderSurface
 {

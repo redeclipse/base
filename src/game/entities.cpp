@@ -43,12 +43,10 @@ namespace entities
     FVAR(IDF_PERSIST, entityshowmaxdist, 0, 512, FVAR_MAX);
     FVAR(IDF_PERSIST, entityiconmaxdist, 0.f, 256, FVAR_MAX);
 
-    VAR(IDF_PERSIST, entityeffect, 0, 1, 1);
-    FVAR(IDF_PERSIST, entityeffecttime, 0, 1.5f, FVAR_MAX);
-    FVAR(IDF_PERSIST, entityeffectfade, 0, 1.0f, 16);
-    FVAR(IDF_PERSIST, entityeffectslice, 0, 0.125f, 1);
-    FVAR(IDF_PERSIST, entityeffectblend, 0, 1.0f, 1);
-    FVAR(IDF_PERSIST, entityeffectbright, -16, 1.0f, 16);
+    VAR(IDF_PERSIST, entitystreak, 0, 1, 1);
+    FVAR(IDF_PERSIST, entitystreaktime, 0, 1.5f, FVAR_MAX);
+    FVAR(IDF_PERSIST, entitystreakblend, 0, 1.0f, 1);
+    FVAR(IDF_PERSIST, entitystreakbright, 0, 1.0f, 16);
 
     VAR(IDF_PERSIST|IDF_HEX, entselcolour, 0, 0xFFFFFF, 0xFFFFFF);
     VAR(IDF_PERSIST|IDF_HEX, entselcolourtop, 0, 0xFF88FF, 0xFFFFFF);
@@ -3584,6 +3582,14 @@ namespace entities
         return true;
     }
 
+    // a streak sweeps once across an item as it appears, in its weapon's colour where it has one
+    void setitemstreak(modelstate &mdl, int millis, int colour)
+    {
+        int len = int(ceilf(entitystreaktime * itemfadetime));
+        if(!entitystreak || len <= 0 || millis < 0 || millis >= len) return;
+        game::setstreak(mdl, vec::fromcolor(colour >= 0 ? colour : pulsehexcol(PULSE_BUFF)), entitystreakblend, entitystreakbright, millis / float(len));
+    }
+
     bool rimlightallow(const vec &o, int id, bool justtest)
     {
         if(!ents.inrange(id) || !entityrimlights || !rimlights) return false;
@@ -3677,7 +3683,7 @@ namespace entities
             mdl.anim = ANIM_MAPMODEL|ANIM_LOOP;
             mdl.flags = MDL_CULL_VFC|MDL_CULL_DIST|MDL_CULL_OCCLUDED;
 
-            int colour = -1;
+            int colour = -1, streakmillis = -1;
             bool ontop = false;
             if(cansee)
             {
@@ -3719,21 +3725,7 @@ namespace entities
                 if(span < 1.0f) mdl.o.z += 32 * (1.0f - span);
                 else if(enttype[e.type].usetype == EU_ITEM && !e.dynamic()) mdl.flags |= MDL_STATICSHADOW; // settled in place, unlike anything on a rail
 
-                if(entityeffect && enttype[e.type].usetype == EU_ITEM)
-                {
-                    int timeoffset = int(ceilf(entityeffecttime * itemfadetime));
-                    
-                    if(millis < timeoffset)
-                    {
-                        int partoffset = timeoffset / 2;
-                        float partamt = millis / float(partoffset);
-                        if(partamt >= 1.0f) partamt = 2.0f - partamt;
-                        
-                        mdl.effecttype = MDLFX_SHIMMER;
-                        mdl.effectcolor = vec4(pulsehexcol(PULSE_HEALTH), entityeffectblend);
-                        mdl.effectparams = vec4(partamt, entityeffectslice, entityeffectfade / entityeffectslice, entityeffectbright);
-                    }
-                }
+                if(entitystreak && enttype[e.type].usetype == EU_ITEM) streakmillis = millis;
                 else if(span < 1.0f) mdl.size = mdl.color.a = span;
             }
             else if(e.lastemit)
@@ -3748,7 +3740,6 @@ namespace entities
                 if(isweap(attr))
                 {
                     colour = W(attr, colour);
-                    mdl.effectcolor.mul(vec::fromcolor(colour));
 
                     if(e.spawned() && (game::focus->isobserver() || game::focus->canuse(game::gamemode, game::mutators, e.type, attr, e.attrs, sweap, lastmillis, W_S_ALL, !showentfull)))
                     {
@@ -3764,6 +3755,7 @@ namespace entities
             if(mdl.color.a <= 0) continue;
 
             loopk(MAXMDLMATERIALS) mdl.material[k] = bvec::fromcolor(colour);
+            if(streakmillis >= 0) setitemstreak(mdl, streakmillis, colour);
 
             if(auraallow(camera1->o, i)) game::setaura(mdl, mdl.o, vec::fromcolor(colour), ontop);
             if(rimlightallow(camera1->o, i)) game::setrimlight(mdl, mdl.o, vec::fromcolor(colour));

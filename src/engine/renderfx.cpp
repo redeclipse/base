@@ -202,6 +202,8 @@ VAR(IDF_PERSIST, rimlightdist, 32, 2048, VAR_MAX);
 FVAR(IDF_PERSIST, rimlightbright, 0, 0.75f, 4); // strength of the light catching a model's silhouette
 FVAR(IDF_PERSIST, rimlightsharp, 0.5f, 3, 16); // how tightly the rim light hugs the silhouette
 FVAR(IDF_PERSIST, rimlightglow, 0, 0.75f, 1); // how much the rim light glows, too much and it blooms to white
+FVAR(IDF_PERSIST, streaksharp, 0.5f, 3, 64); // how thin the line of light a streak sweeps across a model is
+FVAR(IDF_PERSIST, streakglow, 0, 1, 4); // how much a streak glows
 
 AuraSurface aurasurf;
 
