@@ -584,8 +584,7 @@ namespace ai
             if(a.visible && !b.visible) return true;
             if(!a.visible && b.visible) return false;
             if(a.dist < b.dist) return true;
-            if(a.dist > b.dist) return false;
-            return true;
+            return false;
         }
     };
 
