@@ -507,6 +507,7 @@ GFVAR(IDF_GAMEMOD, 0, aitargethurt, 0, 0.5f, FVAR_MAX); // multiplies how far aw
 GVAR(IDF_GAMEMOD, 0, aitargethurttime, 0, 3000, VAR_MAX); // how long bots remember who last hurt them when choosing whom to fight
 GFVAR(IDF_GAMEMOD, 0, aitargetcarrier, 0, 0.5f, FVAR_MAX); // multiplies how far away bots treat an enemy carrying an objective
 GFVAR(IDF_GAMEMOD, 0, aitargetweak, 0, 0.75f, FVAR_MAX); // multiplies how far away bots treat an enemy at half health or less
+GVAR(IDF_GAMEMOD, 0, aistrafetime, 0, 1000, VAR_MAX); // how long bots fighting at range step one way before they think about stepping the other, 0 = never
 
 GVAR(IDF_GAMEMOD, 0, botbalance, -1, -1, VAR_MAX); // -1 = always use numplayers, 0 = don't balance, 1 or more = fill only with this many
 GFVAR(IDF_GAMEMOD, 0, botbalancescale, FVAR_NONZERO, 1, FVAR_MAX); // use balance*this

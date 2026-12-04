@@ -1867,6 +1867,30 @@ namespace ai
         return true;
     }
 
+    static void strafe(gameent *d, bool ranged)
+    { // bots fighting at range step side to side, the skilled ones more often and less predictably, but not off ledges or into walls
+        if(!ranged || d->ai->dontmove || G(aistrafetime) <= 0)
+        {
+            d->ai->strafedir = 0;
+            return;
+        }
+        if(lastmillis >= d->ai->strafemillis)
+        {
+            int skill = clamp(d->skill, 0, 100), time = G(aistrafetime);
+            d->ai->strafedir = rnd(100) < skill ? (d->ai->strafedir > 0 ? -1 : 1) : 0;
+            d->ai->strafemillis = lastmillis + time + (time*(rnd(101)-50)/100)*skill/100;
+        }
+        if(!d->ai->strafedir || d->strafe) return;
+        vec side;
+        vecfromyawpitch(d->yaw, 0, 0, d->ai->strafedir, side);
+        if(closestwaypoint(vec(side).mul(d->radius*4).add(getbottom(d)), CLOSEDIST, true) < 0)
+        {
+            d->ai->strafedir = -d->ai->strafedir;
+            return;
+        }
+        d->strafe = d->ai->strafedir;
+    }
+
     void process(gameent *d, aistate &b, bool &occupied, bool &firing, bool &wantitem)
     {
         if(d->actortype == A_HAZARD)
@@ -1885,7 +1909,7 @@ namespace ai
 
         d->action[AC_SPECIAL] = d->ai->dontmove = false;
 
-        bool fleeing = flee(d);
+        bool fleeing = flee(d), ranged = false;
         if(fleeing) d->ai->lastturn = 0; // running from a live explosive comes before anything else
         else if(b.acttype == AI_A_IDLE || !(A(d->actortype, abilities)&(1<<A_A_MOVE)))
         {
@@ -1973,6 +1997,7 @@ namespace ai
                 if(insight || hasseen || !(A(d->actortype, abilities)&(1<<A_A_MOVE)))
                 {
                     bool kamikaze = A(d->actortype, abilities)&(1<<A_A_KAMIKAZE);
+                    ranged = insight && !fleeing && !kamikaze && d->o.dist(e->o) >= CLOSEDIST;
                     frame *= insight || d->skill > 100 ? 1.5f : (hasseen ? 1.25f : 1.f);
 
                     if(kamikaze || d->o.dist(e->o) < CLOSEDIST)
@@ -2034,6 +2059,7 @@ namespace ai
 
         if(updatemovement(d, occupied))
         {
+            strafe(d, ranged && b.acttype != AI_A_LOCKON);
             if(d->canimpulse(IM_T_JUMP) || d->canimpulse(IM_T_BOOST) || d->canimpulse(IM_T_KICK)) jumpto(d, b, d->ai->spot);
 
             bool crouch = d->actortype == A_TURRET || (d->ai->dontmove && (b.type != AI_S_OVERRIDE || b.overridetype == AI_O_CROUCH));
