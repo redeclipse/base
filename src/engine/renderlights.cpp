@@ -2001,6 +2001,7 @@ VAR(0, smquery, 0, 1, 1);
 VARF(0, smcullside, 0, 1, 1, cleanupshadowatlas());
 VARF(0, smcache, 0, 1, 2, cleanupshadowatlas());
 VAR(0, smonepass, 0, 1, 1); // draw a point light's world and models into all its shadow sides, and the sun's models into all its cascade splits, at once, 0 draws them into each on its own
+VAR(0, smviewports, 0, 1, 1); // where vertex shaders can pick their viewport, give those draws a viewport for each side or split rather than clipping them to it in one
 VARF(IDF_PERSIST, smfilter, 0, 2, 3, { cleardeferredlightshaders(); cleanupshadowatlas(); cleanupvolumetric(); });
 VARF(IDF_PERSIST, smgather, 0, 0, 1, { cleardeferredlightshaders(); cleanupshadowatlas(); cleanupvolumetric(); });
 VAR(0, smnoshadow, 0, 0, 1);
@@ -4660,14 +4661,32 @@ static void rendershadowsplitmodels(int splits)
         y2 = max(y2, sm.y + sm.size);
     }
 
-    glViewport(0, 0, shadowatlaspacker.w, shadowatlaspacker.h);
-    glScissor(x1, y1, x2 - x1, y2 - y1);
-    bool onepass = (splits&(splits-1)) != 0;
-    if(onepass) loopi(4) glEnable(GL_CLIP_DISTANCE0 + i);
+    bool onepass = (splits&(splits-1)) != 0, viewports = onepass && smviewports && glvertexviewport;
+    if(viewports)
+    {
+        GLfloat views[4*CSM_MAXSPLITS];
+        GLint scissors[4*CSM_MAXSPLITS];
+        loopi(csmsplits)
+        {
+            const shadowmapinfo *sm = splits&(1<<i) ? &shadowmaps[csm.splits[i].idx] : NULL;
+            views[4*i] = scissors[4*i] = sm ? sm->x : 0;
+            views[4*i+1] = scissors[4*i+1] = sm ? sm->y : 0;
+            views[4*i+2] = views[4*i+3] = scissors[4*i+2] = scissors[4*i+3] = sm ? sm->size : 0;
+        }
+        glViewportArrayv_(0, csmsplits, views);
+        glScissorArrayv_(0, csmsplits, scissors);
+    }
+    else
+    {
+        glViewport(0, 0, shadowatlaspacker.w, shadowatlaspacker.h);
+        glScissor(x1, y1, x2 - x1, y2 - y1);
+        if(onepass) loopi(4) glEnable(GL_CLIP_DISTANCE0 + i);
+    }
     GLOBALPARAMF(shadowcube, 0, 0, 0, -1);
+    GLOBALPARAMI(shadowviewports, viewports ? 1 : 0);
     rendershadowmodelbatches(true, splits);
     GLOBALPARAMF(shadowcube, 0, 0, 0, 0);
-    if(onepass) loopi(4) glDisable(GL_CLIP_DISTANCE0 + i);
+    if(onepass && !viewports) loopi(4) glDisable(GL_CLIP_DISTANCE0 + i);
 }
 
 void rendercsmshadowmaps()
@@ -4811,18 +4830,36 @@ int calcshadowinfo(const extentity &e, vec &origin, float &radius, vec &spotloc,
 
 matrix4 shadowmatrix;
 
-// sets up drawing into the shadow sides in sides of a point light at once, with one viewport over all its sides, where the shadow shaders place each instance
-// in its side's tile and clip it to that tile
+static inline bool shadowcubeviewports(int sides) { return (sides&(sides-1)) && smviewports && glvertexviewport; }
+
+// sets up drawing into the shadow sides in sides of a point light at once, with a viewport for each side the shadow shaders pick for each instance where they can,
+// otherwise with one viewport over all its sides, where they place each instance in its side's tile and clip it to that tile
 static void beginshadowcube(const shadowmapinfo &sm, const lightinfo &l, int sides, int border, float smnearclip, float smfarclip)
 {
-    glViewport(sm.x, sm.y, 3*sm.size, 2*sm.size);
-    if(sides&(sides-1))
+    bool viewports = shadowcubeviewports(sides);
+    GLOBALPARAMI(shadowviewports, viewports ? 1 : 0);
+    if(viewports)
     {
+        GLfloat views[4*6];
+        GLint scissors[4*6];
+        loop(side, 6)
+        {
+            views[4*side] = scissors[4*side] = sm.x + (side>>1)*sm.size;
+            views[4*side+1] = scissors[4*side+1] = sm.y + (side&1)*sm.size;
+            views[4*side+2] = views[4*side+3] = scissors[4*side+2] = scissors[4*side+3] = sm.size;
+        }
+        glViewportArrayv_(0, 6, views);
+        glScissorArrayv_(0, 6, scissors);
+    }
+    else if(sides&(sides-1))
+    {
+        glViewport(sm.x, sm.y, 3*sm.size, 2*sm.size);
         glScissor(sm.x, sm.y, 3*sm.size, 2*sm.size);
         loopi(4) glEnable(GL_CLIP_DISTANCE0 + i);
     }
     else
     {
+        glViewport(sm.x, sm.y, 3*sm.size, 2*sm.size);
         int side = 0;
         while(!(sides&(1<<side))) side++;
         glScissor(sm.x + (side>>1)*sm.size, sm.y + (side&1)*sm.size, sm.size, sm.size);
@@ -4834,7 +4871,7 @@ static void beginshadowcube(const shadowmapinfo &sm, const lightinfo &l, int sid
 static void endshadowcube(int sides)
 {
     GLOBALPARAMF(shadowcube, 0, 0, 0, 0);
-    if(sides&(sides-1)) loopi(4) glDisable(GL_CLIP_DISTANCE0 + i);
+    if((sides&(sides-1)) && !shadowcubeviewports(sides)) loopi(4) glDisable(GL_CLIP_DISTANCE0 + i);
 }
 
 void rendershadowmaps(int offset = 0)

@@ -801,6 +801,16 @@ extern PFNGLBLENDFUNCSEPARATEIPROC glBlendFuncSeparatei_;
 #define GL_RGB565                         0x8D62
 #endif
 
+#ifndef GL_VERSION_4_1
+#define GL_VERSION_4_1 1
+typedef void (APIENTRYP PFNGLVIEWPORTARRAYVPROC) (GLuint first, GLsizei count, const GLfloat *v);
+typedef void (APIENTRYP PFNGLSCISSORARRAYVPROC) (GLuint first, GLsizei count, const GLint *v);
+#endif
+
+// GL_ARB_viewport_array
+extern PFNGLVIEWPORTARRAYVPROC glViewportArrayv_;
+extern PFNGLSCISSORARRAYVPROC glScissorArrayv_;
+
 #ifndef GL_VERSION_4_2
 #define GL_VERSION_4_2 1
 typedef void (APIENTRYP PFNGLTEXSTORAGE2DPROC) (GLenum target, GLsizei levels, GLenum internalformat, GLsizei width, GLsizei height);

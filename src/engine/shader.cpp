@@ -29,7 +29,7 @@ void loadshaders()
     // uniforms only bind to globals that exist when a shader links, and these are first set while rendering
     static const char * const blendmapglobals[] = { "blendmapparams", "blendindexparams", "blendatlasparams", "camera" };
     loopi(sizeof(blendmapglobals)/sizeof(blendmapglobals[0])) getglobalparam(blendmapglobals[i]);
-    static const char * const shadowcubeglobals[] = { "shadowcube", "shadowcubeproj", "shadowsides", "shadowsplits", "shadowsplittiles" };
+    static const char * const shadowcubeglobals[] = { "shadowcube", "shadowcubeproj", "shadowsides", "shadowsplits", "shadowsplittiles", "shadowviewports" };
     loopi(sizeof(shadowcubeglobals)/sizeof(shadowcubeglobals[0])) getglobalparam(shadowcubeglobals[i]);
     GLOBALPARAMF(shadowcube, 0, 0, 0, 0); // a w of 0 projects by shadowmatrix until a point light's shadow sets it, rather than the NaN globals start as
     // where model shaders find each draw's instance record, which models drawn on their own, such as players, first set when one is drawn
@@ -148,6 +148,7 @@ static void compileglslshader(Shader &s, GLenum type, GLuint &obj, const char *d
         if(hasTG) parts[numparts++] = "#extension GL_ARB_texture_gather : enable\n";
         if(hasGPU5) parts[numparts++] = "#extension GL_ARB_gpu_shader5 : enable\n";
     }
+    if(type == GL_VERTEX_SHADER && glvertexviewport) parts[numparts++] = glvertexviewport == 1 ? "#extension GL_ARB_shader_viewport_layer_array : enable\n" : "#extension GL_AMD_vertex_shader_viewport_index : enable\n";
     if(type == GL_VERTEX_SHADER) parts[numparts++] =
         "#define attribute in\n"
         "#define varying out\n";

@@ -8,6 +8,7 @@ int hasstencil = 0;
 
 VARR(glversion, 0);
 VARR(glslversion, 0);
+VARR(glvertexviewport, 0); // vertex shaders can pick their viewport: 1 by GL_ARB_shader_viewport_layer_array, 2 by GL_AMD_vertex_shader_viewport_index
 
 // GL_EXT_timer_query
 PFNGLGETQUERYOBJECTI64VEXTPROC glGetQueryObjecti64v_  = NULL;
@@ -237,6 +238,10 @@ PFNGLBINDFRAGDATALOCATIONINDEXEDPROC glBindFragDataLocationIndexed_ = NULL;
 
 // GL_ARB_copy_image
 PFNGLCOPYIMAGESUBDATAPROC glCopyImageSubData_ = NULL;
+
+// GL_ARB_viewport_array
+PFNGLVIEWPORTARRAYVPROC glViewportArrayv_ = NULL;
+PFNGLSCISSORARRAYVPROC glScissorArrayv_ = NULL;
 
 // GL_ARB_texture_storage
 PFNGLTEXSTORAGE2DPROC glTexStorage2D_ = NULL;
@@ -741,6 +746,17 @@ void gl_checkextensions()
 
         hasCI = true;
         if(dbgexts) conoutf(colourred, "Using GL_NV_copy_image extension.");
+    }
+
+    if((glversion >= 410 || hasext("GL_ARB_viewport_array")) && (hasext("GL_ARB_shader_viewport_layer_array") || hasext("GL_AMD_vertex_shader_viewport_index")))
+    {
+        glViewportArrayv_ = (PFNGLVIEWPORTARRAYVPROC)getprocaddress("glViewportArrayv");
+        glScissorArrayv_ =  (PFNGLSCISSORARRAYVPROC) getprocaddress("glScissorArrayv");
+        if(glViewportArrayv_ && glScissorArrayv_)
+        {
+            glvertexviewport = hasext("GL_ARB_shader_viewport_layer_array") ? 1 : 2;
+            if(dbgexts) conoutf(colourred, "Using %s extension.", glvertexviewport == 1 ? "GL_ARB_shader_viewport_layer_array" : "GL_AMD_vertex_shader_viewport_index");
+        }
     }
 
     if(glversion >= 420 || hasext("GL_ARB_texture_storage"))
