@@ -813,12 +813,28 @@ static vector<batchedmodel> batchedmodels;
 static vector<modelbatch> batches;
 static vector<modelattach> modelattached;
 
+// a map model a light's shadow draws, listed straight from the light's gathering rather than batched, as with thousands of them
+// copying each one's state into a batched model and reading it back cost more than drawing them; what drawing the shadow
+// needs to know of it is worked out as it's listed, so its state is only looked at to work out its record
+#define SHADOWMME_DYNAMIC (1<<0) // animated or spinning, so drawn with the models that move
+#define SHADOWMME_MOVING (1<<1) // moving now, so lights can't keep the sides they've cached of it
+#define SHADOWMME_NOSHADOW (1<<2) // its LOD is alpha blended, which no shadow draws
+#define SHADOWMME_NOINSTANCE (1<<3) // drawn on its own
+struct shadowmapmodelentry
+{
+    model *m; // with its LOD for this light
+    int ent;
+    ushort visible, flags; // the sides or splits of the light's shadow it's in, and its SHADOWMME_ flags
+};
+static vector<shadowmapmodelentry> shadowmapmodelentries;
+
 int modelbatchgen = 0; // changes each time the batches are reset, which every view does before its shadows
 static int shadowlistgen = 0; // changes whenever the batches or which shadows their models are in do
 
 void resetmodelbatches()
 {
     shadowlistgen++;
+    shadowmapmodelentries.setsize(0);
     mdlrecords.startview();
     mdlrecordgen++;
     modelbatchgen++;
@@ -855,12 +871,24 @@ static inline bool isbatchdynamic(modelbatch &b)
     return b.m->animated() || b.flags&MDL_FORCEDYNAMIC;
 }
 
-static inline int batchedanim(const batchedmodel &b)
+static inline int batchedanim(const entmodelstate &state)
 {
-    int anim = b.state.anim;
+    int anim = state.anim;
     if(shadowmapping > SM_REFLECT || drawtex == DRAWTEX_AURA || transdepthmodels) anim |= ANIM_NOSKIN;
-    else if(b.state.flags&MDL_FULLBRIGHT) anim |= ANIM_FULLBRIGHT;
+    else if(state.flags&MDL_FULLBRIGHT) anim |= ANIM_FULLBRIGHT;
     return anim;
+}
+
+static inline int batchedanim(const batchedmodel &b) { return batchedanim(b.state); }
+
+// the state a map model a light's shadow lists is drawn with, as a batched one would have, for the few times drawing it needs all of it
+static modelstate &shadowmapmodelstate(int ent)
+{
+    static modelstate state;
+    state.reset();
+    (entmodelstate &)state = getshadowmapmodelstate(ent);
+    state.flags |= MDL_MAPMODEL;
+    return state;
 }
 
 static inline void renderbatchedmodel(model *m, batchedmodel &b)
@@ -877,7 +905,8 @@ int mdlinstdraws = 0, mdlinstances = 0;
 // a batched model waiting to share a draw, with what it must share with the others in it
 struct batchedinstance
 {
-    batchedmodel *bm;
+    batchedmodel *bm; // NULL for a map model a light's shadow lists
+    int ent; // the map model entity, or -1
     model *m;
     Texture *mixer;
     int aamask; // aamask is -1 where the pass leaves it alone
@@ -940,22 +969,23 @@ static struct mdlinstancer
 
     #define MDLPREFETCHAHEAD 8 // instances ahead whose records are asked for, as they're found by entity rather than in the order they're drawn
 
-    static void prefetchrecords(const batchedmodel &bm)
+    static void prefetchrecords(const batchedinstance &inst)
     {
-        if(bm.ent < 0) return;
-        if(mapmodelrecords.inrange(bm.ent)) PREFETCH(&mapmodelrecords[bm.ent]);
-        if(mapmodelheld.inrange(bm.ent))
+        if(inst.ent < 0) return;
+        if(mapmodelrecords.inrange(inst.ent)) PREFETCH(&mapmodelrecords[inst.ent]);
+        if(mapmodelheld.inrange(inst.ent))
         {
-            const char *held = (const char *)&mapmodelheld[bm.ent];
+            const char *held = (const char *)&mapmodelheld[inst.ent];
             for(size_t k = 0; k < sizeof(mdlheldrecord); k += 64) PREFETCH(held + k);
         }
+        if(!inst.bm && inst.m->wind) PREFETCH(&getshadowmapmodelstate(inst.ent)); // the wind patching a held record reads its state
     }
 
-    static mdlrecordcache &records(batchedmodel &bm)
+    static mdlrecordcache &records(batchedinstance &inst)
     {
-        if(bm.ent < 0) return bm.records;
-        while(mapmodelrecords.length() <= bm.ent) mapmodelrecords.add();
-        return mapmodelrecords[bm.ent];
+        if(inst.ent < 0) return inst.bm->records;
+        while(mapmodelrecords.length() <= inst.ent) mapmodelrecords.add();
+        return mapmodelrecords[inst.ent];
     }
 
     // draws it now if it can't share a draw, otherwise holds it until flush
@@ -974,6 +1004,7 @@ static struct mdlinstancer
         }
         batchedinstance &i = pending.add();
         i.bm = &bm;
+        i.ent = bm.ent;
         i.m = m;
         i.aamask = aamask;
         i.sides = sides;
@@ -986,6 +1017,30 @@ static struct mdlinstancer
         }
         i.mixer = bm.state.mixer;
         i.envmap = m->envmapped() ? lookupenvmap(closestenvmap(bm.state.o)) : 0;
+    }
+
+    // adds a map model a light's shadow lists, which has no batched model
+    void addmapmodel(model *m, int ent, bool noinstance, int sides, GLenum cull)
+    {
+        if(noinstance)
+        {
+            begin(m);
+            if(cull) glCullFace(cull);
+            if(sides) animmodel::instancecount = setshadowsides(sides);
+            modelstate &state = shadowmapmodelstate(ent);
+            m->render(batchedanim(state), &state, NULL);
+            animmodel::instancecount = 1;
+            return;
+        }
+        batchedinstance &i = pending.add();
+        i.bm = NULL;
+        i.ent = ent;
+        i.m = m;
+        i.aamask = -1;
+        i.sides = sides;
+        i.cull = cull;
+        i.mixer = NULL;
+        i.envmap = 0;
     }
 
     void flush()
@@ -1026,36 +1081,38 @@ static struct mdlinstancer
 
         // the records earlier passes this frame wrote, and the rest worked out, then the lists, all uploaded at once
         int staged = 0, first = mdlrecords.next();
-        loopi(min(pending.length(), int(MDLPREFETCHAHEAD))) prefetchrecords(*pending[i].bm);
+        loopi(min(pending.length(), int(MDLPREFETCHAHEAD))) prefetchrecords(pending[i]);
         loopv(pending)
         {
-            if(i + MDLPREFETCHAHEAD < pending.length()) prefetchrecords(*pending[i + MDLPREFETCHAHEAD].bm);
+            if(i + MDLPREFETCHAHEAD < pending.length()) prefetchrecords(pending[i + MDLPREFETCHAHEAD]);
             batchedinstance &inst = pending[i];
-            int rec = records(*inst.bm).find(inst.m);
+            dynent *d = inst.bm ? inst.bm->d : NULL;
+            int rec = records(inst).find(inst.m);
             if(rec >= 0) inst.record = rec;
             else
             {
-                int hold = inst.bm->ent >= 0 && !inst.bm->d && !inst.m->spins() ? mapmodelhold(inst.bm->ent) : -1; // a model that spins by itself turns every frame
-                if(hold >= 0) while(mapmodelheld.length() <= inst.bm->ent) mapmodelheld.add();
-                const mdlrecord *held = hold >= 0 ? mapmodelheld[inst.bm->ent].find(inst.m, hold) : NULL;
+                int hold = inst.ent >= 0 && !d && !inst.m->spins() ? mapmodelhold(inst.ent) : -1; // a model that spins by itself turns every frame
+                if(hold >= 0) while(mapmodelheld.length() <= inst.ent) mapmodelheld.add();
+                const mdlrecord *held = hold >= 0 ? mapmodelheld[inst.ent].find(inst.m, hold) : NULL;
                 if(held)
                 {
                     mdlrecord &r = addmdlrecord();
                     r = *held;
-                    if(inst.m->wind) inst.m->patchwind(r, &inst.bm->state, inst.bm->d); // the wind follows the camera and the time
+                    if(inst.m->wind) inst.m->patchwind(r, inst.bm ? &inst.bm->state : &getshadowmapmodelstate(inst.ent), d); // the wind follows the camera and the time
                 }
                 else
                 {
                     int before = mdlrecords.staged.length();
-                    inst.m->collectinstance(batchedanim(*inst.bm), &inst.bm->state, inst.bm->d);
+                    modelstate &state = inst.bm ? inst.bm->state : shadowmapmodelstate(inst.ent);
+                    inst.m->collectinstance(batchedanim(state), &state, d);
                     if(mdlrecords.staged.length() == before) memset((void *)&addmdlrecord(), 0, sizeof(mdlrecord)); // one that can't be drawn still takes its slot, so the rest stay where they're expected, and its size of 0 draws nothing
-                    else if(hold >= 0) mapmodelheld[inst.bm->ent].store(inst.m, hold, mdlrecords.last());
+                    else if(hold >= 0) mapmodelheld[inst.ent].store(inst.m, hold, mdlrecords.last());
                 }
                 // where it'll be once uploaded, kept now so an instance a pass has more than once, like one in both a point light's cull groups, finds it
                 inst.record = first + staged++*mdlrecordtexels;
-                records(*inst.bm).store(inst.m, inst.record);
+                records(inst).store(inst.m, inst.record);
             }
-            if(inst.bm->d) inst.bm->d->lastrendered = lastmillis;
+            if(d) d->lastrendered = lastmillis;
         }
 
         loopv(runs)
@@ -1090,7 +1147,8 @@ static struct mdlinstancer
             if(last.aamask >= 0) setaamask(last.aamask != 0);
             if(r.count <= 1 && last.sides) setshadowsides(last.sides);
             GLOBALPARAMI(mdlrecord, r.list, r.count > 1 ? 1 : 0);
-            m->drawinstances(batchedanim(*last.bm), &last.bm->state, last.bm->d, r.draws, last.envmap);
+            modelstate &state = last.bm ? last.bm->state : shadowmapmodelstate(last.ent);
+            m->drawinstances(batchedanim(state), &state, last.bm ? last.bm->d : NULL, r.draws, last.envmap);
         }
         if(m) m->endrender();
         pending.setsize(0);
@@ -1213,13 +1271,23 @@ static inline bool isbatchedstaticshadow(const batchedmodel &b)
     return b.state.flags&MDL_STATICSHADOW && camera1->o.dist(b.state.o) >= smstaticdist;
 }
 
-// whether a map model is moving now, where the wind leaves one out of its range exactly at rest, so lights can keep the shadows they've cached of it
-static inline bool isbatchedmodelmoving(modelbatch &b, batchedmodel &bm)
+void addshadowmapmodel(model *m, int ent, int visible, const vec &o, float radius, int bits)
 {
-    if(isbatchedstaticshadow(bm)) return false;
-    if(b.flags&MDL_FORCEDYNAMIC || !b.m->windonly()) return true;
-    if(!windmodels || bm.state.windscale <= 0) return false;
-    return camera1->o.dist(bm.state.o) < getwindanimdist() + windanimfalloff + bm.state.radius;
+    shadowlistgen++;
+    shadowmapmodelentry &e = shadowmapmodelentries.add();
+    e.m = m;
+    e.ent = ent;
+    e.visible = visible;
+    e.flags = 0;
+    if(!m->shadow || m->alphablended()) e.flags |= SHADOWMME_NOSHADOW;
+    if(bits&SHADOWMM_NOINSTANCE || !m->instanceable()) e.flags |= SHADOWMME_NOINSTANCE;
+    if(!m->animated() && !(bits&SHADOWMM_FORCEDYNAMIC)) return;
+    e.flags |= SHADOWMME_DYNAMIC;
+    // whether it's moving now, where the wind leaves one out of its range exactly at rest, so lights can keep the shadows they've cached of it
+    float dist = camera1->o.dist(o);
+    if(bits&SHADOWMM_STATICSHADOW && dist >= smstaticdist) return;
+    if(bits&SHADOWMM_FORCEDYNAMIC || !m->windonly() || (windmodels && bits&SHADOWMM_WINDY && dist < getwindanimdist() + windanimfalloff + radius))
+        e.flags |= SHADOWMME_MOVING;
 }
 
 // what decides which sides of a light's shadow it can keep cached, in one walk of the models batched for it: the sides moving models are in, returned,
@@ -1238,21 +1306,13 @@ int batchedshadowmodels(uint *sides)
         uint hash = hthash(b.state.o);
         loopj(6) if(b.visible&(1<<j)) sides[j] += hash;
     }
-    loopv(batches)
+    loopv(shadowmapmodelentries)
     {
-        modelbatch &b = batches[i];
-        if(!(b.flags&MDL_MAPMODEL)) continue;
-        bool dynamic = isbatchdynamic(b);
-        uint lod = hthash(int(size_t(b.m)>>4));
-        for(int j = b.batched; j >= 0;)
-        {
-            batchedmodel &bm = batchedmodels[j];
-            j = bm.next;
-            if(dynamic && isbatchedmodelmoving(b, bm)) moving |= bm.visible;
-            if(!bm.visible || bm.state.flags&MDL_NOSHADOW) continue;
-            uint hash = hthash(bm.ent)^lod;
-            loopk(6) if(bm.visible&(1<<k)) sides[k] += hash;
-        }
+        shadowmapmodelentry &e = shadowmapmodelentries[i];
+        if(e.flags&SHADOWMME_MOVING) moving |= e.visible;
+        if(!e.visible || e.flags&SHADOWMME_NOSHADOW) continue; // no shadow draws it, so it mustn't redo the sides lights have cached either
+        uint hash = hthash(e.ent)^hthash(int(size_t(e.m)>>4));
+        loopk(6) if(e.visible&(1<<k)) sides[k] += hash;
     }
     return moving;
 }
@@ -1271,31 +1331,26 @@ int batcheddynamicmodelbounds(int mask, vec &bbmin, vec &bbmax)
             ++vis;
         }
     }
-    loopv(batches)
+    loopv(shadowmapmodelentries)
     {
-        modelbatch &b = batches[i];
-        if(!(b.flags&MDL_MAPMODEL) || !isbatchdynamic(b)) continue;
-        for(int j = b.batched; j >= 0;)
-        {
-            batchedmodel &bm = batchedmodels[j];
-            j = bm.next;
-            if(bm.visible&mask)
-            {
-                bbmin.min(vec(bm.state.center).sub(bm.state.radius));
-                bbmax.max(vec(bm.state.center).add(bm.state.radius));
-                ++vis;
-            }
-        }
+        shadowmapmodelentry &e = shadowmapmodelentries[i];
+        if(!(e.flags&SHADOWMME_DYNAMIC) || !(e.visible&mask)) continue;
+        const entmodelstate &state = getshadowmapmodelstate(e.ent);
+        bbmin.min(vec(state.center).sub(state.radius));
+        bbmax.max(vec(state.center).add(state.radius));
+        ++vis;
     }
     return vis;
 }
 
-// what each side of a light's shadow draws of the batches: the model, with its LOD for the shadow, and the sides it's in,
-// kept in the order the batches and their LODs give, and made once for all the light's sides
+// what each side of a light's shadow draws: the model, with its LOD for the shadow, and the sides it's in, with the instances of each model together,
+// made once for all the light's sides
 struct shadowentry
 {
     model *m;
-    int bm, sides;
+    int bm; // the batched model, or -1 for a map model the light lists
+    int ent, sides;
+    bool noinstance;
 };
 static vector<shadowentry> shadowentries;
 
@@ -1304,6 +1359,8 @@ static void makeshadowentries(bool dynmodel)
     static vector<model *> lods;
     static vector<shadowentry> batchentries;
     static vector<int> batchlods;
+    static vector<int> groupcounts;
+    static int groupgen = 0;
     shadowentries.setsize(0);
     loopv(batches)
     {
@@ -1324,7 +1381,9 @@ static void makeshadowentries(bool dynmodel)
             shadowentry &e = batchentries.add();
             e.m = m;
             e.bm = idx;
+            e.ent = bm.ent;
             e.sides = bm.visible;
+            e.noinstance = false;
             batchlods.add(lod);
         }
         loopvk(lods) // one run per LOD the batch's models have in the shadow
@@ -1332,6 +1391,43 @@ static void makeshadowentries(bool dynmodel)
             if(!lods[k]->shadow || lods[k]->alphablended()) continue;
             loopvj(batchentries) if(batchlods[j] == k) shadowentries.add(batchentries[j]);
         }
+    }
+
+    // the map models the light lists, put together by model: count each model's, then place them after the counts before them
+    groupgen++;
+    groupcounts.setsize(0);
+    int skip = SHADOWMME_NOSHADOW|(dynmodel ? 0 : SHADOWMME_DYNAMIC);
+    loopv(shadowmapmodelentries)
+    {
+        shadowmapmodelentry &e = shadowmapmodelentries[i];
+        if(e.flags&skip) continue;
+        if(e.m->shadowgroupgen != groupgen)
+        {
+            e.m->shadowgroupgen = groupgen;
+            e.m->shadowgroup = groupcounts.length();
+            groupcounts.add(0);
+        }
+        groupcounts[e.m->shadowgroup]++;
+    }
+    int next = shadowentries.length();
+    loopv(groupcounts)
+    {
+        int count = groupcounts[i];
+        groupcounts[i] = next;
+        next += count;
+    }
+    shadowentries.pad(next - shadowentries.length());
+    shadowentry *placed = shadowentries.getbuf();
+    loopv(shadowmapmodelentries)
+    {
+        shadowmapmodelentry &e = shadowmapmodelentries[i];
+        if(e.flags&skip) continue;
+        shadowentry &p = placed[groupcounts[e.m->shadowgroup]++];
+        p.m = e.m;
+        p.bm = -1;
+        p.ent = e.ent;
+        p.sides = e.visible;
+        p.noinstance = (e.flags&SHADOWMME_NOINSTANCE) != 0;
     }
 }
 
@@ -1360,7 +1456,9 @@ void rendershadowmodelbatches(bool dynmodel, int sides)
         {
             shadowentry &e = shadowentries[i];
             int drawn = e.sides&groups[k];
-            if(drawn) mdlinstancer.add(e.m, batchedmodels[e.bm], -1, sides ? drawn : 0, cull);
+            if(!drawn) continue;
+            if(e.bm >= 0) mdlinstancer.add(e.m, batchedmodels[e.bm], -1, sides ? drawn : 0, cull);
+            else mdlinstancer.addmapmodel(e.m, e.ent, e.noinstance, sides ? drawn : 0, cull);
         }
     }
     mdlinstancer.flush();
@@ -1653,6 +1751,7 @@ void endmodelquery()
 void clearbatchedmapmodels()
 {
     shadowlistgen++;
+    shadowmapmodelentries.setsize(0);
     loopv(batches)
     {
         modelbatch &b = batches[i];

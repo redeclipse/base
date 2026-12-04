@@ -1529,6 +1529,7 @@ struct shadowmapmodel
     int stamp; // the last light that batched it, as a map model can be in more than one node
     int flags; // its EF_NOSHADOW, EF_NOVIS and EF_SHADOWMESH
     bool nolod, fixed;
+    uchar bits; // its SHADOWMM_ flags, for drawing its shadow without its state
 
     shadowmapmodel() : m(NULL), gen(-1), stamp(-1), fixed(false) {}
 };
@@ -1601,6 +1602,8 @@ int mapmodelhold(int n)
     return h&1 ? shadowmapmodelepoch : -1;
 }
 
+const entmodelstate &getshadowmapmodelstate(int n) { return shadowmapmodelstates[n]; }
+
 static shadowmapmodel &getshadowmapmodel(const vector<extentity *> &ents, int n)
 {
     shadowmapmodel &s = shadowmapmodels[n];
@@ -1622,6 +1625,11 @@ static shadowmapmodel &getshadowmapmodel(const vector<extentity *> &ents, int n)
     s.lodscale = state.lodscale;
     s.nolod = (state.flags&MDL_NOLOD) != 0;
     s.flags = e.flags&(EF_NOSHADOW|EF_NOVIS|EF_SHADOWMESH);
+    s.bits = 0;
+    if(state.flags&MDL_FORCEDYNAMIC) s.bits |= SHADOWMM_FORCEDYNAMIC;
+    if(state.flags&MDL_STATICSHADOW) s.bits |= SHADOWMM_STATICSHADOW;
+    if(state.windscale > 0) s.bits |= SHADOWMM_WINDY;
+    if(state.anim&(ANIM_RAGDOLL|ANIM_NORENDER) || state.flags&MDL_CULL_QUERY) s.bits |= SHADOWMM_NOINSTANCE;
     s.o = e.o;
     if(s.m)
     {
@@ -1655,7 +1663,7 @@ void batchshadowmapmodels(bool skipmesh)
         if(s.maxdist > 0 && camera1->o.squaredist(s.o) > s.maxdist) continue;
         int visible = 0;
         model *m = shadowmapmodellod(s.m, s.center, s.radius, s.lodscale, s.nolod, visible);
-        if(m) addmapmodelbatch(m, shadowmapmodelstates[n], visible, false, n);
+        if(m) addshadowmapmodel(m, n, visible, s.o, s.radius, s.bits);
     }
 }
 

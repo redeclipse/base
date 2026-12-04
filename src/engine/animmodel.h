@@ -1664,7 +1664,7 @@ struct animmodel : model
     }
 
     // refreshes the wind of a held record, which is all of it that changes each frame
-    void patchwind(mdlrecord &r, const modelstate *state, dynent *d)
+    void patchwind(mdlrecord &r, const entmodelstate *state, dynent *d)
     {
         if(!wind || !windmodels) return;
         windscale = state->windscale;

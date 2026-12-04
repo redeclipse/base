@@ -1174,6 +1174,13 @@ extern model *prepmapmodel(int idx, entmodelstate &state);
 extern void batchmapmodel(model *m, const entmodelstate &state, bool tpass = false, int ent = -1);
 extern model *shadowmapmodellod(model *m, const vec &center, float radius, float lodscale, bool nolod, int &visible);
 extern void addmapmodelbatch(model *m, const entmodelstate &state, int visible, bool tpass = false, int ent = -1);
+// what a light's gathering knows of a map model, so drawing its shadow needn't look at its state
+#define SHADOWMM_FORCEDYNAMIC (1<<0) // spins with the time
+#define SHADOWMM_STATICSHADOW (1<<1) // can be left still in cached shadows far enough from the camera
+#define SHADOWMM_WINDY (1<<2) // sways in the wind
+#define SHADOWMM_NOINSTANCE (1<<3) // its animation keeps it from sharing a draw
+extern void addshadowmapmodel(model *m, int ent, int visible, const vec &o, float radius, int bits);
+extern const entmodelstate &getshadowmapmodelstate(int n);
 extern void clearbatchedmapmodels();
 extern void preloadusedmapmodels(bool msg = false, bool bih = false);
 extern int batchedshadowmodels(uint *sides);
