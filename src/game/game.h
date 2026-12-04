@@ -2911,7 +2911,7 @@ namespace client
     extern bool demoplayback, isready, loadedmap;
     extern int showpresence, showpresencehostinfo, showteamchange, needsmap, gettingmap, triggerid, playercolourbody, playercolouraccent, playermodel;
     extern vector<uchar> messages;
-    extern bool radarallow(const vec &o, gameent *d, vec &dir, float &dist, bool self = false);
+    extern bool radarallow(const vec &o, gameent *d, vec &dir, float &dist, bool self = false, bool limit = true);
     extern void clearvotes(gameent *d, bool msg = false);
     extern void ignore(int cn);
     extern void unignore(int cn);
@@ -3126,8 +3126,9 @@ namespace game
     extern const char *getplayerstate(gameent *d, modelstate &mdl, int third = 1, float size = 1, int flags = 0, modelattach *mdlattach = NULL, bool vanitypoints = false);
     extern void setaura(modelstate &mdl, const vec &o, const vec &colour, bool ontop);
     extern bool auraallow(const vec &o, gameent *d, bool justtest = false, bool firstperson = false);
-    extern void setrimlight(modelstate &mdl, const vec &o, const vec &colour);
-    extern void setstreak(modelstate &mdl, const vec &colour, float blend, float bright, float progress);
+    extern float affinityrimbright, affinityrimsharp, affinityrimglow;
+    extern void setrimlight(modelstate &mdl, const vec &colour, float bright, float sharp, float glow);
+    extern void setstreak(modelstate &mdl, const vec &colour, float progress, float bright, float sharp, float glow);
     extern bool rimlightallow(const vec &o, gameent *d, bool justtest = false, bool firstperson = false);
 }
 
@@ -3135,7 +3136,7 @@ namespace entities
 {
     extern vector<inanimate *> inanimates;
     extern int showentfull, showentweapons;
-    extern float showentavailable, showentunavailable;
+    extern float showentavailable, showentunavailable, entityrimbright, entityrimsharp, entityrimglow;
     extern void setitemstreak(modelstate &mdl, int millis, int colour);
     extern void physents(physent *d);
     extern void runrails();

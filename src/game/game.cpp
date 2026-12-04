@@ -442,7 +442,19 @@ namespace game
     FVAR(IDF_PERSIST, playerauratonelevel, 0.f, 1.f, 10.f);
     FVAR(IDF_PERSIST, playerauratonemix, 0, 0.75f, 1); // when colour and team are combined
 
-    VAR(IDF_PERSIST, playerrimlights, 0, 7, 7); // bitwise: 1 = self, 2 = self in first person, 4 = others
+    // the rim light on what you see through in first person, yourself or whoever you follow in third person, other players and objectives
+    FVAR(IDF_PERSIST, firstpersonrimbright, 0, 0.5f, 4); // strength of the light catching the edges, 0 turns it off
+    FVAR(IDF_PERSIST, firstpersonrimsharp, 0.5f, 5, 16); // how tightly it hugs the edges
+    FVAR(IDF_PERSIST, firstpersonrimglow, 0, 0.4f, 1); // how much it glows, too much and it blooms to white
+    FVAR(IDF_PERSIST, thirdpersonrimbright, 0, 0.75f, 4);
+    FVAR(IDF_PERSIST, thirdpersonrimsharp, 0.5f, 3, 16);
+    FVAR(IDF_PERSIST, thirdpersonrimglow, 0, 0.75f, 1);
+    FVAR(IDF_PERSIST, playerrimbright, 0, 0.75f, 4);
+    FVAR(IDF_PERSIST, playerrimsharp, 0.5f, 3, 16);
+    FVAR(IDF_PERSIST, playerrimglow, 0, 0.75f, 1);
+    FVAR(IDF_PERSIST, affinityrimbright, 0, 0.75f, 4);
+    FVAR(IDF_PERSIST, affinityrimsharp, 0.5f, 3, 16);
+    FVAR(IDF_PERSIST, affinityrimglow, 0, 0.75f, 1);
     VAR(IDF_PERSIST, playerrimlightdamage, 0, 3, 7); // bitwise: 1 = from self, 2 = to self, 4 = others
     VAR(IDF_PERSIST, playerrimlightdamagetime, 0, 500, VAR_MAX);
     VAR(IDF_PERSIST, playerrimlighttone, -1, CTONE_TEAM, CTONE_MAX-1);
@@ -454,16 +466,20 @@ namespace game
     FVAR(IDF_PERSIST, playerrotmaxinertia, 0, 32.0f, FVAR_MAX);
     FVAR(IDF_PERSIST, playerrotthresh, FVAR_NONZERO, 5, FVAR_MAX);
 
-    VAR(IDF_PERSIST, playerregenstreak, 0, 1, 1);
-    FVAR(IDF_PERSIST, playerregenstreaktime, 0, 1, 1);
-    FVAR(IDF_PERSIST, playerregenstreakblend, 0, 1.0f, 1);
-    FVAR(IDF_PERSIST, playerregenstreakbright, 0, 1.0f, 16);
-    FVAR(IDF_PERSIST, playerregendecaystreakblend, 0, 0.75f, 1);
-    FVAR(IDF_PERSIST, playerregendecaystreakbright, 0, 1.0f, 16);
+    VAR(IDF_PERSIST, spawnstreak, 0, 1, 1); // a streak across players as they spawn and while they're protected
+    VAR(IDF_PERSIST, regenstreak, 0, 1, 1); // a streak across players with each tick of their health regenerating or decaying
+    FVAR(IDF_PERSIST, regenstreaktime, 0, 1, 1); // how much of the time between ticks it takes to sweep across
 
-    VAR(IDF_PERSIST, playerstreak, 0, 1, 1);
-    FVAR(IDF_PERSIST, playerstreakblend, 0, 1.0f, 1);
-    FVAR(IDF_PERSIST, playerstreakbright, 0, 1.0f, 16);
+    // the streak on what you see through in first person, yourself or whoever you follow in third person, and other players
+    FVAR(IDF_PERSIST, firstpersonstreakbright, 0, 0.5f, 4); // strength of the line of light, 0 turns it off
+    FVAR(IDF_PERSIST, firstpersonstreaksharp, 0.5f, 5, 64); // how thin it is
+    FVAR(IDF_PERSIST, firstpersonstreakglow, 0, 0.5f, 1); // how much it glows, too much and it blooms to white
+    FVAR(IDF_PERSIST, thirdpersonstreakbright, 0, 1, 4);
+    FVAR(IDF_PERSIST, thirdpersonstreaksharp, 0.5f, 3, 64);
+    FVAR(IDF_PERSIST, thirdpersonstreakglow, 0, 1, 1);
+    FVAR(IDF_PERSIST, playerstreakbright, 0, 1, 4);
+    FVAR(IDF_PERSIST, playerstreaksharp, 0.5f, 3, 64);
+    FVAR(IDF_PERSIST, playerstreakglow, 0, 1, 1);
 
     FVAR(IDF_PERSIST, affinityfadeat, 0, 64, FVAR_MAX);
     FVAR(IDF_PERSIST, affinityfadecut, 0, 16, FVAR_MAX);
@@ -5300,36 +5316,44 @@ namespace game
         }
     }
 
-    void getplayerstreak(gameent *d, modelstate &mdl)
+    void getplayerstreak(gameent *d, modelstate &mdl, int third)
     {
-        if(d == previewent && previewfade < 1) // materialise like a spawn
-            setstreak(mdl, vec::fromcolor(pulsehexcol(d, PULSE_BUFF)), playerstreakblend, playerstreakbright, previewfade);
-        else if(playerregenstreak && regentime && d->lastregen)
+        int pulse = -1;
+        float progress = 0;
+        if(d == previewent && previewfade < 1)
+        {   // materialise like a spawn
+            pulse = PULSE_BUFF;
+            progress = previewfade;
+        }
+        else if(regenstreak && regentime && d->lastregen)
         {
-            int regenoffset = lastmillis - d->lastregen, regenscaled = int(ceilf(regentime * playerregenstreaktime));
+            int regenoffset = lastmillis - d->lastregen, regenscaled = int(ceilf(regentime * regenstreaktime));
             if(regenoffset <= regenscaled)
             {
-                int regenpulse = d->lastbuff ? PULSE_BUFF : PULSE_REGEN; // a buff regenerates health too
-                bool regendecay = d->lastregenamt < 0;
-                float regenamt = regenoffset / float(regenscaled),
-                    regenblend = playerregenstreakblend, regenbright = playerregenstreakbright;
-
-                if(regendecay)
-                {   // sweeps back the other way
-                    regenpulse = PULSE_HIT;
-                    regenblend = playerregendecaystreakblend;
-                    regenbright = playerregendecaystreakbright;
-                    regenamt = 1.0f - regenamt;
+                pulse = d->lastbuff ? PULSE_BUFF : PULSE_REGEN; // a buff regenerates health too
+                progress = regenoffset / float(regenscaled);
+                if(d->lastregenamt < 0)
+                {   // decay sweeps back the other way
+                    pulse = PULSE_HIT;
+                    progress = 1.0f - progress;
                 }
-
-                setstreak(mdl, vec::fromcolor(pulsehexcol(d, regenpulse)), regenblend, regenbright, regenamt);
             }
         }
-        else if(playerstreak)
+        else if(spawnstreak)
         {
             float fade = d->isalive() ? protectfade(d) : spawnfade(d);
-            if(fade < 1.0f) setstreak(mdl, vec::fromcolor(pulsehexcol(d, d->isalive() ? PULSE_BUFF : PULSE_HIT)), playerstreakblend, playerstreakbright, fade);
+            if(fade < 1.0f)
+            {
+                pulse = d->isalive() ? PULSE_BUFF : PULSE_HIT;
+                progress = fade;
+            }
         }
+        if(pulse < 0) return;
+
+        vec colour = vec::fromcolor(pulsehexcol(d, pulse));
+        if(d != focus && d != previewent) setstreak(mdl, colour, progress, playerstreakbright, playerstreaksharp, playerstreakglow);
+        else if(third != 1 && d == focus) setstreak(mdl, colour, progress, firstpersonstreakbright, firstpersonstreaksharp, firstpersonstreakglow);
+        else setstreak(mdl, colour, progress, thirdpersonstreakbright, thirdpersonstreaksharp, thirdpersonstreakglow);
     }
 
     vec damagecolour(gameent *d, const vec &colour, int mask, int time)
@@ -5392,36 +5416,33 @@ namespace game
         return true;
     }
 
-    void setrimlight(modelstate &mdl, const vec &o, const vec &colour)
+    void setrimlight(modelstate &mdl, const vec &colour, float bright, float sharp, float glow)
     {
-        if(drawtex != DRAWTEX_NONE) return;
+        if(drawtex != DRAWTEX_NONE || bright <= 0 || mdl.color.a <= 0) return;
 
-        float alpha = clamp(hud::radardepth(o, rimlightdist), 0.0f, 1.0f) * mdl.color.a;
-        if(alpha <= 0) return;
-
-        mdl.rimlight = vec4(colour, alpha);
+        mdl.rimlight = vec4(colour, mdl.color.a);
+        mdl.rimparams = vec(bright, sharp, glow);
     }
 
     // a line of light swept across the model from the viewer's left as progress goes from 0 to 1, whatever the rim light settings
-    void setstreak(modelstate &mdl, const vec &colour, float blend, float bright, float progress)
+    void setstreak(modelstate &mdl, const vec &colour, float progress, float bright, float sharp, float glow)
     {
-        if(blend <= 0 || bright <= 0) return;
-        mdl.streak = vec4(vec(colour).mul(bright), blend);
+        if(bright <= 0) return;
+        mdl.streak = vec4(colour, bright);
         mdl.streakprogress = clamp(progress, 0.0f, 1.0f);
+        mdl.streakshape = vec2(sharp, glow);
     }
+
 
     bool rimlightallow(const vec &o, gameent *d, bool justtest, bool firstperson)
     {
         if(!rimlights) return false;
-        if(d == focus) return !inzoom() && playerrimlights&(firstperson ? 2 : 1);
-        if(!(playerrimlights&4)) return false;
+        if(d == focus) return !inzoom() && (firstperson ? firstpersonrimbright : thirdpersonrimbright) > 0;
+        if(playerrimbright <= 0) return false;
 
         vec dir(0, 0, 0);
         float dist = -1;
-        if(!client::radarallow(o, d, dir, dist, justtest)) return false;
-        if(dist > rimlightdist) return false;
-
-        return true;
+        return client::radarallow(o, d, dir, dist, justtest, false); // seen at any distance, unlike the radar
     }
 
     void renderplayer(gameent *d, int third, float size, int flags = 0, const vec4 &color = vec4(1, 1, 1, 1), bool vanitypoints = false)
@@ -5437,7 +5458,7 @@ namespace game
         mdl.color = color;
         getplayermixer(d, mdl, third);
         getplayermaterials(d, mdl);
-        getplayerstreak(d, mdl);
+        getplayerstreak(d, mdl, third);
 
         if(actors[d->actortype].mdlflags > 0) mdl.flags |= actors[d->actortype].mdlflags;
 
@@ -5461,7 +5482,12 @@ namespace game
         }
 
         if(!(flags&MDL_NORENDER) && rimlightallow(camera1->o, d, false, third != 1))
-            setrimlight(mdl, d->center(), damagecolour(d, vec::fromcolor(getcolour(d, playerrimlighttone, playerrimlighttonelevel, playerrimlighttonemix)), playerrimlightdamage, playerrimlightdamagetime));
+        {
+            vec rimcolour = damagecolour(d, vec::fromcolor(getcolour(d, playerrimlighttone, playerrimlighttonelevel, playerrimlighttonemix)), playerrimlightdamage, playerrimlightdamagetime);
+            if(d != focus) setrimlight(mdl, rimcolour, playerrimbright, playerrimsharp, playerrimglow);
+            else if(third != 1) setrimlight(mdl, rimcolour, firstpersonrimbright, firstpersonrimsharp, firstpersonrimglow);
+            else setrimlight(mdl, rimcolour, thirdpersonrimbright, thirdpersonrimsharp, thirdpersonrimglow);
+        }
 
         rendermodel(mdlname, mdl, e);
     }

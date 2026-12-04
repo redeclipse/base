@@ -231,7 +231,9 @@ struct entmodelstate
 
 struct modelstate : entmodelstate
 {
-    vec4 matbright, aura, rimlight, streak; // streak is its colour scaled by its brightness, and its blend
+    vec4 matbright, aura, rimlight, streak; // rimlight is its colour and how much of it shows, streak is its colour and strength
+    vec rimparams; // the rim light's strength, sharpness and glow
+    vec2 streakshape; // the streak's sharpness and glow
     float streakprogress; // how far across the streak has swept, 0 to 1
     Texture *mixer;
     modelattach *attached;
@@ -245,6 +247,8 @@ struct modelstate : entmodelstate
         matbright = vec4(1, 1, 1, 1);
         aura = rimlight = streak = vec4(0, 0, 0, 0);
         streakprogress = 0;
+        rimparams = vec(0, 3, 0.75f);
+        streakshape = vec2(3, 1);
         mixer = NULL;
         attached = NULL;
     }

@@ -4,7 +4,6 @@ namespace capture
     capturestate st;
 
     VAR(IDF_PERSIST, captureauras, 0, 1, 1);
-    VAR(IDF_PERSIST, capturerimlights, 0, 1, 1);
 
     ICOMMAND(0, getcapturedelay, "i", (int *n), intret(capturedelay));
     ICOMMAND(0, getcapturestore, "i", (int *n), intret(capturestore));
@@ -41,14 +40,11 @@ namespace capture
 
     bool rimlightallow(const vec &o, int id, int render, bool justtest)
     {
-        if(!capturerimlights || !rimlights) return false;
+        if(!rimlights || game::affinityrimbright <= 0) return false;
 
         vec dir(0, 0, 0);
         float dist = -1;
-        if(!radarallow(o, id, render, dir, dist, justtest)) return false;
-        if(dist > rimlightdist) return false;
-
-        return true;
+        return radarallow(o, id, render, dir, dist, true); // seen at any distance, unlike the radar
     }
 
     ICOMMAND(0, getcaptureradarallow, "ibi", (int *n, int *v, int *q),
@@ -251,7 +247,7 @@ namespace capture
                 mdl.color = vec4(1, 1, 1, blend);
 
                 if(aura) game::setaura(mdl, mdl.o, effect, true);
-                if(rimlight) game::setrimlight(mdl, mdl.o, effect);
+                if(rimlight) game::setrimlight(mdl, effect, game::affinityrimbright, game::affinityrimsharp, game::affinityrimglow);
                 rendermodel("props/flag", mdl);
             }
             else if(!f.owner || f.owner != game::focus || game::thirdpersonview(true))
@@ -274,7 +270,7 @@ namespace capture
                 mdl.color = vec4(1, 1, 1, blend);
 
                 if(aura) game::setaura(mdl, mdl.o, effect, true);
-                if(rimlight) game::setrimlight(mdl, mdl.o, effect);
+                if(rimlight) game::setrimlight(mdl, effect, game::affinityrimbright, game::affinityrimsharp, game::affinityrimglow);
                 rendermodel("props/flag", mdl);
 
                 if(f.owner) iterflags[f.owner->clientnum]++;
@@ -285,7 +281,7 @@ namespace capture
             basemdl.o = f.render;
 
             if(aura) game::setaura(basemdl, basemdl.o, effect, true);
-            if(rimlight) game::setrimlight(basemdl, basemdl.o, effect);
+            if(rimlight) game::setrimlight(basemdl, effect, game::affinityrimbright, game::affinityrimsharp, game::affinityrimglow);
             rendermodel("props/point", basemdl);
         }
     }

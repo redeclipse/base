@@ -4,7 +4,6 @@ namespace bomber
     bomberstate st;
 
     VAR(IDF_PERSIST, bomberauras, 0, 1, 1);
-    VAR(IDF_PERSIST, bomberrimlights, 0, 1, 1);
 
     ICOMMAND(0, getbombernum, "b", (int *n), intret(*n >= 0 ? (st.flags.inrange(*n) ? 1 : 0) : st.flags.length()));
     ICOMMAND(0, getbomberenabled, "i", (int *n), intret(st.flags.inrange(*n) && st.flags[*n].enabled ? 1 : 0));
@@ -40,14 +39,11 @@ namespace bomber
 
     bool rimlightallow(const vec &o, int id, int render, bool justtest)
     {
-        if(!bomberrimlights || !rimlights) return false;
+        if(!rimlights || game::affinityrimbright <= 0) return false;
 
         vec dir(0, 0, 0);
         float dist = -1;
-        if(!radarallow(o, id, render, dir, dist, justtest)) return false;
-        if(dist > rimlightdist) return false;
-
-        return true;
+        return radarallow(o, id, render, dir, dist, true); // seen at any distance, unlike the radar
     }
 
     ICOMMAND(0, getbomberradarallow, "ibi", (int *n, int *v, int *q),
@@ -333,7 +329,7 @@ namespace bomber
                     mdl.color.a *= trans;
 
                     if(aura) game::setaura(mdl, mdl.o, effect, true);
-                    if(rimlight) game::setrimlight(mdl, mdl.o, effect);
+                    if(rimlight) game::setrimlight(mdl, effect, game::affinityrimbright, game::affinityrimsharp, game::affinityrimglow);
                     rendermodel("props/ball", mdl);
                 }
             }
@@ -358,7 +354,7 @@ namespace bomber
                 basemdl.yaw = f.yaw;
 
                 if(aura) game::setaura(basemdl, basemdl.o, basecolour, true);
-                if(rimlight) game::setrimlight(basemdl, basemdl.o, basecolour);
+                if(rimlight) game::setrimlight(basemdl, basecolour, game::affinityrimbright, game::affinityrimsharp, game::affinityrimglow);
                 rendermodel("props/point", basemdl);
             }
         }

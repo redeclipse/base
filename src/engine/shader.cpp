@@ -33,7 +33,7 @@ void loadshaders()
     loopi(sizeof(shadowcubeglobals)/sizeof(shadowcubeglobals[0])) getglobalparam(shadowcubeglobals[i]);
     GLOBALPARAMF(shadowcube, 0, 0, 0, 0); // a w of 0 projects by shadowmatrix until a point light's shadow sets it, rather than the NaN globals start as
     // where model shaders find each draw's instance record, which models drawn on their own, such as players, first set when one is drawn
-    static const char * const mdlrecordglobals[] = { "mdlrecord", "mdlrecordu", "rimlightparams", "streakparams" };
+    static const char * const mdlrecordglobals[] = { "mdlrecord", "mdlrecordu", "streakright" };
     loopi(sizeof(mdlrecordglobals)/sizeof(mdlrecordglobals[0])) getglobalparam(mdlrecordglobals[i]);
 
     standardshaders = true;

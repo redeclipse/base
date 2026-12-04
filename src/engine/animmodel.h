@@ -205,8 +205,6 @@ struct animmodel : model
             if(!skinned) return;
 
             LOCALPARAMF(fullbright, fullbright ? 0.0f : 1.0f, fullbright); // 1 takes the instance's fullbright in place of the skin's
-            LOCALPARAMF(rimlightglow, rimlightglow);
-            LOCALPARAMF(streakglow, streakglow);
 
             float curglow = glow;
             if(glowpulse > 0)
@@ -1204,17 +1202,28 @@ struct animmodel : model
             r.color = hvec4(state->color);
             r.matbright = hvec4(state->matbright);
             loopk(3) r.material[k] = state->material[k].r | (state->material[k].g<<8) | (state->material[k].b<<16) | (uint(state->material[3][k])<<24);
-            r.streak = hvec4(0, 0, 0, 0);
+            // each kind of model sets its own strength, sharpness and glow for the rim light and the streak
+            r.streakcolour = 0;
             r.streakprogress = half(clamp(state->streakprogress, 0.0f, 1.0f));
-            r.streakpad = half(0.0f);
-            r.streakpad2 = 0;
-            if(drawtex == DRAWTEX_NONE && state->streak.a > 0) // the shader takes the colour's brightest channel as its strength, as it does the rim light's
-                r.streak = hvec4(vec(state->streak).max(0.0f), clamp(state->streak.a, 0.0f, 1.0f));
+            r.streakbright = r.streakglow = half(0.0f);
+            r.streaksharp = half(1.0f);
+            if(drawtex == DRAWTEX_NONE && state->streak.a > 0)
+            {
+                vec col = vec(state->streak).clamp(0.0f, 1.0f);
+                r.streakcolour = uint(col.r*255) | (uint(col.g*255)<<8) | (uint(col.b*255)<<16);
+                r.streakbright = half(state->streak.a);
+                r.streaksharp = half(max(state->streakshape.x, 0.5f));
+                r.streakglow = half(clamp(state->streakshape.y, 0.0f, 1.0f));
+            }
             r.rimlight = 0;
-            if(drawtex == DRAWTEX_NONE && rimlights && rimlightbright > 0 && state->rimlight.a > 0)
-            {   // the shader scales it by rimlightbright, and takes rimlightsharp, from rimlightparams
+            r.rimglow = half(0.0f);
+            r.rimsharp = half(1.0f);
+            if(drawtex == DRAWTEX_NONE && rimlights && state->rimparams.x > 0 && state->rimlight.a > 0)
+            {   // its strength is how much of it shows times its brightness, over the brightest it can be
+                r.rimsharp = half(max(state->rimparams.y, 0.5f));
+                r.rimglow = half(clamp(state->rimparams.z, 0.0f, 1.0f));
                 vec rim = vec(state->rimlight).clamp(0.0f, 1.0f);
-                r.rimlight = uint(rim.r*255) | (uint(rim.g*255)<<8) | (uint(rim.b*255)<<16) | (uint(clamp(state->rimlight.a, 0.0f, 1.0f)*255)<<24);
+                r.rimlight = uint(rim.r*255) | (uint(rim.g*255)<<8) | (uint(rim.b*255)<<16) | (uint(clamp(state->rimlight.a*state->rimparams.x/mdlrimbrightmax, 0.0f, 1.0f)*255)<<24);
             }
         }
 
@@ -2057,10 +2066,9 @@ struct animmodel : model
         shaderparamskey::invalidate();
         // set only when they change, as setting a global makes every shader that uses it upload it again
         extern GlobalShaderParamState *getglobalparam(const char *name);
-        static GlobalShaderParamState *camparam = getglobalparam("camera"), *rimparam = getglobalparam("rimlightparams"), *streakparam = getglobalparam("streakparams");
+        static GlobalShaderParamState *camparam = getglobalparam("camera"), *streakparam = getglobalparam("streakright");
         if(memcmp(camparam->fval, camera1->o.v, sizeof(camera1->o.v))) GLOBALPARAM(camera, camera1->o); // model shaders find the camera from it in each instance's own space
-        if(rimparam->fval[0] != rimlightbright || rimparam->fval[1] != rimlightsharp) GLOBALPARAMF(rimlightparams, rimlightbright, rimlightsharp);
-        if(memcmp(streakparam->fval, camright.v, sizeof(camright.v)) || streakparam->fval[3] != streaksharp) GLOBALPARAMF(streakparams, camright.x, camright.y, camright.z, streaksharp); // the streak sweeps across from the camera's left
+        if(memcmp(streakparam->fval, camright.v, sizeof(camright.v))) GLOBALPARAM(streakright, camright); // the streak sweeps across from the camera's left
     }
 
     static void disablebones()

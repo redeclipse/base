@@ -31,7 +31,9 @@ namespace entities
 
     VAR(IDF_PERSIST, entityicons, 0, 1, 1);
     VAR(IDF_PERSIST, entityauras, 0, 1, 1);
-    VAR(IDF_PERSIST, entityrimlights, 0, 1, 1);
+    FVAR(IDF_PERSIST, entityrimbright, 0, 0.75f, 4); // strength of the rim light on items, 0 turns it off
+    FVAR(IDF_PERSIST, entityrimsharp, 0.5f, 3, 16); // how tightly it hugs the edges
+    FVAR(IDF_PERSIST, entityrimglow, 0, 0.75f, 1); // how much it glows, too much and it blooms to white
     FVAR(IDF_PERSIST, enticonblend, 0, 0.5f, 1);
     FVAR(IDF_PERSIST, enticonblendtop, 0, 1, 1);
     FVAR(IDF_PERSIST, enticonsize, 0, 0.75f, FVAR_MAX);
@@ -45,8 +47,9 @@ namespace entities
 
     VAR(IDF_PERSIST, entitystreak, 0, 1, 1);
     FVAR(IDF_PERSIST, entitystreaktime, 0, 1.5f, FVAR_MAX);
-    FVAR(IDF_PERSIST, entitystreakblend, 0, 1.0f, 1);
-    FVAR(IDF_PERSIST, entitystreakbright, 0, 1.0f, 16);
+    FVAR(IDF_PERSIST, entitystreakbright, 0, 1, 4); // strength of the line of light across items as they appear, 0 turns it off
+    FVAR(IDF_PERSIST, entitystreaksharp, 0.5f, 3, 64); // how thin it is
+    FVAR(IDF_PERSIST, entitystreakglow, 0, 1, 1); // how much it glows, too much and it blooms to white
 
     VAR(IDF_PERSIST|IDF_HEX, entselcolour, 0, 0xFFFFFF, 0xFFFFFF);
     VAR(IDF_PERSIST|IDF_HEX, entselcolourtop, 0, 0xFF88FF, 0xFFFFFF);
@@ -3587,20 +3590,17 @@ namespace entities
     {
         int len = int(ceilf(entitystreaktime * itemfadetime));
         if(!entitystreak || len <= 0 || millis < 0 || millis >= len) return;
-        game::setstreak(mdl, vec::fromcolor(colour >= 0 ? colour : pulsehexcol(PULSE_BUFF)), entitystreakblend, entitystreakbright, millis / float(len));
+        game::setstreak(mdl, vec::fromcolor(colour >= 0 ? colour : pulsehexcol(PULSE_BUFF)), millis / float(len), entitystreakbright, entitystreaksharp, entitystreakglow);
     }
 
     bool rimlightallow(const vec &o, int id, bool justtest)
     {
-        if(!ents.inrange(id) || !entityrimlights || !rimlights) return false;
+        if(!ents.inrange(id) || entityrimbright <= 0 || !rimlights) return false;
         if(enttype[ents[id]->type].usetype != EU_ITEM && !game::player1->isediting()) return false;
 
         vec dir(0, 0, 0);
         float dist = -1;
-        if(!radarallow(o, id, dir, dist, justtest)) return false;
-        if(dist > rimlightdist) return false;
-
-        return true;
+        return radarallow(o, id, dir, dist, true); // seen at any distance, unlike the radar
     }
 
     void render()
@@ -3758,7 +3758,7 @@ namespace entities
             if(streakmillis >= 0) setitemstreak(mdl, streakmillis, colour);
 
             if(auraallow(camera1->o, i)) game::setaura(mdl, mdl.o, vec::fromcolor(colour), ontop);
-            if(rimlightallow(camera1->o, i)) game::setrimlight(mdl, mdl.o, vec::fromcolor(colour));
+            if(rimlightallow(camera1->o, i)) game::setrimlight(mdl, vec::fromcolor(colour), entityrimbright, entityrimsharp, entityrimglow);
             rendermodel(mdlname, mdl);
         }
     }

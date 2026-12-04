@@ -596,6 +596,7 @@ void clear_models()
 #define MDLRECORDLIMIT (1<<29) // the most texels the stream holds, as list entries keep their top 3 bits for a shadow side
 
 VARR(mdlrecordtexels, int(sizeof(mdlrecord)/16));
+VARR(mdlrimbrightmax, 4); // the brightest a rim light can be, which its strength in a model's record is a fraction of
 
 int mdlrecordgen = 1; // changes whenever the records already uploaded can't be used again, which a frame starts afresh and orphaning the buffer does
 

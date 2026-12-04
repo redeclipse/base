@@ -2735,7 +2735,7 @@ namespace projs
             }
 
             if(aura) game::setaura(mdl, mdl.o, auracolour, auratop);
-            if(rimlight) game::setrimlight(mdl, mdl.o, auracolour);
+            if(rimlight) game::setrimlight(mdl, auracolour, entities::entityrimbright, entities::entityrimsharp, entities::entityrimglow);
             rendermodel(mdlname, mdl, &proj);
         }
     }

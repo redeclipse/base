@@ -1137,7 +1137,7 @@ namespace client
     ICOMMANDVF(0, cameraroll, camera1->roll);
     ICOMMAND(0, cameraoffyaw, "f", (float *yaw), floatret(*yaw-camera1->yaw));
 
-    bool radarallow(const vec &o, gameent *d, vec &dir, float &dist, bool self)
+    bool radarallow(const vec &o, gameent *d, vec &dir, float &dist, bool self, bool limit)
     {
         if(m_hard(game::gamemode, game::mutators) || (!self && d == game::focus)) return false;
         if(d->state != CS_ALIVE && d->state != CS_EDITING && d->state != CS_DEAD && (!d->lastdeath || d->state != CS_WAITING)) return false;
@@ -1145,7 +1145,7 @@ namespace client
         if(d->actortype >= A_ENVIRONMENT && !d->ishighlight(game::focus)) return false;
         dir = vec(d->center()).sub(o);
         dist = dir.magnitude();
-        return d->ishighlight(game::focus) || !hud::radarlimited(dist);
+        return !limit || d->ishighlight(game::focus) || !hud::radarlimited(dist);
     }
 
     int getresidualfx(gameent *d, int n, int c)

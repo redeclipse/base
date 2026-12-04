@@ -4,7 +4,6 @@ namespace defend
     defendstate st;
 
     VAR(IDF_PERSIST, defendauras, 0, 1, 1);
-    VAR(IDF_PERSIST, defendrimlights, 0, 1, 1);
 
     ICOMMAND(0, getdefendnum, "b", (int *n), intret(*n >= 0 ? (st.flags.inrange(*n) ? 1 : 0) : st.flags.length()));
     ICOMMAND(0, getdefendowner, "i", (int *n), intret(st.flags.inrange(*n) ? st.flags[*n].owner : -1));
@@ -43,14 +42,11 @@ namespace defend
 
     bool rimlightallow(const vec &o, int id, int render, bool justtest)
     {
-        if(!defendrimlights || !rimlights) return false;
+        if(!rimlights || game::affinityrimbright <= 0) return false;
 
         vec dir(0, 0, 0);
         float dist = -1;
-        if(!radarallow(o, id, render, dir, dist, justtest)) return false;
-        if(dist > rimlightdist) return false;
-
-        return true;
+        return radarallow(o, id, render, dir, dist, true); // seen at any distance, unlike the radar
     }
 
     ICOMMAND(0, getdefendradarallow, "ibi", (int *n, int *v, int *q),
@@ -198,7 +194,7 @@ namespace defend
             mdl.o = b.render;
 
             if(auraallow(camera1->o, i)) game::setaura(mdl, mdl.o, effect, true);
-            if(rimlightallow(camera1->o, i)) game::setrimlight(mdl, mdl.o, effect);
+            if(rimlightallow(camera1->o, i)) game::setrimlight(mdl, effect, game::affinityrimbright, game::affinityrimsharp, game::affinityrimglow);
             rendermodel("props/point", mdl);
 
             float blend = camera1->o.distrange(b.o, game::affinityfadeat, game::affinityfadecut);
