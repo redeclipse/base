@@ -2058,7 +2058,7 @@ namespace ai
                     case 3: if(!transport(d)) d->ai->reset(false); break;
                     case 4: default:
                         if(b.type != AI_S_WAIT) { game::suicide(d, HIT_LOST); return; } // this is our last resort..
-                        else d->ai->blockseq = 0; // waiting, so just try again..
+                        else d->ai->blocktime = d->ai->blockseq = 0; // waiting, so just try again..
                         break;
                 }
                 if(aidebug >= 7 && dbgfocus(d))
@@ -2084,7 +2084,7 @@ namespace ai
                     case 3: if(!transport(d)) d->ai->reset(false); break;
                     case 4: default:
                         if(b.type != AI_S_WAIT) { game::suicide(d, HIT_LOST); return; } // this is our last resort..
-                        else d->ai->blockseq = 0; // waiting, so just try again..
+                        else d->ai->targtime = d->ai->targseq = 0; // waiting, so just try again..
                         break;
                 }
                 if(aidebug >= 7 && dbgfocus(d))
