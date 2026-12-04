@@ -1433,9 +1433,9 @@ namespace ai
 
             if(jump) loopvrev(d->used) if(entities::ents.inrange(d->used[i].ent))
             {
-                gameentity &e = *(gameentity *)entities::ents[i];
+                gameentity &e = *(gameentity *)entities::ents[d->used[i].ent];
                 if(e.type != PUSHER || !entities::isallowed(e)) continue;
-                int fmillis = d->lastused(i);
+                int fmillis = d->used[i].millis;
                 if(fmillis && lastmillis-fmillis < entities::triggertime(e))
                 {
                     jump = allowspecial = false;
