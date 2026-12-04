@@ -5356,7 +5356,7 @@ namespace game
                     case damagemerge::BLEED: curcolor = pulsecolour(m.to, PULSE_BLEED, 50); break;
                     case damagemerge::SHOCK: curcolor = pulsecolour(m.to, PULSE_SHOCK, 50); break;
                     case damagemerge::CORRODE: curcolor = pulsecolour(m.to, PULSE_CORRODE, 50); break;
-                    default: curcolor = pulsecolour(m.to, PULSE_WARN, 50); break;
+                    default: curcolor = pulsecolour(m.to, PULSE_HIT, 50); break;
                 }
 
                 float amt = offset > damagemergedelay ? 1.0f - ((offset - damagemergedelay) / float(dmgtime)) : offset / float(damagemergedelay);
