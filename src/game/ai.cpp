@@ -650,32 +650,49 @@ namespace ai
         }
     }
 
-    static void itemscore(gameent *d, interest &n, int weap, float dist, bool force)
+    static bool armed(gameent *d)
+    { // carries a loadout weapon with ammo or one it can reload
+        int sweap = m_weapon(d->actortype, game::gamemode, game::mutators);
+        for(int weap = W_OFFSET; weap < W_ITEM; weap++) if(carried(d, weap) && d->hasweap(weap, sweap, 3)) return true;
+        return false;
+    }
+
+    static bool restocking(gameent *d)
+    { // carries nothing, or a loadout weapon it carries has run dry
+        int sweap = m_weapon(d->actortype, game::gamemode, game::mutators);
+        if(!d->carry(sweap)) return true;
+        for(int weap = W_OFFSET; weap < W_ITEM; weap++) if(carried(d, weap) && !d->hasweap(weap, sweap, 3)) return true;
+        return false;
+    }
+
+    static void itemscore(gameent *d, interest &n, int weap, float dist, bool force, bool isarmed)
     {
         if(wantsweap(d, weap))
         {
-            n.setscore(dist, G(aigoalweapon));
+            n.setscore(dist, isarmed ? G(aigoalrestock) : G(aigoalweapon));
             if(force && !d->carry(m_weapon(d->actortype, game::gamemode, game::mutators))) n.priority = 1; // nothing to fight with
         }
         else n.setscore(dist, G(aigoalitem));
     }
 
     void items(gameent *d, aistate &b, vector<interest> &interests, bool force = false)
-    {
+    { // armed bots only go for the loadout weapons they have run dry of, unless they have nothing better to do
         vec pos = getbottom(d);
+        int sweap = m_weapon(d->actortype, game::gamemode, game::mutators);
+        bool isarmed = armed(d);
         loopusej(EU_ITEM)
         {
             gameentity &e = *(gameentity *)entities::ents[j];
             if(enttype[e.type].usetype != EU_ITEM || e.type != WEAPON || !entities::isallowed(e)) continue;
             int attr = m_attr(e.type, e.attrs[0]);
-            if(e.spawned() && isweap(attr) && wantsweap(d, attr, !force))
+            if(e.spawned() && isweap(attr) && wantsweap(d, attr, !force) && (force || !isarmed || !d->hasweap(attr, sweap, 3)))
             { // go get a weapon upgrade
                 interest &n = interests.add();
                 n.state = AI_S_INTEREST;
                 n.node = closestwaypoint(e.pos(), CLOSEDIST, true);
                 n.target = j;
                 n.targtype = AI_T_ENTITY;
-                itemscore(d, n, attr, pos.dist(e.pos()), force);
+                itemscore(d, n, attr, pos.dist(e.pos()), force, isarmed);
                 n.tolerance = 0;
             }
         }
@@ -687,14 +704,14 @@ namespace ai
             gameentity &e = *(gameentity *)entities::ents[proj.id];
             if(enttype[e.type].usetype != EU_ITEM || e.type != WEAPON || !entities::isallowed(e)) continue;
             int attr = m_attr(e.type, e.attrs[0]);
-            if(isweap(attr) && wantsweap(d, attr, !force) && proj.owner != d)
+            if(isweap(attr) && wantsweap(d, attr, !force) && proj.owner != d && (force || !isarmed || !d->hasweap(attr, sweap, 3)))
             { // go get a weapon upgrade
                 interest &n = interests.add();
                 n.state = AI_S_INTEREST;
                 n.node = closestwaypoint(proj.o, CLOSEDIST, true);
                 n.target = proj.id;
                 n.targtype = AI_T_DROP;
-                itemscore(d, n, attr, pos.dist(proj.o), force);
+                itemscore(d, n, attr, pos.dist(proj.o), force, isarmed);
                 n.tolerance = 0;
             }
         }
@@ -800,7 +817,7 @@ namespace ai
             if(d->actortype == A_JANITOR) janitor(d, b, interests);
             else
             {
-                if(d->actortype < A_ENEMY && (A(d->actortype, abilities)&(1<<A_A_PRIMARY) || A(d->actortype, abilities)&(1<<A_A_SECONDARY)) && (!hasweap(d, weappref(d)) || d->carry(sweap) == 0))
+                if(d->actortype < A_ENEMY && (A(d->actortype, abilities)&(1<<A_A_PRIMARY) || A(d->actortype, abilities)&(1<<A_A_SECONDARY)) && restocking(d))
                     items(d, b, interests, d->carry(sweap) == 0);
                 if(m_team(game::gamemode, game::mutators) && !m_duke(game::gamemode, game::mutators))
                     assist(d, b, interests, false, false);
@@ -970,7 +987,7 @@ namespace ai
             aistate &b = d->ai->getstate();
             int sweap = m_weapon(d->actortype, game::gamemode, game::mutators), attr = m_attr(e.type, e.attrs[0]);
             if(!isweap(attr) || b.targtype == AI_T_AFFINITY) continue; // don't override any affinity states
-            if((A(d->actortype, abilities)&(1<<A_A_PRIMARY) || A(d->actortype, abilities)&(1<<A_A_SECONDARY)) && !hasweap(d, attr) && (!hasweap(d, weappref(d)) || d->carry(sweap) == 0) && wantsweap(d, attr))
+            if((A(d->actortype, abilities)&(1<<A_A_PRIMARY) || A(d->actortype, abilities)&(1<<A_A_SECONDARY)) && !d->hasweap(attr, sweap, 3) && (!armed(d) || d->carry(sweap) == 0) && wantsweap(d, attr))
             {
                 if(b.type == AI_S_INTEREST && (b.targtype == AI_T_ENTITY || b.targtype == AI_T_DROP))
                 {
