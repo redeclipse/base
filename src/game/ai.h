@@ -201,11 +201,20 @@ namespace ai
 
     struct interest
     {
-        int state, node, target, targtype, acttype, overridetype;
-        float score, tolerance;
+        int state, node, target, targtype, acttype, overridetype, priority;
+        float score, weight, tolerance;
         bool team;
-        interest() : state(-1), node(-1), target(-1), targtype(-1), acttype(AI_A_NORMAL), overridetype(-1), score(0.f), tolerance(1.f), team(false) {}
+        interest() : state(-1), node(-1), target(-1), targtype(-1), acttype(AI_A_NORMAL), overridetype(-1), priority(0), score(0.f), weight(1.f), tolerance(1.f), team(false) {}
         ~interest() {}
+
+        // the score is the distance times how much this kind of interest is worth, lowest first, within its priority, highest first
+        void setscore(float dist, float w) { weight = w; score = dist * w; }
+
+        static bool compare(const interest &a, const interest &b)
+        {
+            if(a.priority != b.priority) return a.priority > b.priority;
+            return a.score < b.score;
+        }
     };
 
     struct aistate

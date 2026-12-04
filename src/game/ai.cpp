@@ -634,11 +634,22 @@ namespace ai
             n.node = e->lastnode;
             n.target = e->clientnum;
             n.targtype = AI_T_ACTOR;
-            n.score = e->o.squaredist(d->o)/(force ? 1e8f : (hasweap(d, weappref(d)) ? 1.f : 0.5f));
+            n.setscore(e->o.dist(d->o), G(aigoalassist));
+            if(force) n.priority = 1;
             n.tolerance = 0.25f;
             n.team = true;
             n.acttype = AI_A_PROTECT;
         }
+    }
+
+    static void itemscore(gameent *d, interest &n, int weap, float dist, bool force)
+    {
+        if(wantsweap(d, weap))
+        {
+            n.setscore(dist, G(aigoalweapon));
+            if(force && !d->carry(m_weapon(d->actortype, game::gamemode, game::mutators))) n.priority = 1; // nothing to fight with
+        }
+        else n.setscore(dist, G(aigoalitem));
     }
 
     void items(gameent *d, aistate &b, vector<interest> &interests, bool force = false)
@@ -656,7 +667,7 @@ namespace ai
                 n.node = closestwaypoint(e.pos(), CLOSEDIST, true);
                 n.target = j;
                 n.targtype = AI_T_ENTITY;
-                n.score =  pos.squaredist(e.pos())/(wantsweap(d, attr) ? 1e8f : (force ? 1e4f : 1.f));
+                itemscore(d, n, attr, pos.dist(e.pos()), force);
                 n.tolerance = 0;
             }
         }
@@ -675,7 +686,7 @@ namespace ai
                 n.node = closestwaypoint(proj.o, CLOSEDIST, true);
                 n.target = proj.id;
                 n.targtype = AI_T_DROP;
-                n.score = pos.squaredist(proj.o)/(wantsweap(d, attr) ? 1e8f : (force ? 1e4f : 1.f));
+                itemscore(d, n, attr, pos.dist(proj.o), force);
                 n.tolerance = 0;
             }
         }
@@ -693,7 +704,7 @@ namespace ai
                 n.state = AI_S_INTEREST;
                 n.node = n.target = closestwaypoint(e.pos(), janitorsuckdist, true);
                 n.targtype = AI_T_HOME; // go home
-                n.score = d->o.squaredist(e.pos());
+                n.setscore(d->o.dist(e.pos()), 1);
                 n.tolerance = 0;
 
                 return;
@@ -718,6 +729,7 @@ namespace ai
                 interest &n = interests[j];
                 if(n.state != AI_S_INTEREST || n.targtype != AI_T_JUNK || n.node != v) continue;
                 n.score *= 0.9f; // don't scale too much to prioritise nearby junk
+                n.weight *= 0.9f;
                 found = true;
                 break;
             }
@@ -728,7 +740,7 @@ namespace ai
             n.state = AI_S_INTEREST;
             n.node = n.target = v;
             n.targtype = AI_T_JUNK;
-            n.score = d->o.squaredist(proj.o);
+            n.setscore(d->o.dist(proj.o), 1);
             n.tolerance = 0;
         }
 
@@ -777,7 +789,7 @@ namespace ai
             n.target = t;
             n.node = closestwaypoint(((gameentity *)entities::ents[t])->pos(), CLOSEDIST, true);
             n.targtype = AI_T_ENTITY;
-            n.score = -1;
+            n.priority = 1;
             n.tolerance = 1;
         }
 
@@ -794,7 +806,7 @@ namespace ai
             while(!interests.empty())
             {
                 int q = interests.length()-1;
-                loopi(interests.length()-1) if(interests[i].score < interests[q].score) q = i;
+                loopi(interests.length()-1) if(interest::compare(interests[i], interests[q])) q = i;
                 interest n = interests.removeunordered(q);
                 if(d->actortype == A_BOT && m_team(game::gamemode, game::mutators))
                 {

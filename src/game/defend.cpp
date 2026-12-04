@@ -465,7 +465,7 @@ namespace defend
                 n.node = ai::closestwaypoint(f.o, ai::CLOSEDIST, false);
                 n.target = j;
                 n.targtype = ai::AI_T_AFFINITY;
-                n.score = pos.squaredist(f.o)/(!regen ? 100.f : 10.f);
+                n.setscore(pos.dist(f.o), G(aigoalobjective)*(!regen ? G(aigoalheal) : 1.f));
                 n.tolerance = 0.5f;
                 n.team = true;
                 n.acttype = ai::AI_A_PROTECT;

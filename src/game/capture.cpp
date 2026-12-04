@@ -695,7 +695,7 @@ namespace capture
                     n.node = ai::closestwaypoint(aiflagpos(d, f), ai::CLOSEDIST, true);
                     n.target = j;
                     n.targtype = ai::AI_T_AFFINITY;
-                    n.score = pos.squaredist(aiflagpos(d, f))/(!regen ? 100.f : 1.f);
+                    n.setscore(pos.dist(aiflagpos(d, f)), G(aigoalobjective)*(!regen ? G(aigoalheal) : 1.f));
                     n.tolerance = 0.25f;
                     n.team = true;
                     n.acttype = ai::AI_A_PROTECT;
@@ -710,7 +710,7 @@ namespace capture
                     n.node = ai::closestwaypoint(aiflagpos(d, f), ai::CLOSEDIST, true);
                     n.target = j;
                     n.targtype = ai::AI_T_AFFINITY;
-                    n.score = pos.squaredist(aiflagpos(d, f));
+                    n.setscore(pos.dist(aiflagpos(d, f)), G(aigoalobjective));
                     n.tolerance = 0.25f;
                     n.team = true;
                 }
@@ -725,7 +725,7 @@ namespace capture
                         n.node = t->lastnode;
                         n.target = t->clientnum;
                         n.targtype = ai::AI_T_ACTOR;
-                        n.score = d->o.squaredist(t->o);
+                        n.setscore(d->o.dist(t->o), G(aigoalobjective));
                         n.tolerance = 0.25f;
                         n.team = team;
                         if(team) n.acttype = ai::AI_A_PROTECT;
