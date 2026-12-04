@@ -55,7 +55,7 @@
 - `glDrawElementsBaseVertex` to pack model meshes into shared vertex buffers, alongside instanced mapmodels
 - `GL_TIMESTAMP` queries so GPU timers can nest
 - Sort model and light draws to cut shader program switches; `Shader::bindprograms` was about 6% of the main thread on NVIDIA and 2% on Mesa radeonsi
-- With ten times cargo's map models and the camera moving, gathering map models for each light's shadow (`batchshadowmapmodels`) is the largest model cost left, about 2.8M cycles a frame against 2.2M for drawing them, mostly cache misses walking each node's list into the per-entity `shadowmapmodels` and picking each one's LOD and splits
+- With ten times cargo's map models and the camera moving, finding and gathering map models for each light's shadow (`findshadowmms` and `batchshadowmapmodels`) costs about 2.9M cycles a frame, as much as drawing them, spread over each model's LOD, split and size tests and each node's split test; the next step would be keeping each light's gathering across frames, which must still let cached sides be checked every frame and redo it as the camera changes what each light takes
 - Draw each mesh of a cube shadow's models, and each vertex array or shadow mesh of its world geometry, in one draw rather than two, by mirroring the sides whose culling is flipped inside their tiles so all six cull alike, which changes `cubeshadowviewmatrix`, `getshadowtc`, the world's side culling, the shadow meshes' two side group lists and the border filtering; measure whether the second draw still matters first
 
 ## Fixed Items To Monitor Further
