@@ -28,6 +28,7 @@
 - Better bounding checker with more than just spheres and cubes
 - Cubescript accessors for models
 - Explore replacing `fogintensity` with map/volume specific settings.
+- Reset the `playershadowdist` players saved from the graphics presets before it became a distance (16384, 65536 or 147456, which now mean practically no limit rather than 128 to 384), such as by renaming it so everyone starts from the default
 
 ## Actors
 
@@ -55,9 +56,13 @@
 - `GL_TIMESTAMP` queries so GPU timers can nest
 - Sort model and light draws to cut shader program switches; `Shader::bindprograms` was about 6% of the main thread on NVIDIA and 2% on Mesa radeonsi
 - Draw the models of all the sun's cascade splits in one pass, as point light cube shadows do (`smonepass`), with `gl_ClipDistance` keeping each split in its own atlas tile, instead of a draw per model for each split
+- Draw the world geometry of a point light's cube shadow into all its sides at once too; it's still drawn per side, and with every side redrawn it was about 1800 of the shadow pass's draws a frame on conquest against about 50 for models
+- Copying the held records of map models into the stream costs about 250 cycles each, mostly cache misses on the per-entity arrays, which was most of what's left of model shadow drawing with ten times conquest's or cargo's map models; keep them where the draw order reads them
+- Draw each mesh of a cube shadow's models in one draw rather than two, by mirroring the sides whose culling is flipped inside their tiles so all six cull alike, which changes `cubeshadowviewmatrix`, `getshadowtc`, the world's side culling and the border filtering; measure whether the second draw still matters first
 
 ## Fixed Items To Monitor Further
 
+- Point light cube shadows drawn in one pass (`smonepass`) were only tested on NVIDIA; check `gl_ClipDistance` and the results on Mesa (radeonsi) and Windows
 - Server randomly picks same map from maphistory
 - Texture unloading/reloading, etc during resetgl
 - Get map from person who suggested a vote
