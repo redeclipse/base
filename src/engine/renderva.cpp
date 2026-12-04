@@ -3497,13 +3497,17 @@ static void genshadowmeshtris(shadowmesh &m, int sides, shadowdrawinfo draws[6],
     for(int j = 0; j < 3*numtris; j += 3) addshadowmeshtri(m, sides, draws, vdata[edata[j]].pos, vdata[edata[j+1]].pos, vdata[edata[j+2]].pos);
 }
 
+static vector<uchar> shadowmeshlinked; // map models with links, or linked to, which rails can move and triggers can change, so they're left out of the meshes
+
 static void genshadowmeshmapmodels(shadowmesh &m, int sides, shadowdrawinfo draws[6])
 {
     const vector<extentity *> &ents = entities::getents();
     for(octaentities *oe = shadowmms; oe; oe = oe->rnext) loopvk(oe->mapmodels)
     {
-        extentity &e = *ents[oe->mapmodels[k]];
-        if(e.flags&(EF_NOVIS|EF_NOSHADOW) || !mapmodelvisible(e, oe->mapmodels[k])) continue;
+        int n = oe->mapmodels[k];
+        extentity &e = *ents[n];
+        if(e.flags&(EF_NOVIS|EF_NOSHADOW) || !mapmodelvisible(e, n)) continue;
+        if(e.attrs[10] || e.attrs[11] || e.attrs[12] || (shadowmeshlinked.inrange(n) && shadowmeshlinked[n])) continue; // spins with the time or may move
         e.flags |= EF_RENDER;
     }
     vector<triangle> tris;
@@ -3613,6 +3617,13 @@ void genshadowmeshes(bool loading)
     if(loading) progress(0, "Generating shadow meshes..");
 
     vector<extentity *> &ents = entities::getents();
+    shadowmeshlinked.setsize(0);
+    loopv(ents) shadowmeshlinked.add(0);
+    loopv(ents) if(!ents[i]->links.empty())
+    {
+        shadowmeshlinked[i] = 1;
+        loopvj(ents[i]->links) if(shadowmeshlinked.inrange(ents[i]->links[j])) shadowmeshlinked[ents[i]->links[j]] = 1;
+    }
     loopv(ents)
     {
         extentity &e = *ents[i];

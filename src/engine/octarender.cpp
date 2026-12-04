@@ -1907,7 +1907,7 @@ void allchanged(bool load)
         PROGRESS(17); genenvtexs();
         PROGRESS(18); drawminimap();
     }
-    PROGRESS(19); clearshadowcache();
+    PROGRESS(19); if(load) clearshadowmapcache(); else clearshadowcache(); // what loading drew shadows of is cleared, but the meshes it made are kept
     PROGRESS(20);
 }
 
