@@ -2113,6 +2113,27 @@ namespace ai
             int weap = usedeploy ? A(d->actortype, weapondeploy) : weappref(d);
             
             gameent *e = game::getclient(d->ai->enemy);
+            if(!usedeploy && e && targetable(d, e))
+            { // the carried loadout weapon made for the enemy's distance, the one whose furthest reach is the shortest that still gets there, in loadout order when they match
+                int best = -1, bestorder = 0;
+                float bestdist = 0, dist = e->o.squaredist(d->o);
+                for(int w = W_OFFSET; w < W_ITEM; w++)
+                {
+                    if(!carried(d, w) || !hasweap(d, w)) continue;
+                    float reach = -1;
+                    loopk(2) if(weaprange(d, w, k!=0, dist) && (!k || w != W_TRIDENT || !holdthrow(d, e))) reach = max(reach, weapmaxdist(w, k!=0));
+                    if(reach < 0) continue;
+                    int order = d->loadweap.find(w);
+                    if(order < 0) order = W_MAX;
+                    if(best < 0 || reach < bestdist || (reach == bestdist && order < bestorder))
+                    {
+                        best = w;
+                        bestdist = reach;
+                        bestorder = order;
+                    }
+                }
+                if(isweap(best)) weap = best;
+            }
             if(!isweap(weap) || (!usedeploy && (!hasweap(d, weap) || (e && !hasrange(d, e, weap)))))
             {
                 weap = -1;
