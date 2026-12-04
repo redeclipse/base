@@ -25,6 +25,7 @@ struct model
     char *collidemodel;
     int collide, batch;
     int shadowgroup, shadowgroupgen; // where a light's shadow lists its instances, while shadowgroupgen is current
+    int shadowinfo; // what lights' gathering asks of it, worked out the first time, or -1
     vector<parenttag> parenttags;
     model *parentlod;
 
@@ -32,7 +33,7 @@ struct model
         shadow(true), alphashadow(true),
         wind(0.0f), scale(1.0f), translate(0, 0, 0), windback(0, 0, 0), bih(0),
             bbcenter(0, 0, 0), bbradius(-1, -1, -1), bbextend(0, 0, 0), collidecenter(0, 0, 0), collideradius(-1, -1, -1), rejectradius(-1),
-                height(0.9f), collidexyradius(0), collideheight(0), collidemodel(NULL), collide(COLLIDE_OBB), batch(-1), shadowgroup(-1), shadowgroupgen(-1), parentlod(NULL) {}
+                height(0.9f), collidexyradius(0), collideheight(0), collidemodel(NULL), collide(COLLIDE_OBB), batch(-1), shadowgroup(-1), shadowgroupgen(-1), shadowinfo(-1), parentlod(NULL) {}
     virtual ~model() { DELETEA(name); DELETEP(bih); }
     virtual void calcbb(vec &center, vec &radius) = 0;
     virtual void calctransform(matrix4x3 &m) = 0;

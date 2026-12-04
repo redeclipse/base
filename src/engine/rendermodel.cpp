@@ -1271,22 +1271,37 @@ static inline bool isbatchedstaticshadow(const batchedmodel &b)
     return b.state.flags&MDL_STATICSHADOW && camera1->o.dist(b.state.o) >= smstaticdist;
 }
 
+#define SHADOWMODEL_ANIMATED (1<<4) // what a model's shadowinfo holds beside its SHADOWMME_NOSHADOW and SHADOWMME_NOINSTANCE
+#define SHADOWMODEL_NOTWINDONLY (1<<5)
+
+// what of a model the gathering asks for every map model it's on, which walks its parts, meshes and skins, so it's worked out once
+static inline int shadowmodelinfo(model *m)
+{
+    if(m->shadowinfo >= 0) return m->shadowinfo;
+    m->shadowinfo = 0;
+    if(!m->shadow || m->alphablended()) m->shadowinfo |= SHADOWMME_NOSHADOW;
+    if(!m->instanceable()) m->shadowinfo |= SHADOWMME_NOINSTANCE;
+    if(m->animated()) m->shadowinfo |= SHADOWMODEL_ANIMATED;
+    if(!m->windonly()) m->shadowinfo |= SHADOWMODEL_NOTWINDONLY;
+    return m->shadowinfo;
+}
+
 void addshadowmapmodel(model *m, int ent, int visible, const vec &o, float radius, int bits)
 {
     shadowlistgen++;
+    int info = shadowmodelinfo(m);
     shadowmapmodelentry &e = shadowmapmodelentries.add();
     e.m = m;
     e.ent = ent;
     e.visible = visible;
-    e.flags = 0;
-    if(!m->shadow || m->alphablended()) e.flags |= SHADOWMME_NOSHADOW;
-    if(bits&SHADOWMM_NOINSTANCE || !m->instanceable()) e.flags |= SHADOWMME_NOINSTANCE;
-    if(!m->animated() && !(bits&SHADOWMM_FORCEDYNAMIC)) return;
+    e.flags = info&(SHADOWMME_NOSHADOW|SHADOWMME_NOINSTANCE);
+    if(bits&SHADOWMM_NOINSTANCE) e.flags |= SHADOWMME_NOINSTANCE;
+    if(!(info&SHADOWMODEL_ANIMATED) && !(bits&SHADOWMM_FORCEDYNAMIC)) return;
     e.flags |= SHADOWMME_DYNAMIC;
     // whether it's moving now, where the wind leaves one out of its range exactly at rest, so lights can keep the shadows they've cached of it
     float dist = camera1->o.dist(o);
     if(bits&SHADOWMM_STATICSHADOW && dist >= smstaticdist) return;
-    if(bits&SHADOWMM_FORCEDYNAMIC || !m->windonly() || (windmodels && bits&SHADOWMM_WINDY && dist < getwindanimdist() + windanimfalloff + radius))
+    if(bits&SHADOWMM_FORCEDYNAMIC || info&SHADOWMODEL_NOTWINDONLY || (windmodels && bits&SHADOWMM_WINDY && dist < getwindanimdist() + windanimfalloff + radius))
         e.flags |= SHADOWMME_MOVING;
 }
 
