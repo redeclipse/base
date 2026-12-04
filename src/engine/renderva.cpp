@@ -1483,10 +1483,12 @@ void rendershadowmapworld(int sides)
 }
 
 static octaentities *shadowmms = NULL;
+static vector<int> shadowmmlist; // the map models of every node in shadowmms, one after another, so gathering them doesn't wait on each node in turn
 
 void findshadowmms()
 {
     shadowmms = NULL;
+    shadowmmlist.setsize(0);
     octaentities **lastmms = &shadowmms;
     for(vtxarray *va = shadowva; va; va = va->rnext) loopvj(va->mapmodels)
     {
@@ -1513,6 +1515,7 @@ void findshadowmms()
         oe->rnext = NULL;
         *lastmms = oe;
         lastmms = &oe->rnext;
+        shadowmmlist.put(oe->mapmodels.getbuf(), oe->mapmodels.length());
     }
 }
 
@@ -1640,7 +1643,7 @@ static shadowmapmodel &getshadowmapmodel(const vector<extentity *> &ents, int n)
     return s;
 }
 
-#define SHADOWMMPREFETCHAHEAD 4 // map models ahead in a node whose records are asked for
+#define SHADOWMMPREFETCHAHEAD 16 // map models ahead whose records are asked for, as they're in entity order rather than the order the nodes list them in
 
 void batchshadowmapmodels(bool skipmesh)
 {
@@ -1652,11 +1655,10 @@ void batchshadowmapmodels(bool skipmesh)
     while(shadowmapmodelstates.length() < ents.length()) shadowmapmodelstates.add();
     updatemapmodelholds();
     int stamp = ++shadowmapmodelstamp;
-    for(octaentities *oe = shadowmms; oe; oe = oe->rnext) loopvk(oe->mapmodels)
+    loopv(shadowmmlist)
     {
-        if(!k && oe->rnext) PREFETCH(oe->rnext);
-        if(k + SHADOWMMPREFETCHAHEAD < oe->mapmodels.length()) PREFETCH(&shadowmapmodels[oe->mapmodels[k + SHADOWMMPREFETCHAHEAD]]); // the records are in entity order, not the order the nodes list them in
-        int n = oe->mapmodels[k];
+        if(i + SHADOWMMPREFETCHAHEAD < shadowmmlist.length()) PREFETCH(&shadowmapmodels[shadowmmlist[i + SHADOWMMPREFETCHAHEAD]]);
+        int n = shadowmmlist[i];
         shadowmapmodel &s = getshadowmapmodel(ents, n);
         if(!s.m || s.flags&nflags || s.stamp == stamp) continue;
         s.stamp = stamp;
