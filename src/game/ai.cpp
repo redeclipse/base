@@ -7,6 +7,9 @@ namespace ai
 
     VAR(0, aidebug, 0, 0, 7);
     VAR(0, aidebugfocus, 0, 1, 2);
+
+    #define AIGOALROUTES 3 // how many of a bot's best goals it weighs by their routes
+
     VAR(0, aitimeout, 1000, 1000, VAR_MAX);
     VAR(0, aiavoiddelay, 0, 100, 1000);
     VAR(0, aifleereact, 0, 500, VAR_MAX); // time a skill 0 bot takes to notice it must run from a live explosive, shorter the higher the skill
@@ -767,6 +770,22 @@ namespace ai
 
     extern const char *stnames[AI_S_MAX], *sttypes[AI_T_MAX+1];
 
+    static float routedist(gameent *d, int node, vector<int> &path)
+    { // how far a bot goes to get to a waypoint, trying as makeroute does, or -1 if it can't
+        loopk(3) if(route(d, d->lastnode, node, path, d->ai->obstacles, k))
+        {
+            float dist = 0;
+            vec prev = getbottom(d);
+            loopvrev(path)
+            {
+                dist += waypoints[path[i]].o.dist(prev);
+                prev = waypoints[path[i]].o;
+            }
+            return dist;
+        }
+        return -1;
+    }
+
     bool find(gameent *d, aistate &b)
     {
         static vector<interest> interests; interests.setsize(0);
@@ -802,30 +821,50 @@ namespace ai
             else if(m_bomber(game::gamemode)) bomber::aifind(d, b, interests);
         }
 
-        bool canretry = d->actortype < A_ENEMY && A(d->actortype, abilities)&(1<<A_A_MOVE) && A(d->actortype, abilities)&A_A_ATTACK;
+        bool canretry = d->actortype < A_ENEMY && A(d->actortype, abilities)&(1<<A_A_MOVE) && A(d->actortype, abilities)&A_A_ATTACK,
+             canmove = A(d->actortype, abilities)&(1<<A_A_MOVE);
+        static vector<int> path;
         loopk(canretry ? 2 : 1)
-        {
-            while(!interests.empty())
+        {   // the best few goals are weighed again by how far their routes go, as a goal close by can be a long way around
+            interests.sort(interest::compare);
+            int best = -1, routed = 0;
+            float bestscore = 0;
+            loopv(interests)
             {
-                int q = interests.length()-1;
-                loopi(interests.length()-1) if(interest::compare(interests[i], interests[q])) q = i;
-                interest n = interests.removeunordered(q);
+                interest &n = interests[i];
+                if(best >= 0 && n.priority < interests[best].priority) break;
                 if(d->actortype == A_BOT && m_team(game::gamemode, game::mutators))
                 {
                     int members = 0;
                     static vector<int> targets; targets.setsize(0);
                     int others = checkothers(targets, d, n.state, n.targtype, n.target, n.team, &members);
-                    if(d->actortype == A_BOT && n.state == AI_S_DEFEND && members == 1) continue;
+                    if(n.state == AI_S_DEFEND && members == 1) continue;
                     if(others >= max(int(ceilf(members*n.tolerance)), 1)) continue; // a tolerance of none still lets one go
                 }
-                if(!(A(d->actortype, abilities)&(1<<A_A_MOVE)) || makeroute(d, b, n.node))
+                if(!canmove)
                 {
-                    if(aidebug >= 6 && dbgfocus(d))
-                        conoutf(colourwhite, "%s goal %s %s %d priority %d score %.1f", game::colourname(d), stnames[n.state], sttypes[n.targtype+1], n.target, n.priority, n.score);
-                    d->ai->switchstate(b, n.state, n.targtype, n.target, n.acttype);
-                    return true;
+                    best = i;
+                    break;
                 }
+                float dist = routedist(d, n.node, path);
+                if(dist < 0) continue;
+                float score = dist*n.weight;
+                if(best < 0 || score < bestscore)
+                {
+                    best = i;
+                    bestscore = score;
+                }
+                if(++routed >= AIGOALROUTES) break;
             }
+            if(best >= 0 && (!canmove || makeroute(d, b, interests[best].node)))
+            {
+                interest &n = interests[best];
+                if(aidebug >= 6 && dbgfocus(d))
+                    conoutf(colourwhite, "%s goal %s %s %d priority %d score %.1f route %.1f", game::colourname(d), stnames[n.state], sttypes[n.targtype+1], n.target, n.priority, n.score, bestscore);
+                d->ai->switchstate(b, n.state, n.targtype, n.target, n.acttype);
+                return true;
+            }
+            interests.setsize(0);
             if(!k && canretry) items(d, b, interests, true);
         }
 
