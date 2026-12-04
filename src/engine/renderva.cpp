@@ -1485,6 +1485,8 @@ void rendershadowmapworld(int sides)
 static octaentities *shadowmms = NULL;
 static vector<int> shadowmmlist; // the map models of every node in shadowmms, one after another, so gathering them doesn't wait on each node in turn
 
+#define SHADOWMMNODEAHEAD 4 // nodes ahead in a vertex array whose boxes are asked for
+
 void findshadowmms()
 {
     shadowmms = NULL;
@@ -1492,6 +1494,12 @@ void findshadowmms()
     octaentities **lastmms = &shadowmms;
     for(vtxarray *va = shadowva; va; va = va->rnext) loopvj(va->mapmodels)
     {
+        if(j + SHADOWMMNODEAHEAD < va->mapmodels.length()) // each node is its own allocation, its box near its end
+        {
+            const char *ahead = (const char *)va->mapmodels[j + SHADOWMMNODEAHEAD];
+            PREFETCH(ahead);
+            PREFETCH(ahead + sizeof(octaentities) - 1);
+        }
         octaentities *oe = va->mapmodels[j];
         switch(shadowmapping)
         {
