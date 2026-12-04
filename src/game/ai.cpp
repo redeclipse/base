@@ -9,6 +9,9 @@ namespace ai
     VAR(0, aidebugfocus, 0, 1, 2);
 
     #define AIGOALROUTES 3 // how many of a bot's best goals it weighs by their routes
+    #define AILOSTSWITCH 5000 // how long a bot off the waypoints walks towards one before trying another
+    #define AILOSTTIME 10000 // how long a bot off the waypoints tries to get back before giving up
+    #define AILOSTLOOKS 16 // how many of the closest waypoints a bot off the waypoints looks for
 
     VAR(0, aitimeout, 1000, 1000, VAR_MAX);
     VAR(0, aiavoiddelay, 0, 100, 1000);
@@ -1867,6 +1870,34 @@ namespace ai
         return true;
     }
 
+    static int lostnode(gameent *d, int exclude)
+    { // the nearest waypoint a lost bot can see, of the closest few
+        static vector<int> candidates;
+        candidates.setsize(0);
+        vec pos = getbottom(d);
+        findwaypointswithin(pos, 0, SIGHTMAX, candidates);
+        loopk(AILOSTLOOKS)
+        {
+            int q = -1;
+            float qdist = 0;
+            loopv(candidates)
+            {
+                float dist = waypoints[candidates[i]].o.squaredist(pos);
+                if(q < 0 || dist < qdist)
+                {
+                    q = i;
+                    qdist = dist;
+                }
+            }
+            if(q < 0) break;
+            int n = candidates.removeunordered(q);
+            if(n == exclude) continue;
+            vec hit;
+            if(raycubelos(d->o, waypoints[n].o, hit)) return n;
+        }
+        return -1;
+    }
+
     static void strafe(gameent *d, bool ranged)
     { // bots fighting at range step side to side, the skilled ones more often and less predictably, but not off ledges or into walls
         if(!ranged || d->ai->dontmove || G(aistrafetime) <= 0)
@@ -1929,13 +1960,20 @@ namespace ai
             d->ai->lastturn = 0;
             d->ai->dontmove = true;
         }
-        else if(d->blocked || (!d->ai->lastturn || lastmillis - d->ai->lastturn >= 10000))
-        {
-            int n = closestwaypoint(getbottom(d), SIGHTMAX, true);
+        else if(d->blocked || !d->ai->lastturn || lastmillis - d->ai->lastturn >= AILOSTSWITCH)
+        { // off the waypoints, so walk back to the nearest one in sight, trying another one in sight if that doesn't get there, before giving up
+            bool lost = d->ai->lastturn && !d->blocked;
+            if(!d->ai->lastturn) d->ai->lostmillis = lastmillis;
+            int n = lostnode(d, lost ? d->ai->lostnode : -1);
+            if(!iswaypoint(n)) n = closestwaypoint(getbottom(d), SIGHTMAX, true);
             if(iswaypoint(n))
             {
-                if(!d->blocked && d->ai->lastturn) game::suicide(d, HIT_LOST);
-                else setspot(d, waypoints[n].o);
+                if(lost && lastmillis - d->ai->lostmillis >= AILOSTTIME) game::suicide(d, HIT_LOST);
+                else
+                {
+                    d->ai->lostnode = n;
+                    setspot(d, waypoints[n].o);
+                }
             }
             else setspot(d, vec((d->ai->targyaw + 90 + rnd(180)) * RAD, (physics::movepitch(d) ? rnd(51) - 25 : 0) * RAD).mul(CLOSEDIST).add(getbottom(d)));
 
