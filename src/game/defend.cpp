@@ -195,6 +195,8 @@ namespace defend
 
             if(auraallow(camera1->o, i)) game::setaura(mdl, mdl.o, effect, true);
             if(rimlightallow(camera1->o, i)) game::setrimlight(mdl, effect, game::affinityrimbright, game::affinityrimsharp, game::affinityrimglow);
+            if(b.enemies) game::setaffinitystreak(mdl, effect, 1, true); // again and again while enemies are on it
+            else game::setaffinitystreak(mdl, effect, b.changetime, false); // once as it changes hands
             rendermodel("props/point", mdl);
 
             float blend = camera1->o.distrange(b.o, game::affinityfadeat, game::affinityfadecut);
@@ -407,6 +409,7 @@ namespace defend
                 }
             }
             else if(b.owner) buildevent(b, i, "overthrow", owner, enemy, converted);
+            if(b.owner != owner) b.changetime = lastmillis;
             b.converted = converted;
         }
         b.owner = owner;

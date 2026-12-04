@@ -14,7 +14,7 @@ struct defendstate
         string name;
 #ifndef CPP_GAME_SERVER
         bool hasflag;
-        int lasthad;
+        int lasthad, changetime; // changetime is when it last changed hands
         vec render;
 #endif
         int owners, enemies, converted, points;
@@ -39,7 +39,7 @@ struct defendstate
             yaw = pitch = owners = points = 0;
 #ifndef CPP_GAME_SERVER
             hasflag = false;
-            lasthad = 0;
+            lasthad = changetime = 0;
 #endif
             ent = -1;
         }

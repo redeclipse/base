@@ -248,6 +248,7 @@ namespace capture
 
                 if(aura) game::setaura(mdl, mdl.o, effect, true);
                 if(rimlight) game::setrimlight(mdl, effect, game::affinityrimbright, game::affinityrimsharp, game::affinityrimglow);
+                game::setaffinitystreak(mdl, effect, f.interptime, false); // once as it's returned, reset or captured
                 rendermodel("props/flag", mdl);
             }
             else if(!f.owner || f.owner != game::focus || game::thirdpersonview(true))
@@ -271,6 +272,7 @@ namespace capture
 
                 if(aura) game::setaura(mdl, mdl.o, effect, true);
                 if(rimlight) game::setrimlight(mdl, effect, game::affinityrimbright, game::affinityrimsharp, game::affinityrimglow);
+                game::setaffinitystreak(mdl, effect, f.owner ? f.taketime : f.droptime, true); // again and again while it's taken or dropped
                 rendermodel("props/flag", mdl);
 
                 if(f.owner) iterflags[f.owner->clientnum]++;

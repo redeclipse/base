@@ -330,6 +330,8 @@ namespace bomber
 
                     if(aura) game::setaura(mdl, mdl.o, effect, true);
                     if(rimlight) game::setrimlight(mdl, effect, game::affinityrimbright, game::affinityrimsharp, game::affinityrimglow);
+                    if(f.owner || f.droptime) game::setaffinitystreak(mdl, effect, f.owner ? f.taketime : f.droptime, true); // again and again while it's taken or dropped
+                    else game::setaffinitystreak(mdl, effect, f.interptime, false); // once as it's reset
                     rendermodel("props/ball", mdl);
                 }
             }
