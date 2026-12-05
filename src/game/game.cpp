@@ -469,6 +469,8 @@ namespace game
     VAR(IDF_PERSIST, spawnstreak, 0, 1, 1); // a streak across players as they spawn and while they're protected
     VAR(IDF_PERSIST, regenstreak, 0, 1, 1); // a streak across players with each tick of their health regenerating or decaying
     FVAR(IDF_PERSIST, regenstreaktime, 0, 1, 1); // how much of the time between ticks it takes to sweep across
+    VAR(IDF_PERSIST, buffstreak, 0, 1, 1); // a streak across players again and again while they're buffed
+    VAR(IDF_PERSIST, buffstreaktime, 1, 1500, 30000); // how long it takes to sweep across, in milliseconds, pausing as long between sweeps
 
     // the streak on what you see through in first person, yourself or whoever you follow in third person, other players and objectives
     FVAR(IDF_PERSIST, firstpersonstreakbright, 0, 0.75f, 4); // strength of the line of light, 0 turns it off
@@ -5350,6 +5352,15 @@ namespace game
             {
                 pulse = d->isalive() ? PULSE_BUFF : PULSE_HIT;
                 progress = fade;
+            }
+        }
+        if(pulse < 0 && buffstreak && d->lastbuff && d->isalive())
+        {   // a shield sweeping again and again while buffed, in the gaps between the other streaks
+            int buffoffset = (lastmillis - d->lastbuff) % (buffstreaktime * 2);
+            if(buffoffset >= 0 && buffoffset < buffstreaktime)
+            {
+                pulse = PULSE_BUFF;
+                progress = buffoffset / float(buffstreaktime);
             }
         }
         if(pulse < 0) return;
