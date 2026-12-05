@@ -5445,7 +5445,7 @@ namespace game
         if(millis < 0) return;
         if(repeat) millis %= affinitystreaktime*2;
         if(millis >= affinitystreaktime) return;
-        setstreak(mdl, vec(colour).lerp(vec(1, 1, 1), 0.25f), millis/float(affinitystreaktime), affinitystreakbright, affinitystreaksharp, affinitystreakglow); // lighter, to show on the objective's own colour
+        setstreak(mdl, colour, millis/float(affinitystreaktime), affinitystreakbright, affinitystreaksharp, affinitystreakglow);
     }
 
     bool rimlightallow(const vec &o, gameent *d, bool justtest, bool firstperson)
