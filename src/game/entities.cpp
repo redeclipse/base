@@ -48,8 +48,8 @@ namespace entities
     VAR(IDF_PERSIST, entitystreak, 0, 1, 1);
     FVAR(IDF_PERSIST, entitystreaktime, 0, 1.5f, FVAR_MAX);
     FVAR(IDF_PERSIST, entitystreakbright, 0, 1, 4); // strength of the line of light across items as they appear, 0 turns it off
-    FVAR(IDF_PERSIST, entitystreaksharp, 0.5f, 3, 64); // how thin it is
-    FVAR(IDF_PERSIST, entitystreakglow, 0, 1, 1); // how much it glows, too much and it blooms to white
+    FVAR(IDF_PERSIST, entitystreaksharp, 0.5f, 4, 64); // how thin it is
+    FVAR(IDF_PERSIST, entitystreakglow, 0, 0.65f, 1); // how much it glows, too much and it blooms to white
 
     VAR(IDF_PERSIST|IDF_HEX, entselcolour, 0, 0xFFFFFF, 0xFFFFFF);
     VAR(IDF_PERSIST|IDF_HEX, entselcolourtop, 0, 0xFF88FF, 0xFFFFFF);

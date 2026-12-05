@@ -471,18 +471,18 @@ namespace game
     FVAR(IDF_PERSIST, regenstreaktime, 0, 1, 1); // how much of the time between ticks it takes to sweep across
 
     // the streak on what you see through in first person, yourself or whoever you follow in third person, other players and objectives
-    FVAR(IDF_PERSIST, firstpersonstreakbright, 0, 0.5f, 4); // strength of the line of light, 0 turns it off
+    FVAR(IDF_PERSIST, firstpersonstreakbright, 0, 0.75f, 4); // strength of the line of light, 0 turns it off
     FVAR(IDF_PERSIST, firstpersonstreaksharp, 0.5f, 5, 64); // how thin it is
     FVAR(IDF_PERSIST, firstpersonstreakglow, 0, 0.5f, 1); // how much it glows, too much and it blooms to white
     FVAR(IDF_PERSIST, thirdpersonstreakbright, 0, 1, 4);
-    FVAR(IDF_PERSIST, thirdpersonstreaksharp, 0.5f, 3, 64);
-    FVAR(IDF_PERSIST, thirdpersonstreakglow, 0, 1, 1);
+    FVAR(IDF_PERSIST, thirdpersonstreaksharp, 0.5f, 4, 64);
+    FVAR(IDF_PERSIST, thirdpersonstreakglow, 0, 0.65f, 1);
     FVAR(IDF_PERSIST, playerstreakbright, 0, 1, 4);
-    FVAR(IDF_PERSIST, playerstreaksharp, 0.5f, 3, 64);
-    FVAR(IDF_PERSIST, playerstreakglow, 0, 1, 1);
+    FVAR(IDF_PERSIST, playerstreaksharp, 0.5f, 4, 64);
+    FVAR(IDF_PERSIST, playerstreakglow, 0, 0.65f, 1);
     FVAR(IDF_PERSIST, affinitystreakbright, 0, 1, 4);
-    FVAR(IDF_PERSIST, affinitystreaksharp, 0.5f, 3, 64);
-    FVAR(IDF_PERSIST, affinitystreakglow, 0, 1, 1);
+    FVAR(IDF_PERSIST, affinitystreaksharp, 0.5f, 4, 64);
+    FVAR(IDF_PERSIST, affinitystreakglow, 0, 0.65f, 1);
     VAR(IDF_PERSIST, affinitystreaktime, 1, 1000, VAR_MAX); // how long an objective's streak takes to sweep across, in milliseconds, pausing as long between sweeps that repeat
 
     FVAR(IDF_PERSIST, affinityfadeat, 0, 64, FVAR_MAX);
