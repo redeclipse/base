@@ -868,11 +868,18 @@ namespace ai
         return -1;
     }
 
-    bool find(gameent *d, aistate &b)
-    {
+    bool find(gameent *d, aistate &b, bool spare = false)
+    { // with spare, just weapons a bot has no need of, for when it has nothing else to do, not even an enemy to hunt
         static vector<interest> interests; interests.setsize(0);
         int sweap = m_weapon(d->actortype, game::gamemode, game::mutators);
-        if(A(d->actortype, abilities)&(1<<A_A_MOVE))
+        bool canspare = d->actortype < A_ENEMY && A(d->actortype, abilities)&(1<<A_A_MOVE) && A(d->actortype, abilities)&A_A_ATTACK,
+             canmove = A(d->actortype, abilities)&(1<<A_A_MOVE);
+        if(spare)
+        {
+            if(!canspare) return false;
+            items(d, b, interests, true);
+        }
+        else if(A(d->actortype, abilities)&(1<<A_A_MOVE))
         {
             if(d->actortype == A_JANITOR) janitor(d, b, interests);
             else
@@ -896,18 +903,15 @@ namespace ai
             n.tolerance = 1;
         }
 
-        if(m_play(game::gamemode) && A(d->actortype, abilities)&(1<<A_A_AFFINITY))
+        if(!spare && m_play(game::gamemode) && A(d->actortype, abilities)&(1<<A_A_AFFINITY))
         {
             if(m_capture(game::gamemode)) capture::aifind(d, b, interests);
             else if(m_defend(game::gamemode)) defend::aifind(d, b, interests);
             else if(m_bomber(game::gamemode)) bomber::aifind(d, b, interests);
         }
 
-        bool canretry = d->actortype < A_ENEMY && A(d->actortype, abilities)&(1<<A_A_MOVE) && A(d->actortype, abilities)&A_A_ATTACK,
-             canmove = A(d->actortype, abilities)&(1<<A_A_MOVE);
         static vector<int> path;
-        loopk(canretry ? 2 : 1)
-        {   // the best few goals are weighed again by how far their routes go, as a goal close by can be a long way around
+        { // the best few goals are weighed again by how far their routes go, as a goal close by can be a long way around
             interests.sort(interest::compare);
             int best = -1, routed = 0;
             float bestscore = 0;
@@ -949,8 +953,6 @@ namespace ai
                 d->ai->switchstate(b, n.state, n.targtype, n.target, n.acttype);
                 return true;
             }
-            interests.setsize(0);
-            if(!k && canretry) items(d, b, interests, true);
         }
 
         return false;
@@ -1084,6 +1086,7 @@ namespace ai
         if(check(d, b) || find(d, b)) return true;
         if(target(d, b, 4, false)) return true;
         if(target(d, b, 4, true)) return true;
+        if(find(d, b, true)) return true;
         if(A(d->actortype, abilities)&(1<<A_A_MOVE) && randomnode(d, b, FARDIST, 1e16f))
         {
             d->ai->switchstate(b, AI_S_INTEREST, AI_T_NODE, d->ai->route[0]);
