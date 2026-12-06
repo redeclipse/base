@@ -5265,12 +5265,13 @@ struct areastate
     {
         vec o, colour;
         float radius, height, blend, edge, fill, fillblend, darken;
+        vec4 slope; // the upward facing of a surface where it's gone and where it's full, and the band's and fill's strength where it's gone
     };
     vector<area> list;
     bool hasdepth = false; // the world's depth was copied before anything else was drawn over it
 } arearings;
 
-void addarea(const vec &o, float radius, float height, const vec &colour, float blend, float edge, float fill, float fillblend, float darken)
+void addarea(const vec &o, float radius, float height, const vec &colour, float blend, float edge, float fill, float fillblend, float darken, float slopeat, float slopecut, float wallband, float wallfill)
 {
     if(!areas || drawtex || radius <= 0 || blend <= 0) return;
     areastate::area &a = arearings.list.add();
@@ -5283,6 +5284,13 @@ void addarea(const vec &o, float radius, float height, const vec &colour, float 
     a.fill = max(fill, a.edge);
     a.fillblend = clamp(fillblend, 0.0f, 1.0f);
     a.darken = clamp(darken, 0.0f, 1.0f);
+    if(slopecut >= 180) a.slope = vec4(-2, -1.5f, 1, 1); // every surface, ceilings too
+    else
+    {
+        slopecut = max(slopecut, 0.5f);
+        slopeat = clamp(slopeat, 0.0f, slopecut - 0.5f);
+        a.slope = vec4(cosf(slopecut*RAD), cosf(slopeat*RAD), clamp(wallband, 0.0f, 1.0f), clamp(wallfill, 0.0f, 1.0f));
+    }
 }
 
 void clearareas()
@@ -5319,7 +5327,7 @@ void copyareadepth()
 // or on the transparent surfaces drawn again
 static void drawareas(int hasalphavas = 0, int hasmats = 0)
 {
-    bool glass = hasalphavas || hasmats;
+    bool glass = hasalphavas || hasmats, hasnormals = !msaasamples || msaalight; // without msaa lighting the g-buffer normals aren't resolved yet
     glDepthMask(GL_FALSE);
     glDisable(GL_DEPTH_TEST);
     glEnable(GL_BLEND);
@@ -5343,6 +5351,8 @@ static void drawareas(int hasalphavas = 0, int hasmats = 0)
         LOCALPARAMF(areaparams, a.edge, a.fill, a.fillblend, arearings.hasdepth ? areacover : -1);
         LOCALPARAMF(areacenter, a.o.x, a.o.y, a.o.z, a.radius);
         LOCALPARAMF(areashape, a.height);
+        if(glass || hasnormals) LOCALPARAMF(areaslope, a.slope.x, a.slope.y, a.slope.z, a.slope.w);
+        else LOCALPARAMF(areaslope, -2, -1.5f, 1, 1); // no normals to tell slopes by
         LOCALPARAMF(areacolor, a.colour.x*bright, a.colour.y*bright, a.colour.z*bright, a.darken*a.blend);
         if(!glass) screenquad();
         else
@@ -5371,6 +5381,9 @@ void renderareas()
     glActiveTexture_(GL_TEXTURE0 + TEX_EARLY_DEPTH);
     if(msaalight) glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, msearlydepthtex);
     else glBindTexture(GL_TEXTURE_RECTANGLE, earlydepthtex);
+    glActiveTexture_(GL_TEXTURE1);
+    if(msaalight) glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, msnormaltex);
+    else glBindTexture(GL_TEXTURE_RECTANGLE, gnormaltex);
     glActiveTexture_(GL_TEXTURE0);
 
     GLOBALPARAM(linearworldmatrix, linearworldmatrix);

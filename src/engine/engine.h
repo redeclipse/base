@@ -1247,8 +1247,9 @@ extern void part_ellipse(const vec &o, const vec &v, float size = 1, float blend
 extern void part_radius(const vec &o, const vec &v, float size = 1, float blend = 1, int fade = 1, int color = colourcyan, bool fill = false);
 // height 0 is a sphere, otherwise a cylinder reaching that far above and below; colour is linear and may be brighter than 1, blend is
 // its strength, edge the width of the band inside the edge, fill how far inward a fill fades at fillblend against the band, darken how
-// much the band darkens what's under it
-extern void addarea(const vec &o, float radius, float height, const vec &colour, float blend, float edge, float fill, float fillblend, float darken);
+// much the band darkens what's under it; it's full on surfaces up to slopeat degrees from flat and gone by slopecut, 180 paints all,
+// leaving the band at wallband and the fill at wallfill of their strength on walls
+extern void addarea(const vec &o, float radius, float height, const vec &colour, float blend, float edge, float fill, float fillblend, float darken, float slopeat, float slopecut, float wallband, float wallfill);
 extern void part_cone(const vec &o, const vec &dir, float radius, float angle = 0.f, float size = 1, float blend = 1, int fade = 1, int color = colourcyan, bool fill = false, int spokenum = 15, int type = PART_CONE);
 
 // stain
