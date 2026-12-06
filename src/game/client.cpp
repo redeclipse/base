@@ -5450,6 +5450,14 @@ namespace client
         floatret(-atan2(dir.x, dir.y)/RAD);
     });
 
+    CLCOMMAND(radarheight, // how far above the camera they are, below it when negative
+    {
+        vec dir(0, 0, 0);
+        float dist = -1;
+        if(!radarallow(camera1->o, d, dir, dist)) return;
+        floatret(dir.z);
+    });
+
     CLCOMMAND(radaryaw,
     {
         vec dir(0, 0, 0);
