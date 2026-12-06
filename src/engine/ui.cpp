@@ -7784,6 +7784,14 @@ namespace UI
         }
         bool isradar() const { return true; }
 
+        void layout()
+        {
+            Target::layout();
+            // blips are placed by the radar, so however big they grow they never make it bigger than it's given
+            if(minw > 0) w = minw;
+            if(minh > 0) h = minh;
+        }
+
         static const char *typestr() { return "#Radar"; }
         const char *gettype() const { return typestr(); }
 
