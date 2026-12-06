@@ -7930,8 +7930,9 @@ namespace UI
                     }
 
                     case Radar::SQUARE:
-                    {   // the band keeps the outer edge, so everything else spans what's left inside it
-                        float sw = max(gw - r->band, 0.f), sh = max(gh - r->band, 0.f);
+                    {   // the band keeps the outer edge, so everything else spans what's left inside it, all of each blip clear of it
+                        float sw = max(gw - r->band, 0.f), sh = max(gh - r->band, 0.f),
+                              iw = r->band > 0 ? max(sw - bw, 0.f) : sw, ih = r->band > 0 ? max(sh - bh, 0.f) : sh;
                         if(inband)
                         {   // out along its direction to the middle of the band
                             float edge = 1.f / max(max(fabs(blipx), fabs(blipy)), 1e-3f);
@@ -7940,15 +7941,16 @@ namespace UI
                         }
                         else
                         {
-                            rx = clamp(blipx * sw * dist / rd, -sw, sw);
-                            ry = clamp(blipy * sh * dist / rd, -sh, sh);
+                            rx = clamp(blipx * iw * dist / rd, -iw, iw);
+                            ry = clamp(blipy * ih * dist / rd, -ih, ih);
                         }
                         break;
                     }
 
                     default:
                     {
-                        float sw = max(gw - r->band, 0.f), sh = max(gh - r->band, 0.f);
+                        float sw = max(gw - r->band, 0.f), sh = max(gh - r->band, 0.f),
+                              iw = r->band > 0 ? max(sw - bw, 0.f) : sw, ih = r->band > 0 ? max(sh - bh, 0.f) : sh;
                         if(inband)
                         {
                             rx = blipx * (sw + r->band * 0.5f);
@@ -7956,8 +7958,8 @@ namespace UI
                         }
                         else
                         {
-                            rx = blipx * sw * clamp(dist / rd, 0.f, 1.f);
-                            ry = blipy * sh * clamp(dist / rd, 0.f, 1.f);
+                            rx = blipx * iw * clamp(dist / rd, 0.f, 1.f);
+                            ry = blipy * ih * clamp(dist / rd, 0.f, 1.f);
                         }
                         break;
                     }
