@@ -827,6 +827,7 @@ extern int optimizematsurfs(materialsurface *matbuf, int matsurfs);
 extern void setupmaterials(int start = 0, int len = 0);
 extern int findmaterials();
 extern void rendermaterialmask();
+extern void renderareamaterials();
 extern void renderliquidmaterials();
 extern void rendersolidmaterials();
 extern void rendereditmaterials();

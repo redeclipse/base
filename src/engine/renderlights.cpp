@@ -5358,7 +5358,7 @@ static void drawareas(int hasalphavas = 0, int hasmats = 0)
         if(!glass) screenquad();
         else
         {
-            if(hasmats) rendermaterialmask();
+            if(hasmats) renderareamaterials(); // not fog volumes, which are never seen as surfaces
             if(hasalphavas) renderalphadepth();
         }
     }

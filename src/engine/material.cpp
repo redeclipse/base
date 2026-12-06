@@ -720,6 +720,14 @@ void rendermaterialmask()
     glEnable(GL_CULL_FACE);
 }
 
+// the glass and water surfaces only, which can be seen and stood on, for painting objective rings on them
+void renderareamaterials()
+{
+    loopk(4) { vector<materialsurface> &surfs = glasssurfs[k]; loopv(surfs) drawmaterial(surfs[i], VOLUME_INSET); }
+    loopk(4) { vector<materialsurface> &surfs = watersurfs[k]; loopv(surfs) drawmaterial(surfs[i], VOLUME_OFFSET); }
+    xtraverts += gle::end();
+}
+
 #define GLASSVARS(type, name) \
     VAR(IDF_MAP, name##enabled##type, 0, 1, 1); \
     CVAR(IDF_MAP, name##colour##type, 0xB0D8FF); \
