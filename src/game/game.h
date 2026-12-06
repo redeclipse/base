@@ -3131,6 +3131,8 @@ namespace game
     extern void setrimlight(modelstate &mdl, const vec &colour, float bright, float sharp, float glow);
     extern void setstreak(modelstate &mdl, const vec &colour, float progress, float bright, float sharp, float glow);
     extern void setaffinitystreak(modelstate &mdl, const vec &colour, int start, bool repeat);
+    extern void addaffinitycarrier(gameent *d, const vec &colour);
+    extern void addaffinityrings(int team, const vec &colour, const vec &o, float radius, float height, int buffteam = 0, const vec &buffo = vec(0, 0, 0), float buffradius = 0, float buffheight = 0);
     extern bool rimlightallow(const vec &o, gameent *d, bool justtest = false, bool firstperson = false);
 }
 

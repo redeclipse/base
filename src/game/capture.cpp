@@ -199,6 +199,26 @@ namespace capture
         }
     }
 
+    // where the flag is taken, returned or captured, and where it buffs, as the server tests them from the feet
+    void renderrings(capturestate::flag &f, const vec &effect)
+    {
+        bool buffs = capturebuffing && capturebuffarea > 0 && !m_insta(game::gamemode, game::mutators);
+        if(!f.owner)
+        {
+            vec at = f.droptime ? f.droploc : f.spawnloc;
+            bool buffing = buffs && (capturebuffing&1 || capturebuffing&2) && (!f.droptime || m_ctf_defend(game::gamemode, game::mutators) || capturebuffing&2);
+            if(!buffing && buffs && capturebuffing&64 && !f.droptime) buffing = true; // the base buffs whatever the flag is doing
+            game::addaffinityrings(f.team, effect, f.pos(), AFFINITYAREA, 0, buffing ? f.team : 0, at, capturebuffarea, 0);
+            if(f.droptime && buffs && capturebuffing&64) game::addaffinityrings(f.team, effect, f.spawnloc, 0, 0, f.team, f.spawnloc, capturebuffarea, 0);
+            return;
+        }
+        game::addaffinitycarrier(f.owner, effect);
+        if(!buffs) return;
+        if(capturebuffing&64) game::addaffinityrings(f.team, effect, f.spawnloc, 0, 0, f.team, f.spawnloc, capturebuffarea, 0);
+        if(capturebuffing&(f.owner->team == f.team ? 8 : 32)) // teammates near the carrier
+            game::addaffinityrings(f.owner->team, effect, f.owner->feetpos(), 0, 0, f.owner->team, f.owner->feetpos(), capturebuffarea, 0);
+    }
+
     void render()
     {
         static vector<int> numflags, iterflags; // dropped/owned
@@ -285,6 +305,8 @@ namespace capture
             if(aura) game::setaura(basemdl, basemdl.o, effect, true);
             if(rimlight) game::setrimlight(basemdl, effect, game::affinityrimbright, game::affinityrimsharp, game::affinityrimglow);
             rendermodel("props/point", basemdl);
+
+            renderrings(f, effect);
         }
     }
 

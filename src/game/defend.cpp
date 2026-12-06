@@ -202,6 +202,16 @@ namespace defend
             float blend = camera1->o.distrange(b.o, game::affinityfadeat, game::affinityfadecut);
             part_explosion(b.o, 3, PART_GLIMMERY, 1, colour, 1, blend);
             part_create(PART_HINT_SOFT, 1, b.o, colour, 6, blend);
+
+            // where the point is secured and where it buffs, as the server tests them from the feet
+            int buffteam = 0;
+            if(defendbuffing && !m_insta(game::gamemode, game::mutators))
+            {
+                bool occupied = defendbuffing&4 && occupy >= defendbuffoccupy;
+                if(defendbuffing&1 && b.owner != T_NEUTRAL && (!b.enemy || occupied)) buffteam = b.owner;
+                else if(defendbuffing&2 && b.owner == T_NEUTRAL && b.enemy) buffteam = b.enemy;
+            }
+            game::addaffinityrings(b.owner, effect, b.o, enttype[AFFINITY].radius, enttype[AFFINITY].radius, buffteam, b.o, defendbuffarea, defendbuffarea);
         }
     }
 

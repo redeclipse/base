@@ -913,6 +913,8 @@ void setupgbuffer()
         fatal("Failed allocating World UI depth buffer!");
 
     useshaderbyname("uidepth");
+    useshaderbyname("area");
+    useshaderbyname("areaglass");
 
     glBindFramebuffer_(GL_FRAMEBUFFER, renderfbo);
 
@@ -5252,6 +5254,132 @@ void renderearlydepth()
     glBindFramebuffer_(GL_FRAMEBUFFER, msaalight ? mshdrfbo : hdrfbo);
 }
 
+// areas painted onto the world where their edge meets it, such as an objective's, with a faint fill fading inward
+VAR(0, areas, 0, 1, 1);
+VAR(0, areaglass, 0, 1, 1); // also paint the nearest glass, water and other transparent surfaces
+FVAR(0, areacover, 0, 1, 64); // nearer than the world by this much is something drawn over it, which the area isn't painted on
+
+struct areastate
+{
+    struct area
+    {
+        vec o, colour;
+        float radius, height, blend, edge, fill, fillblend, darken;
+    };
+    vector<area> list;
+    bool hasdepth = false; // the world's depth was copied before anything else was drawn over it
+} arearings;
+
+void addarea(const vec &o, float radius, float height, const vec &colour, float blend, float edge, float fill, float fillblend, float darken)
+{
+    if(!areas || drawtex || radius <= 0 || blend <= 0) return;
+    areastate::area &a = arearings.list.add();
+    a.o = o;
+    a.colour = colour;
+    a.radius = radius;
+    a.height = height;
+    a.blend = min(blend, 1.0f);
+    a.edge = max(edge, 0.01f);
+    a.fill = max(fill, a.edge);
+    a.fillblend = clamp(fillblend, 0.0f, 1.0f);
+    a.darken = clamp(darken, 0.0f, 1.0f);
+}
+
+void clearareas()
+{
+    arearings.list.setsize(0);
+    arearings.hasdepth = false;
+}
+
+void copyareadepth()
+{   // the early depth buffer holds the world's depth until the scene's is copied over it, so players and items drawn after can be told apart
+    arearings.hasdepth = false;
+    if(!areas || drawtex || arearings.list.empty() || (msaasamples && !msaalight)) return;
+
+    glBindFramebuffer_(GL_FRAMEBUFFER, msaalight ? msearlydepthfbo : earlydepthfbo);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_DEPTH_TEST);
+
+    SETSHADER(copydepth);
+
+    glActiveTexture_(GL_TEXTURE0 + TEX_CURRENT_DEPTH);
+    if(msaalight) glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, msdepthtex);
+    else glBindTexture(GL_TEXTURE_RECTANGLE, gdepthtex);
+    glActiveTexture_(GL_TEXTURE0);
+
+    screenquad();
+
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_TRUE);
+    glBindFramebuffer_(GL_FRAMEBUFFER, msaasamples ? msfbo : gfbo);
+    arearings.hasdepth = true;
+}
+
+// draws each area clipped to its rectangle on screen, with the shader and textures already set; on the screen,
+// or on the transparent surfaces drawn again
+static void drawareas(int hasalphavas = 0, int hasmats = 0)
+{
+    bool glass = hasalphavas || hasmats;
+    glDepthMask(GL_FALSE);
+    glDisable(GL_DEPTH_TEST);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glEnable(GL_SCISSOR_TEST);
+    if(glass) glDisable(GL_CULL_FACE);
+
+    loopv(arearings.list)
+    {
+        areastate::area &a = arearings.list[i];
+        float reach = a.height > 0 ? a.height : a.radius;
+        ivec bbmin(vec(a.o).sub(vec(a.radius, a.radius, reach)).sub(1)), bbmax(vec(a.o).add(vec(a.radius, a.radius, reach)).add(2));
+        float sx1, sy1, sx2, sy2;
+        if(!calcbbscissor(bbmin, bbmax, sx1, sy1, sx2, sy2)) continue;
+        int x1 = clamp(int(floor((sx1*0.5f+0.5f)*vieww)), 0, vieww), y1 = clamp(int(floor((sy1*0.5f+0.5f)*viewh)), 0, viewh),
+            x2 = clamp(int(ceil((sx2*0.5f+0.5f)*vieww)), 0, vieww), y2 = clamp(int(ceil((sy2*0.5f+0.5f)*viewh)), 0, viewh);
+        if(x1 >= x2 || y1 >= y2) continue;
+        glScissor(x1, y1, x2-x1, y2-y1);
+
+        float bright = ldrscale*a.blend;
+        LOCALPARAMF(areaparams, a.edge, a.fill, a.fillblend, arearings.hasdepth ? areacover : -1);
+        LOCALPARAMF(areacenter, a.o.x, a.o.y, a.o.z, a.radius);
+        LOCALPARAMF(areashape, a.height);
+        LOCALPARAMF(areacolor, a.colour.x*bright, a.colour.y*bright, a.colour.z*bright, a.darken*a.blend);
+        if(!glass) screenquad();
+        else
+        {
+            if(hasmats) rendermaterialmask();
+            if(hasalphavas) renderalphadepth();
+        }
+    }
+
+    if(glass) glEnable(GL_CULL_FACE);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_BLEND);
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_TRUE);
+}
+
+void renderareas()
+{
+    if(!areas || drawtex || arearings.list.empty()) return;
+
+    timer *areatimer = begintimer("Areas");
+
+    glActiveTexture_(GL_TEXTURE0 + TEX_CURRENT_DEPTH);
+    if(msaalight) glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, msdepthtex);
+    else glBindTexture(GL_TEXTURE_RECTANGLE, gdepthtex);
+    glActiveTexture_(GL_TEXTURE0 + TEX_EARLY_DEPTH);
+    if(msaalight) glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, msearlydepthtex);
+    else glBindTexture(GL_TEXTURE_RECTANGLE, earlydepthtex);
+    glActiveTexture_(GL_TEXTURE0);
+
+    GLOBALPARAM(linearworldmatrix, linearworldmatrix);
+    SETSHADER(area);
+    drawareas();
+
+    endtimer(areatimer);
+}
+
 void renderuidepth()
 {   // World UIs are hidden by the opaque scene only, and are drawn after anti-aliasing has overwritten the g-buffer depth,
     // so they get a single sampled copy that keeps the nearest depth of each pixel's samples, scaled up to the screen
@@ -5315,6 +5443,25 @@ static void rendertransdepth(int hasalphavas, int hasmats, bool hasmodels)
     glActiveTexture_(GL_TEXTURE0);
     GLOBALPARAMF(transclip, 1, 1.0f/scale, scale, TRANSDEPTH_BIAS);
     if(transdepthtimer) endtimer(transdepthtimer);
+}
+
+// areas painted onto glass, water and other transparent surfaces in front of the world, drawing them again once they're shaded,
+// so each spot on them is exact; faded models are players and items, never painted
+static void renderareasglass(int hasalphavas, int hasmats)
+{
+    if(!areas || !areaglass || drawtex || arearings.list.empty()) return;
+
+    timer *areatimer = begintimer("Areas on glass");
+
+    glActiveTexture_(GL_TEXTURE0 + TEX_EARLY_DEPTH);
+    if(msaalight) glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, msearlydepthtex);
+    else glBindTexture(GL_TEXTURE_RECTANGLE, earlydepthtex);
+    glActiveTexture_(GL_TEXTURE0);
+
+    SETSHADER(areaglass);
+    drawareas(hasalphavas, hasmats);
+
+    endtimer(areatimer);
 }
 
 void rendertransparent()
@@ -5486,6 +5633,8 @@ void rendertransparent()
 
     if(editmode || drawtex) return;
 
+    if(hasalphavas || hasmats) renderareasglass(hasalphavas, hasmats);
+
     if(particlelayers && ghasstencil)
     {
         bool scissor = allsx1 > -1 || allsy1 > -1 || allsx2 < 1 || allsy2 < 1;
@@ -5620,6 +5769,8 @@ void rendergbuffer(bool depthclear)
     }
     else
     {
+        copyareadepth();
+        GLERROR;
         rendermodelbatches();
         GLERROR;
         if(!drawtex)

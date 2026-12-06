@@ -334,6 +334,8 @@ namespace bomber
                     else game::setaffinitystreak(mdl, effect, f.interptime, false); // once as it's reset
                     rendermodel("props/ball", mdl);
                 }
+                if(f.owner) game::addaffinitycarrier(f.owner, effect);
+                else game::addaffinityrings(T_NEUTRAL, effect, f.pos(), AFFINITYAREA, 0); // where it's taken, as the feet are tested
             }
             else if(!m_bb_hold(game::gamemode, game::mutators))
             {
@@ -346,6 +348,10 @@ namespace bomber
                 float blend = camera1->o.distrange(f.spawnloc, game::affinityfadeat, game::affinityfadecut);
                 part_explosion(f.spawnloc, 3, PART_GLIMMERY, 1, pcolour, 1, trans * blend);
                 part_create(PART_HINT_SOFT, 1, f.spawnloc, pcolour, 6, trans * blend);
+
+                // where the bomb is scored and where the base buffs its team, as the server tests them from the feet
+                bool buffs = bomberbuffing&1 && !m_insta(game::gamemode, game::mutators);
+                game::addaffinityrings(f.team, effect, f.spawnloc, AFFINITYAREA, 0, buffs ? f.team : 0, f.spawnloc, bomberbuffarea, 0);
             }
 
             if(!m_bb_hold(game::gamemode, game::mutators))

@@ -631,6 +631,9 @@ extern void shadegbuffer();
 extern void shademinimap(const vec &color = vec(-1, -1, -1));
 extern void shademodelpreview(GLuint outfbo, int x, int y, int w, int h, bool background = true, bool scissor = false, const vec &skycol = vec(0.1f, 0.1f, 0.1f), const vec &suncol = vec(0.6f, 0.6f, 0.6f), const vec &sundir = vec(0, -1, 2), const vec &excol_ = vec(0.f, 0.f, 0.f), const vec &exdir_ = vec(0, 0, 0), float opacity = 1, const vec4 &rim = vec4(0, 0, 0, 3), float glow = 0);
 extern void renderearlydepth();
+extern void copyareadepth();
+extern void renderareas();
+extern void clearareas();
 extern void renderuidepth();
 extern void rendertransparent();
 extern void renderao();
@@ -1242,6 +1245,10 @@ extern void part_dir(const vec &o, float yaw, float pitch, float length = 1, flo
 extern void part_trace(const vec &o, const vec &v, float size = 1, float blend = 1, int fade = 1, int color = colourwhite, int interval = 0, bool fill = true);
 extern void part_ellipse(const vec &o, const vec &v, float size = 1, float blend = 1, int fade = 1, int color = colourwhite, int axis = 0, bool fill = false, int type = PART_ELLIPSE);
 extern void part_radius(const vec &o, const vec &v, float size = 1, float blend = 1, int fade = 1, int color = colourcyan, bool fill = false);
+// height 0 is a sphere, otherwise a cylinder reaching that far above and below; colour is linear and may be brighter than 1, blend is
+// its strength, edge the width of the band inside the edge, fill how far inward a fill fades at fillblend against the band, darken how
+// much the band darkens what's under it
+extern void addarea(const vec &o, float radius, float height, const vec &colour, float blend, float edge, float fill, float fillblend, float darken);
 extern void part_cone(const vec &o, const vec &dir, float radius, float angle = 0.f, float size = 1, float blend = 1, int fade = 1, int color = colourcyan, bool fill = false, int spokenum = 15, int type = PART_CONE);
 
 // stain

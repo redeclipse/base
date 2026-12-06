@@ -487,6 +487,26 @@ namespace game
     FVAR(IDF_PERSIST, affinitystreakglow, 0, 0.65f, 1);
     VAR(IDF_PERSIST, affinitystreaktime, 1, 1000, VAR_MAX); // how long an objective's streak takes to sweep across, in milliseconds, pausing as long between sweeps that repeat
 
+    // the rings painted on the world at the edge of where an objective is taken, secured or scored, and of where it buffs
+    VAR(IDF_PERSIST, affinityrings, 0, 1, 1);
+    FVAR(IDF_PERSIST, affinityringedge, 0.01f, 0.25f, 64); // width of the bright band inside the edge
+    FVAR(IDF_PERSIST, affinityringfill, 0, 16, 256); // how far inward the fill fades from the edge
+    FVAR(IDF_PERSIST, affinityringfillblend, 0, 0.25f, 1); // strength of the fill against the band
+    FVAR(IDF_PERSIST, affinityringdarken, 0, 0.5f, 1); // how much the band darkens what's under it, so it shows on bright floors
+    FVAR(IDF_PERSIST, affinityringbright, 0, 2, 16); // brightness of the band in the lit scene
+    FVAR(IDF_PERSIST, affinityringblend, 0, 1, 1); // strength of an objective's own ring, in its team's colour
+    FVAR(IDF_PERSIST, affinityringbuffblend, 0, 1, 1); // strength of a buff ring while it's buffing someone
+    FVAR(IDF_PERSIST, affinityringidleblend, 0, 0.35f, 1); // strength of a buff ring nobody is being buffed by, against the above
+    FVAR(IDF_PERSIST, affinityringenemyblend, 0, 0.5f, 1); // the other teams' objective and carrier rings are this strong against your own
+    FVAR(IDF_PERSIST, affinityringfadeat, 0, 512, FVAR_MAX); // an objective's own ring is full strength up to this far from its edge
+    FVAR(IDF_PERSIST, affinityringfadecut, 0, 768, FVAR_MAX); // and gone by this far
+    FVAR(IDF_PERSIST, affinityringbufffadeat, 0, 512, FVAR_MAX); // a buff ring is full strength up to this far from its edge
+    FVAR(IDF_PERSIST, affinityringbufffadecut, 0, 1024, FVAR_MAX); // and gone by this far
+    VAR(IDF_PERSIST, affinityringshift, 1, 250, VAR_MAX); // how long the buff colour takes to shift while buffing, in milliseconds
+    VAR(IDF_PERSIST, affinityringpulse, 0, 2000, VAR_MAX); // how long a buff ring takes to brighten and fade again, in milliseconds, 0 holds it steady
+    FVAR(IDF_PERSIST, affinityringpulsedepth, 0, 0.4f, 1); // how far it fades between the brightest and dimmest
+    VAR(IDF_PERSIST, affinityringcarrycycle, 1, 1000, VAR_MAX); // how long a carrier's ring holds each colour when they carry more than one objective
+
     FVAR(IDF_PERSIST, affinityfadeat, 0, 64, FVAR_MAX);
     FVAR(IDF_PERSIST, affinityfadecut, 0, 16, FVAR_MAX);
     FVAR(IDF_PERSIST, affinityfollowblend, 0, 0.5f, 1);
@@ -5459,6 +5479,102 @@ namespace game
         setstreak(mdl, colour, millis/float(affinitystreaktime), affinitystreakbright, affinitystreaksharp, affinitystreakglow);
     }
 
+    static void addaffinityring(const vec &o, float radius, float height, const vec &colour, float blend)
+    {
+        addarea(o, radius, height, vec(colour).mul(affinityringbright), blend, affinityringedge, affinityringfill, affinityringfillblend, affinityringdarken);
+    }
+
+    static bool insideaffinityring(const vec &p, const vec &o, float radius, float height)
+    {
+        vec dir = vec(p).sub(o);
+        if(height > 0) return fabs(dir.z) <= height && dir.magnitude2() <= radius;
+        return dir.magnitude() <= radius;
+    }
+
+    static float affinityringfade(const vec &o, float radius, float fadeat, float fadecut)
+    {
+        float dist = max(camera1->o.dist(o) - radius, 0.0f);
+        if(dist <= fadeat) return 1;
+        if(dist >= fadecut || fadecut <= fadeat) return 0;
+        return 1 - (dist - fadeat)/(fadecut - fadeat);
+    }
+
+    // an objective's own ring and the ring of where it buffs, painted where their edges meet the world, measured from a player's feet;
+    // a radius of 0 has no ring, a height of 0 is a sphere, a buff team of 0 isn't buffing anyone and a buff radius of 0 buffs anywhere;
+    // a buff ring is only shown to the team it buffs
+    void addaffinityrings(int team, const vec &colour, const vec &o, float radius, float height, int buffteam, const vec &buffo, float buffradius, float buffheight)
+    {
+        if(!affinityrings || !focus) return;
+        float teamblend = m_team(gamemode, mutators) && team && team != focus->team ? affinityringenemyblend : 1.0f;
+        if(buffteam != focus->team) buffteam = 0;
+
+        bool buffing = false;
+        if(buffteam)
+        {
+            gameent *d;
+            int numdyns = numdynents();
+            loopi(numdyns) if((d = (gameent *)iterdynents(i)) && d->isalive() && d->team == buffteam && d->lastbuff)
+            {
+                if(buffradius > 0 && !insideaffinityring(d->feetpos(), buffo, buffradius, buffheight)) continue;
+                buffing = true;
+                break;
+            }
+        }
+        vec buffcolour = buffing ? pulsecolour(PULSE_BUFF, affinityringshift) : vec::fromcolor(pulsecols[PULSE_BUFF][0]);
+
+        if(radius > 0)
+        {
+            bool merge = buffteam && (buffradius <= 0 || (fabs(radius - buffradius) <= 4 && o.dist(buffo) <= 4 && (height > 0) == (buffheight > 0)));
+            float blend = affinityringblend*teamblend*affinityringfade(o, radius, affinityringfadeat, affinityringfadecut);
+            addaffinityring(o, radius, height, merge && buffing ? buffcolour : colour, blend);
+            if(merge) return;
+        }
+        if(buffteam && buffradius > 0)
+        {
+            float pulse = affinityringpulse ? 1 - affinityringpulsedepth*(0.5f - 0.5f*cosf(2*M_PI*(lastmillis%affinityringpulse)/float(affinityringpulse))) : 1.0f;
+            float blend = affinityringbuffblend*pulse*(buffing ? 1.0f : affinityringidleblend)*affinityringfade(buffo, buffradius, affinityringbufffadeat, affinityringbufffadecut);
+            addaffinityring(buffo, buffradius, buffheight, buffcolour, blend);
+        }
+    }
+
+    // a ring around a player carrying objectives, in their colours, shifting from one to the next when there's more than one
+    struct affinitycarrier
+    {
+        gameent *d;
+        vector<vec> colours;
+    };
+    static vector<affinitycarrier> affinitycarriers;
+
+    void addaffinitycarrier(gameent *d, const vec &colour)
+    {
+        if(!affinityrings || !d) return;
+        loopv(affinitycarriers) if(affinitycarriers[i].d == d)
+        {
+            affinitycarriers[i].colours.add(colour);
+            return;
+        }
+        affinitycarrier &c = affinitycarriers.add();
+        c.d = d;
+        c.colours.setsize(0);
+        c.colours.add(colour);
+    }
+
+    static void renderaffinitycarriers()
+    {
+        if(focus) loopv(affinitycarriers)
+        {
+            affinitycarrier &c = affinitycarriers[i];
+            if(!c.d->isalive()) continue;
+            int n = c.colours.length(), step = lastmillis/affinityringcarrycycle;
+            vec colour = c.colours[step%n];
+            if(n > 1) colour.lerp(c.colours[(step+1)%n], (lastmillis%affinityringcarrycycle)/float(affinityringcarrycycle));
+            vec o = c.d->feetpos();
+            float teamblend = m_team(gamemode, mutators) && c.d->team && c.d->team != focus->team ? affinityringenemyblend : 1.0f;
+            addaffinityring(o, AFFINITYAREA, 0, colour, affinityringblend*teamblend*affinityringfade(o, AFFINITYAREA, affinityringfadeat, affinityringfadecut));
+        }
+        affinitycarriers.setsize(0);
+    }
+
     bool rimlightallow(const vec &o, gameent *d, bool justtest, bool firstperson)
     {
         if(!rimlights) return false;
@@ -5613,6 +5729,7 @@ namespace game
         if(m_capture(gamemode)) capture::render();
         else if(m_defend(gamemode)) defend::render();
         else if(m_bomber(gamemode)) bomber::render();
+        renderaffinitycarriers();
     }
 
     void renderpost()

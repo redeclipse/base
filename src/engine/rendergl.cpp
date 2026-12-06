@@ -2214,6 +2214,7 @@ void gl_drawview()
 
     xtravertsva = xtraverts = glde = gbatches = vtris = vverts = mdlinstdraws = mdlinstances = 0;
     if(!drawtex || isoqstate()) flipqueries();
+    if(!drawtex) clearareas();
 
     int fogmat, abovemat;
     float fogbelow;
@@ -2270,6 +2271,9 @@ void gl_drawview()
     GLERROR;
 
     shadegbuffer();
+    GLERROR;
+
+    renderareas();
     GLERROR;
 
     if(fogmat)
