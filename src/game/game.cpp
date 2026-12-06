@@ -5542,44 +5542,16 @@ namespace game
     }
 
     // a ring around a player carrying objectives, in their colours, shifting from one to the next when there's more than one
-    struct affinitycarrier
+    void addaffinitycarrier(gameent *d, const vec *colours, int n)
     {
-        gameent *d;
-        vector<vec> colours;
-    };
-    static vector<affinitycarrier> affinitycarriers; // kept between frames so their colour lists are reused, the first numaffinitycarriers used
-    static int numaffinitycarriers = 0;
-
-    void addaffinitycarrier(gameent *d, const vec &colour)
-    {
-        if(!affinityrings || !d) return;
-        loopi(numaffinitycarriers) if(affinitycarriers[i].d == d)
-        {
-            affinitycarriers[i].colours.add(colour);
-            return;
-        }
-        affinitycarrier &c = numaffinitycarriers < affinitycarriers.length() ? affinitycarriers[numaffinitycarriers] : affinitycarriers.add();
-        numaffinitycarriers++;
-        c.d = d;
-        c.colours.setsize(0);
-        c.colours.add(colour);
-    }
-
-    static void renderaffinitycarriers()
-    {
-        if(focus) loopi(numaffinitycarriers)
-        {
-            affinitycarrier &c = affinitycarriers[i];
-            if(!c.d->isalive()) continue;
-            int n = c.colours.length(), step = lastmillis/affinityringcarrycycle;
-            vec colour = c.colours[step%n];
-            if(n > 1) colour.lerp(c.colours[(step+1)%n], (lastmillis%affinityringcarrycycle)/float(affinityringcarrycycle));
-            vec o = c.d->feetpos();
-            float radius = m_bomber(gamemode) ? bomberarea : capturearea;
-            float teamblend = m_team(gamemode, mutators) && c.d->team && c.d->team != focus->team ? affinityringenemyblend : 1.0f;
-            addaffinityring(o, radius, 0, colour, affinityringblend*teamblend*affinityringfade(o, radius, affinityringfadeat, affinityringfadecut));
-        }
-        numaffinitycarriers = 0;
+        if(!affinityrings || !focus || !d || !d->isalive() || n <= 0) return;
+        int step = lastmillis/affinityringcarrycycle;
+        vec colour = colours[step%n];
+        if(n > 1) colour.lerp(colours[(step+1)%n], (lastmillis%affinityringcarrycycle)/float(affinityringcarrycycle));
+        vec o = d->feetpos();
+        float radius = m_bomber(gamemode) ? bomberarea : capturearea;
+        float teamblend = m_team(gamemode, mutators) && d->team && d->team != focus->team ? affinityringenemyblend : 1.0f;
+        addaffinityring(o, radius, 0, colour, affinityringblend*teamblend*affinityringfade(o, radius, affinityringfadeat, affinityringfadecut));
     }
 
     bool rimlightallow(const vec &o, gameent *d, bool justtest, bool firstperson)
@@ -5736,7 +5708,6 @@ namespace game
         if(m_capture(gamemode)) capture::render();
         else if(m_defend(gamemode)) defend::render();
         else if(m_bomber(gamemode)) bomber::render();
-        renderaffinitycarriers();
     }
 
     void renderpost()

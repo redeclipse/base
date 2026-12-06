@@ -200,8 +200,9 @@ namespace capture
     }
 
     // where the flag is taken, returned or captured, and where it buffs, as the server tests them from the feet
-    void renderrings(capturestate::flag &f, const vec &effect)
+    void renderrings(int i, const vec &effect)
     {
+        capturestate::flag &f = st.flags[i];
         bool buffs = capturebuffing && capturebuffarea > 0 && !m_insta(game::gamemode, game::mutators);
         if(!f.owner)
         {
@@ -212,7 +213,15 @@ namespace capture
             if(f.droptime && buffs && capturebuffing&64) game::addaffinityrings(f.team, effect, f.spawnloc, 0, 0, f.team, f.spawnloc, capturebuffarea, 0);
             return;
         }
-        game::addaffinitycarrier(f.owner, effect);
+        bool first = true; // a carrier's ring is drawn once, with the first flag they hold, in the colours of all they hold
+        loopj(i) if(st.flags[j].owner == f.owner) { first = false; break; }
+        if(first)
+        {
+            vec colours[AFFINITYCARRYMAX];
+            int n = 0;
+            loopvj(st.flags) if(st.flags[j].owner == f.owner && n < AFFINITYCARRYMAX) colours[n++] = vec::fromcolor(TEAM(st.flags[j].team, colour));
+            game::addaffinitycarrier(f.owner, colours, n);
+        }
         if(!buffs) return;
         if(capturebuffing&64) game::addaffinityrings(f.team, effect, f.spawnloc, 0, 0, f.team, f.spawnloc, capturebuffarea, 0);
         if(capturebuffing&(f.owner->team == f.team ? 8 : 32)) // teammates near the carrier
@@ -306,7 +315,7 @@ namespace capture
             if(rimlight) game::setrimlight(basemdl, effect, game::affinityrimbright, game::affinityrimsharp, game::affinityrimglow);
             rendermodel("props/point", basemdl);
 
-            renderrings(f, effect);
+            renderrings(i, effect);
         }
     }
 

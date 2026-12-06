@@ -334,7 +334,7 @@ namespace bomber
                     else game::setaffinitystreak(mdl, effect, f.interptime, false); // once as it's reset
                     rendermodel("props/ball", mdl);
                 }
-                if(f.owner) game::addaffinitycarrier(f.owner, effect);
+                if(f.owner) game::addaffinitycarrier(f.owner, &effect, 1);
                 else game::addaffinityrings(T_NEUTRAL, effect, f.pos(true), bomberarea, 0); // where it's taken, as the feet are tested, where it's seen
             }
             else if(!m_bb_hold(game::gamemode, game::mutators))
