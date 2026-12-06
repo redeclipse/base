@@ -914,6 +914,7 @@ void setupgbuffer()
 
     useshaderbyname("uidepth");
     useshaderbyname("area");
+    useshaderbyname("areadepth");
     useshaderbyname("areaglass");
 
     glBindFramebuffer_(GL_FRAMEBUFFER, renderfbo);
@@ -5302,16 +5303,17 @@ void clearareas()
 void copyareadepth()
 {   // the early depth buffer holds the world's depth until the scene's is copied over it, so players and items drawn after can be told apart
     arearings.hasdepth = false;
-    if(!areas || drawtex || arearings.list.empty() || (msaasamples && !msaalight)) return;
+    if(!areas || drawtex || arearings.list.empty()) return;
 
+    // without msaa lighting the g-buffer is still multisampled here, and the ring pass reads its single sampled copy
     glBindFramebuffer_(GL_FRAMEBUFFER, msaalight ? msearlydepthfbo : earlydepthfbo);
     glDepthMask(GL_FALSE);
     glDisable(GL_DEPTH_TEST);
 
-    SETSHADER(copydepth);
+    SETSHADER(areadepth);
 
     glActiveTexture_(GL_TEXTURE0 + TEX_CURRENT_DEPTH);
-    if(msaalight) glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, msdepthtex);
+    if(msaasamples) glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, msdepthtex);
     else glBindTexture(GL_TEXTURE_RECTANGLE, gdepthtex);
     glActiveTexture_(GL_TEXTURE0);
 
@@ -5327,7 +5329,7 @@ void copyareadepth()
 // or on the transparent surfaces drawn again
 static void drawareas(int hasalphavas = 0, int hasmats = 0)
 {
-    bool glass = hasalphavas || hasmats, hasnormals = !msaasamples || msaalight; // without msaa lighting the g-buffer normals aren't resolved yet
+    bool glass = hasalphavas || hasmats;
     glDepthMask(GL_FALSE);
     glDisable(GL_DEPTH_TEST);
     glEnable(GL_BLEND);
@@ -5351,8 +5353,7 @@ static void drawareas(int hasalphavas = 0, int hasmats = 0)
         LOCALPARAMF(areaparams, a.edge, a.fill, a.fillblend, arearings.hasdepth ? areacover : -1);
         LOCALPARAMF(areacenter, a.o.x, a.o.y, a.o.z, a.radius);
         LOCALPARAMF(areashape, a.height);
-        if(glass || hasnormals) LOCALPARAMF(areaslope, a.slope.x, a.slope.y, a.slope.z, a.slope.w);
-        else LOCALPARAMF(areaslope, -2, -1.5f, 1, 1); // no normals to tell slopes by
+        LOCALPARAMF(areaslope, a.slope.x, a.slope.y, a.slope.z, a.slope.w);
         LOCALPARAMF(areacolor, a.colour.x*bright, a.colour.y*bright, a.colour.z*bright, a.darken*a.blend);
         if(!glass) screenquad();
         else
@@ -5381,8 +5382,8 @@ void renderareas()
     glActiveTexture_(GL_TEXTURE0 + TEX_EARLY_DEPTH);
     if(msaalight) glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, msearlydepthtex);
     else glBindTexture(GL_TEXTURE_RECTANGLE, earlydepthtex);
-    glActiveTexture_(GL_TEXTURE1);
-    if(msaalight) glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, msnormaltex);
+    glActiveTexture_(GL_TEXTURE1); // without msaa lighting the normals are never resolved, so lighting reads them multisampled too
+    if(msaasamples) glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, msnormaltex);
     else glBindTexture(GL_TEXTURE_RECTANGLE, gnormaltex);
     glActiveTexture_(GL_TEXTURE0);
 
