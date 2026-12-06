@@ -53,6 +53,9 @@ namespace hud
     VAR(IDF_PERSIST, scoresdelay, 0, 0, VAR_MAX); // otherwise use respawn delay
     VAR(IDF_PERSIST, scoreconnecting, 0, 0, 1);
     VAR(IDF_PERSIST, scorespeedrunstyle, 0, 1, 4);
+    VAR(IDF_PERSIST, scoreaccount, 0, 1, 1); // the scoreboard's optional columns
+    VAR(IDF_PERSIST, scorekdratio, 0, 1, 1);
+    VAR(IDF_PERSIST, scoreping, 0, 1, 1);
 
     bool scoreson = false, scoresoff = false, shownscores = false;
     int scorespress = 0;
