@@ -5303,7 +5303,14 @@ void clearareas()
 void copyareadepth()
 {   // the early depth buffer holds the world's depth until the scene's is copied over it, so players and items drawn after can be told apart
     arearings.hasdepth = false;
-    if(!areas || drawtex || arearings.list.empty()) return;
+    if(!areas || drawtex) return;
+    loopvrev(arearings.list)
+    {   // those out of view cost nothing more, and with none in view there's nothing to copy
+        areastate::area &a = arearings.list[i];
+        float reach = a.height > 0 ? sqrtf(a.radius*a.radius + a.height*a.height) : a.radius;
+        if(isvisiblesphere(reach, a.o) >= VFC_FOGGED) arearings.list.remove(i);
+    }
+    if(arearings.list.empty()) return;
 
     // without msaa lighting the g-buffer is still multisampled here, and the ring pass reads its single sampled copy
     glBindFramebuffer_(GL_FRAMEBUFFER, msaalight ? msearlydepthfbo : earlydepthfbo);
