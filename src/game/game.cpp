@@ -5547,17 +5547,19 @@ namespace game
         gameent *d;
         vector<vec> colours;
     };
-    static vector<affinitycarrier> affinitycarriers;
+    static vector<affinitycarrier> affinitycarriers; // kept between frames so their colour lists are reused, the first numaffinitycarriers used
+    static int numaffinitycarriers = 0;
 
     void addaffinitycarrier(gameent *d, const vec &colour)
     {
         if(!affinityrings || !d) return;
-        loopv(affinitycarriers) if(affinitycarriers[i].d == d)
+        loopi(numaffinitycarriers) if(affinitycarriers[i].d == d)
         {
             affinitycarriers[i].colours.add(colour);
             return;
         }
-        affinitycarrier &c = affinitycarriers.add();
+        affinitycarrier &c = numaffinitycarriers < affinitycarriers.length() ? affinitycarriers[numaffinitycarriers] : affinitycarriers.add();
+        numaffinitycarriers++;
         c.d = d;
         c.colours.setsize(0);
         c.colours.add(colour);
@@ -5565,7 +5567,7 @@ namespace game
 
     static void renderaffinitycarriers()
     {
-        if(focus) loopv(affinitycarriers)
+        if(focus) loopi(numaffinitycarriers)
         {
             affinitycarrier &c = affinitycarriers[i];
             if(!c.d->isalive()) continue;
@@ -5577,7 +5579,7 @@ namespace game
             float teamblend = m_team(gamemode, mutators) && c.d->team && c.d->team != focus->team ? affinityringenemyblend : 1.0f;
             addaffinityring(o, radius, 0, colour, affinityringblend*teamblend*affinityringfade(o, radius, affinityringfadeat, affinityringfadecut));
         }
-        affinitycarriers.setsize(0);
+        numaffinitycarriers = 0;
     }
 
     bool rimlightallow(const vec &o, gameent *d, bool justtest, bool firstperson)
