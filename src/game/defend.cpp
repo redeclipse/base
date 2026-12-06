@@ -177,6 +177,15 @@ namespace defend
         }
     }
 
+    // whether the point buffs a team, as the server tests it
+    static bool buffsteam(defendstate::flag &f, int team)
+    {
+        if(!defendbuffing || m_insta(game::gamemode, game::mutators)) return false;
+        bool occupied = defendbuffing&4 && f.occupied(m_dac_quick(game::gamemode, game::mutators), defendcount) >= defendbuffoccupy;
+        if(defendbuffing&1 && f.owner == team && (!f.enemy || occupied)) return true;
+        return defendbuffing&2 && f.owner == T_NEUTRAL && (f.enemy == team || occupied);
+    }
+
     void render()
     {
         loopv(st.flags)
@@ -204,13 +213,7 @@ namespace defend
             part_create(PART_HINT_SOFT, 1, b.o, colour, 6, blend);
 
             // where the point is secured and where it buffs, as the server tests them from the feet
-            int buffteam = 0;
-            if(defendbuffing && !m_insta(game::gamemode, game::mutators))
-            {
-                bool occupied = defendbuffing&4 && occupy >= defendbuffoccupy;
-                if(defendbuffing&1 && b.owner != T_NEUTRAL && (!b.enemy || occupied)) buffteam = b.owner;
-                else if(defendbuffing&2 && b.owner == T_NEUTRAL && b.enemy) buffteam = b.enemy;
-            }
+            int buffteam = game::focus && buffsteam(b, game::focus->team) ? game::focus->team : 0; // only its own team sees a buff ring
             game::addaffinityrings(b.owner, effect, b.o, defendarea, defendarea, buffteam, b.o, defendbuffarea, defendbuffarea);
         }
     }
@@ -446,14 +449,10 @@ namespace defend
         return false;
     }
 
-    // how far around the point a team is buffed by it, as the server tests it, or 0 when it isn't or buffs anywhere
+    // how far around the point a team is buffed by it, or 0 when it isn't or buffs anywhere
     static float aibuffarea(defendstate::flag &f, int team)
     {
-        if(!defendbuffing || defendbuffarea <= 0 || m_insta(game::gamemode, game::mutators)) return 0;
-        bool occupied = defendbuffing&4 && f.occupied(m_dac_quick(game::gamemode, game::mutators), defendcount) >= defendbuffoccupy;
-        if(defendbuffing&1 && f.owner == team && (!f.enemy || occupied)) return defendbuffarea;
-        if(defendbuffing&2 && f.owner == T_NEUTRAL && (f.enemy == team || occupied)) return defendbuffarea;
-        return 0;
+        return defendbuffarea > 0 && buffsteam(f, team) ? defendbuffarea : 0;
     }
 
     void aifind(gameent *d, ai::aistate &b, vector<ai::interest> &interests)
