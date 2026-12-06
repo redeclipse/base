@@ -3689,6 +3689,8 @@ namespace entities
         return millis / float(len);
     }
 
+    ICOMMAND(0, getitemstreak, "i", (int *millis), floatret(itemstreak(*millis))); // how far across an item's streak has swept, millis after it appeared, -1 when it isn't
+
     // a streak sweeps once across an item as it appears, in its weapon's colour where it has one
     void setitemstreak(modelstate &mdl, int millis, int colour)
     {
