@@ -205,10 +205,10 @@ namespace capture
         bool buffs = capturebuffing && capturebuffarea > 0 && !m_insta(game::gamemode, game::mutators);
         if(!f.owner)
         {
-            vec at = f.droptime ? f.droploc : f.spawnloc;
+            vec at = f.pos(true); // where the flag is seen, as it eases to where it was dropped or returned
             bool buffing = buffs && (capturebuffing&1 || capturebuffing&2) && (!f.droptime || m_ctf_defend(game::gamemode, game::mutators) || capturebuffing&2);
             if(!buffing && buffs && capturebuffing&64 && !f.droptime) buffing = true; // the base buffs whatever the flag is doing
-            game::addaffinityrings(f.team, effect, f.pos(), capturearea, 0, buffing ? f.team : 0, at, capturebuffarea, 0);
+            game::addaffinityrings(f.team, effect, at, capturearea, 0, buffing ? f.team : 0, at, capturebuffarea, 0);
             if(f.droptime && buffs && capturebuffing&64) game::addaffinityrings(f.team, effect, f.spawnloc, 0, 0, f.team, f.spawnloc, capturebuffarea, 0);
             return;
         }

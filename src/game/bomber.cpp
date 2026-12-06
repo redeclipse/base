@@ -335,7 +335,7 @@ namespace bomber
                     rendermodel("props/ball", mdl);
                 }
                 if(f.owner) game::addaffinitycarrier(f.owner, effect);
-                else game::addaffinityrings(T_NEUTRAL, effect, f.pos(), bomberarea, 0); // where it's taken, as the feet are tested
+                else game::addaffinityrings(T_NEUTRAL, effect, f.pos(true), bomberarea, 0); // where it's taken, as the feet are tested, where it's seen
             }
             else if(!m_bb_hold(game::gamemode, game::mutators))
             {
