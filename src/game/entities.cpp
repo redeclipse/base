@@ -3581,7 +3581,20 @@ namespace entities
     };
     static vector<radarweapon> radarweapons;
 
-    FVAR(IDF_PERSIST, weaponlowammo, 0, 0.1f, 1); // the share of a full load at or below which a weapon counts as low on ammo, for the radar, minimap and bearing
+    FVAR(IDF_PERSIST, weaponlowammo, 0, 0.1f, 1); // the share of a full load at or below which a weapon counts as low on ammo, for the radar, minimap, bearing and HUD
+
+    // whether a player holds none of a weapon's ammo, clip and store, or no more than weaponlowammo of a full load
+    static bool lowammo(gameent *d, int weap)
+    {
+        if(!isweap(weap)) return false;
+        int ammo = d->getammo(weap, lastmillis, true), full = W(weap, ammoclip) + max(W(weap, ammostore), 0);
+        return ammo <= 0 || ammo <= full * weaponlowammo;
+    }
+    ICOMMAND(0, getlowammo, "si", (char *who, int *weap),
+    {
+        gameent *d = game::getclient(client::parseplayer(who));
+        intret(d && lowammo(d, *weap) ? 1 : 0);
+    });
 
     // which of the radar's classes a weapon is in: 1 = super weapons, 2 = explosives, 4 = one the focus can use now, with 16 when they're out or low on ammo for it, 8 = the rest
     static int radarweaponclass(gameentity &e, int attr, int sweap)
@@ -3590,8 +3603,7 @@ namespace entities
         if(attr >= W_ITEM && attr < W_SUPER) return 2;
         if(game::focus->isobserver()) return 4;
         if(!game::focus->canuse(game::gamemode, game::mutators, e.type, attr, e.attrs, sweap, lastmillis, W_S_ALL, !showentfull)) return 8;
-        int ammo = game::focus->getammo(attr, lastmillis, true), full = W(attr, ammoclip) + max(W(attr, ammostore), 0);
-        return ammo <= 0 || ammo <= full * weaponlowammo ? 4|16 : 4;
+        return lowammo(game::focus, attr) ? 4|16 : 4;
     }
 
     // how high a weapon draws among the others: super weapons on top, then those the focus is low on ammo for, then the rest
