@@ -4107,19 +4107,23 @@ namespace UI
     UIARGT(ViewPort, viewport, width, "i", int, 2, VAR_MAX);
     UIARGT(ViewPort, viewport, height, "i", int, 2, VAR_MAX);
 
+    #define IMAGE_OUTLINESOFT 0.03f // half the blend across an outline's edges, in a distance field's units
+
     struct Image : Target
     {
         static Texture *lasttex;
         static Color lastcolor;
         static GLenum lastmode;
+        static float lastoutline; // -3 = unknown, -2 = no outline, -1 = the soft default, otherwise the band's width
+        static Color lastoutlinecolour;
 
         enum { CO_TL = 0, CO_TR, CO_TC, CO_BL, CO_BR, CO_BC, CO_ML, CO_MR, CO_MC, CO_MAX };
 
         Texture *tex;
         bool alphatarget, outline, aspect;
         int shadowtype;
-        float shadowsize;
-        Color shadowcolor;
+        float shadowsize, outlinesize;
+        Color shadowcolor, outlinecolour;
 
         void setup(Texture *tex_, const Color &color_, bool alphatarget_ = false, float minw_ = 0, float minh_ = 0, bool outline_ = false, float shadowsize_ = 0.f, bool aspect_ = false)
         {
@@ -4127,6 +4131,8 @@ namespace UI
             tex = tex_;
             alphatarget = alphatarget_;
             outline = outline_;
+            outlinesize = -1;
+            outlinecolour = Color(0, 0, 0, 255);
             shadowsize = shadowsize_;
             shadowcolor = Color(0, 0, 0, 255);
             shadowtype = 0;
@@ -4140,6 +4146,8 @@ namespace UI
             tex = tex_;
             alphatarget = alphatarget_;
             outline = outline_;
+            outlinesize = -1;
+            outlinecolour = Color(0, 0, 0, 255);
             shadowsize = shadowsize_;
             shadowcolor = Color(0, 0, 0, 255);
             shadowtype = 0;
@@ -4175,6 +4183,7 @@ namespace UI
             lasttex = NULL;
             lastcolor = Color(0, 0, 0, 0);
             lastmode = GL_POINTS; // force mode change in bindtex
+            lastoutline = -3; // force shader change in bindtex
         }
 
         void enddraw()
@@ -4184,15 +4193,29 @@ namespace UI
 
         void bindtex(GLenum mode = GL_QUADS, int colstart = 0, bool forced = false, bool oline = false)
         {
-            int flags = 0;
-            if(oline)
-            {
-                flags = CHANGE_SHADER;
-                hudoutlineshader->set();
-                LOCALPARAMF(textparams, 0.15f, 0.35f, 0.35f, 0.55f);
-            }
+            setupdraw(CHANGE_SHADER);
 
-            setupdraw(flags);
+            // images with and without outlines, and with different widths, can follow each other, so each change flushes
+            float wantoutline = oline ? outlinesize : -2;
+            if(wantoutline != lastoutline || (wantoutline >= -1 && outlinecolour != lastoutlinecolour))
+            {
+                if(lastmode != GL_POINTS)
+                {
+                    gle::end();
+                    lastmode = GL_POINTS;
+                }
+                if(wantoutline < -1) hudshader->set();
+                else
+                {
+                    hudoutlineshader->set();
+                    LOCALPARAMF(hudoutlinecolour, outlinecolour.val.r/255.f, outlinecolour.val.g/255.f, outlinecolour.val.b/255.f);
+                    // a set width draws a crisp dark band that wide outside the distance field's edge
+                    if(wantoutline >= 0) LOCALPARAMF(textparams, 0.5f - wantoutline - IMAGE_OUTLINESOFT, 0.5f - wantoutline + IMAGE_OUTLINESOFT, 0.5f - IMAGE_OUTLINESOFT, 0.5f + IMAGE_OUTLINESOFT);
+                    else LOCALPARAMF(textparams, 0.15f, 0.35f, 0.35f, 0.55f);
+                }
+                lastoutline = wantoutline;
+                lastoutlinecolour = outlinecolour;
+            }
 
             int col = clamp(colstart, -1, colors.length()-1);
             Color c = colors.inrange(col) ? colors[col] : colors[0];
@@ -4336,6 +4359,8 @@ namespace UI
     };
 
     Texture *Image::lasttex = NULL;
+    float Image::lastoutline = -3;
+    Color Image::lastoutlinecolour(0, 0, 0);
     Color Image::lastcolor(255, 255, 255);
     GLenum Image::lastmode = GL_POINTS; // something we don't use
 
@@ -4353,6 +4378,8 @@ namespace UI
     UIIMGCMDS(clamped, 0x7000);
     UIARGTB(Image, image, alphatarget);
     UIARGTB(Image, image, outline);
+    UIARGT(Image, image, outlinesize, "f", float, -1.0f, 0.45f); // the dark band's width in a distance field's units, crisp from 0 = no band, -1 = the soft default
+    UICMDT(Image, image, outlinecolour, "i", (int *c), o->outlinecolour = Color(*c)); // the outline's colour, black by default
     UIARGTB(Image, image, aspect);
     UICMDT(Image, image, shadow, "fii", (float *s, int *c, int *t),
     {
@@ -7926,7 +7953,7 @@ namespace UI
                 float bbx = blipx, bby = blipy;
                 if(tex != notexture)
                 {
-                    bindtex();
+                    bindtex(GL_QUADS, 0, false, outline);
 
                     bbx = texx;
                     bby = texy;
