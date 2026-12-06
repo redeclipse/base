@@ -213,19 +213,19 @@ namespace capture
             if(f.droptime && buffs && capturebuffing&64) game::addaffinityrings(f.team, effect, f.spawnloc, 0, 0, f.team, f.spawnloc, capturebuffarea, 0);
             return;
         }
-        bool first = true; // a carrier's ring is drawn once, with the first flag they hold, in the colours of all they hold
-        loopj(i) if(st.flags[j].owner == f.owner) { first = false; break; }
-        if(first)
+        if(buffs && capturebuffing&64) game::addaffinityrings(f.team, effect, f.spawnloc, 0, 0, f.team, f.spawnloc, capturebuffarea, 0);
+        loopj(i) if(st.flags[j].owner == f.owner) return; // a carrier's rings are drawn once, with the first flag they hold
+
+        vec colours[AFFINITYCARRYMAX];
+        int n = 0;
+        bool carrybuff = false; // teammates near the carrier are buffed by any of the flags they hold
+        loopvj(st.flags) if(st.flags[j].owner == f.owner)
         {
-            vec colours[AFFINITYCARRYMAX];
-            int n = 0;
-            loopvj(st.flags) if(st.flags[j].owner == f.owner && n < AFFINITYCARRYMAX) colours[n++] = vec::fromcolor(TEAM(st.flags[j].team, colour));
-            game::addaffinitycarrier(f.owner, colours, n);
+            if(n < AFFINITYCARRYMAX) colours[n++] = vec::fromcolor(TEAM(st.flags[j].team, colour));
+            if(capturebuffing&(f.owner->team == st.flags[j].team ? 8 : 32)) carrybuff = true;
         }
-        if(!buffs) return;
-        if(capturebuffing&64) game::addaffinityrings(f.team, effect, f.spawnloc, 0, 0, f.team, f.spawnloc, capturebuffarea, 0);
-        if(capturebuffing&(f.owner->team == f.team ? 8 : 32)) // teammates near the carrier
-            game::addaffinityrings(f.owner->team, effect, f.owner->feetpos(), 0, 0, f.owner->team, f.owner->feetpos(), capturebuffarea, 0);
+        game::addaffinitycarrier(f.owner, colours, n);
+        if(buffs && carrybuff) game::addaffinityrings(f.owner->team, effect, f.owner->feetpos(), 0, 0, f.owner->team, f.owner->feetpos(), capturebuffarea, 0);
     }
 
     void render()
