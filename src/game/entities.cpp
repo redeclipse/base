@@ -3594,6 +3594,17 @@ namespace entities
         return ammo <= 0 || ammo <= full * weaponlowammo ? 4|16 : 4;
     }
 
+    // how high a weapon draws among the others: super weapons on top, then those the focus is low on ammo for, then the rest
+    static int radarweaponlayer(const radarweapon &r) { return r.cls&1 ? 2 : (r.cls&16 ? 1 : 0); }
+
+    // lower layers first, and further away first within one, so the nearest of the highest draws on top
+    static bool radarweaponorder(const radarweapon &a, const radarweapon &b)
+    {
+        int la = radarweaponlayer(a), lb = radarweaponlayer(b);
+        if(la != lb) return la < lb;
+        return a.pos.squaredist(camera1->o) > b.pos.squaredist(camera1->o);
+    }
+
     static void addradarweapon(const vec &pos, gameentity &e, int classes, float maxdist, int sweap, int millis)
     {
         if(e.type != WEAPON) return;
@@ -3612,7 +3623,7 @@ namespace entities
         r.reach = game::focus->isalive() && pos.dist(game::focus->o) - game::focus->radius <= enttype[e.type].radius; // as collateitems picks it up
     }
 
-    // the weapons lying at their spawns and those dropped, in the classes given and within maxdist when it's above 0
+    // the weapons lying at their spawns and those dropped, in the classes given and within maxdist when it's above 0, in the order to draw them
     ICOMMAND(0, loopradarweapons, "rife", (ident *id, int *classes, float *maxdist, uint *body),
     {
         radarweapons.setsize(0);
@@ -3632,6 +3643,7 @@ namespace entities
             addradarweapon(proj.o, *(gameentity *)ents[proj.id], *classes, *maxdist, sweap, proj.lifemillis - proj.lifetime);
         }
         if(radarweapons.empty()) return;
+        radarweapons.sort(radarweaponorder);
 
         loopstart(id, stack);
         loopv(radarweapons)
