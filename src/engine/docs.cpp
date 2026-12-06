@@ -1770,7 +1770,7 @@ namespace docs
         fl.l = l;
         fl.p = p;
         fl.scale = scale;
-        loopi(6) fl.fonts[i].f = NULL;
+        loopi(sizeof(fl.fonts)/sizeof(fl.fonts[0])) fl.fonts[i].f = NULL;
         float y = 0;
         loopv(p->blocks)
         {
