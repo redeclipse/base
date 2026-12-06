@@ -671,6 +671,23 @@ namespace capture
         return false;
     }
 
+    // how far around the flag, or whoever carries it, a team is buffed by it, as the server tests it, or 0 when it isn't
+    static float aibuffarea(capturestate::flag &f, int team)
+    {
+        if(!capturebuffing || capturebuffarea <= 0 || m_insta(game::gamemode, game::mutators)) return 0;
+        if(f.owner) return f.owner->team == team && capturebuffing&(f.team == team ? 8 : 32) ? capturebuffarea : 0;
+        if(f.team != team) return 0;
+        if((capturebuffing&1 || capturebuffing&2) && (!f.droptime || m_ctf_defend(game::gamemode, game::mutators) || capturebuffing&2)) return capturebuffarea;
+        return capturebuffing&64 && !f.droptime ? capturebuffarea : 0;
+    }
+
+    // how near a human teammate must be to the flag to count as already looking after it
+    static float aihelparea(capturestate::flag &f, int team)
+    {
+        float buff = aibuffarea(f, team);
+        return buff > 0 ? max(buff, capturearea) : enttype[AFFINITY].radius*4;
+    }
+
     void aifind(gameent *d, ai::aistate &b, vector<ai::interest> &interests)
     {
         vec pos = d->feetpos();
@@ -687,7 +704,7 @@ namespace capture
             {
                 gameent *e = NULL;
                 int numdyns = game::numdynents();
-                float mindist = enttype[AFFINITY].radius*4; mindist *= mindist;
+                float mindist = aihelparea(f, d->team); mindist *= mindist;
                 loopi(numdyns) if((e = (gameent *)game::iterdynents(i)) && !e->ai && e->state == CS_ALIVE && d->team == e->team)
                 {
                     if(targets.find(e->clientnum) < 0 && (f.owner == e || e->feetpos().squaredist(aiflagpos(d, f)) <= mindist))
@@ -780,7 +797,7 @@ namespace capture
                         ai::checkothers(targets, d, ai::AI_S_DEFEND, ai::AI_T_AFFINITY, b.target, d->actortype < A_ENEMY);
                         gameent *e = NULL;
                         int numdyns = game::numdynents();
-                        float mindist = enttype[AFFINITY].radius*4; mindist *= mindist;
+                        float mindist = aihelparea(f, d->team); mindist *= mindist;
                         loopi(numdyns) if((e = (gameent *)game::iterdynents(i)) && !e->ai && e->state == CS_ALIVE && d->team == e->team)
                         {
                             if(targets.find(e->clientnum) < 0 && (f.owner == e || e->feetpos().squaredist(aiflagpos(d, f)) <= mindist))
@@ -815,7 +832,9 @@ namespace capture
                     }
                 }
             }
-            return ai::defense(d, b, aiflagpos(d, f), enttype[AFFINITY].radius, enttype[AFFINITY].radius*walk*8, walk);
+            // stand where the flag is taken or returned, and keep within where it buffs when it does
+            float buff = aibuffarea(f, d->team);
+            return ai::defense(d, b, aiflagpos(d, f), capturearea, buff > 0 ? max(buff, capturearea) : enttype[AFFINITY].radius*walk*8, walk);
         }
         return false;
     }
@@ -843,7 +862,11 @@ namespace capture
             {
                 if(d == f.owner) return aihomerun(d, b);
                 else if(d->team != f.owner->team) return ai::violence(d, b, f.owner, 4);
-                else return ai::defense(d, b, aiflagpos(d, f));
+                else
+                {   // escort the carrier, within where they buff us when they do
+                    float buff = aibuffarea(f, d->team);
+                    return buff > 0 ? ai::defense(d, b, aiflagpos(d, f), min(buff, ai::CLOSEDIST), buff) : ai::defense(d, b, aiflagpos(d, f));
+                }
             }
             return ai::makeroute(d, b, aiflagpos(d, f));
         }
@@ -852,7 +875,10 @@ namespace capture
             if(f.owner && d->team != f.owner->team)
             {   // hold our base until our flag is back
                 loopv(st.flags) if(st.flags[i].owner == d && st.flags[i].team != d->team)
-                    return ai::defense(d, b, f.spawnloc, enttype[AFFINITY].radius, enttype[AFFINITY].radius*4, 0);
+                {   // stand where it's captured, within where the base buffs us when it does
+                    float buff = capturebuffing&64 && capturebuffarea > 0 && !m_insta(game::gamemode, game::mutators) ? capturebuffarea : 0;
+                    return ai::defense(d, b, f.spawnloc, capturearea, buff > 0 ? max(buff, capturearea) : enttype[AFFINITY].radius*4, 0);
+                }
                 return ai::violence(d, b, f.owner, 4);
             }
             loopv(st.flags) if(st.flags[i].owner == d && ai::makeroute(d, b, aiflagpos(d, f)))

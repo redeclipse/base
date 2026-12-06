@@ -749,6 +749,19 @@ namespace bomber
         return false;
     }
 
+    // how far around a base its team is buffed by it, as the server tests it, or 0 when it isn't
+    static float aibuffarea(bomberstate::flag &f, int team)
+    {
+        return bomberbuffing&1 && isbomberhome(f, team) && !m_insta(game::gamemode, game::mutators) ? bomberbuffarea : 0;
+    }
+
+    // how near a human teammate must be to count as already looking after it
+    static float aihelparea(bomberstate::flag &f, int team)
+    {
+        float buff = aibuffarea(f, team);
+        return buff > 0 ? max(buff, bomberarea) : enttype[AFFINITY].radius*4;
+    }
+
     void aifind(gameent *d, ai::aistate &b, vector<ai::interest> &interests)
     {
         vec pos = d->feetpos();
@@ -766,7 +779,7 @@ namespace bomber
             {
                 gameent *e = NULL;
                 int numdyns = game::numdynents();
-                float mindist = enttype[AFFINITY].radius*4; mindist *= mindist;
+                float mindist = aihelparea(f, d->team); mindist *= mindist;
                 loopi(numdyns) if((e = (gameent *)game::iterdynents(i)) && !e->ai && e->state == CS_ALIVE && d->team == e->team)
                 {
                     if(targets.find(e->clientnum) < 0 && (f.owner == e || e->feetpos().squaredist(f.pos()) <= mindist))
@@ -860,7 +873,7 @@ namespace bomber
                         ai::checkothers(targets, d, ai::AI_S_DEFEND, ai::AI_T_AFFINITY, b.target, d->actortype < A_ENEMY);
                         gameent *e = NULL;
                         int numdyns = game::numdynents();
-                        float mindist = enttype[AFFINITY].radius*4; mindist *= mindist;
+                        float mindist = aihelparea(f, d->team); mindist *= mindist;
                         loopi(numdyns) if((e = (gameent *)game::iterdynents(i)) && !e->ai && e->state == CS_ALIVE && d->team == e->team)
                         {
                             if(targets.find(e->clientnum) < 0 && (f.owner == e || e->feetpos().squaredist(f.pos()) <= mindist))
@@ -884,7 +897,9 @@ namespace bomber
                     }
                 }
             }
-            return ai::defense(d, b, f.pos(), enttype[AFFINITY].radius, enttype[AFFINITY].radius*walk*8, walk);
+            // stand where the bomb is taken or scored, and keep within where the base buffs us when it does
+            float buff = aibuffarea(f, d->team);
+            return ai::defense(d, b, f.pos(), bomberarea, buff > 0 ? max(buff, bomberarea) : enttype[AFFINITY].radius*walk*8, walk);
         }
         return false;
     }

@@ -446,6 +446,16 @@ namespace defend
         return false;
     }
 
+    // how far around the point a team is buffed by it, as the server tests it, or 0 when it isn't or buffs anywhere
+    static float aibuffarea(defendstate::flag &f, int team)
+    {
+        if(!defendbuffing || defendbuffarea <= 0 || m_insta(game::gamemode, game::mutators)) return 0;
+        bool occupied = defendbuffing&4 && f.occupied(m_dac_quick(game::gamemode, game::mutators), defendcount) >= defendbuffoccupy;
+        if(defendbuffing&1 && f.owner == team && (!f.enemy || occupied)) return defendbuffarea;
+        if(defendbuffing&2 && f.owner == T_NEUTRAL && (f.enemy == team || occupied)) return defendbuffarea;
+        return 0;
+    }
+
     void aifind(gameent *d, ai::aistate &b, vector<ai::interest> &interests)
     {
         if(d->actortype != A_BOT) return;
@@ -464,7 +474,7 @@ namespace defend
                 int numdyns = game::numdynents();
                 loopi(numdyns) if((e = (gameent *)game::iterdynents(i)) && !e->ai && e->state == CS_ALIVE && d->team == e->team)
                 {
-                    if(targets.find(e->clientnum) < 0 && e->feetpos().squaredist(f.o) <= (enttype[AFFINITY].radius*enttype[AFFINITY].radius))
+                    if(targets.find(e->clientnum) < 0 && st.insideaffinity(f, e->feetpos())) // standing where it's secured
                         targets.add(e->clientnum);
                 }
             }
@@ -501,12 +511,12 @@ namespace defend
             {
                 gameent *e = NULL;
                 int numdyns = game::numdynents();
-                float mindist = enttype[AFFINITY].radius*2; mindist *= mindist;
+                float buff = aibuffarea(f, d->team); // teammates where it buffs them are looking after it, or near enough when it doesn't
                 loopi(numdyns) if((e = (gameent *)game::iterdynents(i)) && d->team == e->team)
                 {
                     teammembers++;
                     if(e->state != CS_ALIVE || e->ai || targets.find(e->clientnum) < 0) continue;
-                    if(e->feetpos().squaredist(f.o) <= mindist) targets.add(e->clientnum);
+                    if(st.insideaffinity(f, e->feetpos(), buff > 0 ? max(buff, defendarea) : defendarea*2)) targets.add(e->clientnum);
                 }
             }
             if(targets.length() >= teammembers*0.5f)
@@ -520,7 +530,9 @@ namespace defend
             }
         }
 
-        return ai::defense(d, b, f.o, enttype[AFFINITY].radius, enttype[AFFINITY].radius*(walk+2), m_dac_king(game::gamemode, game::mutators) ? 0 : walk);
+        // stand where it's secured, and keep within where it buffs us when it does
+        float buff = aibuffarea(f, d->team);
+        return ai::defense(d, b, f.o, defendarea, buff > 0 ? max(buff, defendarea) : defendarea*(walk+2), m_dac_king(game::gamemode, game::mutators) ? 0 : walk);
     }
 
     bool aicheckpos(gameent *d, ai::aistate &b)
@@ -528,7 +540,7 @@ namespace defend
         if(b.override || !st.flags.inrange(b.target)) return false; // wandering so as not to herd
         defendstate::flag &f = st.flags[b.target];
         float dist = f.o.dist(d->feetpos());
-        if(dist > ai::CLOSEDIST || dist <= enttype[AFFINITY].radius * 0.5f) return false;
+        if(dist > ai::CLOSEDIST || dist <= defendarea * 0.5f) return false; // well inside where it's secured
         d->ai->spot = f.o;
         d->ai->targnode = -1;
         return true;
