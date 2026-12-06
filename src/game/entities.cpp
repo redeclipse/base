@@ -3581,7 +3581,7 @@ namespace entities
     };
     static vector<radarweapon> radarweapons;
 
-    FVAR(IDF_PERSIST, weaponlowammo, 0, 0.25f, 1); // the share of a full load at or below which a weapon counts as low on ammo, for the radar, minimap and bearing
+    FVAR(IDF_PERSIST, weaponlowammo, 0, 0.1f, 1); // the share of a full load at or below which a weapon counts as low on ammo, for the radar, minimap and bearing
 
     // which of the radar's classes a weapon is in: 1 = super weapons, 2 = explosives, 4 = one the focus can use now, with 16 when they're out or low on ammo for it, 8 = the rest
     static int radarweaponclass(gameentity &e, int attr, int sweap)
