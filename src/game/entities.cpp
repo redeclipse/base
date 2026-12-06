@@ -3581,13 +3581,17 @@ namespace entities
     };
     static vector<radarweapon> radarweapons;
 
-    // which of the radar's classes a weapon is in: 1 = super weapons, 2 = explosives, 4 = one the focus can use now, 8 = the rest
+    FVAR(IDF_PERSIST, weaponlowammo, 0, 0.25f, 1); // the share of a full load at or below which a weapon counts as low on ammo, for the radar, minimap and bearing
+
+    // which of the radar's classes a weapon is in: 1 = super weapons, 2 = explosives, 4 = one the focus can use now, with 16 when they're out or low on ammo for it, 8 = the rest
     static int radarweaponclass(gameentity &e, int attr, int sweap)
     {
         if(attr >= W_SUPER && attr < W_ALL) return 1;
         if(attr >= W_ITEM && attr < W_SUPER) return 2;
-        if(game::focus->isobserver() || game::focus->canuse(game::gamemode, game::mutators, e.type, attr, e.attrs, sweap, lastmillis, W_S_ALL, !showentfull)) return 4;
-        return 8;
+        if(game::focus->isobserver()) return 4;
+        if(!game::focus->canuse(game::gamemode, game::mutators, e.type, attr, e.attrs, sweap, lastmillis, W_S_ALL, !showentfull)) return 8;
+        int ammo = game::focus->getammo(attr, lastmillis, true), full = W(attr, ammoclip) + max(W(attr, ammostore), 0);
+        return ammo <= 0 || ammo <= full * weaponlowammo ? 4|16 : 4;
     }
 
     static void addradarweapon(const vec &pos, gameentity &e, int classes, float maxdist, int sweap, int millis)
@@ -3640,7 +3644,7 @@ namespace entities
 
     #define RADARWEAPONCMD(name, fmt, body) ICOMMAND(0, getradarweapon##name, "i", (int *n), if(radarweapons.inrange(*n)) { radarweapon &r = radarweapons[*n]; fmt(body); });
     RADARWEAPONCMD(weap, intret, r.weap);
-    RADARWEAPONCMD(class, intret, r.cls); // 1 = super weapon, 2 = explosive, 4 = one the focus can use now, 8 = the rest
+    RADARWEAPONCMD(class, intret, r.cls); // 1 = super weapon, 2 = explosive, 4 = one the focus can use now, with 16 when out or low on ammo for it, 8 = the rest
     RADARWEAPONCMD(dist, floatret, r.pos.dist(camera1->o));
     RADARWEAPONCMD(reach, intret, r.reach ? 1 : 0); // whether the focus is close enough to pick it up
     RADARWEAPONCMD(streak, floatret, itemstreak(r.millis)); // how far across its streak has swept, -1 when it isn't
