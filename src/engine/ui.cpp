@@ -4116,6 +4116,7 @@ namespace UI
         static GLenum lastmode;
         static float lastoutline; // -3 = unknown, -2 = no outline, -1 = the soft default, otherwise the band's width
         static Color lastoutlinecolour;
+        static bool laststreak;
 
         enum { CO_TL = 0, CO_TR, CO_TC, CO_BL, CO_BR, CO_BC, CO_ML, CO_MR, CO_MC, CO_MAX };
 
@@ -4124,6 +4125,9 @@ namespace UI
         int shadowtype;
         float shadowsize, outlinesize;
         Color shadowcolor, outlinecolour;
+        // a line of light sweeping across an outlined image from left to right on screen, as a streak sweeps across a model
+        Color streakcolour;
+        float streakprogress, streakbright, streaksharp, streakglow, streakx, streakw;
 
         void setup(Texture *tex_, const Color &color_, bool alphatarget_ = false, float minw_ = 0, float minh_ = 0, bool outline_ = false, float shadowsize_ = 0.f, bool aspect_ = false)
         {
@@ -4133,6 +4137,10 @@ namespace UI
             outline = outline_;
             outlinesize = -1;
             outlinecolour = Color(0, 0, 0, 255);
+            streakcolour = Color(255, 255, 255, 255);
+            streakprogress = streakbright = streakx = streakw = 0;
+            streaksharp = 4;
+            streakglow = 0.5f;
             shadowsize = shadowsize_;
             shadowcolor = Color(0, 0, 0, 255);
             shadowtype = 0;
@@ -4148,6 +4156,10 @@ namespace UI
             outline = outline_;
             outlinesize = -1;
             outlinecolour = Color(0, 0, 0, 255);
+            streakcolour = Color(255, 255, 255, 255);
+            streakprogress = streakbright = streakx = streakw = 0;
+            streaksharp = 4;
+            streakglow = 0.5f;
             shadowsize = shadowsize_;
             shadowcolor = Color(0, 0, 0, 255);
             shadowtype = 0;
@@ -4184,6 +4196,7 @@ namespace UI
             lastcolor = Color(0, 0, 0, 0);
             lastmode = GL_POINTS; // force mode change in bindtex
             lastoutline = -3; // force shader change in bindtex
+            laststreak = false;
         }
 
         void enddraw()
@@ -4197,7 +4210,8 @@ namespace UI
 
             // images with and without outlines, and with different widths, can follow each other, so each change flushes
             float wantoutline = oline ? outlinesize : -2;
-            if(wantoutline != lastoutline || (wantoutline >= -1 && outlinecolour != lastoutlinecolour))
+            bool wantstreak = oline && streakbright > 0 && streakw > 0;
+            if(wantoutline != lastoutline || (wantoutline >= -1 && outlinecolour != lastoutlinecolour) || wantstreak || (oline && laststreak))
             {
                 if(lastmode != GL_POINTS)
                 {
@@ -4212,9 +4226,14 @@ namespace UI
                     // a set width draws a crisp dark band that wide outside the distance field's edge
                     if(wantoutline >= 0) LOCALPARAMF(textparams, 0.5f - wantoutline - IMAGE_OUTLINESOFT, 0.5f - wantoutline + IMAGE_OUTLINESOFT, 0.5f - IMAGE_OUTLINESOFT, 0.5f + IMAGE_OUTLINESOFT);
                     else LOCALPARAMF(textparams, 0.15f, 0.35f, 0.35f, 0.55f);
+                    // each streaking image sets its own, which the next one without clears
+                    float bright = wantstreak ? streakbright : 0.f;
+                    LOCALPARAMF(hudstreakcolour, streakcolour.val.r/255.f*bright, streakcolour.val.g/255.f*bright, streakcolour.val.b/255.f*bright, streakprogress);
+                    LOCALPARAMF(hudstreakshape, streaksharp, streakglow, streakx, wantstreak ? 1.f/streakw : 0.f);
                 }
                 lastoutline = wantoutline;
                 lastoutlinecolour = outlinecolour;
+                laststreak = wantstreak;
             }
 
             int col = clamp(colstart, -1, colors.length()-1);
@@ -4335,6 +4354,8 @@ namespace UI
         {
             if(tex == notexture) { Object::draw(sx, sy); return; }
 
+            streakx = sx;
+            streakw = w;
             float gs = fabs(shadowsize), gw = max(w-(shadowsize != 0 ? float(gs) : 0.f), 0.f), gh = max(h-(shadowsize != 0 ? float(gs) : 0.f), 0.f);
             loopk(shadowsize != 0 ? 2 : 1)
             {
@@ -4361,6 +4382,7 @@ namespace UI
     Texture *Image::lasttex = NULL;
     float Image::lastoutline = -3;
     Color Image::lastoutlinecolour(0, 0, 0);
+    bool Image::laststreak = false;
     Color Image::lastcolor(255, 255, 255);
     GLenum Image::lastmode = GL_POINTS; // something we don't use
 
@@ -4380,6 +4402,15 @@ namespace UI
     UIARGTB(Image, image, outline);
     UIARGT(Image, image, outlinesize, "f", float, -1.0f, 0.45f); // the dark band's width in a distance field's units, crisp from 0 = no band, -1 = the soft default
     UICMDT(Image, image, outlinecolour, "i", (int *c), o->outlinecolour = Color(*c)); // the outline's colour, black by default
+    // a streak across an outlined image, 1:colour 2:how far across it has swept, from 0 to 1 3:strength, 0 = none 4:how thin it is 5:how far it brightens to white
+    UICMDT(Image, image, streak, "iffff", (int *c, float *progress, float *bright, float *sharp, float *glow),
+    {
+        o->streakcolour = Color(*c);
+        o->streakprogress = clamp(*progress, 0.f, 1.f);
+        o->streakbright = clamp(*bright, 0.f, 4.f);
+        o->streaksharp = clamp(*sharp, 0.5f, 64.f);
+        o->streakglow = clamp(*glow, 0.f, 1.f);
+    });
     UIARGTB(Image, image, aspect);
     UICMDT(Image, image, shadow, "fii", (float *s, int *c, int *t),
     {
@@ -4416,6 +4447,8 @@ namespace UI
         {
             if(tex == notexture) { Object::draw(sx, sy); return; }
 
+            streakx = sx;
+            streakw = w;
             float gs = fabs(shadowsize), gw = max(w-(shadowsize != 0 ? float(gs) : 0.f), 0.f), gh = max(h-(shadowsize != 0 ? float(gs) : 0.f), 0.f);
             loopk(shadowsize != 0 ? 2 : 1)
             {
@@ -4499,6 +4532,8 @@ namespace UI
         {
             if(tex == notexture) { Object::draw(sx, sy); return; }
 
+            streakx = sx;
+            streakw = w;
             float gs = fabs(shadowsize), gw = max(w-(shadowsize != 0 ? float(gs) : 0.f), 0.f), gh = max(h-(shadowsize != 0 ? float(gs) : 0.f), 0.f);
             loopk(shadowsize != 0 ? 2 : 1)
             {
@@ -4588,6 +4623,8 @@ namespace UI
         {
             if(tex == notexture) { Object::draw(sx, sy); return; }
 
+            streakx = sx;
+            streakw = w;
             float gs = fabs(shadowsize), gw = max(w-(shadowsize != 0 ? float(gs) : 0.f), 0.f), gh = max(h-(shadowsize != 0 ? float(gs) : 0.f), 0.f);
             loopk(shadowsize != 0 ? 2 : 1)
             {
@@ -4761,6 +4798,8 @@ namespace UI
         {
             if(tex == notexture) { Object::draw(sx, sy); return; }
 
+            streakx = sx;
+            streakw = w;
             float gs = fabs(shadowsize), gw = max(w-(shadowsize != 0 ? float(gs) : 0.f), 0.f), gh = max(h-(shadowsize != 0 ? float(gs) : 0.f), 0.f);
             loopk(shadowsize != 0 ? 2 : 1)
             {
@@ -7730,7 +7769,7 @@ namespace UI
     {
         enum { ELLIPSE = 0, SQUARE, BEARING };
 
-        float dist, offset, border, maxdist;
+        float dist, offset, border, maxdist, band;
         int shape;
 
         void setup(float dist_ = 1, float offset_ = 0, float border_ = 0, float minw_ = 0, float minh_ = 0)
@@ -7740,6 +7779,7 @@ namespace UI
             offset = max(offset_, 0.f); // past 1 when the blips have to clear something in the middle
             border = clamp(border_, 0.f, 1.f);
             maxdist = 0.0f;
+            band = 0.0f; // the width of the ring at the outer edge kept for blips placed by direction alone
             shape = ELLIPSE;
         }
         bool isradar() const { return true; }
@@ -7766,6 +7806,7 @@ namespace UI
     UIARG(Radar, radar, border, "f", float, 0.0f, 1.0f);
     UIARG(Radar, radar, offset, "f", float, 0.0f, FVAR_MAX);
     UIARG(Radar, radar, shape, "i", int, Radar::ELLIPSE, Radar::BEARING);
+    UICMD(Radar, radar, band, "f", (float *b), o->band = max(*b, 0.f)*uiscale);
 
     void radarfade(Object *o, float alpha)
     {
@@ -7777,6 +7818,7 @@ namespace UI
         loopv(o->children) radarfade(o->children[i], alpha);
     }
 
+    // a blip's priority bits: 1 = no fading past the radar's range, 2 and 4 = the bearing's handling of what's behind, 8 = ignore the border, 16 = in the radar's band
     struct RadarBlip : Image
     {
         float yaw, blipx, blipy, texx, texy, dist, heading, maxdist;
@@ -7846,7 +7888,8 @@ namespace UI
             Radar *r = getradar();
             if(r)
             {
-                if(dist > r->dist && !(priority&1))
+                bool inband = priority&16 && r->band > 0 && r->shape != Radar::BEARING;
+                if(dist > r->dist && !(priority&1) && !inband)
                 {
                     float md = max(r->maxdist, maxdist);
 
@@ -7887,16 +7930,35 @@ namespace UI
                     }
 
                     case Radar::SQUARE:
-                    {
-                        rx = clamp(blipx * gw * dist / rd, -gw, gw);
-                        ry = clamp(blipy * gh * dist / rd, -gh, gh);
+                    {   // the band keeps the outer edge, so everything else spans what's left inside it
+                        float sw = max(gw - r->band, 0.f), sh = max(gh - r->band, 0.f);
+                        if(inband)
+                        {   // out along its direction to the middle of the band
+                            float edge = 1.f / max(max(fabs(blipx), fabs(blipy)), 1e-3f);
+                            rx = blipx * edge * (sw + r->band * 0.5f);
+                            ry = blipy * edge * (sh + r->band * 0.5f);
+                        }
+                        else
+                        {
+                            rx = clamp(blipx * sw * dist / rd, -sw, sw);
+                            ry = clamp(blipy * sh * dist / rd, -sh, sh);
+                        }
                         break;
                     }
 
                     default:
                     {
-                        rx = blipx * gw * clamp(dist / rd, 0.f, 1.f);
-                        ry = blipy * gh * clamp(dist / rd, 0.f, 1.f);
+                        float sw = max(gw - r->band, 0.f), sh = max(gh - r->band, 0.f);
+                        if(inband)
+                        {
+                            rx = blipx * (sw + r->band * 0.5f);
+                            ry = blipy * (sh + r->band * 0.5f);
+                        }
+                        else
+                        {
+                            rx = blipx * sw * clamp(dist / rd, 0.f, 1.f);
+                            ry = blipy * sh * clamp(dist / rd, 0.f, 1.f);
+                        }
                         break;
                     }
                 }
@@ -7953,26 +8015,35 @@ namespace UI
                 float bbx = blipx, bby = blipy;
                 if(tex != notexture)
                 {
-                    bindtex(GL_QUADS, 0, false, outline);
-
                     bbx = texx;
                     bby = texy;
 
+                    vec2 corners[4];
+                    float minx = FLT_MAX, maxx = -FLT_MAX;
                     loopk(4)
                     {
-                        vec2 norm(0, 0);
-                        float tx = 0, ty = 0;
                         switch(k)
                         {
-                            case 0: vecfromyaw(heading, -1, -1, norm);  tx = 0; ty = 0; break;
-                            case 1: vecfromyaw(heading, -1, 1, norm);   tx = 1; ty = 0; break;
-                            case 2: vecfromyaw(heading, 1, 1, norm);    tx = 1; ty = 1; break;
-                            case 3: vecfromyaw(heading, 1, -1, norm);   tx = 0; ty = 1; break;
+                            case 0: vecfromyaw(heading, -1, -1, corners[k]); break;
+                            case 1: vecfromyaw(heading, -1, 1, corners[k]); break;
+                            case 2: vecfromyaw(heading, 1, 1, corners[k]); break;
+                            case 3: vecfromyaw(heading, 1, -1, corners[k]); break;
                         }
-                        norm.mul(vec2(bw, bh)).add(vec2(rx + bw, ry + bh));
+                        corners[k].mul(vec2(bw, bh)).add(vec2(rx + bw, ry + bh));
+                        minx = min(minx, corners[k].x);
+                        maxx = max(maxx, corners[k].x);
+                    }
 
-                        gle::attrib(norm);
-                        gle::attribf(tx, ty);
+                    // the streak sweeps across the blip as it lies on screen, however it's turned
+                    streakx = minx;
+                    streakw = maxx - minx;
+                    bindtex(GL_QUADS, 0, false, outline);
+
+                    static const float tcoords[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
+                    loopk(4)
+                    {
+                        gle::attrib(corners[k]);
+                        gle::attribf(tcoords[k][0], tcoords[k][1]);
                     }
                 }
                 Object::draw(rx + bbx * w * RAD, ry + bby * h * RAD); // don't descend unless we process the blip
@@ -7983,7 +8054,7 @@ namespace UI
     ICOMMAND(IDF_SAFE, uiradarblip, "sifffffe", (char *texname, int *c, float *yaw, float *heading, float *dist, float *minw, float *minh, uint *children),
         BUILD(RadarBlip, o, o->setup(texname && texname[0] ? textureload(texname, 3, true, false, texgc) : NULL, Color(*c), *yaw, *heading, *dist, *minw*uiscale, *minh*uiscale), children));
 
-    UIARG(RadarBlip, radarblip, priority, "i", int, 0, 15);
+    UIARG(RadarBlip, radarblip, priority, "i", int, 0, 31);
     UIARG(RadarBlip, radarblip, yaw, "f", float, FVAR_MIN, FVAR_MAX);
     UIARG(RadarBlip, radarblip, dist, "f", float, 0.0f, FVAR_MAX);
     UIARG(RadarBlip, radarblip, heading, "f", float, FVAR_MIN, FVAR_MAX);
