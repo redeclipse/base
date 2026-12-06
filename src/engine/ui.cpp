@@ -4108,6 +4108,24 @@ namespace UI
     UIARGT(ViewPort, viewport, height, "i", int, 2, VAR_MAX);
 
     #define IMAGE_OUTLINESOFT 0.03f // half the blend across an outline's edges, in a distance field's units
+    #define IMAGE_OUTLINEPAD 1.3f // an outline copy's canvas is this much bigger than the image it copies, as .agents/scripts/makeoutlines.py makes them
+
+    // the outline copy of an image, textures/<folders>/outline/<name>, a distance field with room around it for an outline, or NULL
+    static Texture *outlinetexture(Texture *t)
+    {
+        if(!t || t == notexture || !t->name) return NULL;
+        const char *base = strrchr(t->name, '>'), *file = strrchr(base ? base : t->name, '/');
+        if(!file) return NULL;
+        string name;
+        copystring(name, t->name, file + 2 - t->name);
+        concatstring(name, "outline/");
+        concatstring(name, file + 1);
+        // most images have none, and looking for a file every frame would be slow, so each is only looked for once
+        static hashtable<const char *, bool> found;
+        bool *has = found.access(name);
+        if(!has) has = &found.access(newstring(name), textureload(name, 3, true, false) != notexture);
+        return *has ? textureload(name, 3, true, false) : NULL;
+    }
 
     struct Image : Target
     {
@@ -4128,6 +4146,7 @@ namespace UI
         // a line of light sweeping across an outlined image from left to right on screen, as a streak sweeps across a model
         Color streakcolour;
         float streakprogress, streakbright, streaksharp, streakglow, streakx, streakw;
+        float outlinepad; // drawn this much bigger, when it's an outline copy with room around the image it stands for
 
         void setup(Texture *tex_, const Color &color_, bool alphatarget_ = false, float minw_ = 0, float minh_ = 0, bool outline_ = false, float shadowsize_ = 0.f, bool aspect_ = false)
         {
@@ -4141,6 +4160,7 @@ namespace UI
             streakprogress = streakbright = streakx = streakw = 0;
             streaksharp = 4;
             streakglow = 0.5f;
+            outlinepad = 1;
             shadowsize = shadowsize_;
             shadowcolor = Color(0, 0, 0, 255);
             shadowtype = 0;
@@ -4160,6 +4180,7 @@ namespace UI
             streakprogress = streakbright = streakx = streakw = 0;
             streaksharp = 4;
             streakglow = 0.5f;
+            outlinepad = 1;
             shadowsize = shadowsize_;
             shadowcolor = Color(0, 0, 0, 255);
             shadowtype = 0;
@@ -4354,8 +4375,8 @@ namespace UI
         {
             if(tex == notexture) { Object::draw(sx, sy); return; }
 
-            streakx = sx;
-            streakw = w;
+            streakx = sx + w*0.5f*(1 - outlinepad);
+            streakw = w*outlinepad;
             float gs = fabs(shadowsize), gw = max(w-(shadowsize != 0 ? float(gs) : 0.f), 0.f), gh = max(h-(shadowsize != 0 ? float(gs) : 0.f), 0.f);
             loopk(shadowsize != 0 ? 2 : 1)
             {
@@ -4369,7 +4390,9 @@ namespace UI
                 vec2 coordmap[FC_MAX], tcoordmap[FC_MAX];
                 loopi(FC_MAX) loopj(2)
                 {
-                    coordmap[i][j] = getcoord(i, j)*(j ? gh : gw);
+                    float size = j ? gh : gw;
+                    // an outline copy spreads out around the middle, so the image inside it keeps its place and size
+                    coordmap[i][j] = (getcoord(i, j) - 0.5f)*size*outlinepad + size*0.5f;
                     tcoordmap[i][j] = defcoords[i][j];
                 }
                 drawmapped(gx, gy, coordmap, tcoordmap, shading ? -1 : 0, 0, false, shading);
@@ -4402,6 +4425,19 @@ namespace UI
     UIARGTB(Image, image, outline);
     UIARGT(Image, image, outlinesize, "f", float, -1.0f, 0.45f); // the dark band's width in a distance field's units, crisp from 0 = no band, -1 = the soft default
     UICMDT(Image, image, outlinecolour, "i", (int *c), o->outlinecolour = Color(*c)); // the outline's colour, black by default
+    // a plain image with an outline copy swaps to it and is outlined, 1:the outline's width, as uiimageoutlinesize;
+    // run on everything in a panel with uipropagate, leaving alone images with no copy and any already outlined
+    UICMDT(Image, image, outlineauto, "f", (float *size),
+    {
+        if(o->outline || o->gettype() != Image::typestr()) return;
+        Texture *t = outlinetexture(o->tex);
+        if(!t) return;
+        o->tex = t;
+        o->outline = true;
+        o->outlinesize = clamp(*size, -1.0f, 0.45f);
+        o->outlinepad = IMAGE_OUTLINEPAD;
+        o->shadowsize = 0; // the outline stands in for the shadow
+    });
     // a streak across an outlined image, 1:colour 2:how far across it has swept, from 0 to 1 3:strength, 0 = none 4:how thin it is 5:how far it brightens to white
     UICMDT(Image, image, streak, "iffff", (int *c, float *progress, float *bright, float *sharp, float *glow),
     {
