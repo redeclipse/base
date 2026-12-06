@@ -16,6 +16,23 @@ namespace capture
     ICOMMAND(0, getcaptureowner, "i", (int *n), intret(st.flags.inrange(*n) && st.flags[*n].owner ? st.flags[*n].owner->clientnum : -1));
     ICOMMAND(0, getcapturelastowner, "i", (int *n), intret(st.flags.inrange(*n) && st.flags[*n].lastowner ? st.flags[*n].lastowner->clientnum : -1));
 
+    // whether a player is in the area around a flag nobody carries, where they'd take, return or capture it, as the server tests it from the feet, at its base when render is above 0
+    ICOMMAND(0, getcaptureinside, "isb", (int *n, const char *who, int *v),
+    {
+        gameent *d = game::getclient(client::parseplayer(who));
+        if(!d || !d->isalive() || !st.flags.inrange(*n) || st.flags[*n].owner) { intret(0); return; }
+        capturestate::flag &f = st.flags[*n];
+        intret(vec(*v > 0 ? f.spawnloc : f.pos()).dist(d->feetpos()) <= capturearea ? 1 : 0);
+    });
+    // how far across a flag's streak has swept, as its model shows it, -1 when it isn't
+    ICOMMAND(0, getcapturestreak, "i", (int *n),
+    {
+        if(!st.flags.inrange(*n)) { floatret(-1); return; }
+        capturestate::flag &f = st.flags[*n];
+        if(!f.owner && !f.droptime) floatret(game::affinitystreak(f.interptime, false)); // once as it's returned, reset or captured
+        else floatret(game::affinitystreak(f.owner ? f.taketime : f.droptime, true)); // again and again while it's taken or dropped
+    });
+
     bool radarallow(const vec &o, int id, int render, vec &dir, float &dist, bool justtest = false)
     {
         if(!st.flags.inrange(id) || (m_hard(game::gamemode, game::mutators) && !G(radarhardaffinity))) return false;

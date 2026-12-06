@@ -3131,6 +3131,8 @@ namespace game
     extern void setrimlight(modelstate &mdl, const vec &colour, float bright, float sharp, float glow);
     extern void setstreak(modelstate &mdl, const vec &colour, float progress, float bright, float sharp, float glow);
     extern void setaffinitystreak(modelstate &mdl, const vec &colour, int start, bool repeat);
+    extern float affinitystreak(int start, bool repeat);
+    extern int playerstreak(gameent *d, float &progress);
     extern void addaffinitycarrier(gameent *d, const vec *colours, int n);
     extern void addaffinityrings(int team, const vec &colour, const vec &o, float radius, float height, int buffteam = 0, const vec &buffo = vec(0, 0, 0), float buffradius = 0, float buffheight = 0);
     extern bool rimlightallow(const vec &o, gameent *d, bool justtest = false, bool firstperson = false);
@@ -3141,6 +3143,7 @@ namespace entities
     extern vector<inanimate *> inanimates;
     extern int showentfull, showentweapons;
     extern float showentavailable, showentunavailable, entityrimbright, entityrimsharp, entityrimglow;
+    extern float itemstreak(int millis);
     extern void setitemstreak(modelstate &mdl, int millis, int colour);
     extern void physents(physent *d);
     extern void runrails();

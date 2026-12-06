@@ -18,6 +18,15 @@ namespace defend
     ICOMMAND(0, getdefendname, "i", (int *n), result(st.flags.inrange(*n) ? st.flags[*n].name : ""));
     ICOMMAND(0, getdefendinside, "isi", (int *n, const char *who), gameent *d = game::getclient(client::parseplayer(who)); intret(d && d->isalive() && st.flags.inrange(*n) && st.insideaffinity(st.flags[*n], d->feetpos()) ? 1 : 0));
 
+    // how far across a point's streak has swept, as its model shows it, -1 when it isn't
+    ICOMMAND(0, getdefendstreak, "i", (int *n),
+    {
+        if(!st.flags.inrange(*n)) { floatret(-1); return; }
+        defendstate::flag &b = st.flags[*n];
+        if(b.enemies) floatret(game::affinitystreak(1, true)); // again and again while enemies are on it
+        else floatret(game::affinitystreak(b.changetime, false)); // once as it changes hands
+    });
+
     bool radarallow(const vec &o, int id, int render, vec &dir, float &dist, bool justtest = false)
     {
         if(!st.flags.inrange(id) || (m_hard(game::gamemode, game::mutators) && !G(radarhardaffinity))) return false;

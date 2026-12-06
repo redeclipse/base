@@ -3572,6 +3572,86 @@ namespace entities
         return true;
     }
 
+    // the weapon pickups loopradarweapons gathers for the radar, read by its accessors while it runs
+    struct radarweapon
+    {
+        vec pos;
+        int weap, millis, cls;
+        bool reach;
+    };
+    static vector<radarweapon> radarweapons;
+
+    // which of the radar's classes a weapon is in: 1 = super weapons, 2 = explosives, 4 = one the focus can use now, 8 = the rest
+    static int radarweaponclass(gameentity &e, int attr, int sweap)
+    {
+        if(attr >= W_SUPER && attr < W_ALL) return 1;
+        if(attr >= W_ITEM && attr < W_SUPER) return 2;
+        if(game::focus->isobserver() || game::focus->canuse(game::gamemode, game::mutators, e.type, attr, e.attrs, sweap, lastmillis, W_S_ALL, !showentfull)) return 4;
+        return 8;
+    }
+
+    static void addradarweapon(const vec &pos, gameentity &e, int classes, float maxdist, int sweap, int millis)
+    {
+        if(e.type != WEAPON) return;
+        int attr = m_attr(e.type, e.attrs[0]);
+        if(!isweap(attr)) return;
+        int cls = radarweaponclass(e, attr, sweap);
+        if(!(cls&classes)) return;
+        float dist = pos.dist(camera1->o);
+        if((maxdist > 0 && dist > maxdist) || hud::radarlimited(dist)) return;
+
+        radarweapon &r = radarweapons.add();
+        r.pos = pos;
+        r.weap = attr;
+        r.millis = millis;
+        r.cls = cls;
+        r.reach = game::focus->isalive() && pos.dist(game::focus->o) - game::focus->radius <= enttype[e.type].radius; // as collateitems picks it up
+    }
+
+    // the weapons lying at their spawns and those dropped, in the classes given and within maxdist when it's above 0
+    ICOMMAND(0, loopradarweapons, "rife", (ident *id, int *classes, float *maxdist, uint *body),
+    {
+        radarweapons.setsize(0);
+        if(!*classes || m_hard(game::gamemode, game::mutators)) return;
+
+        int sweap = m_weapon(game::focus->actortype, game::gamemode, game::mutators);
+        loopv(ents)
+        {
+            gameentity &e = *(gameentity *)ents[i];
+            if(e.type != WEAPON || e.flags&EF_VIRTUAL || !e.spawned() || !isallowed(e)) continue;
+            addradarweapon(e.pos(), e, *classes, *maxdist, sweap, lastmillis - e.lastspawn);
+        }
+        loopv(projs::typeprojs[PROJ_ENTITY])
+        {
+            projent &proj = *projs::typeprojs[PROJ_ENTITY][i];
+            if(proj.projtype != PROJ_ENTITY || !proj.ready() || !ents.inrange(proj.id) || !isallowed(proj.id)) continue;
+            addradarweapon(proj.o, *(gameentity *)ents[proj.id], *classes, *maxdist, sweap, proj.lifemillis - proj.lifetime);
+        }
+        if(radarweapons.empty()) return;
+
+        loopstart(id, stack);
+        loopv(radarweapons)
+        {
+            loopiter(id, stack, i);
+            execute(body);
+        }
+        loopend(id, stack);
+    });
+
+    #define RADARWEAPONCMD(name, fmt, body) ICOMMAND(0, getradarweapon##name, "i", (int *n), if(radarweapons.inrange(*n)) { radarweapon &r = radarweapons[*n]; fmt(body); });
+    RADARWEAPONCMD(weap, intret, r.weap);
+    RADARWEAPONCMD(class, intret, r.cls); // 1 = super weapon, 2 = explosive, 4 = one the focus can use now, 8 = the rest
+    RADARWEAPONCMD(dist, floatret, r.pos.dist(camera1->o));
+    RADARWEAPONCMD(reach, intret, r.reach ? 1 : 0); // whether the focus is close enough to pick it up
+    RADARWEAPONCMD(streak, floatret, itemstreak(r.millis)); // how far across its streak has swept, -1 when it isn't
+    ICOMMAND(0, getradarweapondir, "i", (int *n),
+    {
+        if(!radarweapons.inrange(*n)) return;
+        vec dir = vec(radarweapons[*n].pos).sub(camera1->o);
+        dir.rotate_around_z(-camera1->yaw*RAD).normalize();
+        floatret(-atan2(dir.x, dir.y)/RAD);
+    });
+
     bool auraallow(const vec &o, int id, bool justtest)
     {
         if(!ents.inrange(id) || !entityauras || !aurasurf.check()) return false;
@@ -3585,12 +3665,20 @@ namespace entities
         return true;
     }
 
+    // how far across an item's streak has swept, millis after it appeared, -1 when it isn't, as its model and blip show it
+    float itemstreak(int millis)
+    {
+        int len = int(ceilf(entitystreaktime * itemfadetime));
+        if(!entitystreak || entitystreakbright <= 0 || len <= 0 || millis < 0 || millis >= len) return -1;
+        return millis / float(len);
+    }
+
     // a streak sweeps once across an item as it appears, in its weapon's colour where it has one
     void setitemstreak(modelstate &mdl, int millis, int colour)
     {
-        int len = int(ceilf(entitystreaktime * itemfadetime));
-        if(!entitystreak || len <= 0 || millis < 0 || millis >= len) return;
-        game::setstreak(mdl, vec::fromcolor(colour >= 0 ? colour : pulsehexcol(PULSE_BUFF)), millis / float(len), entitystreakbright, entitystreaksharp, entitystreakglow);
+        float progress = itemstreak(millis);
+        if(progress < 0) return;
+        game::setstreak(mdl, vec::fromcolor(colour >= 0 ? colour : pulsehexcol(PULSE_BUFF)), progress, entitystreakbright, entitystreaksharp, entitystreakglow);
     }
 
     bool rimlightallow(const vec &o, int id, bool justtest)

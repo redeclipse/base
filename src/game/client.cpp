@@ -1148,11 +1148,10 @@ namespace client
         return !limit || d->ishighlight(game::focus) || !hud::radarlimited(dist);
     }
 
+    // critical health and the residual effects on a player in turn, n milliseconds round, as their radar blip's outline shows them, -1 when none, buffed being their streak instead
     int getresidualfx(gameent *d, int n, int c)
     {
         int rescount = 0, len = n > 0 ? n : 3000;
-        bool buff = d->isalive() && d->lastbuff;
-        if(buff) rescount++;
         bool critical = d->isalive() && d->health <= d->gethealth(game::gamemode, game::mutators) * game::damagecritical;
         if(critical) rescount++;
         #define RESIDUAL(name, type, pulse) if(d->name##time && d->name##func(lastmillis, d->name##time)) rescount++;
@@ -1165,11 +1164,6 @@ namespace client
             if(critical)
             {
                 if(cur >= count*iter) ptype = PULSE_ALERT;
-                count++;
-            }
-            if(buff)
-            {
-                if(cur >= count*iter) ptype = PULSE_BUFF;
                 count++;
             }
             #define RESIDUAL(name, type, pulse) \
@@ -5475,6 +5469,9 @@ namespace client
         defformatstring(output, "%s %s", floatstr(dir.x), floatstr(dir.y));
         result(output);
     });
+
+    CLCOMMAND(streak, float progress = 0; floatret(game::playerstreak(d, progress) >= 0 ? progress : -1.f)); // how far across their streak has swept, as their model shows it, -1 when it isn't
+    CLCOMMAND(streakcolour, float progress = 0; int pulse = game::playerstreak(d, progress); intret(pulse >= 0 ? pulsehexcol(d, pulse) : 0));
 
     CLCOMMANDM(name, "sbib", (char *who, int *colour, int *icon, int *dupname), result(game::colourname(d, NULL, *icon!=0, *dupname!=0, *colour >= 0 ? *colour : 3)));
     CLCOMMANDM(colour, "sbgf", (char *who, int *m, float *f, float *x), intret(game::getcolour(d, *m, *f >= 0 && *f <= 10 ? *f : 1.f, *x)));

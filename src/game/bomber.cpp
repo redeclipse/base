@@ -15,6 +15,23 @@ namespace bomber
     ICOMMAND(0, getbomberowner, "i", (int *n), intret(st.flags.inrange(*n) && st.flags[*n].owner ? st.flags[*n].owner->clientnum : -1));
     ICOMMAND(0, getbomberlastowner, "i", (int *n), intret(st.flags.inrange(*n) && st.flags[*n].lastowner ? st.flags[*n].lastowner->clientnum : -1));
 
+    // whether a player is in the area around a bomb nobody carries, where they'd take it, or around a goal, where they'd score, as the server tests it from the feet
+    ICOMMAND(0, getbomberinside, "is", (int *n, const char *who),
+    {
+        gameent *d = game::getclient(client::parseplayer(who));
+        if(!d || !d->isalive() || !st.flags.inrange(*n) || st.flags[*n].owner) { intret(0); return; }
+        bomberstate::flag &f = st.flags[*n];
+        intret(vec(isbomberaffinity(f) ? f.pos() : f.spawnloc).dist(d->feetpos()) <= bomberarea ? 1 : 0);
+    });
+    // how far across a bomb's streak has swept, as its model shows it, -1 when it isn't, as goals have none
+    ICOMMAND(0, getbomberstreak, "i", (int *n),
+    {
+        if(!st.flags.inrange(*n) || !isbomberaffinity(st.flags[*n])) { floatret(-1); return; }
+        bomberstate::flag &f = st.flags[*n];
+        if(f.owner || f.droptime) floatret(game::affinitystreak(f.owner ? f.taketime : f.droptime, true)); // again and again while it's taken or dropped
+        else floatret(game::affinitystreak(f.interptime, false)); // once as it's reset
+    });
+
     bool radarallow(const vec &o, int id, int render, vec &dir, float &dist, bool justtest = false)
     {
         if(!st.flags.inrange(id) || !st.flags[id].enabled || (m_hard(game::gamemode, game::mutators) && !G(radarhardaffinity))) return false;

@@ -5346,16 +5346,12 @@ namespace game
         }
     }
 
-    void getplayerstreak(gameent *d, modelstate &mdl, int third)
+    // the pulse of the streak a player shows and how far across it has swept, -1 when there isn't one, as their model and blip show it
+    int playerstreak(gameent *d, float &progress)
     {
         int pulse = -1;
-        float progress = 0;
-        if(d == previewent && previewfade < 1)
-        {   // materialise like a spawn
-            pulse = PULSE_BUFF;
-            progress = previewfade;
-        }
-        else if(regenstreak && regentime && d->lastregen)
+        progress = 0;
+        if(regenstreak && regentime && d->lastregen)
         {
             int regenoffset = lastmillis - d->lastregen, regenscaled = int(ceilf(regentime * regenstreaktime));
             if(regenoffset <= regenscaled)
@@ -5387,6 +5383,19 @@ namespace game
                 progress = buffoffset / float(buffstreaktime);
             }
         }
+        return pulse;
+    }
+
+    void getplayerstreak(gameent *d, modelstate &mdl, int third)
+    {
+        int pulse = -1;
+        float progress = 0;
+        if(d == previewent && previewfade < 1)
+        {   // materialise like a spawn
+            pulse = PULSE_BUFF;
+            progress = previewfade;
+        }
+        else pulse = playerstreak(d, progress);
         if(pulse < 0) return;
 
         vec colour = vec::fromcolor(pulsehexcol(d, pulse));
@@ -5472,15 +5481,21 @@ namespace game
         mdl.streakshape = vec2(sharp, glow);
     }
 
-    // an objective's streak, sweeping once from start or, while repeat holds, again after a pause as long as the sweep
+    // how far across an objective's streak has swept, sweeping once from start or, while repeat holds, again after a pause as long as the sweep, -1 when it isn't
+    float affinitystreak(int start, bool repeat)
+    {
+        if(!start || affinitystreakbright <= 0) return -1;
+        int millis = lastmillis - start;
+        if(millis < 0) return -1;
+        if(repeat) millis %= affinitystreaktime*2;
+        if(millis >= affinitystreaktime) return -1;
+        return millis/float(affinitystreaktime);
+    }
+
     void setaffinitystreak(modelstate &mdl, const vec &colour, int start, bool repeat)
     {
-        if(!start || affinitystreakbright <= 0) return;
-        int millis = lastmillis - start;
-        if(millis < 0) return;
-        if(repeat) millis %= affinitystreaktime*2;
-        if(millis >= affinitystreaktime) return;
-        setstreak(mdl, colour, millis/float(affinitystreaktime), affinitystreakbright, affinitystreaksharp, affinitystreakglow);
+        float progress = affinitystreak(start, repeat);
+        if(progress >= 0) setstreak(mdl, colour, progress, affinitystreakbright, affinitystreaksharp, affinitystreakglow);
     }
 
     static void addaffinityring(const vec &o, float radius, float height, const vec &colour, float blend)
