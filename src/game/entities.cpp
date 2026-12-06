@@ -3125,7 +3125,7 @@ namespace entities
                 e.flags |= EF_VIRTUAL;
                 e.o = ents[i]->o;
                 e.attrs.add(0, numattrs(ACTOR));
-                e.attrs[0] = A_ENEMY + (i % A_CLAMP);
+                e.attrs[0] = i % A_CLAMP; // an offset from A_ENEMY, like an actor placed in the map
                 
                 switch(ents[i]->type)
                 {

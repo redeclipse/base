@@ -2278,7 +2278,7 @@ namespace server
                 if(!servermapvariant(sents[i].attrs[enttype[sents[i].type].mvattr])) continue;
                 if(sents[i].attrs[0] < 0 || sents[i].attrs[0] >= A_TOTAL || !checktrigid(i)) continue;
                 if(!m_check(sents[i].attrs[3], sents[i].attrs[4], gamemode, mutators)) continue;
-                if(sents[i].attrs[0] == A_TURRET && m_insta(gamemode, mutators)) continue;
+                if(sents[i].attrs[0] + A_ENEMY == A_TURRET && m_insta(gamemode, mutators)) continue;
 
                 sents[i].millis = gamemillis + G(enemyspawndelay);
                 switch(G(enemyspawnstyle) == 3 ? rnd(2)+1 : G(enemyspawnstyle))
