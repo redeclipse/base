@@ -496,7 +496,7 @@ namespace game
     FVAR(IDF_PERSIST, affinityringbright, 0, 2, 16); // brightness of the band in the lit scene
     FVAR(IDF_PERSIST, affinityringslopeat, 0, 45, 180); // a ring is full on surfaces up to this many degrees from flat
     FVAR(IDF_PERSIST, affinityringslopecut, 0, 70, 180); // and gone on those this steep, as they can't be stood on; 180 paints walls and ceilings too
-    FVAR(IDF_PERSIST, affinityringwallband, 0, 0.5f, 1); // the band stays this strong on walls, closing the ring's edge where it meets them
+    FVAR(IDF_PERSIST, affinityringwallband, 0, 0, 1); // the band stays this strong on walls, closing the ring's edge where it meets them
     FVAR(IDF_PERSIST, affinityringwallfill, 0, 0, 1); // and the fill this strong
     FVAR(IDF_PERSIST, affinityringblend, 0, 1, 1); // strength of an objective's own ring, in its team's colour
     FVAR(IDF_PERSIST, affinityringbuffblend, 0, 1, 1); // strength of a buff ring while it's buffing someone
