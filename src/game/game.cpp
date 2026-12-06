@@ -2395,8 +2395,8 @@ namespace game
 
     // Damage indicators: where another player's hits on each player came from, kept apart from damagemerge's tone and marker timings
     VARR(damagedirmax, 16); // per player, the newest are kept
-    VAR(IDF_PERSIST, huddamagehold, 0, 500, VAR_MAX); // time a Damage indicator stays at full strength before fading
-    VAR(IDF_PERSIST, huddamagetime, 1, 1500, VAR_MAX); // time until a Damage indicator has faded out
+    VAR(IDF_PERSIST, huddamagehold, 0, 800, VAR_MAX); // time a Damage indicator stays at full strength before fading
+    VAR(IDF_PERSIST, huddamagetime, 1, 2000, VAR_MAX); // time until a Damage indicator has faded out
 
     struct damagedirstate
     {
