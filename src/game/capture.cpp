@@ -138,7 +138,7 @@ namespace capture
             }
         }
         if(f.lastowner == d && f.droptime && lastmillis-f.droptime <= capturepickupdelay) return false;
-        if((f.pos()).dist(d->feetpos()) > enttype[AFFINITY].radius*3/4) return false;
+        if((f.pos()).dist(d->feetpos()) > AFFINITYAREA) return false;
         return true;
     }
 
