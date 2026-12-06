@@ -153,7 +153,7 @@ struct bomberservmode : bomberstate, servmode
         if(m_bb_hold(gamemode, mutators) || (G(bomberbasketonly) && m_bb_basket(gamemode, mutators))) return;
 
         loopv(flags) if(isbomberaffinity(flags[i]) && flags[i].owner == ci->clientnum) loopvk(flags)
-            if(isbombertarg(flags[k], ci->team) && newpos.dist(flags[k].spawnloc) <= AFFINITYAREA) scorebomb(ci, i, k);
+            if(isbombertarg(flags[k], ci->team) && newpos.dist(flags[k].spawnloc) <= G(bomberarea)) scorebomb(ci, i, k);
     }
 
     void returnaffinity(int i, bool enabled)
@@ -416,7 +416,7 @@ struct bomberservmode : bomberstate, servmode
 
         if(!m_bb_hold(gamemode, mutators) && m_bb_basket(gamemode, mutators)) loopv(flags)
         {
-            if(isbomberaffinity(flags[i]) || f.droploc.dist(flags[i].spawnloc) > AFFINITYAREA) continue;
+            if(isbomberaffinity(flags[i]) || f.droploc.dist(flags[i].spawnloc) > G(bomberarea)) continue;
             if(G(bomberbasketmindist) > 0 && !flags[id].travel(flags[i].spawnloc, G(bomberbasketmindist))) continue;
             scorebomb(ci, id, i);
             break;

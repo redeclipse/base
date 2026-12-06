@@ -335,7 +335,7 @@ namespace bomber
                     rendermodel("props/ball", mdl);
                 }
                 if(f.owner) game::addaffinitycarrier(f.owner, effect);
-                else game::addaffinityrings(T_NEUTRAL, effect, f.pos(), AFFINITYAREA, 0); // where it's taken, as the feet are tested
+                else game::addaffinityrings(T_NEUTRAL, effect, f.pos(), bomberarea, 0); // where it's taken, as the feet are tested
             }
             else if(!m_bb_hold(game::gamemode, game::mutators))
             {
@@ -351,7 +351,7 @@ namespace bomber
 
                 // where the bomb is scored and where the base buffs its team, as the server tests them from the feet
                 bool buffs = bomberbuffing&1 && !m_insta(game::gamemode, game::mutators);
-                game::addaffinityrings(f.team, effect, f.spawnloc, AFFINITYAREA, 0, buffs ? f.team : 0, f.spawnloc, bomberbuffarea, 0);
+                game::addaffinityrings(f.team, effect, f.spawnloc, bomberarea, 0, buffs ? f.team : 0, f.spawnloc, bomberbuffarea, 0);
             }
 
             if(!m_bb_hold(game::gamemode, game::mutators))
@@ -663,7 +663,7 @@ namespace bomber
         }
         if(!f.droptime && m_bb_assault(game::gamemode, game::mutators) && d->team == T_ALPHA && bomberassaultreset) return;
         if(f.lastowner == d && f.droptime && lastmillis-f.droptime <= bomberpickupdelay) return;
-        if(f.pos().dist(d->feetpos()) <= AFFINITYAREA)
+        if(f.pos().dist(d->feetpos()) <= bomberarea)
             client::addmsg(N_TAKEAFFIN, "ri2", d->clientnum, i);
     }
 

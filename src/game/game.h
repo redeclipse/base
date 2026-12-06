@@ -253,7 +253,6 @@ namespace entities
 }
 #endif
 #define isent(a) (a >= NOTUSED && a < MAXENTTYPES)
-#define AFFINITYAREA (enttype[AFFINITY].radius*3/4) // how near the feet must be to an objective to take, return, capture or score it
 
 #define SAY_ENUM(en, um) en(um, Message, MESSAGE, 1<<0) en(um, Action, ACTION, 1<<1) en(um, Team, TEAM, 1<<2) en(um, Whisper, WHISPER, 1<<3)
 ENUM_ALN(SAY);

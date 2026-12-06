@@ -211,7 +211,7 @@ namespace defend
                 if(defendbuffing&1 && b.owner != T_NEUTRAL && (!b.enemy || occupied)) buffteam = b.owner;
                 else if(defendbuffing&2 && b.owner == T_NEUTRAL && b.enemy) buffteam = b.enemy;
             }
-            game::addaffinityrings(b.owner, effect, b.o, enttype[AFFINITY].radius, enttype[AFFINITY].radius, buffteam, b.o, defendbuffarea, defendbuffarea);
+            game::addaffinityrings(b.owner, effect, b.o, defendarea, defendarea, buffteam, b.o, defendbuffarea, defendbuffarea);
         }
     }
 

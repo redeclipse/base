@@ -138,7 +138,7 @@ namespace capture
             }
         }
         if(f.lastowner == d && f.droptime && lastmillis-f.droptime <= capturepickupdelay) return false;
-        if((f.pos()).dist(d->feetpos()) > AFFINITYAREA) return false;
+        if((f.pos()).dist(d->feetpos()) > capturearea) return false;
         return true;
     }
 
@@ -208,7 +208,7 @@ namespace capture
             vec at = f.droptime ? f.droploc : f.spawnloc;
             bool buffing = buffs && (capturebuffing&1 || capturebuffing&2) && (!f.droptime || m_ctf_defend(game::gamemode, game::mutators) || capturebuffing&2);
             if(!buffing && buffs && capturebuffing&64 && !f.droptime) buffing = true; // the base buffs whatever the flag is doing
-            game::addaffinityrings(f.team, effect, f.pos(), AFFINITYAREA, 0, buffing ? f.team : 0, at, capturebuffarea, 0);
+            game::addaffinityrings(f.team, effect, f.pos(), capturearea, 0, buffing ? f.team : 0, at, capturebuffarea, 0);
             if(f.droptime && buffs && capturebuffing&64) game::addaffinityrings(f.team, effect, f.spawnloc, 0, 0, f.team, f.spawnloc, capturebuffarea, 0);
             return;
         }

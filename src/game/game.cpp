@@ -5569,8 +5569,9 @@ namespace game
             vec colour = c.colours[step%n];
             if(n > 1) colour.lerp(c.colours[(step+1)%n], (lastmillis%affinityringcarrycycle)/float(affinityringcarrycycle));
             vec o = c.d->feetpos();
+            float radius = m_bomber(gamemode) ? bomberarea : capturearea;
             float teamblend = m_team(gamemode, mutators) && c.d->team && c.d->team != focus->team ? affinityringenemyblend : 1.0f;
-            addaffinityring(o, AFFINITYAREA, 0, colour, affinityringblend*teamblend*affinityringfade(o, AFFINITYAREA, affinityringfadeat, affinityringfadecut));
+            addaffinityring(o, radius, 0, colour, affinityringblend*teamblend*affinityringfade(o, radius, affinityringfadeat, affinityringfadecut));
         }
         affinitycarriers.setsize(0);
     }

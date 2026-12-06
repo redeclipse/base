@@ -403,6 +403,7 @@ GVAR(IDF_GAMEMOD, 0, capturerepeldelay, 0, 100, VAR_MAX);
 GFVAR(IDF_GAMEMOD, 0, capturethreshold, 0, 0, FVAR_MAX); // if someone 'warps' more than this distance, auto-drop
 GVAR(IDF_GAMEMOD, 0, capturebuffing, 0, 15, 127); // buffed; 0 = off, &1 = when defending, &2 = when defending dropped, &4 = when secured, &8 = when defending secured, &16 = when secured enemy, &32 = when defending secured enemy, &64 = when defending own base
 GVAR(IDF_GAMEMOD, 0, capturebuffdelay, 0, 3000, VAR_MAX); // buffed for this long after leaving
+GFVAR(IDF_GAMEMOD, 0, capturearea, 1, 24, FVAR_MAX); // how near the feet must be to a flag to take, return or capture it
 GFVAR(IDF_GAMEMOD, 0, capturebuffarea, 0, 72, FVAR_MAX); // radius in which buffing occurs
 GFVAR(IDF_GAMEMOD, 0, capturebuffdamage, 1, 1.25f, FVAR_MAX); // multiply outgoing damage by this much when buffed
 GFVAR(IDF_GAMEMOD, 0, capturebuffshield, 1, 1.25f, FVAR_MAX); // divide incoming damage by this much when buffed
@@ -429,6 +430,7 @@ GVAR(IDF_GAMEMOD, 0, defendflags, 0, 3, 3); // 0 = init all (neutral), 1 = init 
 GVAR(IDF_GAMEMOD, 0, defendbuffing, 0, 1, 7); // buffed; 0 = off, &1 = when guarding, &2 = when securing, &4 = even when enemies are present
 GFVAR(IDF_GAMEMOD, 0, defendbuffoccupy, 0, 0.5f, 1); // for defendbuffing&4, must be occupied this much before passing
 GVAR(IDF_GAMEMOD, 0, defendbuffdelay, 0, 1000, VAR_MAX); // buffed for this long after leaving
+GFVAR(IDF_GAMEMOD, 0, defendarea, 1, 32, FVAR_MAX); // how near the feet must be to a point, across and up or down, to secure it
 GFVAR(IDF_GAMEMOD, 0, defendbuffarea, 0, 72, FVAR_MAX); // radius in which buffing occurs
 GFVAR(IDF_GAMEMOD, 0, defendbuffdamage, 1, 1.25f, FVAR_MAX); // multiply outgoing damage by this much when buffed
 GFVAR(IDF_GAMEMOD, 0, defendbuffshield, 1, 1.25f, FVAR_MAX); // divide incoming damage by this much when buffed
@@ -471,6 +473,7 @@ GFVAR(IDF_GAMEMOD, 0, bomberbuoyancy, FVAR_MIN, 400, FVAR_MAX);
 GFVAR(IDF_GAMEMOD, 0, bomberthreshold, 0, 0, FVAR_MAX); // if someone 'warps' more than this distance, auto-drop
 GVAR(IDF_GAMEMOD, 0, bomberbuffing, 0, 1, 7); // buffed; 0 = off, &1 = when guarding, &2 = when securing, &4 = when secured as defender in attack
 GVAR(IDF_GAMEMOD, 0, bomberbuffdelay, 0, 3000, VAR_MAX); // buffed for this long after leaving
+GFVAR(IDF_GAMEMOD, 0, bomberarea, 1, 24, FVAR_MAX); // how near the feet must be to the bomb to take it, or to a goal to score
 GFVAR(IDF_GAMEMOD, 0, bomberbuffarea, FVAR_NONZERO, 72, FVAR_MAX); // radius in which buffing occurs
 GFVAR(IDF_GAMEMOD, 0, bomberbuffdamage, 1, 1.25f, FVAR_MAX); // multiply outgoing damage by this much when buffed
 GFVAR(IDF_GAMEMOD, 0, bomberbuffshield, 1, 1.25f, FVAR_MAX); // divide incoming damage by this much when buffed
