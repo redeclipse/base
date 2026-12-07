@@ -4407,11 +4407,12 @@ namespace UI
     UIARGTB(Image, image, outline);
     UIARGT(Image, image, outlinesize, "f", float, -1.0f, 0.45f); // the dark band's width in a distance field's units, crisp from 0 = no band, -1 = the soft default
     UICMDT(Image, image, outlinecolour, "i", (int *c), o->outlinecolour = Color(*c)); // the outline's colour, black by default
-    // a plain image with an outline copy swaps to it and is outlined, 1:the outline's width, as uiimageoutlinesize;
+    // a plain image or radar blip with an outline copy swaps to it and is outlined, 1:the outline's width, as uiimageoutlinesize;
     // run on everything in a panel with uipropagate, leaving alone images with no copy and any already outlined
     UICMDT(Image, image, outlineauto, "f", (float *size),
     {
-        if(o->outline || o->gettype() != Image::typestr()) return;
+        // RadarBlip is defined further on, so it is matched by its name
+        if(o->outline || (o->gettype() != Image::typestr() && strcmp(o->gettype(), "#RadarBlip"))) return;
         Texture *t = outlinetexture(o->tex);
         if(!t) return;
         o->tex = t;
@@ -8057,7 +8058,7 @@ namespace UI
                             case 2: vecfromyaw(heading, 1, 1, corners[k]); break;
                             case 3: vecfromyaw(heading, 1, -1, corners[k]); break;
                         }
-                        corners[k].mul(vec2(bw, bh)).add(vec2(rx + bw, ry + bh));
+                        corners[k].mul(vec2(bw, bh).mul(outlinepad)).add(vec2(rx + bw, ry + bh)); // an outline copy has room around it
                         minx = min(minx, corners[k].x);
                         maxx = max(maxx, corners[k].x);
                     }
