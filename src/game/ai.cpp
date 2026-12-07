@@ -2000,6 +2000,104 @@ namespace ai
         fixrange(d->yaw, d->pitch);
     }
 
+    enum { AI_L_NONE = 0, AI_L_AHEAD, AI_L_SCAN, AI_L_GLANCE };
+
+    static float yawdiff(float a, float b)
+    {
+        float off = a - b;
+        return off - 360*floorf((off + 180)/360);
+    }
+
+    static float eyeheight(gameent *d) { return max(d->o.z - getbottom(d).z, 0.f); }
+
+    static bool lookahead(gameent *d, vec &pos)
+    { // the furthest of the next waypoints on the route the bot can see, up to ailookahead along it, at eye height
+        vec bottom = getbottom(d), hit;
+        float eye = eyeheight(d);
+        bool found = false;
+        loopvrev(d->ai->route)
+        {
+            int n = d->ai->route[i];
+            if(!iswaypoint(n)) continue;
+            float dist = waypoints[n].o.dist(bottom);
+            if(dist < CLOSEDIST/2) continue; // too close to give a steady direction
+            vec o = vec(waypoints[n].o).add(vec(0, 0, eye));
+            if(found && !raycubelos(d->o, o, hit)) break;
+            pos = o;
+            found = true;
+            if(dist >= A(d->actortype, ailookahead)) break;
+        }
+        return found;
+    }
+
+    static bool scanspot(gameent *d, vec &pos, float centre, float spread)
+    { // somewhere worth watching: a far waypoint in sight, within spread degrees of centre and away from where the bot already looks
+        static vector<int> found;
+        found.setsize(0);
+        vec bottom = getbottom(d), hit;
+        float eye = eyeheight(d), best = 0;
+        findwaypointswithin(bottom, CLOSEDIST*2, min(d->ai->views[2], SIGHTMAX), found);
+        bool got = false;
+        for(int tries = min(found.length(), 16); tries > 0; tries--)
+        {
+            int n = found.removeunordered(rnd(found.length()));
+            vec o = vec(waypoints[n].o).add(vec(0, 0, eye));
+            float yaw, pitch;
+            game::getyawpitch(d->o, o, yaw, pitch);
+            if(fabs(yawdiff(yaw, centre)) > spread || fabs(yawdiff(yaw, d->yaw)) < 30 || !raycubelos(d->o, o, hit)) continue;
+            float score = o.dist(d->o)*(0.5f + rnd(101)/200.f); // further is a longer sightline, more likely to bring an enemy
+            if(got && score <= best) continue;
+            pos = o;
+            best = score;
+            got = true;
+        }
+        return got;
+    }
+
+    static void lookaround(gameent *d, aistate &b, float &yaw, float &pitch)
+    { // where a bot looks when it isn't aiming: along its route with the odd glance aside
+        if(physics::laddercheck(d)) return; // climbing needs the view on the way up or down
+        vec pos;
+        bool haspos = false, mover = A(d->actortype, abilities)&(1<<A_A_MOVE);
+        if(!haspos)
+        {
+            if(!mover)
+            { // those that can't move keep looking where they are
+                yaw = d->yaw;
+                pitch = d->pitch;
+                return;
+            }
+            float skill = clamp(d->skill, 0, 100)/100.f;
+            if(d->ai->lookkind != AI_L_GLANCE || lastmillis >= d->ai->lookuntil)
+            { // look ahead along the route, glancing aside now and then, more often the more skilled
+                int every = int(A(d->actortype, aiglanceslow) + (A(d->actortype, aiglancefast) - A(d->actortype, aiglanceslow))*skill);
+                bool glance = false;
+                if(every > 0)
+                {
+                    if(!d->ai->glancemillis) d->ai->glancemillis = lastmillis + every/2 + rnd(every + 1);
+                    else if(lastmillis >= d->ai->glancemillis)
+                    {
+                        d->ai->glancemillis = lastmillis + every/2 + rnd(every + 1);
+                        glance = scanspot(d, d->ai->lookpos, d->ai->targyaw, 100);
+                    }
+                }
+                if(glance)
+                {
+                    d->ai->lookkind = AI_L_GLANCE;
+                    d->ai->lookuntil = lastmillis + A(d->actortype, aiglancetime)*3/4 + rnd(A(d->actortype, aiglancetime)/2 + 1);
+                }
+                else if(d->ai->lookkind != AI_L_AHEAD || lastmillis - d->ai->lookmillis >= 100)
+                {
+                    if(!lookahead(d, d->ai->lookpos)) d->ai->lookpos = vec(d->ai->targyaw*RAD, 0.f).mul(CLOSEDIST*2).add(d->o);
+                    d->ai->lookkind = AI_L_AHEAD;
+                    d->ai->lookmillis = lastmillis;
+                }
+            }
+            pos = d->ai->lookpos;
+        }
+        game::getyawpitch(d->o, pos, yaw, pitch);
+    }
+
     void process(gameent *d, aistate &b, bool &occupied, bool &firing, bool &wantitem)
     {
         if(d->actortype == A_HAZARD)
@@ -2211,11 +2309,7 @@ namespace ai
             }
         }
 
-        if(!looked && occupied && !dancing)
-        { // still reacting to the enemy, so carry on looking where it was
-            lookyaw = d->yaw;
-            lookpitch = d->pitch;
-        }
+        if(!looked && !dancing) lookaround(d, b, lookyaw, lookpitch);
         turn(d, lookyaw, lookpitch, frame, tracking);
 
         safefindorientation(d->o, d->yaw, d->pitch, d->ai->target);
