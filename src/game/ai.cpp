@@ -214,11 +214,20 @@ namespace ai
         return false;
     }
 
-    vec &getaimpos(gameent *d, gameent *e, bool alt)
-    { // ahead of where the target is going and above it for shots that fall, drifting around it as far as the bot is unskilled
+    static float skillrange(gameent *d, float slow, float fast) { return slow + (fast - slow)*clamp(d->skill, 0, 100)/100.f; }
+
+    static vec holdpos(gameent *d)
+    { // where an enemy out of sight should be by now, following the movement last seen for a while and then stopping there
+        int follow = int(skillrange(d, A(d->actortype, aifollowslow), A(d->actortype, aifollowfast)));
+        return vec(d->ai->seenvel).mul(min(lastmillis - d->ai->seenmillis, follow)/1000.f).add(d->ai->seenpos);
+    }
+
+    vec &getaimpos(gameent *d, gameent *e, bool alt, bool insight)
+    { // ahead of where the target is going and above it for shots that fall, drifting around it as far as the bot is unskilled, or where it should be when out of sight
         int weap = d->weapselect;
-        float dist = d->o.dist(e->o);
-        d->ai->aimpos = e->o;
+        vec base = insight ? e->o : holdpos(d);
+        float dist = d->o.dist(base);
+        d->ai->aimpos = base;
         if(!(A(d->actortype, abilities)&(1<<A_A_KAMIKAZE)) && d->skill < 100)
         { // three slow waves on each axis, out of step with every other bot, so the aim wanders smoothly instead of jumping
             static const float waves[3] = { 0.31f, 0.67f, 1.43f };
@@ -230,7 +239,7 @@ namespace ai
                 d->ai->aimpos[k] += drift/3*radius;
             }
         }
-        d->ai->aimpos.add(vec(e->vel).mul(W2(weap, aileadvel, alt)).mul(clamp(dist / W2(weap, aileaddist, alt), 0.f, 1.f)));
+        if(insight) d->ai->aimpos.add(vec(e->vel).mul(W2(weap, aileadvel, alt)).mul(clamp(dist / W2(weap, aileaddist, alt), 0.f, 1.f)));
 
         float speed = W2(weap, speed, alt), weight = WF(false, weap, weight, alt);
         if(speed > 0 && weight > 0)
@@ -2110,7 +2119,7 @@ namespace ai
             gameent *e = game::getclient(d->ai->seenenemy);
             if(e && e->isalive())
             {
-                pos = d->ai->seenpos;
+                pos = holdpos(d);
                 haspos = true;
             }
         }
@@ -2266,24 +2275,25 @@ namespace ai
 
             if(e)
             {
-                bool alt = altfire(d, e);
-                float yaw, pitch;
-                game::getyawpitch(d->o, getaimpos(d, e, alt), yaw, pitch);
-
-                bool insight = cansee(d, d->o, e->o), hasseen = d->ai->enemyseen && lastmillis - d->ai->enemyseen <= (d->skill * 10) + 1000;
+                bool alt = altfire(d, e), insight = cansee(d, d->o, e->o), hasseen = d->ai->enemyseen && lastmillis - d->ai->enemyseen <= (d->skill * 10) + 1000;
                 if(insight)
                 { // a new enemy, or one out of sight for a while, takes a moment to react to
-                    if(d->ai->reactto != e->clientnum || !d->ai->enemyseen || lastmillis - d->ai->enemyseen > A(d->actortype, aireactforget))
+                    bool fresh = d->ai->reactto != e->clientnum || !d->ai->enemyseen || lastmillis - d->ai->enemyseen > A(d->actortype, aireactforget);
+                    if(fresh)
                     {
                         d->ai->reactto = e->clientnum;
                         d->ai->reactmillis = lastmillis + reactdelay(d);
                     }
                     d->ai->enemyseen = d->ai->seenmillis = lastmillis;
                     d->ai->seenpos = e->o;
+                    d->ai->seenvel = e->vel;
                     d->ai->seenenemy = e->clientnum;
                     game::spot(d, e);
                 }
                 bool reacting = d->ai->reactto == e->clientnum && lastmillis < d->ai->reactmillis;
+                bool aimable = insight || d->ai->seenenemy == e->clientnum; // never aim at an enemy the bot hasn't seen
+                float yaw = d->yaw, pitch = d->pitch;
+                if(aimable) game::getyawpitch(d->o, getaimpos(d, e, alt, insight), yaw, pitch);
 
                 if(insight || hasseen || !(A(d->actortype, abilities)&(1<<A_A_MOVE)))
                 {
@@ -2304,7 +2314,7 @@ namespace ai
                         }
                     }
 
-                    if(!reacting)
+                    if(!reacting && aimable)
                     {
                         lookyaw = yaw;
                         lookpitch = pitch;

@@ -322,6 +322,12 @@ AIFVAR(IDF_GAMEMOD, 0, aiviewmin, 1, 360,
 AIFVAR(IDF_GAMEMOD, 0, aiviewmax, 1, 360,
                     180,            180,            180,            180,            180,            180,            180
 );
+AIVAR(IDF_GAMEMOD, 0, aifollowslow, 0, VAR_MAX,
+                    200,            200,            200,            200,            200,            200,            200
+);
+AIVAR(IDF_GAMEMOD, 0, aifollowfast, 0, VAR_MAX,
+                    600,            600,            600,            600,            600,            600,            600
+);
 APFVAR(IDF_GAMEMOD, 0, coastscale, 0, FVAR_MAX,
     1,              1,              1,              1,              1,              1,              1,              1
 );
