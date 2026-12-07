@@ -222,6 +222,17 @@ namespace ai
         return vec(d->ai->seenvel).mul(min(lastmillis - d->ai->seenmillis, follow)/1000.f).add(d->ai->seenpos);
     }
 
+    static void observe(gameent *d, gameent *e, bool fresh)
+    { // judge how the enemy in sight is moving, catching up with changes the quicker the more skilled
+        if(fresh)
+        {
+            d->ai->seenvel = vec(0, 0, 0);
+            return;
+        }
+        float window = max(skillrange(d, A(d->actortype, aileadslow), A(d->actortype, aileadfast)), 1.f);
+        d->ai->seenvel.add(vec(e->vel).sub(d->ai->seenvel).mul(min((lastmillis - d->ai->lastrun)/window, 1.f)));
+    }
+
     vec &getaimpos(gameent *d, gameent *e, bool alt, bool insight)
     { // ahead of where the target is going and above it for shots that fall, drifting around it as far as the bot is unskilled, or where it should be when out of sight
         int weap = d->weapselect;
@@ -239,7 +250,7 @@ namespace ai
                 d->ai->aimpos[k] += drift/3*radius;
             }
         }
-        if(insight) d->ai->aimpos.add(vec(e->vel).mul(W2(weap, aileadvel, alt)).mul(clamp(dist / W2(weap, aileaddist, alt), 0.f, 1.f)));
+        if(insight) d->ai->aimpos.add(vec(d->ai->seenvel).mul(W2(weap, aileadvel, alt)).mul(clamp(dist / W2(weap, aileaddist, alt), 0.f, 1.f)));
 
         float speed = W2(weap, speed, alt), weight = WF(false, weap, weight, alt);
         if(speed > 0 && weight > 0)
@@ -2284,9 +2295,9 @@ namespace ai
                         d->ai->reactto = e->clientnum;
                         d->ai->reactmillis = lastmillis + reactdelay(d);
                     }
+                    observe(d, e, fresh || d->ai->seenenemy != e->clientnum);
                     d->ai->enemyseen = d->ai->seenmillis = lastmillis;
                     d->ai->seenpos = e->o;
-                    d->ai->seenvel = e->vel;
                     d->ai->seenenemy = e->clientnum;
                     game::spot(d, e);
                 }

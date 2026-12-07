@@ -328,6 +328,12 @@ AIVAR(IDF_GAMEMOD, 0, aifollowslow, 0, VAR_MAX,
 AIVAR(IDF_GAMEMOD, 0, aifollowfast, 0, VAR_MAX,
                     600,            600,            600,            600,            600,            600,            600
 );
+AIVAR(IDF_GAMEMOD, 0, aileadslow, 1, VAR_MAX,
+                    400,            400,            400,            400,            400,            400,            400
+);
+AIVAR(IDF_GAMEMOD, 0, aileadfast, 1, VAR_MAX,
+                    100,            100,            100,            100,            100,            100,            100
+);
 APFVAR(IDF_GAMEMOD, 0, coastscale, 0, FVAR_MAX,
     1,              1,              1,              1,              1,              1,              1,              1
 );
