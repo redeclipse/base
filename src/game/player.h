@@ -268,6 +268,15 @@ AIVAR(IDF_GAMEMOD, 0, aiglancefast, 0, VAR_MAX,
 AIVAR(IDF_GAMEMOD, 0, aiglancetime, 1, VAR_MAX,
                     600,            600,            600,            600,            600,            600,            600
 );
+AIVAR(IDF_GAMEMOD, 0, ailookscan, 1, VAR_MAX,
+                    2000,           2000,           2000,           2000,           2000,           2000,           2000
+);
+AIVAR(IDF_GAMEMOD, 0, aihearrange, 0, VAR_MAX,
+                    1024,           1024,           1024,           1024,           1024,           1024,           1024
+);
+AIVAR(IDF_GAMEMOD, 0, aialerttime, 0, VAR_MAX,
+                    2500,           2500,           2500,           2500,           2500,           2500,           2500
+);
 APFVAR(IDF_GAMEMOD, 0, coastscale, 0, FVAR_MAX,
     1,              1,              1,              1,              1,              1,              1,              1
 );

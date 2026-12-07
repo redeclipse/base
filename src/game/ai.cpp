@@ -2054,11 +2054,65 @@ namespace ai
         return got;
     }
 
+    static void setalert(gameent *d, const vec &pos, bool hurt)
+    { // a new alert takes a moment to react to, while one still fresh just moves
+        if(!d->ai->alertlast || lastmillis - d->ai->alertlast >= A(d->actortype, aialerttime)) d->ai->alertmillis = lastmillis + reactdelay(d);
+        else if(d->ai->alerthurt && !hurt) return; // a hit matters more than a noise
+        d->ai->alertpos = pos;
+        d->ai->alertlast = lastmillis;
+        d->ai->alerthurt = hurt ? 1 : 0;
+    }
+
+    static void listen(gameent *d)
+    { // notice a hit from an enemy, or failing that the closest enemy gunfire or movement within earshot
+        int since = d->ai->alertcheck;
+        d->ai->alertcheck = lastmillis;
+        if(!since) return;
+        if(d->lastpain > since)
+        {
+            gameent *e = game::getclient(d->lastattacker);
+            if(e && e != d && !isfriendly(d, e))
+            {
+                setalert(d, e->o, true);
+                return;
+            }
+        }
+        float range = A(d->actortype, aihearrange)*(0.5f + clamp(d->skill, 0, 100)/200.f), best = range*range;
+        gameent *e = NULL, *heard = NULL;
+        int numdyns = game::numdynents();
+        loopi(numdyns) if((e = (gameent *)game::iterdynents(i)))
+        {
+            if(e == d || !e->isalive() || isfriendly(d, e)) continue;
+            int noise = e->lastshoot;
+            loopk(IM_T_MAX) noise = max(noise, e->impulsetime[k]);
+            if(noise <= since) continue;
+            float dist = e->o.squaredist(d->o);
+            if(dist >= best) continue;
+            best = dist;
+            heard = e;
+        }
+        if(heard) setalert(d, heard->o, false);
+    }
+
     static void lookaround(gameent *d, aistate &b, float &yaw, float &pitch)
-    { // where a bot looks when it isn't aiming: along its route with the odd glance aside
+    { // where a bot looks when it isn't aiming: at an alert or where it last saw an enemy, along its route with the odd glance aside, or around while it stands or defends
         if(physics::laddercheck(d)) return; // climbing needs the view on the way up or down
         vec pos;
         bool haspos = false, mover = A(d->actortype, abilities)&(1<<A_A_MOVE);
+        if(d->ai->alertlast && lastmillis >= d->ai->alertmillis && lastmillis - d->ai->alertlast < A(d->actortype, aialerttime))
+        {
+            pos = d->ai->alertpos;
+            haspos = true;
+        }
+        else if(d->ai->seenmillis && lastmillis - d->ai->seenmillis < A(d->actortype, aialerttime))
+        {
+            gameent *e = game::getclient(d->ai->seenenemy);
+            if(e && e->isalive())
+            {
+                pos = d->ai->seenpos;
+                haspos = true;
+            }
+        }
         if(!haspos)
         {
             if(!mover)
@@ -2068,7 +2122,17 @@ namespace ai
                 return;
             }
             float skill = clamp(d->skill, 0, 100)/100.f;
-            if(d->ai->lookkind != AI_L_GLANCE || lastmillis >= d->ai->lookuntil)
+            if(d->ai->dontmove || b.type == AI_S_DEFEND)
+            { // watch the far sightlines, which is where enemies come from
+                if(d->ai->lookkind != AI_L_SCAN || lastmillis >= d->ai->lookuntil)
+                {
+                    if(!scanspot(d, d->ai->lookpos, d->yaw, 180))
+                        d->ai->lookpos = vec((d->yaw + 90 + rnd(181))*RAD, 0.f).mul(CLOSEDIST*4).add(d->o);
+                    d->ai->lookkind = AI_L_SCAN;
+                    d->ai->lookuntil = lastmillis + int(A(d->actortype, ailookscan)*(1.25f - skill*0.5f)*(0.5f + rnd(101)/100.f));
+                }
+            }
+            else if(d->ai->lookkind != AI_L_GLANCE || lastmillis >= d->ai->lookuntil)
             { // look ahead along the route, glancing aside now and then, more often the more skilled
                 int every = int(A(d->actortype, aiglanceslow) + (A(d->actortype, aiglancefast) - A(d->actortype, aiglanceslow))*skill);
                 bool glance = false;
@@ -2105,6 +2169,8 @@ namespace ai
             runhazard(d, b, occupied, firing, wantitem);
             return; // override
         }
+
+        listen(d);
 
         float frame = 1, lookyaw = d->ai->targyaw, lookpitch = d->ai->targpitch; // turning speeds up for a berserker, a prize carrier, close fights and haste
         bool looked = false;
@@ -2211,7 +2277,9 @@ namespace ai
                         d->ai->reactto = e->clientnum;
                         d->ai->reactmillis = lastmillis + reactdelay(d);
                     }
-                    d->ai->enemyseen = lastmillis;
+                    d->ai->enemyseen = d->ai->seenmillis = lastmillis;
+                    d->ai->seenpos = e->o;
+                    d->ai->seenenemy = e->clientnum;
                     game::spot(d, e);
                 }
                 bool reacting = d->ai->reactto == e->clientnum && lastmillis < d->ai->reactmillis;
