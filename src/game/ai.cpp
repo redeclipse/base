@@ -9,8 +9,6 @@ namespace ai
     VAR(0, aidebugfocus, 0, 1, 2);
 
     #define AIGOALROUTES 3 // how many of a bot's best goals it weighs by their routes
-    #define AILOSTSWITCH 5000 // how long a bot off the waypoints walks towards one before trying another
-    #define AILOSTTIME 10000 // how long a bot off the waypoints tries to get back before giving up
     #define AILOSTLOOKS 16 // how many of the closest waypoints a bot off the waypoints looks for
 
     VAR(0, aitimeout, 1000, 1000, VAR_MAX);
@@ -1963,7 +1961,7 @@ namespace ai
             d->ai->lastturn = 0;
             d->ai->dontmove = true;
         }
-        else if(d->blocked || !d->ai->lastturn || lastmillis - d->ai->lastturn >= AILOSTSWITCH)
+        else if(d->blocked || !d->ai->lastturn || lastmillis - d->ai->lastturn >= A(d->actortype, ailostswitch))
         { // off the waypoints, so walk back to the nearest one in sight, trying another one in sight if that doesn't get there, before giving up
             bool lost = d->ai->lastturn && !d->blocked;
             if(!d->ai->lastturn) d->ai->lostmillis = lastmillis;
@@ -1971,7 +1969,7 @@ namespace ai
             if(!iswaypoint(n)) n = closestwaypoint(getbottom(d), SIGHTMAX, true);
             if(iswaypoint(n))
             {
-                if(lost && lastmillis - d->ai->lostmillis >= AILOSTTIME) game::suicide(d, HIT_LOST);
+                if(lost && lastmillis - d->ai->lostmillis >= A(d->actortype, ailosttime)) game::suicide(d, HIT_LOST);
                 else
                 {
                     d->ai->lostnode = n;

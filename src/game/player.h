@@ -211,6 +211,12 @@ AIFVAR(IDF_GAMEMOD, 0, aipitchscale, FVAR_NONZERO, FVAR_MAX,
 AIFVAR(IDF_GAMEMOD, 0, aiyawscale, FVAR_NONZERO, FVAR_MAX,
                     1,              1,              1,              1,              1,              1,              2
 );
+AIVAR(IDF_GAMEMOD, 0, ailostswitch, 0, VAR_MAX,
+                    5000,           5000,           5000,           5000,           5000,           5000,           5000
+);
+AIVAR(IDF_GAMEMOD, 0, ailosttime, 0, VAR_MAX,
+                    10000,          10000,          10000,          10000,          10000,          10000,          10000
+);
 APFVAR(IDF_GAMEMOD, 0, coastscale, 0, FVAR_MAX,
     1,              1,              1,              1,              1,              1,              1,              1
 );
