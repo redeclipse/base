@@ -1666,7 +1666,8 @@ namespace ai
 
         if(allowspecial)
         {
-            if(!d->hasparkour() && (d->skill >= 100 || !rnd(101-d->skill)) && d->canimpulse(airtime > impulsejumpdelay ? IM_T_DASH : IM_T_WALLRUN))
+            bool climb = off.z >= JUMPMIN || d->blocked; // only when the way on needs it
+            if(climb && !d->hasparkour() && (d->skill >= 100 || !rnd(101-d->skill)) && d->canimpulse(airtime > impulsejumpdelay ? IM_T_DASH : IM_T_WALLRUN))
                 d->action[AC_SPECIAL] = true;
             else if(lastmillis-d->ai->lastmelee >= (201-d->skill)*35 && d->canmelee(m_weapon(d->actortype, game::gamemode, game::mutators), lastmillis))
             {
@@ -2231,6 +2232,53 @@ namespace ai
         game::getyawpitch(d->o, pos, yaw, pitch);
     }
 
+    static bool shotat(gameent *d)
+    { // hurt by an enemy just now, or an enemy in sight is firing with its aim on the actor
+        if(d->lastpain && lastmillis - d->lastpain <= 500)
+        {
+            gameent *e = game::getclient(d->lastattacker);
+            if(e && e != d && !isfriendly(d, e)) return true;
+        }
+        gameent *e = NULL;
+        int numdyns = game::numdynents();
+        loopi(numdyns) if((e = (gameent *)game::iterdynents(i)))
+        {
+            if(e == d || !e->isalive() || isfriendly(d, e) || !e->lastshoot || lastmillis - e->lastshoot > 200 || !cansee(d, d->o, e->o)) continue;
+            float yaw, pitch;
+            game::getyawpitch(e->o, d->center(), yaw, pitch);
+            float offyaw = yaw - e->yaw;
+            offyaw -= 360*floorf((offyaw + 180)/360);
+            if(fabs(offyaw) <= A(d->actortype, aidodgeangle) && fabs(pitch - e->pitch) <= A(d->actortype, aidodgeangle)) return true;
+        }
+        return false;
+    }
+
+    static void dodge(gameent *d, gameent *e, bool alt)
+    { // dash aside a moment after being shot at, or dash to close or open the distance the weapon wants, the skilled more often
+        int every = int(skillrange(d, A(d->actortype, aidodgeslow), A(d->actortype, aidodgefast)));
+        if(every <= 0 || lastmillis < d->ai->dodgemillis || d->physstate < PHYS_SLOPE || d->hasparkour() || !d->canimpulse(IM_T_DASH)) return;
+        bool aside = false;
+        if(shotat(d))
+        {
+            if(!d->ai->dodgeat) d->ai->dodgeat = lastmillis + reactdelay(d);
+            aside = lastmillis >= d->ai->dodgeat;
+        }
+        else d->ai->dodgeat = 0;
+        if(!aside)
+        { // too far for the weapon and moving in, or too close and backing off
+            float dist = d->o.dist(e->o), near = weapmindist(d->weapselect, alt), far = weapmaxdist(d->weapselect, alt);
+            if(!((dist > far && d->move > 0) || (dist < near && d->move < 0))) return;
+        }
+        else
+        {
+            if(!d->strafe) d->strafe = rnd(2) ? 1 : -1;
+            d->move = 0;
+        }
+        d->action[AC_SPECIAL] = true;
+        d->ai->dodgeat = 0;
+        d->ai->dodgemillis = lastmillis + every/2 + rnd(every + 1);
+    }
+
     void process(gameent *d, aistate &b, bool &occupied, bool &firing, bool &wantitem)
     {
         if(d->actortype == A_HAZARD)
@@ -2253,7 +2301,8 @@ namespace ai
 
         d->action[AC_SPECIAL] = d->ai->dontmove = false;
 
-        bool fleeing = flee(d), ranged = false;
+        bool fleeing = flee(d), ranged = false, foealt = false;
+        gameent *foe = NULL; // the enemy in sight being fought
         if(fleeing) d->ai->lastturn = 0; // running from a live explosive comes before anything else
         else if(b.acttype == AI_A_IDLE || !(A(d->actortype, abilities)&(1<<A_A_MOVE)))
         {
@@ -2359,6 +2408,11 @@ namespace ai
                 {
                     bool kamikaze = A(d->actortype, abilities)&(1<<A_A_KAMIKAZE);
                     ranged = insight && !fleeing && !kamikaze && d->o.dist(e->o) >= CLOSEDIST;
+                    if(insight && !fleeing && !kamikaze)
+                    {
+                        foe = e;
+                        foealt = alt;
+                    }
 
                     if(kamikaze || d->o.dist(e->o) < CLOSEDIST)
                     {
@@ -2426,6 +2480,7 @@ namespace ai
         if(updatemovement(d, occupied))
         {
             strafe(d, ranged && b.acttype != AI_A_LOCKON);
+            if(foe && b.acttype != AI_A_LOCKON) dodge(d, foe, foealt);
             if(d->canimpulse(IM_T_JUMP) || d->canimpulse(IM_T_BOOST) || d->canimpulse(IM_T_KICK)) jumpto(d, b, d->ai->spot);
 
             bool crouch = d->actortype == A_TURRET || (d->ai->dontmove && (b.type != AI_S_OVERRIDE || b.overridetype == AI_O_CROUCH));
