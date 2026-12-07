@@ -570,7 +570,7 @@ namespace bomber
             log->addlist("args", "affinity", i);
             log->addlist("args", "value", value);
             log->addlist("args", "concol", colourgrey);
-            log->addlistf("args", "console", "The \fs\fzwvbomb\fS has been spawned");
+            log->addlistf("args", "console", "The \fs\fzwvbomb\fS has spawned");
             if(!log->push()) DELETEP(log);
         }
 
@@ -606,7 +606,7 @@ namespace bomber
         log->addlist("args", "score", score);
         log->addlist("args", "millis", millis);
         log->addlist("args", "colour", colourgrey);
-        log->addlistf("args", "console", "%s completed a bombing for team %s%s (score: \fs\fc%d\fS, time taken: \fs\fc%s\fS)", game::colourname(d), game::colourteam(d->team), extra, score, timestr(millis, 1));
+        log->addlistf("args", "console", "%s bombed the %s base%s (score: \fs\fc%d\fS, time taken: \fs\fc%s\fS)", game::colourname(d), game::colourteam(g.team, "pointtex"), extra, score, timestr(millis, 1));
         log->addclient("client", d);
         if(!log->push()) DELETEP(log);
 
@@ -628,7 +628,7 @@ namespace bomber
         log->addlist("args", "affinity", i);
         log->addlist("args", "droptime", f.droptime);
         log->addlist("args", "colour", colourgrey);
-        log->addlistf("args", "console", "%s secured the \fs\fzwv\f($bombtex)bomb\fS", game::colourname(d));
+        log->addlistf("args", "console", "%s picked up the \fs\fzwv\f($bombtex)bomb\fS", game::colourname(d));
         log->addclient("client", d);
         log->addclient("client", f.lastowner);
         if(!log->push()) DELETEP(log);

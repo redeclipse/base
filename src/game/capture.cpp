@@ -437,7 +437,7 @@ namespace capture
         log->addlist("args", "flags", GAMELOG_F_BROADCAST);
         log->addlist("args", "affinity", i);
         log->addlist("args", "colour", colourgrey);
-        log->addlistf("args", "console", "%s dropped the the %s flag", game::colourname(d), game::colourteam(f.team, "flagtex"));
+        log->addlistf("args", "console", "%s dropped the %s flag", game::colourname(d), game::colourteam(f.team, "flagtex"));
         log->addclient("client", d);
         if(!log->push()) DELETEP(log);
 
@@ -560,7 +560,7 @@ namespace capture
         log->addlist("args", "millis", millis);
         log->addlist("args", "taketime", f.taketime);
         log->addlist("args", "colour", colourgrey);
-        log->addlistf("args", "console", "%s captured the flag for team %s (score: \fs\fc%d\fS, time taken: \fs\fc%s\fS)", game::colourname(d), game::colourteam(d->team), score, timestr(millis, 1));
+        log->addlistf("args", "console", "%s captured the %s flag (score: \fs\fc%d\fS, time taken: \fs\fc%s\fS)", game::colourname(d), game::colourteam(f.team, "flagtex"), score, timestr(millis, 1));
         log->addclient("client", d);
         if(!log->push()) DELETEP(log);
 
@@ -580,6 +580,7 @@ namespace capture
         log->addlist("args", "action", "secure");
         log->addlist("args", "flags", GAMELOG_F_BROADCAST);
         log->addlist("args", "affinity", i);
+        log->addlist("args", "droptime", f.droptime);
         log->addlist("args", "colour", colourgrey);
         log->addlistf("args", "console", "%s %s the %s flag", game::colourname(d), f.team == d->team ? "secured" : (f.droptime ? "picked up" : "stole"), game::colourteam(f.team, "flagtex"));
         log->addclient("client", d);
