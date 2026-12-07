@@ -554,6 +554,34 @@ static const char *icontexvar(const char *name)
     else gle::attribf(vx, vy); \
 } while(0)
 
+#define TEXTICON_OUTLINESOFT 0.03f // half the blend across an icon outline's edges, in its copy's distance field units
+
+static float iconpassoutline = 0; // the outline width the icon pass is drawing with, 0 = plain icons
+
+// the dark band around an icon in outlined text, as wide as the font's own outline, in the icon's outline copy's units
+static float icon_outline(font *f)
+{
+    if(!f->outline || f->scale <= 0) return 0;
+    float band = (f->outlinemin + f->outlinemax - f->bordermin - f->bordermax)*f->radius/f->scale; // in lines of text
+    return clamp(band/(2*OUTLINECOPY_SPREAD*textimagescale), 0.f, 0.45f);
+}
+
+static void icon_shader(float outline)
+{
+    if(outline == iconpassoutline) return;
+    xtraverts += gle::end();
+    if(outline > 0)
+    {
+        hudoutlineshader->set();
+        LOCALPARAMF(hudoutlinecolour, 0, 0, 0);
+        LOCALPARAMF(textparams, 0.5f - outline - TEXTICON_OUTLINESOFT, 0.5f - outline + TEXTICON_OUTLINESOFT, 0.5f - TEXTICON_OUTLINESOFT, 0.5f + TEXTICON_OUTLINESOFT);
+        LOCALPARAMF(hudstreakcolour, 0, 0, 0, 0);
+        LOCALPARAMF(hudstreakshape, 0, 0, 0, 0);
+    }
+    else hudshader->set();
+    iconpassoutline = outline;
+}
+
 static float draw_icon(Texture *&tex, const char *name, float x, float y)
 {
     const char *file = icontexvar(name);
@@ -563,6 +591,12 @@ static float draw_icon(Texture *&tex, const char *name, float x, float y)
     float sh = curfont->scale*curtextscale, h = sh*textimagescale, w = (t->w*h)/float(t->h);
     if(curfontpass)
     {
+        // in an outline font, an icon with an outline copy is outlined as the glyphs around it are
+        float outline = icon_outline(curfont);
+        Texture *ot = outline > 0 ? outlinetexture(t) : NULL;
+        if(!ot) outline = 0;
+        icon_shader(outline);
+        if(ot) t = ot;
         if(tex != t)
         {
             xtraverts += gle::end();
@@ -570,6 +604,15 @@ static float draw_icon(Texture *&tex, const char *name, float x, float y)
             settexture(tex);
         }
         float oh = h-sh, oy = y-oh*0.5f;
+        if(ot)
+        {   // the copy has room around the icon, so it's drawn that much bigger to keep the icon's place and size
+            float pw = w*(OUTLINECOPY_PAD-1)*0.5f, ph = h*(OUTLINECOPY_PAD-1)*0.5f;
+            textvert(x - pw,     oy - ph    ); gle::attribf(0, 0);
+            textvert(x + w + pw, oy - ph    ); gle::attribf(1, 0);
+            textvert(x + w + pw, oy + h + ph); gle::attribf(1, 1);
+            textvert(x - pw,     oy + h + ph); gle::attribf(0, 1);
+            return w;
+        }
         textvert(x,     oy    ); gle::attribf(0, 0);
         textvert(x + w, oy    ); gle::attribf(1, 0);
         textvert(x + w, oy + h); gle::attribf(1, 1);
@@ -1445,6 +1488,7 @@ static float draw_key(Texture *&tex, const char *str, float sx, float sy, bvec4 
                 float sh = curfont->scale*curtextscale, h = sh*textkeyimagescale, w = (t->tex->w*h)/float(t->tex->h);
                 if(curfontpass)
                 {
+                    icon_shader(0); // key caps are drawn as they are
                     if(tex != t->tex)
                     {
                         xtraverts += gle::end();
@@ -1632,6 +1676,7 @@ float draw_text(const char *str, float rleft, float rtop, int r, int g, int b, i
         color = TVECX(r, g, b, fade);
         loopi(16) colorstack[i] = color;
         hudshader->set();
+        iconpassoutline = 0;
         //glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         gle::color(color);
         gle::defvertex(textmatrix ? 3 : 2);
