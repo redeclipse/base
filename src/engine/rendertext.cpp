@@ -962,6 +962,9 @@ static inline void addtextdeco(int base, float x1, float x2, float y, float h, c
     } \
 }
 
+// while drawing right justified text, the width of the whole block, which each line is moved over to end at
+static float textjustw = 0;
+
 #define TEXTWIDTHEST(s) \
 { \
     if(maxwidth > 0 && qx+cw > maxwidth) \
@@ -1075,6 +1078,7 @@ static inline void addtextdeco(int base, float x1, float x2, float y, float h, c
         if(tidx <= 0) maxwidth = qx; \
         else x += (maxwidth-qx)*0.5f; \
     } \
+    else if(textjustw > 0 && (flags&TEXT_ALIGN) == TEXT_RIGHT_JUSTIFY) x += max(textjustw-qx, 0.f); \
 }
 
 #define TEXTALIGN(aidx) \
@@ -1502,7 +1506,9 @@ float draw_text(const char *str, float rleft, float rtop, int r, int g, int b, i
     }
     font *lastfont = curfont;
     int decobase = textdecos.length();
-    float startmaxwidth = maxwidth; // laying out lines changes maxwidth, which the icon pass lays out again from
+    float oldjustw = textjustw, justw = 0, justh = 0, startmaxwidth = maxwidth; // laying out lines changes maxwidth, which the icon pass lays out again from
+    if((flags&TEXT_ALIGN) == TEXT_RIGHT_JUSTIFY) text_boundsf(str, justw, justh, 0.f, 0.f, maxwidth, flags, linespace);
+    textjustw = justw;
     #define TEXTPARSEOK (cursor < 0)
     #define TEXTSYNCFONT() \
         if(!textest && !curfontpass && curfont != lastfont) \
@@ -1651,6 +1657,7 @@ float draw_text(const char *str, float rleft, float rtop, int r, int g, int b, i
     #undef TEXTICON
     #undef TEXTKEY
     #undef TEXTCHAR
+    textjustw = oldjustw;
     return ly + fg.orig->scale*curtextscale;
 }
 
