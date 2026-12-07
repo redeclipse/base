@@ -623,6 +623,41 @@ namespace ai
         return patrol(d, b, pos, guard, wander, walk);
     }
 
+    static bool radarknows(gameent *d, gameent *e)
+    { // whether a player in the actor's place would have the enemy on the radar, under the same rules
+        if(m_hard(game::gamemode, game::mutators) || m_duke(game::gamemode, game::mutators) || e->state != CS_ALIVE || e->actortype >= A_ENVIRONMENT) return false;
+        return G(radardistlimit) <= 0 || e->o.dist(d->o) <= G(radardistlimit);
+    }
+
+    static void know(gameent *d, gameent *e, const vec &pos)
+    { // remember where an enemy was last seen, heard or felt
+        aiknown *k = NULL;
+        loopv(d->ai->known) if(d->ai->known[i].enemy == e->clientnum) k = &d->ai->known[i];
+        if(!k)
+        {
+            k = &d->ai->known.add();
+            k->enemy = e->clientnum;
+        }
+        k->pos = pos;
+        k->millis = lastmillis;
+    }
+
+    static bool knows(gameent *d, gameent *e, vec &pos)
+    { // where the actor knows an enemy to be: on the radar now, or where it last saw, heard or felt them, for a while
+        if(radarknows(d, e))
+        {
+            pos = e->feetpos();
+            return true;
+        }
+        loopv(d->ai->known) if(d->ai->known[i].enemy == e->clientnum)
+        {
+            if(lastmillis - d->ai->known[i].millis > A(d->actortype, aichasetime)) return false;
+            pos = d->ai->known[i].pos;
+            return true;
+        }
+        return false;
+    }
+
     bool violence(gameent *d, aistate &b, gameent *e, int pursue)
     {
         if(!targetable(d, e)) return false;
@@ -635,7 +670,9 @@ namespace ai
 
         if(pursue && d->actortype < A_ENVIRONMENT)
         {
-            if((b.targtype != AI_T_AFFINITY || (pursue && !(pursue%2))) && makeroute(d, b, e->lastnode))
+            vec pos;
+            bool known = knows(d, e, pos);
+            if((b.targtype != AI_T_AFFINITY || (pursue && !(pursue%2))) && known && (radarknows(d, e) ? makeroute(d, b, e->lastnode) : makeroute(d, b, pos)))
                 d->ai->switchstate(b, AI_S_PURSUE, AI_T_ACTOR, e->clientnum, b.targtype != AI_T_AFFINITY ? AI_A_NORMAL : AI_A_HASTE);
             else if(pursue >= 3) return false; // can't pursue
         }
@@ -675,10 +712,14 @@ namespace ai
         int numdyns = game::numdynents();
         loopi(numdyns) if((e = (gameent *)game::iterdynents(i)) && targetable(d, e))
         {
+            bool visible = cansee(d, d->o, e->o, d->actortype >= A_ENEMY);
+            vec pos;
+            if(visible) know(d, e, e->feetpos());
+            else if(!knows(d, e, pos)) continue; // only enemies a player in its place would know of
             targcache &c = targets.add();
             c.d = e;
             c.revenge = d->dominator.find(e) >= 0;
-            c.score = targetscore(d, e, force || cansee(d, d->o, e->o, d->actortype >= A_ENEMY));
+            c.score = targetscore(d, e, force || visible);
         }
 
         if(targets.empty()) return false;
@@ -1285,7 +1326,9 @@ namespace ai
                                 return true;
                             return false;
                         }
-                        return patrol(d, b, getbottom(e), weapmindist(d->weapselect, alt), weapmaxdist(d->weapselect, alt));
+                        vec pos; // chase where it knows them to be, searching there for a while once it loses track
+                        if(!knows(d, e, pos)) return false;
+                        return patrol(d, b, radarknows(d, e) ? getbottom(e) : pos, weapmindist(d->weapselect, alt), weapmaxdist(d->weapselect, alt));
                     }
                     if(b.owner >= 0) return patrol(d, b, getbottom(d));
                 }
@@ -2094,6 +2137,7 @@ namespace ai
             gameent *e = game::getclient(d->lastattacker);
             if(e && e != d && !isfriendly(d, e))
             {
+                know(d, e, e->feetpos());
                 setalert(d, e->o, true);
                 return;
             }
@@ -2112,7 +2156,11 @@ namespace ai
             best = dist;
             heard = e;
         }
-        if(heard) setalert(d, heard->o, false);
+        if(heard)
+        {
+            know(d, heard, heard->feetpos());
+            setalert(d, heard->o, false);
+        }
     }
 
     static void lookaround(gameent *d, aistate &b, float &yaw, float &pitch)
@@ -2298,6 +2346,7 @@ namespace ai
                     observe(d, e, fresh || d->ai->seenenemy != e->clientnum);
                     d->ai->enemyseen = d->ai->seenmillis = lastmillis;
                     d->ai->seenpos = e->o;
+                    know(d, e, e->feetpos());
                     d->ai->seenenemy = e->clientnum;
                     game::spot(d, e);
                 }

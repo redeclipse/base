@@ -238,6 +238,12 @@ namespace ai
 
     enum { AI_R_ALT = 0, AI_R_CARELESS, AI_R_MAX }; // a bot's dice for its next shot
 
+    struct aiknown
+    {
+        int enemy, millis;
+        vec pos;
+    };
+
     struct aiinfo
     {
         vector<aistate> state;
@@ -251,6 +257,7 @@ namespace ai
         float targyaw, targpitch;
         bool dontmove, tryreset;
         vector<ivec2> spots; // who this actor last spotted, and when
+        vector<aiknown> known; // where this actor last saw, heard or felt each enemy, and when
         avoidset obstacles;
 
         aiinfo()
@@ -272,6 +279,7 @@ namespace ai
             lookmillis = lookuntil = lookkind = glancemillis = alertmillis = alertlast = alerthurt = alertcheck = seenmillis = 0;
             loopk(2) turnvel[k] = trackvel[k] = tracklast[k] = 0;
             seenvel = vec(0, 0, 0);
+            known.setsize(0);
             turnleft = 0;
             loopi(AI_R_MAX) rolls[i] = 0;
             lastrun = jumpseed = lastmillis;
