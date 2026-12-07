@@ -38,6 +38,7 @@ namespace entities
     FVAR(IDF_PERSIST, enticonblendtop, 0, 1, 1);
     FVAR(IDF_PERSIST, enticonsize, 0, 0.75f, FVAR_MAX);
     FVAR(IDF_PERSIST, enticonsizetop, 0, 1.5f, FVAR_MAX);
+    FVAR(IDF_PERSIST, enticonoutline, 0, 0.075f, 0.45f); // the width of the dark edge around entity icons in edit mode, 0 = none
     FVAR(IDF_PERSIST, entdirsize, 0, 10, FVAR_MAX);
     FVAR(IDF_PERSIST, entrailoffset, 0, 0.1f, FVAR_MAX);
 
@@ -4090,8 +4091,8 @@ namespace entities
                     if(j && (cansee || visiblepos)) part_line(pos, e.pos(), enticonsize, 1, 1, entselcolourdyn);
                     if(tex && tex != notexture)
                     {
-                        if(ontop) part_icon_ontop(j ? e.pos() : pos, tex, !j ? enticonsizetop : enticonsize, !j ? enticonblendtop : enticonblend, 0, 0, 1, j ? entselcolourdyn : entselcolourtop);
-                        else part_icon(j ? e.pos() : pos, tex, enticonsize, enticonblend, 0, 0, 1, j ? entselcolourdyn : entselcolour);
+                        if(ontop) part_icon_ontop(j ? e.pos() : pos, tex, !j ? enticonsizetop : enticonsize, !j ? enticonblendtop : enticonblend, 0, 0, 1, j ? entselcolourdyn : entselcolourtop, 0, 0, 0, 1, NULL, 0xFFFFFF, 0.5f, enticonoutline);
+                        else part_icon(j ? e.pos() : pos, tex, enticonsize, enticonblend, 0, 0, 1, j ? entselcolourdyn : entselcolour, 0, 0, 0, 1, NULL, 0xFFFFFF, 0.5f, enticonoutline);
                     }
                     else part_create(ontop ? PART_ENTITY_ONTOP : PART_ENTITY, 1, j ? e.pos() : pos, j ? entselcolourdyn : (ontop ? entselcolourtop : entselcolour), ontop && !j ? enticonsizetop : enticonsize, ontop && !j ? enticonblendtop : enticonblend);
                 }

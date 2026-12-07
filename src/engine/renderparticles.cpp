@@ -8,6 +8,7 @@ Shader *particleshader = NULL, *particlenotextureshader = NULL, *particletextsha
 VAR(IDF_PERSIST, particlelayers, 0, 1, 1);
 VAR(IDF_PERSIST, particletext, 0, 1, 1);
 VAR(IDF_PERSIST, particleicon, 0, 1, 1);
+extern float textantialias;
 FVAR(IDF_PERSIST, particlebright, 0, 2, 100);
 VAR(IDF_PERSIST, particlesize, 20, 100, 500);
 VAR(IDF_PERSIST, particlewind, 0, 1, 1);
@@ -618,21 +619,23 @@ struct portalrenderer : listrenderer<portal>
 struct icon : listparticle<icon>
 {
     Texture *tex;
-    float start, length, end;
+    float start, length, end, outline;
 };
 
 struct iconrenderer : listrenderer<icon>
 {
     Texture *lasttex;
+    float lastoutline;
     bool inrender;
 
     iconrenderer(int type = 0)
-        : listrenderer<icon>(type|PT_ICON|PT_LERP), inrender(false)
+        : listrenderer<icon>(type|PT_ICON|PT_LERP|PT_SHADER), lastoutline(-1), inrender(false)
     {}
 
     void startrender()
     {
         lasttex = NULL;
+        lastoutline = -1; // force a shader change on the first icon
         gle::defvertex();
         gle::deftexcoord0();
         gle::defcolor(4, GL_UNSIGNED_BYTE);
@@ -645,18 +648,37 @@ struct iconrenderer : listrenderer<icon>
         if(inrender) gle::end();
     }
 
+    void setoutline(icon *p)
+    {
+        if(p->outline > 0)
+        {   // an outline copy is a distance field, drawn as text is with a dark band outside its edge
+            particletextshader->set();
+            GLOBALPARAMF(textshape, 0, textantialias);
+            LOCALPARAMF(textparams, 0.5f - p->outline, 0.5f - p->outline, 0.5f, 0.5f);
+            LOCALPARAMF(textfield, OUTLINECOPY_PAD*0.5f/(OUTLINECOPY_SPREAD*max(p->tex->w, p->tex->h)), 0);
+        }
+        else
+        {
+            particleshader->set();
+            LOCALPARAMF(colorscale, ldrscale, ldrscale, ldrscale, 1);
+        }
+        lastoutline = p->outline;
+    }
+
     void renderpart(icon *p, int blend, int ts, float size)
     {
-        if(p->tex != lasttex)
+        if(p->tex != lasttex || p->outline != lastoutline)
         {
             if(inrender) gle::end();
             inrender = false;
+            if(p->outline != lastoutline || (p->outline > 0 && p->tex != lasttex)) setoutline(p);
             settexture(p->tex);
             lasttex = p->tex;
         }
 
         matrix4x3 m(camright, vec(camup).neg(), vec(camdir).neg(), p->o);
         float aspect = p->tex->w/float(p->tex->h);
+        if(p->outline > 0) size *= OUTLINECOPY_PAD; // the copy has room around the icon, so it keeps its size
         m.scale(size*aspect, size, 1);
 
         bvec4 color(p->color.r, p->color.g, p->color.b, uchar(p->blend*blend));
@@ -698,10 +720,20 @@ struct iconrenderer : listrenderer<icon>
         }
     }
 
-    icon *addicon(const vec &o, Texture *tex, int fade, int color, float size, float blend, int hintcolor, float hintblend, float gravity, int collide, float start, float length, physent *pl = NULL, int envcolor = 0xFFFFFF, float envblend = 0.5f)
+    icon *addicon(const vec &o, Texture *tex, int fade, int color, float size, float blend, int hintcolor, float hintblend, float gravity, int collide, float start, float length, physent *pl = NULL, int envcolor = 0xFFFFFF, float envblend = 0.5f, float outline = 0)
     {
         icon *p = (icon *)listrenderer<icon>::addpart(o, vec(0, 0, 0), fade, color, size, blend, hintcolor, hintblend, gravity, collide, 0, NULL, envcolor, envblend);
         p->tex = tex;
+        p->outline = 0;
+        if(outline > 0)
+        {   // icons with no outline copy are drawn as they are
+            Texture *t = outlinetexture(tex);
+            if(t)
+            {
+                p->tex = t;
+                p->outline = min(outline, 0.45f);
+            }
+        }
         p->start = start;
         p->length = length;
         p->end = p->start + p->length;
@@ -1781,22 +1813,22 @@ void part_portal(const vec &o, float size, float blend, float yaw, float pitch, 
     p->addportal(o, fade, color, size, blend, yaw, pitch, envmap, envblend, destyaw, destpitch, hintcolor, hintblend);
 }
 
-void part_icons(const vec &o, Texture *tex, int type, float size, float blend, float gravity, int collide, int fade, int color, int hintcolor, float hintblend, float start, float length, physent *pl, int envcolor, float envblend)
+void part_icons(const vec &o, Texture *tex, int type, float size, float blend, float gravity, int collide, int fade, int color, int hintcolor, float hintblend, float start, float length, physent *pl, int envcolor, float envblend, float outline)
 {
     if(!canaddparticles() || (parts[type]->type&PT_TYPE) != PT_ICON) return;
     if(!particleicon || camera1->o.dist(o) > maxparticleicondistance) return;
     iconrenderer *p = (iconrenderer *)parts[type];
-    p->addicon(o, tex, fade, color, size, blend, hintcolor, hintblend, gravity, collide, start, length, pl, envcolor, envblend);
+    p->addicon(o, tex, fade, color, size, blend, hintcolor, hintblend, gravity, collide, start, length, pl, envcolor, envblend, outline);
 }
 
-void part_icon(const vec &o, Texture *tex, float size, float blend, float gravity, int collide, int fade, int color, int hintcolor, float hintblend, float start, float length, physent *pl, int envcolor, float envblend)
+void part_icon(const vec &o, Texture *tex, float size, float blend, float gravity, int collide, int fade, int color, int hintcolor, float hintblend, float start, float length, physent *pl, int envcolor, float envblend, float outline)
 {
-    part_icons(o, tex, PART_ICON, size, blend, gravity, collide, fade, color, hintcolor, hintblend, start, length, pl, envcolor, envblend);
+    part_icons(o, tex, PART_ICON, size, blend, gravity, collide, fade, color, hintcolor, hintblend, start, length, pl, envcolor, envblend, outline);
 }
 
-void part_icon_ontop(const vec &o, Texture *tex, float size, float blend, float gravity, int collide, int fade, int color, int hintcolor, float hintblend, float start, float length, physent *pl, int envcolor, float envblend)
+void part_icon_ontop(const vec &o, Texture *tex, float size, float blend, float gravity, int collide, int fade, int color, int hintcolor, float hintblend, float start, float length, physent *pl, int envcolor, float envblend, float outline)
 {
-    part_icons(o, tex, PART_ICON_ONTOP, size, blend, gravity, collide, fade, color, hintcolor, hintblend, start, length, pl, envcolor, envblend);
+    part_icons(o, tex, PART_ICON_ONTOP, size, blend, gravity, collide, fade, color, hintcolor, hintblend, start, length, pl, envcolor, envblend, outline);
 }
 
 void part_line(const vec &o, const vec &v, float size, float blend, int fade, int color, int type)
