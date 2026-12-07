@@ -198,8 +198,8 @@ namespace ai
         {
             if(W2(weap, aidist, alt) < CLOSEDIST) return true;
             float skill = clamp(d->skill, 0, 100)/100.f,
-                  tracked = G(aiconetime) > 0 ? clamp(float(lastmillis-d->ai->enemymillis)/G(aiconetime), 0.f, 1.f) : 1.f,
-                  cone = (G(aiconewide) + (G(aiconenarrow) - G(aiconewide))*skill)*(1 - tracked*clamp(G(aiconesettle), 0.f, 1.f)),
+                  tracked = A(d->actortype, aiconetime) > 0 ? clamp(float(lastmillis-d->ai->enemymillis)/A(d->actortype, aiconetime), 0.f, 1.f) : 1.f,
+                  cone = (A(d->actortype, aiconewide) + (A(d->actortype, aiconenarrow) - A(d->actortype, aiconewide))*skill)*(1 - tracked*clamp(A(d->actortype, aiconesettle), 0.f, 1.f)),
                   offy = yaw-d->yaw, offp = pitch-d->pitch;
             if(weaptype[weap].thrown[alt ? 1 : 0]) cone = min(cone, 0.25f);
             if(offy > 180) offy -= 360;
@@ -526,11 +526,11 @@ namespace ai
     static float targetscore(gameent *d, gameent *e, bool visible)
     { // the enemy's distance times how much less it's worth for each thing that makes it a better target, lowest first
         float weight = 1;
-        if(visible) weight *= G(aitargetvisible);
-        if(d->dominator.find(e) >= 0) weight *= G(aitargetrevenge);
-        if(d->lastattacker == e->clientnum && lastmillis-d->lastpain <= G(aitargethurttime)) weight *= G(aitargethurt);
-        if(physics::hasaffinity(e)) weight *= G(aitargetcarrier);
-        if(e->health <= e->gethealth(game::gamemode, game::mutators)/2) weight *= G(aitargetweak);
+        if(visible) weight *= A(d->actortype, aitargetvisible);
+        if(d->dominator.find(e) >= 0) weight *= A(d->actortype, aitargetrevenge);
+        if(d->lastattacker == e->clientnum && lastmillis-d->lastpain <= A(d->actortype, aitargethurttime)) weight *= A(d->actortype, aitargethurt);
+        if(physics::hasaffinity(e)) weight *= A(d->actortype, aitargetcarrier);
+        if(e->health <= e->gethealth(game::gamemode, game::mutators)/2) weight *= A(d->actortype, aitargetweak);
         return d->o.dist(e->o)*weight;
     }
 
@@ -1917,14 +1917,14 @@ namespace ai
 
     static void strafe(gameent *d, bool ranged)
     { // bots fighting at range step side to side, the skilled ones more often and less predictably, but not off ledges or into walls
-        if(!ranged || d->ai->dontmove || G(aistrafetime) <= 0)
+        if(!ranged || d->ai->dontmove || A(d->actortype, aistrafetime) <= 0)
         {
             d->ai->strafedir = 0;
             return;
         }
         if(lastmillis >= d->ai->strafemillis)
         {
-            int skill = clamp(d->skill, 0, 100), time = G(aistrafetime);
+            int skill = clamp(d->skill, 0, 100), time = A(d->actortype, aistrafetime);
             d->ai->strafedir = rnd(100) < skill ? (d->ai->strafedir > 0 ? -1 : 1) : 0;
             d->ai->strafemillis = lastmillis + time + (time*(rnd(101)-50)/100)*skill/100;
         }
