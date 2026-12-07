@@ -12,6 +12,7 @@
 #define STATUS_LIMIT 65536
 #define OUTPUT_LIMIT (1024*1024) // the most a peer may have queued to it before it is dropped
 #define MASTER_VERIFIED 256 // handles a server is believed about
+#define MASTER_VOUCHED 64 // Sessions a server made from the master's vouches, kept by hash so the relay passes them back to it
 #define DISPLAY_HOURLY 3600 // seconds between an owner's display name changes
 #define LISTPORT_MAX 65534 // the highest port a server may list on, as it is pinged on the next one
 
@@ -105,6 +106,7 @@ namespace master
         vector<authreq> authreqs;
         authreq serverauthreq;
         vector<char *> verified; // handles the master told it were real, the only ones whose names it believes
+        vector<char *> vouched; // hashes of the Sessions it made from the master's vouches, which the relay always passes back to it
         bool isserver, isquick, ishttp, listserver, shouldping, shouldpurge, pollwaiting, outputfull, replaced; // outputfull: it passed OUTPUT_LIMIT, replaced: a newer server connection took its port; either is dropped
 
         masterclient() : link(-1), status(NULL), fullstatus(NULL), polled(NULL) { reset(); }
@@ -116,6 +118,7 @@ namespace master
             loopv(authreqs) if(authreqs[i].answer) freechallenge(authreqs[i].answer);
             if(serverauthreq.answer) freechallenge(serverauthreq.answer);
             verified.deletearrays();
+            vouched.deletearrays();
             queuehandles.deletearrays();
             lastnames.deletearrays();
             lastflags.deletearrays();
@@ -146,6 +149,7 @@ namespace master
             statusconnections = -1;
             statusbuild[0] = statusbuild[1] = statusbuild[2] = 0;
             queuehandles.deletearrays();
+            vouched.deletearrays();
             isserver = isquick = ishttp = listserver = shouldping = shouldpurge = pollwaiting = outputfull = replaced = false;
             port = MASTER_PORT;
             output.shrink(0);
@@ -366,6 +370,7 @@ namespace master
     extern bool signinrefused(httprequest &req, httpresponse &res, signin *s, bool tried);
     extern int requestpriv(httprequest &req);
     extern bool signinknown(const char *token);
+    extern bool signinvouchedby(masterclient &c, const char *token);
     extern jsonvalue *signinbody(httprequest &req);
     extern const char *signinfield(httprequest &req, jsonvalue *v, const char *name);
     extern bool signinflag(httprequest &req, jsonvalue *v, const char *name, bool def = false);

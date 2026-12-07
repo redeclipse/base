@@ -627,11 +627,25 @@ namespace master
                 w.num("expires", expires);
                 w.endobject();
                 res.json(buf.getbuf(), buf.length());
+                string hash;
+                hashtoken(hash, token);
+                if(c.vouched.length() >= MASTER_VOUCHED) delete[] c.vouched.remove(0);
+                c.vouched.add(newstring(hash));
                 conoutf(colourwhite, "Remembered sign-in %s for '%s' got a session on %s:%d (%s)", x.signin, x.name, c.name, c.port, priv);
             }
             http::reply(x.deferred, res);
             return;
         }
+    }
+
+    // a Session the server made from one of the master's vouches, which is its own even when the master shares its process
+    bool signinvouchedby(masterclient &c, const char *token)
+    {
+        if(!token || !*token || c.vouched.empty()) return false;
+        string hash;
+        hashtoken(hash, token);
+        loopv(c.vouched) if(!strcmp(c.vouched[i], hash)) return true;
+        return false;
     }
 
     void signinlinkclosed(masterclient &c)
