@@ -7979,7 +7979,7 @@ namespace UI
                               iw = r->band > 0 ? max(sw - bw, 0.f) : sw, ih = r->band > 0 ? max(sh - bh, 0.f) : sh;
                         if(inband)
                         {   // out along its direction to the middle of the band
-                            float edge = 1.f / max(max(fabs(blipx), fabs(blipy)), 1e-3f);
+                            float edge = 1.f / max(max(fabsf(blipx), fabsf(blipy)), 1e-3f);
                             rx = blipx * edge * (sw + r->band * 0.5f);
                             ry = blipy * edge * (sh + r->band * 0.5f);
                         }
