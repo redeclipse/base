@@ -1502,6 +1502,7 @@ float draw_text(const char *str, float rleft, float rtop, int r, int g, int b, i
     }
     font *lastfont = curfont;
     int decobase = textdecos.length();
+    float startmaxwidth = maxwidth; // laying out lines changes maxwidth, which the icon pass lays out again from
     #define TEXTPARSEOK (cursor < 0)
     #define TEXTSYNCFONT() \
         if(!textest && !curfontpass && curfont != lastfont) \
@@ -1611,6 +1612,7 @@ float draw_text(const char *str, float rleft, float rtop, int r, int g, int b, i
         curfont = fg.orig;
         lastfont = curfont;
         curfontpass = 1;
+        maxwidth = startmaxwidth;
         fade = a;
         usecolor = true;
         hasfade = false;
