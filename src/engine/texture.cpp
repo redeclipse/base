@@ -1968,6 +1968,23 @@ Texture *textureloaded(const char *name)
     return textures.access(tname);
 }
 
+// the outline copy of an image, textures/<folders>/outline/<name>, a distance field with room around it for an outline, or NULL
+Texture *outlinetexture(Texture *t)
+{
+    if(!t || t == notexture || !t->name) return NULL;
+    const char *base = strrchr(t->name, '>'), *file = strrchr(base ? base : t->name, '/');
+    if(!file) return NULL;
+    string name;
+    copystring(name, t->name, file + 2 - t->name);
+    concatstring(name, "outline/");
+    concatstring(name, file + 1);
+    // most images have none, and looking for a file every frame would be slow, so each is only looked for once
+    static hashtable<const char *, bool> found;
+    bool *has = found.access(name);
+    if(!has) has = &found.access(newstring(name), textureload(name, 3, true, false) != notexture);
+    return *has ? textureload(name, 3, true, false) : NULL;
+}
+
 Texture *textureload(const char *name, int tclamp, bool mipit, bool msg, bool gc)
 {
     if(name && !strncmp(name, "<comp", 5)) return UI::composite(name, tclamp, mipit, msg, gc);

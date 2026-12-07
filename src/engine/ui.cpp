@@ -4108,24 +4108,6 @@ namespace UI
     UIARGT(ViewPort, viewport, height, "i", int, 2, VAR_MAX);
 
     #define IMAGE_OUTLINESOFT 0.03f // half the blend across an outline's edges, in a distance field's units
-    #define IMAGE_OUTLINEPAD 1.3f // an outline copy's canvas is this much bigger than the image it copies, as .agents/scripts/makeoutlines.py makes them
-
-    // the outline copy of an image, textures/<folders>/outline/<name>, a distance field with room around it for an outline, or NULL
-    static Texture *outlinetexture(Texture *t)
-    {
-        if(!t || t == notexture || !t->name) return NULL;
-        const char *base = strrchr(t->name, '>'), *file = strrchr(base ? base : t->name, '/');
-        if(!file) return NULL;
-        string name;
-        copystring(name, t->name, file + 2 - t->name);
-        concatstring(name, "outline/");
-        concatstring(name, file + 1);
-        // most images have none, and looking for a file every frame would be slow, so each is only looked for once
-        static hashtable<const char *, bool> found;
-        bool *has = found.access(name);
-        if(!has) has = &found.access(newstring(name), textureload(name, 3, true, false) != notexture);
-        return *has ? textureload(name, 3, true, false) : NULL;
-    }
 
     struct Image : Target
     {
@@ -4435,7 +4417,7 @@ namespace UI
         o->tex = t;
         o->outline = true;
         o->outlinesize = clamp(*size, -1.0f, 0.45f);
-        o->outlinepad = IMAGE_OUTLINEPAD;
+        o->outlinepad = OUTLINECOPY_PAD;
         o->shadowsize = 0; // the outline stands in for the shadow
     });
     // a streak across an outlined image, 1:colour 2:how far across it has swept, from 0 to 1 3:strength, 0 = none 4:how thin it is 5:how far it brightens to white
