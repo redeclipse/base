@@ -17,8 +17,6 @@ namespace ai
     const float SIGHTMAX        = 1024.f;  // maximum line of sight
     const float ALERTMIN        = 64.f;    // minimum alert distance
     const float ALERTMAX        = 512.f;   // maximum alert distance
-    const float VIEWMIN         = 90.f;    // minimum field of view
-    const float VIEWMAX         = 180.f;   // maximum field of view
 
     extern int waypointversion;
     struct waypoint
@@ -357,9 +355,7 @@ namespace ai
     extern void savemap(bool force = false, const char *mname = "");
     extern void startmap(bool empty);
 
-    extern float viewdist(int x = 101);
-    extern float viewfieldx(int x = 101);
-    extern float viewfieldy(int x = 101);
+    extern void setviews(gameent *d);
 
     extern vec getbottom(gameent *d);
     extern bool targetable(gameent *d, gameent *e, bool solid = false);

@@ -41,9 +41,14 @@ namespace ai
         if(!empty) getwaypoints();
     }
 
-    float viewdist(int x) { return x <= 100 ? clamp((SIGHTMIN+(SIGHTMAX-SIGHTMIN))/100.f*float(x), float(SIGHTMIN), max(float(getfog()), SIGHTMIN)) : max(float(getfog()), SIGHTMIN); }
-    float viewfieldx(int x) { return x <= 100 ? clamp((VIEWMIN+(VIEWMAX-VIEWMIN))/100.f*float(x), float(VIEWMIN), float(VIEWMAX)) : float(VIEWMAX); }
-    float viewfieldy(int x) { return viewfieldx(x)*3.f/4.f; }
+    void setviews(gameent *d)
+    { // how wide and how far an actor sees, by skill, and never beyond the fog
+        float skill = clamp(d->skill, 0, 100)/100.f, fog = max(float(getfog()), SIGHTMIN);
+        if(d->skill > 100) skill = 1;
+        d->ai->views[0] = A(d->actortype, aiviewmin) + (A(d->actortype, aiviewmax) - A(d->actortype, aiviewmin))*skill;
+        d->ai->views[1] = d->ai->views[0]*3.f/4.f;
+        d->ai->views[2] = d->skill > 100 ? fog : min(A(d->actortype, aisightmin) + (A(d->actortype, aisightmax) - A(d->actortype, aisightmin))*skill, fog);
+    }
 
     float weapmindist(int weap, bool alt)
     {
@@ -351,12 +356,7 @@ namespace ai
         if(d->ownernum >= 0 && game::player1->clientnum == d->ownernum)
         {
             create(d);
-            if(d->ai)
-            {
-                d->ai->views[0] = viewfieldx(d->skill);
-                d->ai->views[1] = viewfieldy(d->skill);
-                d->ai->views[2] = viewdist(d->skill);
-            }
+            if(d->ai) setviews(d);
         }
         else if(d->ai) destroy(d);
         checkinfo(d);
@@ -1026,6 +1026,7 @@ namespace ai
             d->ai->clean();
             d->ai->reset(true);
             d->ai->lastrun = lastmillis;
+            setviews(d);
             safefindorientation(d->o, d->yaw, d->pitch, d->ai->target);
         }
     }
