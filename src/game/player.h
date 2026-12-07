@@ -217,6 +217,39 @@ AIVAR(IDF_GAMEMOD, 0, ailostswitch, 0, VAR_MAX,
 AIVAR(IDF_GAMEMOD, 0, ailosttime, 0, VAR_MAX,
                     10000,          10000,          10000,          10000,          10000,          10000,          10000
 );
+AIFVAR(IDF_GAMEMOD, 0, aiturnslow, 1, FVAR_MAX,
+                    180,            180,            180,            180,            180,            180,            180
+);
+AIFVAR(IDF_GAMEMOD, 0, aiturnfast, 1, FVAR_MAX,
+                    1440,           1440,           1440,           1440,           1440,           1440,           1440
+);
+AIVAR(IDF_GAMEMOD, 0, aiturnsettleslow, 1, VAR_MAX,
+                    1000,           1000,           1000,           1000,           1000,           1000,           1000
+);
+AIVAR(IDF_GAMEMOD, 0, aiturnsettlefast, 1, VAR_MAX,
+                    80,             80,             80,             80,             80,             80,             80
+);
+AIFVAR(IDF_GAMEMOD, 0, aiturndampslow, 0.1f, 10,
+                    0.55f,          0.55f,          0.55f,          0.55f,          0.55f,          0.55f,          0.55f
+);
+AIFVAR(IDF_GAMEMOD, 0, aiturndampfast, 0.1f, 10,
+                    1.15f,          1.15f,          1.15f,          1.15f,          1.15f,          1.15f,          1.15f
+);
+AIFVAR(IDF_GAMEMOD, 0, aiturntrackslow, 0, 1,
+                    0.5f,           0.5f,           0.5f,           0.5f,           0.5f,           0.5f,           0.5f
+);
+AIFVAR(IDF_GAMEMOD, 0, aiturntrackfast, 0, 1,
+                    1,              1,              1,              1,              1,              1,              1
+);
+AIVAR(IDF_GAMEMOD, 0, aireactslow, 0, VAR_MAX,
+                    400,            400,            400,            400,            400,            400,            400
+);
+AIVAR(IDF_GAMEMOD, 0, aireactfast, 0, VAR_MAX,
+                    150,            150,            150,            150,            150,            150,            150
+);
+AIVAR(IDF_GAMEMOD, 0, aireactforget, 0, VAR_MAX,
+                    1000,           1000,           1000,           1000,           1000,           1000,           1000
+);
 APFVAR(IDF_GAMEMOD, 0, coastscale, 0, FVAR_MAX,
     1,              1,              1,              1,              1,              1,              1,              1
 );

@@ -245,9 +245,10 @@ namespace ai
         vector<aistate> state;
         vector<int> route;
         vec target, spot, views, aimpos, aimoff, bottom;
+        float turnvel[2], trackvel[2], tracklast[2], turnleft;
         int enemy, enemyseen, enemymillis, prevnodes[NUMPREVNODES], targnode, targlast, targtime, targseq,
             lastrun, lastaction, lastcheck, jumpseed, blocktime, blockseq, blocklast, lastaimpos, lastmelee, lastturn, lastbottom, fleeseen,
-            rollshot, rolls[AI_R_MAX], strafedir, strafemillis, lostmillis, lostnode;
+            rollshot, rolls[AI_R_MAX], strafedir, strafemillis, lostmillis, lostnode, reactto, reactmillis, trackenemy;
         float targyaw, targpitch;
         bool dontmove, tryreset;
         vector<ivec2> spots; // who this actor last spotted, and when
@@ -267,7 +268,10 @@ namespace ai
             blocktime = blockseq = blocklast = targtime = targseq = 0;
             lastaimpos = lastmelee = lastturn = lastbottom = fleeseen = 0;
             rollshot = lostnode = -1;
-            strafedir = strafemillis = lostmillis = 0;
+            strafedir = strafemillis = lostmillis = reactmillis = 0;
+            reactto = trackenemy = -1;
+            loopk(2) turnvel[k] = trackvel[k] = tracklast[k] = 0;
+            turnleft = 0;
             loopi(AI_R_MAX) rolls[i] = 0;
             lastrun = jumpseed = lastmillis;
             targnode = targlast = enemy = -1;

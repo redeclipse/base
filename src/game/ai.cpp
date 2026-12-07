@@ -1937,6 +1937,67 @@ namespace ai
         d->strafe = d->ai->strafedir;
     }
 
+    static int reactdelay(gameent *d)
+    { // how long the bot takes to start turning to something new, give or take a quarter
+        if(d->skill > 100) return 0;
+        int base = A(d->actortype, aireactslow) + (A(d->actortype, aireactfast) - A(d->actortype, aireactslow))*clamp(d->skill, 0, 100)/100;
+        return base*3/4 + rnd(base/2 + 1);
+    }
+
+    static void turn(gameent *d, float yaw, float pitch, float speed, int tracking)
+    { // turn the view like a hand on a mouse: quickly at first, easing in, overshooting a little at low skill, and matching the sweep of a tracked enemy
+        fixrange(yaw, pitch);
+        if(d->skill > 100)
+        {
+            d->yaw = yaw;
+            d->pitch = pitch;
+            loopk(2) d->ai->turnvel[k] = d->ai->trackvel[k] = 0;
+            d->ai->trackenemy = -1;
+            return;
+        }
+
+        int elapsed = lastmillis - d->ai->lastrun;
+        float skill = clamp(d->skill, 0, 100)/100.f,
+              top = A(d->actortype, aiturnslow) + (A(d->actortype, aiturnfast) - A(d->actortype, aiturnslow))*skill,
+              settle = max(A(d->actortype, aiturnsettleslow) + (A(d->actortype, aiturnsettlefast) - A(d->actortype, aiturnsettleslow))*skill, 1.f)/1000.f,
+              damp = A(d->actortype, aiturndampslow) + (A(d->actortype, aiturndampfast) - A(d->actortype, aiturndampslow))*skill,
+              track = A(d->actortype, aiturntrackslow) + (A(d->actortype, aiturntrackfast) - A(d->actortype, aiturntrackslow))*skill,
+              freq = 4.74f/settle, // a critically damped turn is within 5% after this long
+              targ[2] = { yaw, pitch }, view[2] = { d->yaw, d->pitch },
+              scale[2] = { A(d->actortype, aiyawscale), A(d->actortype, aipitchscale) };
+
+        loopk(2)
+        { // how fast the tracked enemy sweeps across the view, smoothed over a tenth of a second
+            float diff = targ[k] - d->ai->tracklast[k];
+            if(!k) diff -= 360*floorf((diff + 180)/360);
+            if(tracking >= 0 && tracking == d->ai->trackenemy && elapsed > 0)
+                d->ai->trackvel[k] += (clamp(diff*1000/elapsed, -top*scale[k], top*scale[k]) - d->ai->trackvel[k])*min(elapsed/100.f, 1.f);
+            else d->ai->trackvel[k] = 0;
+            d->ai->tracklast[k] = targ[k];
+        }
+        d->ai->trackenemy = tracking;
+
+        const float step = 0.002f;
+        float left = min(d->ai->turnleft + max(elapsed, 0)/1000.f*speed, 0.25f);
+        for(; left >= step; left -= step) loopk(2)
+        {
+            float off = targ[k] - view[k], w = freq*scale[k], cap = top*scale[k];
+            if(!k) off -= 360*floorf((off + 180)/360);
+            float &vel = d->ai->turnvel[k];
+            vel = clamp(vel + (w*w*off + 2*damp*w*(d->ai->trackvel[k]*track - vel))*step, -cap, cap);
+            view[k] += vel*step;
+            if(k && fabs(view[k]) >= 89.9f)
+            {
+                view[k] = clamp(view[k], -89.9f, 89.9f);
+                vel = 0;
+            }
+        }
+        d->ai->turnleft = left;
+        d->yaw = view[0];
+        d->pitch = view[1];
+        fixrange(d->yaw, d->pitch);
+    }
+
     void process(gameent *d, aistate &b, bool &occupied, bool &firing, bool &wantitem)
     {
         if(d->actortype == A_HAZARD)
@@ -1945,7 +2006,9 @@ namespace ai
             return; // override
         }
 
-        float frame = d->skill <= 100 ? (lastmillis - d->ai->lastrun) / float(max(101 - d->skill, 1) * 10) : 1;
+        float frame = 1, lookyaw = d->ai->targyaw, lookpitch = d->ai->targpitch; // turning speeds up for a berserker, a prize carrier, close fights and haste
+        bool looked = false;
+        int tracking = -1;
 
         if(d->dominator.length()) frame *= 1 + d->dominator.length(); // berserker mode
         if(d->hasprize) frame *= A(d->actortype, speedprize); // adjust for increased speed
@@ -2042,16 +2105,21 @@ namespace ai
 
                 bool insight = cansee(d, d->o, e->o), hasseen = d->ai->enemyseen && lastmillis - d->ai->enemyseen <= (d->skill * 10) + 1000;
                 if(insight)
-                {
+                { // a new enemy, or one out of sight for a while, takes a moment to react to
+                    if(d->ai->reactto != e->clientnum || !d->ai->enemyseen || lastmillis - d->ai->enemyseen > A(d->actortype, aireactforget))
+                    {
+                        d->ai->reactto = e->clientnum;
+                        d->ai->reactmillis = lastmillis + reactdelay(d);
+                    }
                     d->ai->enemyseen = lastmillis;
                     game::spot(d, e);
                 }
+                bool reacting = d->ai->reactto == e->clientnum && lastmillis < d->ai->reactmillis;
 
                 if(insight || hasseen || !(A(d->actortype, abilities)&(1<<A_A_MOVE)))
                 {
                     bool kamikaze = A(d->actortype, abilities)&(1<<A_A_KAMIKAZE);
                     ranged = insight && !fleeing && !kamikaze && d->o.dist(e->o) >= CLOSEDIST;
-                    frame *= insight || d->skill > 100 ? 1.5f : (hasseen ? 1.25f : 1.f);
 
                     if(kamikaze || d->o.dist(e->o) < CLOSEDIST)
                     {
@@ -2067,9 +2135,15 @@ namespace ai
                         }
                     }
 
-                    game::scaleyawpitch(d->yaw, d->pitch, yaw, pitch, frame * A(d->actortype, aiyawscale), frame * A(d->actortype, aipitchscale));
+                    if(!reacting)
+                    {
+                        lookyaw = yaw;
+                        lookpitch = pitch;
+                        looked = true;
+                        tracking = e->clientnum;
+                    }
 
-                    if(shootable)
+                    if(shootable && !reacting)
                     {
                         if(kamikaze)
                         {
@@ -2123,7 +2197,7 @@ namespace ai
             }
         }
 
-        if(dancing || !occupied || d->actortype == A_HAZARD)
+        if(dancing || !occupied)
         {
             if(dancing || actors[d->actortype].onlyfwd) frame *= 2;
             else if(!m_insta(game::gamemode, game::mutators))
@@ -2133,10 +2207,14 @@ namespace ai
                     b.acttype = AI_A_HASTE;
                 if(b.acttype == AI_A_HASTE) frame *= 1 + (hp / float(max(d->health, 1)));
             }
-
-            game::scaleyawpitch(d->yaw, d->pitch, d->ai->targyaw, d->ai->targpitch, frame * A(d->actortype, aiyawscale), frame * A(d->actortype, aipitchscale));
         }
-        else fixrange(d->yaw, d->pitch);
+
+        if(!looked && occupied && !dancing)
+        { // still reacting to the enemy, so carry on looking where it was
+            lookyaw = d->yaw;
+            lookpitch = d->pitch;
+        }
+        turn(d, lookyaw, lookpitch, frame, tracking);
 
         safefindorientation(d->o, d->yaw, d->pitch, d->ai->target);
     }
