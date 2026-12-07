@@ -1649,26 +1649,40 @@ namespace ai
             };
 
             if(physics::movepitch(d))
-            {   // floaters fly where they look outside combat
-                bool vertical = occupied || !physics::movepitch(d, true),
-                     wantjump = vertical && d->ai->targpitch > A(d->actortype, aipitchangle),
-                     wantcrouch = vertical && d->ai->targpitch < -A(d->actortype, aipitchangle);
+            { // floating, swimming or climbing moves along the view's pitch, so pick the keys that move closest to the way on, rising or sinking with jump or crouch once it lies far enough above or below the view
+                vec want, up;
+                vecfromyawpitch(d->ai->targyaw, d->ai->targpitch, 1, 0, want);
+                vecfromyawpitch(d->yaw, clamp(d->pitch + 90.f, -89.9f, 89.9f), 1, 0, up);
+                float rise = asinf(clamp(want.dot(up), -1.f, 1.f))/RAD, angle = A(d->actortype, aipitchangle), best = -2;
+                int vert = rise > angle ? 1 : (rise < -angle ? -1 : 0), bestmove = 0, beststrafe = 0;
+                loopi(vert ? 1 : 3) loopj(3)
+                {
+                    int move = vert ? 1 : i - 1, strafe = j - 1;
+                    if(!move && !strafe) continue;
+                    vec dir;
+                    vecfromyawpitch(d->yaw, vert ? clamp(d->pitch + vert*90.f, -89.9f, 89.9f) : d->pitch, move, strafe, dir);
+                    float dot = dir.normalize().dot(want);
+                    if(dot <= best) continue;
+                    best = dot;
+                    bestmove = vert ? 0 : move;
+                    beststrafe = strafe;
+                }
 
+                bool wantjump = vert > 0, wantcrouch = vert < 0;
                 if(d->action[AC_JUMP] != wantjump)
                 {
                     d->action[AC_JUMP] = wantjump;
                     d->actiontime[AC_JUMP] = wantjump ? lastmillis : -lastmillis;
-                    if(wantjump) d->ai->targpitch -= 90;
                 }
-
                 if(d->action[AC_CROUCH] != wantcrouch)
                 {
                     d->action[AC_CROUCH] = wantcrouch;
                     d->actiontime[AC_CROUCH] = wantcrouch ? lastmillis : -lastmillis;
-                    if(wantcrouch) d->ai->targpitch += 90;
                 }
 
-                ret = false;
+                d->move = bestmove;
+                d->strafe = beststrafe;
+                return false;
             }
 
             float yaw = d->ai->targyaw - d->yaw;
