@@ -10,6 +10,7 @@ namespace ai
 
     #define AIGOALROUTES 3 // how many of a bot's best goals it weighs by their routes
     #define AILOSTLOOKS 16 // how many of the closest waypoints a bot off the waypoints looks for
+    #define AIITEMSTART 15000 // how long after a map starts bots take every weapon to be waiting, as players know they all spawn then
 
     VAR(0, aitimeout, 1000, 1000, VAR_MAX);
     VAR(0, aiavoiddelay, 0, 100, 1000);
@@ -708,6 +709,11 @@ namespace ai
             if(up && i < 0) d->ai->items.add(ent);
             else if(!up && i >= 0) d->ai->items.remove(i);
             return up;
+        }
+        if(game::maptime > 0 && lastmillis - game::maptime <= AIITEMSTART && e.spawned())
+        { // everything is up when a match begins, and players know where it spawns
+            if(d->ai->items.find(ent) < 0) d->ai->items.add(ent);
+            return true;
         }
         return d->ai->items.find(ent) >= 0;
     }
