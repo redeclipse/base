@@ -1162,6 +1162,11 @@ namespace ai
         if(d->state != CS_ALIVE) return false;
         switch(b.targtype)
         {
+            case AI_T_COVER:
+            { // hide out of the enemy's sight until recovered, or for a while if it doesn't, then go back to what it was doing
+                if(!iswaypoint(b.target) || lastmillis - b.millis >= A(d->actortype, aicovertime) || d->health >= d->gethealth(game::gamemode, game::mutators)) return false;
+                return defense(d, b, waypoints[b.target].o, CLOSEDIST/2, 0, 0, AI_A_IDLE);
+            }
             case AI_T_ENTITY:
             {
                 if(check(d, b)) return true;
@@ -2279,6 +2284,46 @@ namespace ai
         d->ai->dodgemillis = lastmillis + every/2 + rnd(every + 1);
     }
 
+    static float aggression(gameent *d) { return 0.5f; }
+
+    static int findcover(gameent *d, gameent *e)
+    { // the nearest waypoint within reach the enemy can't see, favouring those away from them
+        static vector<int> found;
+        found.setsize(0);
+        vec bottom = getbottom(d), away = vec(bottom).sub(e->feetpos()), hit;
+        away.z = 0;
+        if(away.iszero()) vecfromyawpitch(d->yaw + 180, 0, 1, 0, away);
+        away.normalize();
+        float eye = eyeheight(d), bestscore = 0;
+        findwaypointswithin(bottom, CLOSEDIST/2, A(d->actortype, aicoverrange), found);
+        int best = -1;
+        loopv(found)
+        {
+            const vec &o = waypoints[found[i]].o;
+            vec dir = vec(o).sub(bottom);
+            float score = dir.magnitude()*(2 - dir.normalize().dot(away));
+            if(best >= 0 && score >= bestscore) continue;
+            if(raycubelos(e->o, vec(o).add(vec(0, 0, eye)), hit)) continue; // they'd see it there
+            best = found[i];
+            bestscore = score;
+        }
+        return best;
+    }
+
+    static void retreat(gameent *d, aistate &b, gameent *e)
+    { // when hurt and losing to the enemy in sight, break away to cover; the more aggressive and the less skilled, the later
+        if(m_insta(game::gamemode, game::mutators) || A(d->actortype, aicoverrange) <= 0 || !(A(d->actortype, abilities)&(1<<A_A_MOVE)) || A(d->actortype, abilities)&(1<<A_A_KAMIKAZE)) return;
+        if(b.targtype == AI_T_AFFINITY || b.targtype == AI_T_COVER || b.type == AI_S_OVERRIDE || physics::hasaffinity(d)) return; // objectives and orders come first
+        if(d->ai->covernode >= 0 || (d->ai->coverlast && lastmillis - d->ai->coverlast < A(d->actortype, aicovertime))) return;
+        int hp = d->gethealth(game::gamemode, game::mutators);
+        float frac = (A(d->actortype, airetreathigh) + (A(d->actortype, airetreatlow) - A(d->actortype, airetreathigh))*aggression(d))*clamp(d->skill, 0, 100)/100.f;
+        if(d->health > hp*frac || e->health <= d->health) return;
+        int n = findcover(d, e);
+        if(n < 0) return; // nowhere to go, so fight on
+        d->ai->covernode = n;
+        d->ai->coverlast = lastmillis;
+    }
+
     void process(gameent *d, aistate &b, bool &occupied, bool &firing, bool &wantitem)
     {
         if(d->actortype == A_HAZARD)
@@ -2481,6 +2526,7 @@ namespace ai
         {
             strafe(d, ranged && b.acttype != AI_A_LOCKON);
             if(foe && b.acttype != AI_A_LOCKON) dodge(d, foe, foealt);
+            if(foe) retreat(d, b, foe);
             if(d->canimpulse(IM_T_JUMP) || d->canimpulse(IM_T_BOOST) || d->canimpulse(IM_T_KICK)) jumpto(d, b, d->ai->spot);
 
             bool crouch = d->actortype == A_TURRET || (d->ai->dontmove && (b.type != AI_S_OVERRIDE || b.overridetype == AI_O_CROUCH));
@@ -2820,6 +2866,12 @@ namespace ai
         // it or pops the stack and goes back along the history until it finds a suitable command to execute
         bool cleannext = false;
         if(d->ai->state.empty()) d->ai->addstate(AI_S_WAIT);
+        if(d->ai->covernode >= 0)
+        { // run for the cover chosen while fighting
+            aistate &c = d->ai->addstate(AI_S_DEFEND, AI_T_COVER, d->ai->covernode, AI_A_HASTE);
+            if(!makeroute(d, c, d->ai->covernode)) d->ai->removestate();
+            d->ai->covernode = -1;
+        }
         loopvrev(d->ai->state)
         {
             aistate &c = d->ai->state[i];
@@ -2896,7 +2948,7 @@ namespace ai
     const char *stnames[AI_S_MAX] = {
         "wait", "defend", "pursue", "interest", "override"
     }, *sttypes[AI_T_MAX+1] = {
-        "none", "node", "actor", "affinity", "entity", "drop", "junk", "home"
+        "none", "node", "actor", "affinity", "entity", "drop", "junk", "home", "cover"
     }, *attypes[AI_A_MAX] = {
         "normal", "idle", "lockon", "protect", "haste"
     };

@@ -346,6 +346,18 @@ AIVAR(IDF_GAMEMOD, 0, aidodgefast, 0, VAR_MAX,
 AIFVAR(IDF_GAMEMOD, 0, aidodgeangle, 0, 180,
                     10,             10,             10,             10,             10,             10,             10
 );
+AIFVAR(IDF_GAMEMOD, 0, airetreatlow, 0, 1,
+                    0.2f,           0.2f,           0.2f,           0.2f,           0.2f,           0.2f,           0.2f
+);
+AIFVAR(IDF_GAMEMOD, 0, airetreathigh, 0, 1,
+                    0.5f,           0.5f,           0.5f,           0.5f,           0.5f,           0.5f,           0.5f
+);
+AIFVAR(IDF_GAMEMOD, 0, aicoverrange, 0, FVAR_MAX,
+                    512,            512,            512,            512,            512,            512,            512
+);
+AIVAR(IDF_GAMEMOD, 0, aicovertime, 0, VAR_MAX,
+                    8000,           8000,           8000,           8000,           8000,           8000,           8000
+);
 APFVAR(IDF_GAMEMOD, 0, coastscale, 0, FVAR_MAX,
     1,              1,              1,              1,              1,              1,              1,              1
 );
