@@ -2403,11 +2403,8 @@ namespace ai
             if(!d->ai->dodgeat)
             {
                 d->ai->dodgeat = lastmillis + reactdelay(d);
-                if(d->skill < 100 && d->canimpulse(IM_T_JUMP) && rnd(1000) < int(A(d->actortype, aipanic)*(100 - d->skill)*10)) // the less skilled jump in panic
-                {
-                    d->action[AC_JUMP] = true;
-                    d->actiontime[AC_JUMP] = lastmillis;
-                }
+                if(d->skill < 100 && d->canimpulse(IM_T_JUMP) && rnd(1000) < int(A(d->actortype, aipanic)*(100 - d->skill)*10))
+                    d->ai->panicmillis = lastmillis; // the less skilled jump in panic, pressed once jumpto has had its say
             }
             aside = lastmillis >= d->ai->dodgeat;
         }
@@ -2858,6 +2855,11 @@ namespace ai
             if(foe && b.acttype != AI_A_LOCKON) dodge(d, foe, foealt);
             if(foe) retreat(d, b, foe);
             if(d->canimpulse(IM_T_JUMP) || d->canimpulse(IM_T_BOOST) || d->canimpulse(IM_T_KICK)) jumpto(d, b, d->ai->spot);
+            if(d->ai->panicmillis == lastmillis && !d->action[AC_JUMP])
+            {
+                d->action[AC_JUMP] = true;
+                d->actiontime[AC_JUMP] = lastmillis;
+            }
 
             bool crouch = d->actortype == A_TURRET || (d->ai->dontmove && (b.type != AI_S_OVERRIDE || b.overridetype == AI_O_CROUCH));
             if(d->action[AC_CROUCH] != crouch)
