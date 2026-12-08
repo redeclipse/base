@@ -289,6 +289,12 @@ AIVAR(IDF_GAMEMOD, 0, ailostswitch, 0, VAR_MAX,
 AIVAR(IDF_GAMEMOD, 0, ailosttime, 0, VAR_MAX,
                     10000,          10000,          10000,          10000,          10000,          10000,          10000
 );
+AIFVAR(IDF_GAMEMOD, 0, aiobjectivemax, 0.01f, FVAR_MAX,
+                    1.5f,           1.5f,           1.5f,           1.5f,           1.5f,           1.5f,           1.5f
+);
+AIFVAR(IDF_GAMEMOD, 0, aiobjectivemin, 0.01f, FVAR_MAX,
+                    0.5f,           0.5f,           0.5f,           0.5f,           0.5f,           0.5f,           0.5f
+);
 AIFVAR(IDF_GAMEMOD, 0, aipitchangle, 0, 89.9f,
                     22.5f,          22.5f,          22.5f,          22.5f,          22.5f,          22.5f,          22.5f
 );

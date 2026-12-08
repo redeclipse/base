@@ -60,6 +60,7 @@ namespace ai
 
     static float trait(gameent *d, int k, float lo, float hi) { return lo + (hi - lo)*d->ai->traits[clamp(k, 0, AI_P_MAX-1)]; }
     static float agility(gameent *d) { return max(trait(d, AI_P_AGILITY, A(d->actortype, aiagilitymin), A(d->actortype, aiagilitymax)), 0.01f); }
+    float objectivefocus(gameent *d) { return d->ai ? max(trait(d, AI_P_OBJECTIVE, A(d->actortype, aiobjectivemin), A(d->actortype, aiobjectivemax)), 0.01f) : 1.f; }
     static float aggression(gameent *d) { return trait(d, AI_P_AGGRESSION, A(d->actortype, aiaggressionmin), A(d->actortype, aiaggressionmax)); }
 
     void setviews(gameent *d)
@@ -1218,7 +1219,7 @@ namespace ai
                 if(e && (b.overridetype == AI_O_HACKED || d->team == e->team))
                 {
                     if(b.owner < 0 && b.overridetype != AI_O_HACKED && (m_capture(game::gamemode) || m_bomber(game::gamemode)) &&
-                        lastmillis - b.started >= aihunttime && !physics::hasaffinity(e))
+                        lastmillis - b.started >= aihunttime*max(2 - objectivefocus(d), 0.1f) && !physics::hasaffinity(e)) // the objective-minded go back sooner
                         return false; // re-evaluate unless they're carrying
                     if(e->state == CS_ALIVE) return defense(d, b, getbottom(e));
                     if(b.owner >= 0) return patrol(d, b, getbottom(d));
@@ -1350,7 +1351,7 @@ namespace ai
                 if(e && targetable(d, e))
                 {
                     if(b.owner < 0 && m_play(game::gamemode) && (m_capture(game::gamemode) || m_bomber(game::gamemode) || m_defend(game::gamemode)) &&
-                        lastmillis - b.started >= aihunttime && !physics::hasaffinity(e))
+                        lastmillis - b.started >= aihunttime*max(2 - objectivefocus(d), 0.1f) && !physics::hasaffinity(e)) // the objective-minded go back sooner
                         return false; // get back to the objective
                     if(e->state == CS_ALIVE)
                     {
