@@ -2082,7 +2082,11 @@ namespace ai
               settle = max(A(d->actortype, aiturnsettleslow) + (A(d->actortype, aiturnsettlefast) - A(d->actortype, aiturnsettleslow))*skill, 1.f)/1000.f,
               damp = A(d->actortype, aiturndampslow) + (A(d->actortype, aiturndampfast) - A(d->actortype, aiturndampslow))*skill,
               track = A(d->actortype, aiturntrackslow) + (A(d->actortype, aiturntrackfast) - A(d->actortype, aiturntrackslow))*skill,
-              freq = 4.74f/settle, // a critically damped turn is within 5% after this long
+              flick = trait(d, AI_P_FLICK, A(d->actortype, aiflickmin), A(d->actortype, aiflickmax)) - 0.5f; // flickers settle faster, overshoot more and follow less
+        settle *= 1 - flick*0.6f;
+        damp *= 1 - flick*0.3f;
+        track = min(track*(1 - flick*0.3f), 1.f);
+        float freq = 4.74f/settle, // a critically damped turn is within 5% after this long
               targ[2] = { yaw, pitch }, view[2] = { d->yaw, d->pitch },
               scale[2] = { A(d->actortype, aiyawscale), A(d->actortype, aipitchscale) };
 
