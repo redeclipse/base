@@ -2775,9 +2775,15 @@ namespace ai
                 { // a new enemy, or one out of sight for a while, takes a moment to react to
                     bool fresh = d->ai->reactto != e->clientnum || !d->ai->enemyseen || lastmillis - d->ai->enemyseen > A(d->actortype, aireactforget);
                     if(fresh)
-                    {
+                    { // quick when a known enemy shows up close to where the bot is already aiming, slow when it comes as a surprise
+                        int delay = reactdelay(d);
+                        vec known;
+                        float ey, ep;
+                        game::getyawpitch(d->o, e->o, ey, ep);
+                        if(fabs(yawdiff(ey, d->yaw)) <= A(d->actortype, aireactangle) && fabs(ep - d->pitch) <= A(d->actortype, aireactangle) && knows(d, e, known))
+                            delay = int(delay*A(d->actortype, aireactexpect));
                         d->ai->reactto = e->clientnum;
-                        d->ai->reactmillis = lastmillis + reactdelay(d);
+                        d->ai->reactmillis = lastmillis + delay;
                         if(d->ai->fightenemy == e->clientnum) d->ai->fightenemy = -1; // a new fight, so a fresh choice to stand or break away
                     }
                     observe(d, e, fresh || d->ai->seenenemy != e->clientnum);

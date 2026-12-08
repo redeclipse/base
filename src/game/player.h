@@ -340,11 +340,17 @@ AIFVAR(IDF_GAMEMOD, 0, airangemax, 0, 1,
 AIFVAR(IDF_GAMEMOD, 0, airangemin, 0, 1,
                     0.25f,          0.25f,          0.25f,          0.25f,          0.25f,          0.25f,          0.25f
 );
+AIFVAR(IDF_GAMEMOD, 0, aireactangle, 0, 180,
+                    15,             15,             15,             15,             15,             15,             15
+);
+AIFVAR(IDF_GAMEMOD, 0, aireactexpect, 0, 1,
+                    0.25f,          0.25f,          0.25f,          0.25f,          0.25f,          0.25f,          0.25f
+);
 AIVAR(IDF_GAMEMOD, 0, aireactfast, 0, VAR_MAX,
                     150,            150,            150,            150,            150,            150,            150
 );
 AIVAR(IDF_GAMEMOD, 0, aireactforget, 0, VAR_MAX,
-                    1000,           1000,           1000,           1000,           1000,           1000,           1000
+                    4000,           4000,           4000,           4000,           4000,           4000,           4000
 );
 AIVAR(IDF_GAMEMOD, 0, aireactslow, 0, VAR_MAX,
                     400,            400,            400,            400,            400,            400,            400
