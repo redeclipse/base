@@ -1262,11 +1262,12 @@ static void copyvariantvar(ident *src, ident *dst)
 }
 
 // copies every Variant variable from Default to Alternate, or back with rev; with fill, only into those still at their default
+// the server's own idents are left to it
 void copyvariants(bool rev, bool fill)
 {
     enumerate(idents, ident, id,
     {
-        if(!(id.flags&IDF_VARIANT)) continue;
+        if(!(id.flags&IDF_VARIANT) || id.flags&IDF_SERVER) continue;
         ident *alt = variantsibling(&id);
         if(!alt) continue;
         ident *src = rev ? alt : &id;
@@ -1744,7 +1745,7 @@ bool load_world(const char *mname, int crc, int variant, stream *snapmap, const 
         // set as the map's own values, as the stored ones were, so callbacks that rebuild the world wait for it to load
         WITHMAP(enumerate(idents, ident, id,
         {
-            if(!(id.flags&IDF_VARIANT)) continue;
+            if(!(id.flags&IDF_VARIANT) || id.flags&IDF_SERVER) continue;
             ident *alt = variantsibling(&id);
             if(alt && loadedalts.find(alt) < 0) copyvariantvar(&id, alt);
         }));
