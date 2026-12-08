@@ -1919,38 +1919,28 @@ VAR(IDF_PERSIST, weatherdropheight, 0, 200, VAR_MAX);
 FVAR(IDF_PERSIST, weatherviewangle, 1, 160, 360);
 FVAR(IDF_PERSIST, weatherdropnumscale, 0, 1.0f, FVAR_MAX);
 
-#define MPVVARS(name) \
-    FVAR(IDF_MAP, weatherdrops##name, 0, 0, FVAR_MAX); \
-    VAR(IDF_MAP, weatherdroppart##name, PART_FIREBALL_LERP, PART_RAIN, PART_LAST); \
-    VAR(IDF_MAP, weatherdropcollide##name, -2, -1, STAIN_MAX); \
-    VAR(IDF_MAP, weatherdropfade##name, 1, 750, VAR_MAX); \
-    VAR(IDF_MAP, weatherdropgravity##name, VAR_MIN, 300, VAR_MAX); \
-    PCVAR(IDF_MAP, weatherdropcolour##name, 0xFFFFFF); \
-    PCVAR(IDF_MAP, weatherdrophintcolour##name, 0xFFFFFF); \
-    PCVAR(IDF_MAP, weatherdropenvcolour##name, 0xFFFFFF); \
-    FVAR(IDF_MAP, weatherdrophintblend##name, 0, 0, 1); \
-    FVAR(IDF_MAP, weatherdropblend##name, 0, 0.4f, 1); \
-    FVAR(IDF_MAP, weatherdropenvblend##name, 0, 0.5f, 1); \
-    FVAR(IDF_MAP, weatherdropsize##name, FVAR_NONZERO, 0.15f, FVAR_MAX); \
-    FVAR(IDF_MAP, weatherdroplen##name, FVAR_NONZERO, 1, FVAR_MAX); \
-    FVAR(IDF_MAP, weatherdropvariance##name, 0, 0.05f, 1); \
-    VAR(IDF_MAP, weatherdropmindist##name, 0, 0, VAR_MAX); \
-    VAR(IDF_MAP, weatherdropmaxdist##name, 0, 0, VAR_MAX);
-MPVVARS();
-MPVVARS(alt);
-
-#define GETMPV(name, type) \
-    type get##name() \
-    { \
-        if(checkmapvariant(MPV_ALTERNATE)) return name##alt; \
-        return name; \
-    }
+MPVDECL(FVAR, IDF_MAP, weatherdrops, 0, 0, FVAR_MAX);
+MPVDECL(VAR, IDF_MAP, weatherdroppart, PART_FIREBALL_LERP, PART_RAIN, PART_LAST);
+MPVDECL(VAR, IDF_MAP, weatherdropcollide, -2, -1, STAIN_MAX);
+MPVDECL(VAR, IDF_MAP, weatherdropfade, 1, 750, VAR_MAX);
+MPVDECL(VAR, IDF_MAP, weatherdropgravity, VAR_MIN, 300, VAR_MAX);
+MPVDECL(PCVAR, IDF_MAP, weatherdropcolour, 0xFFFFFF);
+MPVDECL(PCVAR, IDF_MAP, weatherdrophintcolour, 0xFFFFFF);
+MPVDECL(PCVAR, IDF_MAP, weatherdropenvcolour, 0xFFFFFF);
+MPVDECL(FVAR, IDF_MAP, weatherdrophintblend, 0, 0, 1);
+MPVDECL(FVAR, IDF_MAP, weatherdropblend, 0, 0.4f, 1);
+MPVDECL(FVAR, IDF_MAP, weatherdropenvblend, 0, 0.5f, 1);
+MPVDECL(FVAR, IDF_MAP, weatherdropsize, FVAR_NONZERO, 0.15f, FVAR_MAX);
+MPVDECL(FVAR, IDF_MAP, weatherdroplen, FVAR_NONZERO, 1, FVAR_MAX);
+MPVDECL(FVAR, IDF_MAP, weatherdropvariance, 0, 0.05f, 1);
+MPVDECL(VAR, IDF_MAP, weatherdropmindist, 0, 0, VAR_MAX);
+MPVDECL(VAR, IDF_MAP, weatherdropmaxdist, 0, 0, VAR_MAX);
 
 #define GETMPVDARK(name, type) \
     type get##name() \
     { \
         static int res; \
-        res = int((checkmapvariant(MPV_ALTERNATE) ? name##alt : name)*game::darkness(DARK_PART)); \
+        res = int(MPV(name)*game::darkness(DARK_PART)); \
         return res; \
     }
 

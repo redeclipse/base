@@ -4794,25 +4794,19 @@ namespace server
         return false;
     }
 
-#define GETMATVAR(name, var, type) \
+#define SVMPV(name) (servermapvariant(MPV_ALTERNATE) ? sv_##name##alt : sv_##name)
+#define GETMATIDX(name, var, type, pick) \
     type get##name##var(int mat) \
     { \
         switch(mat&MATF_INDEX) \
         { \
-            default: case 0: \
-                if(servermapvariant(MPV_ALTERNATE)) return sv_##name##var##alt; \
-                return sv_##name##var; \
-            case 1: \
-                if(servermapvariant(MPV_ALTERNATE)) return sv_##name##2##var##alt; \
-                return sv_##name##2##var; \
-            case 2: \
-                if(servermapvariant(MPV_ALTERNATE)) return sv_##name##3##var##alt; \
-                return sv_##name##3##var; \
-            case 3: \
-                if(servermapvariant(MPV_ALTERNATE)) return sv_##name##4##var##alt; \
-                return sv_##name##4##var; \
+            default: case 0: return pick(name##var); \
+            case 1: return pick(name##2##var); \
+            case 2: return pick(name##3##var); \
+            case 3: return pick(name##4##var); \
         } \
     }
+#define GETMATVAR(name, var, type) GETMATIDX(name, var, type, SVMPV)
 
     GETMATVAR(lava, burntime, int)
     GETMATVAR(lava, burndelay, int)

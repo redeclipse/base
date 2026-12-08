@@ -1224,6 +1224,22 @@ ident *getdesc(int n, int &section)
     return identmap.inrange(descs.order[n]) ? identmap[descs.order[n]] : NULL;
 }
 
+// the other ident of a Variant variable: name##alt for the Default one, the name without "alt" for the Alternate one
+ident *variantsibling(ident *id)
+{
+    if(!id || !(id->flags&(IDF_VARIANT|IDF_VARIANTALT))) return NULL;
+    string name;
+    if(id->flags&IDF_VARIANTALT)
+    {
+        int len = strlen(id->name) - 3;
+        if(len <= 0) return NULL;
+        copystring(name, id->name, len+1);
+    }
+    else formatstring(name, "%salt", id->name);
+    ident *sib = idents.access(name);
+    return sib && sib->type == id->type && sib->flags&(id->flags&IDF_VARIANT ? IDF_VARIANTALT : IDF_VARIANT) ? sib : NULL;
+}
+
 void setvardesc(const char *s, const char *v, const char *f)
 {
     ident *id = idents.access(s);

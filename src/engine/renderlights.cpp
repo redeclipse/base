@@ -232,23 +232,14 @@ void cleanupao()
     clearbilateralshaders();
 }
 
-#define GETVARMPV(name, var, type) \
-    type get##name##var() \
-    { \
-        if(checkmapvariant(MPV_ALTERNATE)) return name##var##alt; \
-        return name##var; \
-    }
+#define GETVARMPV(name, var, type) type get##name##var() { return MPV(name##var); }
 
-#define AOVARS(name) \
-    FVAR(IDF_MAP, aoradius##name, 0, 5, 256); \
-    FVAR(IDF_MAP, aodark##name, 1e-3f, 11.0f, 1e3f); \
-    FVAR(IDF_MAP, aomin##name, 0, 0.25f, 1); \
-    VARF(IDF_MAP, aosun##name, 0, 1, 1, cleardeferredlightshaders()); \
-    FVAR(IDF_MAP, aosunmin##name, 0, 0.5f, 1); \
-    FVAR(IDF_MAP, aosharp##name, 1e-3f, 1, 1e3f);
-
-AOVARS();
-AOVARS(alt);
+MPVDECL(FVAR, IDF_MAP, aoradius, 0, 5, 256);
+MPVDECL(FVAR, IDF_MAP, aodark, 1e-3f, 11.0f, 1e3f);
+MPVDECL(FVAR, IDF_MAP, aomin, 0, 0.25f, 1);
+MPVDECL(VARF, IDF_MAP, aosun, 0, 1, 1, cleardeferredlightshaders());
+MPVDECL(FVAR, IDF_MAP, aosunmin, 0, 0.5f, 1);
+MPVDECL(FVAR, IDF_MAP, aosharp, 1e-3f, 1, 1e3f);
 
 GETVARMPV(ao, radius, float);
 GETVARMPV(ao, dark, float);
@@ -1009,11 +1000,7 @@ void resolvemsaacolor(int w = vieww, int h = viewh)
     endtimer(resolvetimer);
 }
 
-#define HDRVARS(name) \
-    FVAR(IDF_MAP, hdrbright##name, 1e-4f, 1.0f, 1e4f);
-
-HDRVARS();
-HDRVARS(alt);
+MPVDECL(FVAR, IDF_MAP, hdrbright, 1e-4f, 1.0f, 1e4f);
 
 GETVARMPV(hdr, bright, float);
 
@@ -1596,23 +1583,15 @@ VARF(IDF_PERSIST, rhtaps, 0, 20, 32, cleanupradiancehints());
 VAR(0, rhdyntex, 0, 0, 1);
 VAR(0, rhdynmm, 0, 0, 1);
 
-#define RHVARS(name) \
-    VARF(IDF_MAP, rhnearplane##name, 1, 1, 16, clearradiancehintscache()); \
-    VARF(IDF_MAP, rhfarplane##name, 64, 1024, 16384, clearradiancehintscache());
-
-RHVARS();
-RHVARS(alt);
+MPVDECL(VARF, IDF_MAP, rhnearplane, 1, 1, 16, clearradiancehintscache());
+MPVDECL(VARF, IDF_MAP, rhfarplane, 64, 1024, 16384, clearradiancehintscache());
 
 GETVARMPV(rh, nearplane, float);
 GETVARMPV(rh, farplane, float);
 
-#define GIVARS(name) \
-    VARF(IDF_MAP, gidist##name, 0, 384, 1024, { clearradiancehintscache(); cleardeferredlightshaders(); if(!gidist##name) cleanupradiancehints(); }); \
-    FVARF(IDF_MAP, giscale##name, 0, 1.5f, 1e3f, { cleardeferredlightshaders(); if(!giscale##name) cleanupradiancehints(); }); \
-    FVAR(IDF_MAP, giaoscale##name, 0, 3, 1e3f);
-
-GIVARS();
-GIVARS(alt);
+MPVDECL(VARF, IDF_MAP, gidist, 0, 384, 1024, { clearradiancehintscache(); cleardeferredlightshaders(); if(!*id->storage.i) cleanupradiancehints(); });
+MPVDECL(FVARF, IDF_MAP, giscale, 0, 1.5f, 1e3f, { cleardeferredlightshaders(); if(!*id->storage.f) cleanupradiancehints(); });
+MPVDECL(FVAR, IDF_MAP, giaoscale, 0, 3, 1e3f);
 
 GETVARMPV(gi, dist, float);
 GETVARMPV(gi, scale, float);
@@ -2020,11 +1999,7 @@ VARN(0, lightbatchstacks, lightbatchstacksused, 1, 0, 0);
 
 VARF(IDF_MAP, alphashadow, 0, 1, 2, { cleardeferredlightshaders(); cleanupshadowatlas(); });
 
-#define ALPHASHADOWVARS(name) \
-    FVARF(IDF_MAP, alphashadowscale##name, 0, 1, 2, clearshadowcache());
-
-ALPHASHADOWVARS();
-ALPHASHADOWVARS(alt);
+MPVDECL(FVARF, IDF_MAP, alphashadowscale, 0, 1, 2, clearshadowcache());
 
 GETVARMPV(alphashadow, scale, float);
 
@@ -2236,12 +2211,8 @@ FVAR(0, csmpolyoffset2, -1e4f, 0, 1e4f);
 FVAR(0, csmbias2, -1e16f, 2e-4f, 1e6f);
 VAR(0, csmcull, 0, 1, 1);
 
-#define CSMVARS(name) \
-    VAR(IDF_MAP, csmnearplane##name, 1, 1, 16); \
-    VAR(IDF_MAP, csmfarplane##name, 64, 1024, 16384);
-
-CSMVARS();
-CSMVARS(alt);
+MPVDECL(VAR, IDF_MAP, csmnearplane, 1, 1, 16);
+MPVDECL(VAR, IDF_MAP, csmfarplane, 64, 1024, 16384);
 
 GETVARMPV(csm, nearplane, float);
 GETVARMPV(csm, farplane, float);
@@ -2764,12 +2735,8 @@ FVAR(IDF_PERSIST, volprefilter, 0, 4, 1e3f);
 FVAR(0, voldistclamp, 0, 0.99f, 2);
 VAR(0, volderiv, -1, 1, 1);
 
-#define VOLVARS(name) \
-    CVAR(IDF_MAP, volcolour##name, 0x808080); \
-    FVAR(IDF_MAP, volscale##name, 0, 1, 16);
-
-VOLVARS();
-VOLVARS(alt);
+MPVDECL(CVAR, IDF_MAP, volcolour, 0x808080);
+MPVDECL(FVAR, IDF_MAP, volscale, 0, 1, 16);
 
 GETVARMPV(vol, colour, const bvec &);
 GETVARMPV(vol, scale, float);

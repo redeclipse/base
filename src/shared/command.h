@@ -66,12 +66,14 @@ enum
     IDF_INIT = 1<<0, IDF_PERSIST = 1<<1, IDF_READONLY = 1<<2, IDF_REWRITE = 1<<3, IDF_MAP = 1<<4, IDF_COMPLETE = 1<<5,
     IDF_TEXTURE = 1<<6, IDF_CLIENT = 1<<7, IDF_SERVER = 1<<8, IDF_HEX = 1<<9, IDF_UNKNOWN = 1<<10, IDF_ARG = 1<<11,
     IDF_PRELOAD = 1<<12, IDF_GAMEPRELOAD = 1<<13, IDF_GAMEMOD = 1<<14, IDF_NAMECOMPLETE = 1<<15, IDF_EMUVAR = 1<<16,
-    IDF_META = 1<<17, IDF_LOCAL = 1<<18, IDF_NOECHO = 1<<19, IDF_SAFE = 1<<20, IDF_LIFTED = 1<<21
+    IDF_META = 1<<17, IDF_LOCAL = 1<<18, IDF_NOECHO = 1<<19, IDF_SAFE = 1<<20, IDF_LIFTED = 1<<21, IDF_VARIANT = 1<<22,
+    IDF_VARIANTALT = 1<<23
 };
 // IDF_SAFE: a command Map script may call, or a variable it may set besides World variables; everything else is denied it
 // Safe commands that are dangerous only with some arguments check those themselves when Map script calls them:
 // showui, pokeui, hideui, toggleui, holdui and pressui only act on the map's own windows
 // IDF_LIFTED: only in identflags, while shipped config the engine runs for a map runs with the Sandbox lifted (LIFTMAP)
+// IDF_VARIANT, IDF_VARIANTALT: the Default and Alternate idents of a Variant variable, declared together by MPVDECL as name and name##alt
 
 
 #define IDF_TX_MASK IDF_META
@@ -476,6 +478,7 @@ extern char *svariable(const char *name, const char *cur, char **storage, identf
 extern void setvar(const char *name, int i, bool dofunc = false, bool def = false, bool force = false);
 extern void setfvar(const char *name, float f, bool dofunc = false, bool def = false, bool force = false);
 extern void setsvar(const char *name, const char *str, bool dofunc = false, bool def = false);
+extern ident *variantsibling(ident *id);
 extern void setvarchecked(ident *id, int val);
 extern void setfvarchecked(ident *id, float val);
 extern void setsvarchecked(ident *id, const char *val);
@@ -675,6 +678,12 @@ extern int colourblack, colourwhite,
 #define CVARF(flags, name, cur, body) _CVAR(name, cur, , body, flags, 0)
 #define CVAR(flags, name, cur) _CVAR(name, cur, , , flags, 0)
 
+// a Variant variable, a setting with a value for each Map variant: declares name for Default and name##alt for Alternate with the same limits,
+// through any variable macro taking (flags, name, ...), e.g. MPVDECL(FVAR, IDF_MAP, fog, 16, 4000, 1000024); MPV(name) is the active value
+#define MPVDECL(decl, flags, name, ...) decl(flags|IDF_VARIANT, name, __VA_ARGS__); decl(flags|IDF_VARIANTALT, name##alt, __VA_ARGS__)
+#define MPV(name) (checkmapvariant(MPV_ALTERNATE) ? name##alt : name)
+#define GETMPV(name, type) type get##name() { return MPV(name); }
+
 // game world controlling stuff
 #define DOMAP(cond, body) { int _oldflags = identflags; if(cond) { identflags = (identflags|IDF_MAP)&~IDF_LIFTED; } else { identflags &= ~IDF_MAP; }; body; identflags = _oldflags; }
 #define WITHMAP(body) { int _oldflags = identflags; identflags = (identflags|IDF_MAP)&~IDF_LIFTED; body; identflags = _oldflags; }
@@ -726,6 +735,8 @@ extern int colourblack, colourwhite,
 #define GSVAR(flags, level, name, cur) extern char *name
 #define GSVARF(flags, level, name, cur, svbody, ccbody) extern char *name
 #endif
+// MPVDECL for game variables, through any G*VAR macro taking (flags, level, name, ...)
+#define MPVGDECL(decl, flags, level, name, ...) decl(flags|IDF_VARIANT, level, name, __VA_ARGS__); decl(flags|IDF_VARIANTALT, level, name##alt, __VA_ARGS__)
 
 #ifdef CPP_ENGINE_COMMAND
 SVARR(validxname, "null int float str any code macro ident cstr cany word pop cond");
@@ -787,7 +798,7 @@ VARR(ididxor, ID_OR);
 SVARR(idnameor, "Or-condition");
 VARR(ididxmax, ID_MAX);
 VARR(idbitmax, (1<<ID_VAR)|(1<<ID_FVAR)|(1<<ID_SVAR)|(1<<ID_COMMAND)|(1<<ID_ALIAS)|(1<<ID_LOCAL)|(1<<ID_DO)|(1<<ID_DOARGS)|(1<<ID_IF)|(1<<ID_RESULT)|(1<<ID_NOT)|(1<<ID_AND)|(1<<ID_OR));
-SVARR(idfidxname, "init persist readonly rewrite map complete texture client server hex unknown arg preload gamepreload gamemod namecomplete emuvar meta local noecho safe");
+SVARR(idfidxname, "init persist readonly rewrite map complete texture client server hex unknown arg preload gamepreload gamemod namecomplete emuvar meta local noecho safe lifted variant variantalt");
 VARR(idfbitinit, IDF_INIT);
 SVARR(idfnameinit, "Initialiser");
 VARR(idfbitpersist, IDF_PERSIST);
@@ -830,6 +841,10 @@ VARR(idfbitnoecho, IDF_NOECHO);
 SVARR(idfnamenoecho, "No-echo");
 VARR(idfbitsafe, IDF_SAFE);
 SVARR(idfnamesafe, "Safe");
+VARR(idfbitvariant, IDF_VARIANT);
+SVARR(idfnamevariant, "Variant");
+VARR(idfbitvariantalt, IDF_VARIANTALT);
+SVARR(idfnamevariantalt, "Variant-alternate");
 VARR(varidxmax, VAR_MAX);
 VARR(varidxmin, VAR_MIN);
 FVARR(fvaridxmax, FVAR_MAX);

@@ -1237,57 +1237,46 @@ static void sanevars()
     setvar("blankgeom", 0, false);
 }
 
-const char *variantvars[] = {
-    "ambient", "ambientscale", "skylight", "skylightscale", "fog", "fogcolour", "skybgcolour", "skybox", "skycolour", "skyblend", "skyoverbright", "skyoverbrightmin",
-    "skyoverbrightthreshold", "spinsky", "spinskypitch", "spinskyroll", "yawsky", "pitchsky", "rollsky", "cloudbox", "cloudcolour", "cloudblend",
-    "spinclouds", "spincloudspitch", "spincloudsroll", "yawclouds", "pitchclouds", "rollclouds", "cloudclip", "cloudlayer", "cloudlayercolour",
-    "cloudlayerblend", "cloudoffsetx", "cloudoffsety", "cloudscrollx", "cloudscrolly", "cloudscale", "spincloudlayer", "yawcloudlayer", "cloudheight", "cloudfade", "cloudfarplane", "cloudshadow", "cloudshadowblend",
-    "cloudsubdiv", "envlayer", "envlayercolour", "envlayerblend", "envoffsetx", "envoffsety", "envscrollx", "envscrolly", "envscale", "spinenvlayer", "yawenvlayer", "envfarplane", "envshadow", "envshadowblend",
-    "spinskypitch", "spinskyroll", "pitchsky", "rollsky", "spincloudspitch", "spincloudsroll", "pitchclouds", "rollclouds",
-    "envheight", "envfade", "envsubdiv", "atmo", "atmoplanetsize", "atmoheight", "atmobright", "atmolight", "atmolightscale", "atmodisk", "atmodisksize", "atmodiskcorona", "atmodiskbright", "atmohaze", "atmodensity", "atmoozone", "atmoblend",
-    "fogdomeheight", "fogdomemin", "fogdomemax", "fogdomecap", "fogdomeclip", "fogdomecolour", "fogdomeclouds", "skytexture", "skyshadow", "sunlight", "sunlightscale", "sunlightyaw", "sunlightpitch", "",
-    "aoradius", "aodark", "aomin", "aosun", "aosunmin", "aosharp", "gidist", "giscale", "giaoscale", "volcolour", "volscale", "rhnearplane", "rhfarplane", "csmnearplane", "csmfarplane",
-    "watercolour", "waterdeepcolour", "waterdeepfade", "waterrefractcolour", "waterfog", "waterdeep", "waterspec", "waterrefract", "waterfallcolour", "waterfallrefractcolour", "waterfallspec", "waterfallrefract", "waterreflectstep",
-    "water2colour", "water2deepcolour", "water2deepfade", "water2refractcolour", "water2fog", "water2deep", "water2spec", "water2refract", "water2fallcolour", "water2fallrefractcolour", "water2fallspec", "water2fallrefract", "water2reflectstep",
-    "water3colour", "water3deepcolour", "water3deepfade", "water3refractcolour", "water3fog", "water3deep", "water3spec", "water3refract", "water3fallcolour", "water3fallrefractcolour", "water3fallspec", "water3fallrefract", "water3reflectstep",
-    "water4colour", "water4deepcolour", "water4deepfade", "water4refractcolour", "water4fog", "water4deep", "water4spec", "water4refract", "water4fallcolour", "water4fallrefractcolour", "water4fallspec", "water4fallrefract", "water4reflectstep",
-    "lavacolour", "lavafog", "lavaglowmin", "lavaglowmax", "lavaspec", "lava2colour", "lava2fog", "lava2glowmin", "lava2glowmax", "lava2spec",
-    "lava3colour", "lava3fog", "lava3glowmin", "lava3glowmax", "lava3spec", "lava4colour", "lava4fog", "lava4glowmin", "lava4glowmax", "lava4spec",
-    "lavascrollx", "lavascrolly", "lavafallscrollx", "lavafallscrolly", "lava2scrollx", "lava2scrolly", "lava2fallscrollx",  "lava2fallscrolly",
-    "lava3scrollx", "lava3scrolly", "lava3fallscrollx", "lava3fallscrolly", "lava4scrollx", "lava4scrolly", "lava4fallscrollx", "lava24allscrolly",
-    "glasscolour", "glassrefract", "glassspec", "glass2colour", "glass2refract", "glass2spec", "glass3colour", "glass3refract", "glass3spec", "glass4colour", "glass4refract", "glass4spec",
-    "volfogcolour", "volfogdeepcolour", "volfogdeepfade", "volfogdist", "volfogdeep", "volfogtexture", "volfogtexcolour", "volfogtexblend", "volfogscrollx", "volfogscrolly",
-    "volfog2colour", "volfog2deepcolour", "volfog2deepfade", "volfog2dist", "volfog2deep", "volfog2texture", "volfog2texcolour", "volfog2texblend", "volfog2scrollx", "volfog2scrolly",
-    "volfog3colour", "volfog3deepcolour", "volfog3deepfade", "volfog3dist", "volfog3deep", "volfog3texture", "volfog3texcolour", "volfog3texblend", "volfog3scrollx", "volfog3scrolly",
-    "volfog4colour", "volfog4deepcolour", "volfog4deepfade", "volfog4dist", "volfog4deep", "volfog4texture", "volfog4texcolour", "volfog4texblend", "volfog4scrollx", "volfog4scrolly",
-    "haze", "hazecolour", "hazecolourmix", "hazeblend", "hazetex", "hazemindist", "hazemaxdist", "hazemargin", "hazescalex", "hazescaley", "hazerefract", "hazerefract2", "hazerefract3", "hazescroll",
-    "flashlightcolour", "flashlightlevel", "flashlightradius", "flashlightspot",
-    NULL
-};
+static vector<ident *> loadedalts; // the Alternate values of Variant variables the map being loaded stores
 
-void copyvariants(bool rev = false, bool all = false, int skip = 0)
+static bool isvardefault(ident *id)
 {
-    for(int v = 0, s = 0; variantvars[v]; v++)
+    switch(id->type)
     {
-        if(!variantvars[v][0])
-        {
-            s++;
-            continue;
-        }
-        if(s < skip) continue;
-        defformatstring(newvar, "%salt", variantvars[v]);
-        ident *id = idents.access(rev ? newvar : variantvars[v]);
-        if(id) switch(id->type)
-        {
-            case ID_VAR: if(all || *id->storage.i != id->def.i) setvar(rev ? variantvars[v] : newvar, *id->storage.i, true, false, true); break;
-            case ID_FVAR: if(all || *id->storage.f != id->def.f) setfvar(rev ? variantvars[v] : newvar, *id->storage.f, true, false, true); break;
-            case ID_SVAR: if(all || strcmp(*id->storage.s, id->bin.s)) setsvar(rev ? variantvars[v] : newvar, *id->storage.s, true, false); break;
-            default: break;
-        }
+        case ID_VAR: return *id->storage.i == id->def.i;
+        case ID_FVAR: return *id->storage.f == id->def.f;
+        case ID_SVAR: return !strcmp(*id->storage.s, id->def.s ? id->def.s : "");
+        default: return false;
     }
+}
+
+static void copyvariantvar(ident *src, ident *dst)
+{
+    switch(src->type)
+    {
+        case ID_VAR: setvar(dst->name, *src->storage.i, true, false, true); break;
+        case ID_FVAR: setfvar(dst->name, *src->storage.f, true, false, true); break;
+        case ID_SVAR: setsvar(dst->name, *src->storage.s, true, false); break;
+        default: break;
+    }
+}
+
+// copies every Variant variable from Default to Alternate, or back with rev; with fill, only into those still at their default
+void copyvariants(bool rev, bool fill)
+{
+    enumerate(idents, ident, id,
+    {
+        if(!(id.flags&IDF_VARIANT)) continue;
+        ident *alt = variantsibling(&id);
+        if(!alt) continue;
+        ident *src = rev ? alt : &id;
+        ident *dst = rev ? &id : alt;
+        if(fill && !isvardefault(dst)) continue;
+        copyvariantvar(src, dst);
+    });
     conoutf(colouryellow, rev ? "Alternate variables copied to Default." : "Default variables copied to Alternate.");
 }
-ICOMMAND(0, copyvariantvars, "iii", (int *n, int *a, int *v), if(editmode) copyvariants(*n != 0, *a != 0, *v));
+ICOMMAND(0, copyvariantvars, "ii", (int *n, int *f), if(editmode) copyvariants(*n != 0, *f != 0));
 
 #define PORT_TEXTURE 0
 #define PORT_SKY 1
@@ -1431,6 +1420,7 @@ bool load_world(const char *mname, int crc, int variant, stream *snapmap, const 
 
             int numvars = f->getlil<int>(), vars = 0, oldflags = identflags;
             bool corrupt = false;
+            loadedalts.setsize(0);
             identflags |= IDF_MAP;
             resetgrassimport();
             resetgrassshapewarnings();
@@ -1567,7 +1557,11 @@ bool load_world(const char *mname, int crc, int variant, stream *snapmap, const 
                     }
                     if(corrupt) break;
                     if(!proceed) conoutf(colourorange, "WARNING: ignoring variable %s stored in map", name);
-                    else vars++;
+                    else
+                    {
+                        if(id->flags&IDF_VARIANTALT) loadedalts.add(id);
+                        vars++;
+                    }
                 }
                 progress((i+1)/float(numvars), "Loading variables..");
             }
@@ -1746,7 +1740,14 @@ bool load_world(const char *mname, int crc, int variant, stream *snapmap, const 
                 }
             }
         }
-        if(hdr.version <= 45) copyvariants(false, hdr.version <= 44, hdr.version <= 44 ? 0 : 1);
+        // an Alternate value the map doesn't store (it predates the variable, or Map variants) starts as the map's Default
+        // set as the map's own values, as the stored ones were, so callbacks that rebuild the world wait for it to load
+        WITHMAP(enumerate(idents, ident, id,
+        {
+            if(!(id.flags&IDF_VARIANT)) continue;
+            ident *alt = variantsibling(&id);
+            if(alt && loadedalts.find(alt) < 0) copyvariantvar(&id, alt);
+        }));
 
         if(verbose) conoutf(colourwhite, "Loaded %d entities", hdr.numents);
 

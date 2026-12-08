@@ -846,18 +846,10 @@ extern float watersx1, watersy1, watersx2, watersy2;
     { \
         switch(mat&MATF_INDEX) \
         { \
-            default: case 0: \
-                if(checkmapvariant(MPV_ALTERNATE)) return name##var##alt; \
-                return name##var; \
-            case 1: \
-                if(checkmapvariant(MPV_ALTERNATE)) return name##2##var##alt; \
-                return name##2##var; \
-            case 2: \
-                if(checkmapvariant(MPV_ALTERNATE)) return name##3##var##alt; \
-                return name##3##var; \
-            case 3: \
-                if(checkmapvariant(MPV_ALTERNATE)) return name##4##var##alt; \
-                return name##4##var; \
+            default: case 0: return MPV(name##var); \
+            case 1: return MPV(name##2##var); \
+            case 2: return MPV(name##3##var); \
+            case 3: return MPV(name##4##var); \
         } \
     }
 
@@ -865,13 +857,12 @@ extern float watersx1, watersy1, watersx2, watersy2;
 #define GETMATIDXCOLBASE(name, var) \
     const bvec &get##name##var##base(int mat) \
     { \
-        bool alt = checkmapvariant(MPV_ALTERNATE); \
         switch(mat&MATF_INDEX) \
         { \
-            default: case 0: return alt ? name##var##alt : name##var; \
-            case 1: return alt ? name##2##var##alt : name##2##var; \
-            case 2: return alt ? name##3##var##alt : name##3##var; \
-            case 3: return alt ? name##4##var##alt : name##4##var; \
+            default: case 0: return MPV(name##var); \
+            case 1: return MPV(name##2##var); \
+            case 2: return MPV(name##3##var); \
+            case 3: return MPV(name##4##var); \
         } \
     }
 
@@ -1104,6 +1095,8 @@ extern void fixrange(float &yaw, float &pitch, bool full = false);
 extern char *maptitle, *mapauthor, *mapname, *maptext, *mapdesc;
 extern int mapcrc, maploading, mapsaving, mapvariant, mapeffects;
 extern bool checkmapvariant(int variant);
+// whether a Variant variable's ident is the one for the active Map variant, for its change callback
+static inline bool checkmapvariant(ident *id) { return checkmapvariant(id->flags&IDF_VARIANTALT ? MPV_ALTERNATE : MPV_DEFAULT); }
 extern void changemapvariant(int variant);
 extern bool checkmapeffects(int fxlevel);
 

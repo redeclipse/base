@@ -368,32 +368,21 @@ bool AuraSurface::draw(int x, int y, int w, int h)
     return true;
 }
 
-#define MPVVARS(name, type) \
-    VARF(IDF_MAP, haze##name, 0, 0, 1, hazesurf.create()); \
-    CVAR(IDF_MAP, hazecolour##name, 0); \
-    FVAR(IDF_MAP, hazecolourmix##name, 0, 0.5f, 1); \
-    FVAR(IDF_MAP, hazeblend##name, 0, 1, 1); \
-    SVARF(IDF_MAP, hazetex##name, "textures/watern", hazesurf.create()); \
-    FVAR(IDF_MAP, hazemindist##name, 0, 256, FVAR_MAX); \
-    FVAR(IDF_MAP, hazemaxdist##name, 0, 1024, FVAR_MAX); \
-    FVAR(IDF_MAP, hazemargin##name, FVAR_NONZERO, 32, FVAR_MAX); \
-    FVAR(IDF_MAP, hazescalex##name, FVAR_NONZERO, 1, FVAR_MAX); \
-    FVAR(IDF_MAP, hazescaley##name, FVAR_NONZERO, 2, FVAR_MAX); \
-    FVAR(IDF_MAP, hazerefract##name, FVAR_NONZERO, 2, 10); \
-    FVAR(IDF_MAP, hazerefract2##name, FVAR_NONZERO, 4, 10); \
-    FVAR(IDF_MAP, hazerefract3##name, FVAR_NONZERO, 8, 10); \
-    FVAR(IDF_MAP, hazescrollx##name, FVAR_MIN, 0, FVAR_MAX); \
-    FVAR(IDF_MAP, hazescrolly##name, FVAR_MIN, -0.5f, FVAR_MAX);
-
-MPVVARS(, MPV_DEFAULT);
-MPVVARS(alt, MPV_ALTERNATE);
-
-#define GETMPV(name, type) \
-    type get##name() \
-    { \
-        if(checkmapvariant(MPV_ALTERNATE)) return name##alt; \
-        return name; \
-    }
+MPVDECL(VARF, IDF_MAP, haze, 0, 0, 1, hazesurf.create());
+MPVDECL(CVAR, IDF_MAP, hazecolour, 0);
+MPVDECL(FVAR, IDF_MAP, hazecolourmix, 0, 0.5f, 1);
+MPVDECL(FVAR, IDF_MAP, hazeblend, 0, 1, 1);
+MPVDECL(SVARF, IDF_MAP, hazetex, "textures/watern", hazesurf.create());
+MPVDECL(FVAR, IDF_MAP, hazemindist, 0, 256, FVAR_MAX);
+MPVDECL(FVAR, IDF_MAP, hazemaxdist, 0, 1024, FVAR_MAX);
+MPVDECL(FVAR, IDF_MAP, hazemargin, FVAR_NONZERO, 32, FVAR_MAX);
+MPVDECL(FVAR, IDF_MAP, hazescalex, FVAR_NONZERO, 1, FVAR_MAX);
+MPVDECL(FVAR, IDF_MAP, hazescaley, FVAR_NONZERO, 2, FVAR_MAX);
+MPVDECL(FVAR, IDF_MAP, hazerefract, FVAR_NONZERO, 2, 10);
+MPVDECL(FVAR, IDF_MAP, hazerefract2, FVAR_NONZERO, 4, 10);
+MPVDECL(FVAR, IDF_MAP, hazerefract3, FVAR_NONZERO, 8, 10);
+MPVDECL(FVAR, IDF_MAP, hazescrollx, FVAR_MIN, 0, FVAR_MAX);
+MPVDECL(FVAR, IDF_MAP, hazescrolly, FVAR_MIN, -0.5f, FVAR_MAX);
 
 GETMPV(haze, int);
 GETMPV(hazetex, const char *);

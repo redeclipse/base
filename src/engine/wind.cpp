@@ -16,12 +16,9 @@ VAR(IDF_PERSIST, windanimfalloff, 0, 300, 10000);
 VARF(IDF_PERSIST, windmaxemitters, 1, 100, 1000, { setupwind(); });
 VAR(IDF_PERSIST, windcostdiv, 1, 2000, 10000);
 
-VAR(IDF_MAP, windyaw, 0, 45, 360);
-VAR(IDF_MAP, windyawalt, 0, 45, 360);
-FVAR(IDF_MAP, windspeed, 0, 1, 10);
-FVAR(IDF_MAP, windspeedalt, 0, 1, 10);
-VAR(IDF_MAP, windinterval, 0, 50000, VAR_MAX);
-VAR(IDF_MAP, windintervalalt, 0, 50000, VAR_MAX);
+MPVDECL(VAR, IDF_MAP, windyaw, 0, 45, 360);
+MPVDECL(FVAR, IDF_MAP, windspeed, 0, 1, 10);
+MPVDECL(VAR, IDF_MAP, windinterval, 0, 50000, VAR_MAX);
 
 static vec2 globalwind;
 
@@ -159,14 +156,14 @@ void updatewind()
     loopv(windemitters) windemitters[i].update();
 
     // map settings
-    float speed = checkmapvariant(MPV_ALTERNATE) ? windspeedalt : windspeed;
-    float interval = checkmapvariant(MPV_ALTERNATE) ? windintervalalt : windinterval;
+    float speed = MPV(windspeed);
+    float interval = MPV(windinterval);
 
     // interpolate global wind speed
     speed *= interpwindspeed(interval);
 
     // apply the direction
-    vecfromyaw(checkmapvariant(MPV_ALTERNATE) ? windyawalt : windyaw, 1, 0, globalwind);
+    vecfromyaw(MPV(windyaw), 1, 0, globalwind);
     globalwind.mul(speed);
 
     windcost = 0;

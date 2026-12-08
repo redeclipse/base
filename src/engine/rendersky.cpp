@@ -36,111 +36,89 @@ Texture *loadskyoverlay(const char *basename)
     return t;
 }
 
-#define MPVLAYER(prefix, name, type) \
-    SVARF(IDF_MAP, prefix##layer##name, "", { if(prefix##layer##name[0] && checkmapvariant(type)) prefix##overlay = loadskyoverlay(prefix##layer##name); }); \
-    CVAR(IDF_MAP, prefix##layercolour##name, 0xFFFFFF); \
-    FVAR(IDF_MAP, prefix##layerblend##name, 0, 1.0f, 1); \
-    FVAR(IDF_MAP, prefix##offsetx##name, 0, 0, 1); \
-    FVAR(IDF_MAP, prefix##offsety##name, 0, 0, 1); \
-    FVAR(IDF_MAP, prefix##scrollx##name, -16, 0, 16); \
-    FVAR(IDF_MAP, prefix##scrolly##name, -16, 0, 16); \
-    FVAR(IDF_MAP, prefix##scale##name, FVAR_NONZERO, 1, 64); \
-    FVAR(IDF_MAP, spin##prefix##layer##name, -720, 0, 720); \
-    VAR(IDF_MAP, yaw##prefix##layer##name, 0, 0, 360); \
-    FVAR(IDF_MAP, prefix##height##name, -2, 0.2f, 2); \
-    FVAR(IDF_MAP, prefix##fade##name, 0, 0.2f, 1); \
-    VAR(IDF_MAP, prefix##subdiv##name, 4, 16, 64); \
-    VAR(IDF_MAP, prefix##farplane##name, 0, 1, 1); \
-    VAR(IDF_MAP, prefix##shadow##name, 0, 0, 1); \
-    FVAR(IDF_MAP, prefix##shadowblend##name, 0, 0.66f, 1); \
+#define MPVLAYER(prefix) \
+    MPVDECL(SVARF, IDF_MAP, prefix##layer, "", { if(**id->storage.s && checkmapvariant(id)) prefix##overlay = loadskyoverlay(*id->storage.s); }); \
+    MPVDECL(CVAR, IDF_MAP, prefix##layercolour, 0xFFFFFF); \
+    MPVDECL(FVAR, IDF_MAP, prefix##layerblend, 0, 1.0f, 1); \
+    MPVDECL(FVAR, IDF_MAP, prefix##offsetx, 0, 0, 1); \
+    MPVDECL(FVAR, IDF_MAP, prefix##offsety, 0, 0, 1); \
+    MPVDECL(FVAR, IDF_MAP, prefix##scrollx, -16, 0, 16); \
+    MPVDECL(FVAR, IDF_MAP, prefix##scrolly, -16, 0, 16); \
+    MPVDECL(FVAR, IDF_MAP, prefix##scale, FVAR_NONZERO, 1, 64); \
+    MPVDECL(FVAR, IDF_MAP, spin##prefix##layer, -720, 0, 720); \
+    MPVDECL(VAR, IDF_MAP, yaw##prefix##layer, 0, 0, 360); \
+    MPVDECL(FVAR, IDF_MAP, prefix##height, -2, 0.2f, 2); \
+    MPVDECL(FVAR, IDF_MAP, prefix##fade, 0, 0.2f, 1); \
+    MPVDECL(VAR, IDF_MAP, prefix##subdiv, 4, 16, 64); \
+    MPVDECL(VAR, IDF_MAP, prefix##farplane, 0, 1, 1); \
+    MPVDECL(VAR, IDF_MAP, prefix##shadow, 0, 0, 1); \
+    MPVDECL(FVAR, IDF_MAP, prefix##shadowblend, 0, 0.66f, 1); \
 
-#define MPVCYLINDER(prefix, name, type) \
-    MPVLAYER(prefix, name, type); \
-    FVAR(IDF_MAP, prefix##dist##name, FVAR_NONZERO, 1, 1); \
-    VAR(IDF_MAP, prefix##repeat##name, -64, 2, 64);
+#define MPVCYLINDER(prefix) \
+    MPVLAYER(prefix); \
+    MPVDECL(FVAR, IDF_MAP, prefix##dist, FVAR_NONZERO, 1, 1); \
+    MPVDECL(VAR, IDF_MAP, prefix##repeat, -64, 2, 64);
 
-#define MPVVARS(name, type) \
-    CVAR(IDF_MAP, ambient##name, 0x191919); \
-    FVAR(IDF_MAP, ambientscale##name, 0, 1, 16); \
-    CVAR(IDF_MAP, skylight##name, 0); \
-    FVAR(IDF_MAP, skylightscale##name, 0, 1, 16); \
-    VAR(IDF_MAP, fog##name, 16, 4000, 1000024); \
-    CVAR(IDF_MAP, fogcolour##name, 0x8099B3); \
-    CVAR(IDF_MAP, skybgcolour##name, 0x000000); \
-    SVARF(IDF_MAP, skybox##name, "", { if(skybox##name[0] && checkmapvariant(type)) loadsky(skybox##name, sky); }); \
-    CVAR(IDF_MAP, skycolour##name, 0xFFFFFF); \
-    FVAR(IDF_MAP, skyblend##name, 0, 1.0f, 1); \
-    FVAR(IDF_MAP, skyoverbright##name, 1, 2, 16); \
-    FVAR(IDF_MAP, skyoverbrightmin##name, 0, 1, 16); \
-    FVAR(IDF_MAP, skyoverbrightthreshold##name, 0, 0.7f, 1); \
-    FVAR(IDF_MAP, spinsky##name, -720, 0, 720); \
-    FVAR(IDF_MAP, spinskypitch##name, -720, 0, 720); \
-    FVAR(IDF_MAP, spinskyroll##name, -720, 0, 720); \
-    VAR(IDF_MAP, yawsky##name, 0, 0, 360); \
-    VAR(IDF_MAP, pitchsky##name, 0, 0, 360); \
-    VAR(IDF_MAP, rollsky##name, 0, 0, 360); \
-    SVARF(IDF_MAP, cloudbox##name, "", { if(cloudbox##name[0] && checkmapvariant(type)) loadsky(cloudbox##name, clouds); }); \
-    CVAR(IDF_MAP, cloudcolour##name, 0xFFFFFF); \
-    FVAR(IDF_MAP, cloudblend##name, 0, 1.0f, 1); \
-    FVAR(IDF_MAP, spinclouds##name, -720, 0, 720); \
-    FVAR(IDF_MAP, spincloudspitch##name, -720, 0, 720); \
-    FVAR(IDF_MAP, spincloudsroll##name, -720, 0, 720); \
-    VAR(IDF_MAP, yawclouds##name, 0, 0, 360); \
-    VAR(IDF_MAP, pitchclouds##name, 0, 0, 360); \
-    VAR(IDF_MAP, rollclouds##name, 0, 0, 360); \
-    FVAR(IDF_MAP, cloudclip##name, 0, 0.5f, 1); \
-    VAR(IDF_MAP, atmo##name, 0, 1, 2); \
-    VAR(IDF_MAP, atmostyle##name, 0, 0, 1); \
-    FVAR(IDF_MAP, atmoplanetsize##name, FVAR_NONZERO, 1, FVAR_MAX); \
-    FVAR(IDF_MAP, atmoheight##name, FVAR_NONZERO, 1, FVAR_MAX); \
-    FVAR(IDF_MAP, atmobright##name, 0, 1, 16); \
-    FVAR(IDF_MAP|IDF_READONLY, atmoclarity##name, 0, 0, 10); /* old map compat for fixatmo, don't use */ \
-    CVAR(IDF_MAP, atmolight##name, 0); \
-    FVAR(IDF_MAP, atmolightscale##name, 0, 1, 16); \
-    FVAR(IDF_MAP, atmohaze##name, 0, 0.1f, 100); \
-    FVAR(IDF_MAP, atmodensity##name, 0, 1, 100); \
-    FVAR(IDF_MAP, atmoozone##name, 0, 1, 100); \
-    FVAR(IDF_MAP, atmoblend##name, 0, 1, 1); \
-    CVAR(IDF_MAP, atmodisk##name, 0); \
-    FVAR(IDF_MAP, atmodisksize##name, 0, 12, 90); \
-    FVAR(IDF_MAP, atmodiskcorona##name, 0, 0.4f, 1); \
-    FVAR(IDF_MAP, atmodiskbright##name, 0, 1, 16); \
-    FVAR(IDF_MAP, fogdomeheight##name, -1, -0.5f, 1); \
-    FVAR(IDF_MAP, fogdomemin##name, 0, 0, 1); \
-    FVAR(IDF_MAP, fogdomemax##name, 0, 0, 1); \
-    VAR(IDF_MAP, fogdomecap##name, 0, 1, 1); \
-    FVAR(IDF_MAP, fogdomeclip##name, 0, 1, 1); \
-    CVAR(IDF_MAP, fogdomecolour##name, 0xFFFFFF); \
-    VAR(IDF_MAP, fogdomeclouds##name, 0, 1, 1); \
-    VAR(IDF_MAP, fogdomesquare##name, 0, 0, 1); \
-    VAR(IDF_MAP, skytexture##name, 0, 0, 1); \
-    VARF(IDF_MAP, skyshadow##name, 0, 0, 1, if(checkmapvariant(type)) clearshadowcache()); \
-    MPVLAYER(cloud, name, type) MPVCYLINDER(cloudcylinder, name, type) \
-    MPVLAYER(env, name, type) MPVCYLINDER(envcylinder, name, type)
+MPVDECL(CVAR, IDF_MAP, ambient, 0x191919);
+MPVDECL(FVAR, IDF_MAP, ambientscale, 0, 1, 16);
+MPVDECL(CVAR, IDF_MAP, skylight, 0);
+MPVDECL(FVAR, IDF_MAP, skylightscale, 0, 1, 16);
+MPVDECL(VAR, IDF_MAP, fog, 16, 4000, 1000024);
+MPVDECL(CVAR, IDF_MAP, fogcolour, 0x8099B3);
+MPVDECL(CVAR, IDF_MAP, skybgcolour, 0x000000);
+MPVDECL(SVARF, IDF_MAP, skybox, "", { if(**id->storage.s && checkmapvariant(id)) loadsky(*id->storage.s, sky); });
+MPVDECL(CVAR, IDF_MAP, skycolour, 0xFFFFFF);
+MPVDECL(FVAR, IDF_MAP, skyblend, 0, 1.0f, 1);
+MPVDECL(FVAR, IDF_MAP, skyoverbright, 1, 2, 16);
+MPVDECL(FVAR, IDF_MAP, skyoverbrightmin, 0, 1, 16);
+MPVDECL(FVAR, IDF_MAP, skyoverbrightthreshold, 0, 0.7f, 1);
+MPVDECL(FVAR, IDF_MAP, spinsky, -720, 0, 720);
+MPVDECL(FVAR, IDF_MAP, spinskypitch, -720, 0, 720);
+MPVDECL(FVAR, IDF_MAP, spinskyroll, -720, 0, 720);
+MPVDECL(VAR, IDF_MAP, yawsky, 0, 0, 360);
+MPVDECL(VAR, IDF_MAP, pitchsky, 0, 0, 360);
+MPVDECL(VAR, IDF_MAP, rollsky, 0, 0, 360);
+MPVDECL(SVARF, IDF_MAP, cloudbox, "", { if(**id->storage.s && checkmapvariant(id)) loadsky(*id->storage.s, clouds); });
+MPVDECL(CVAR, IDF_MAP, cloudcolour, 0xFFFFFF);
+MPVDECL(FVAR, IDF_MAP, cloudblend, 0, 1.0f, 1);
+MPVDECL(FVAR, IDF_MAP, spinclouds, -720, 0, 720);
+MPVDECL(FVAR, IDF_MAP, spincloudspitch, -720, 0, 720);
+MPVDECL(FVAR, IDF_MAP, spincloudsroll, -720, 0, 720);
+MPVDECL(VAR, IDF_MAP, yawclouds, 0, 0, 360);
+MPVDECL(VAR, IDF_MAP, pitchclouds, 0, 0, 360);
+MPVDECL(VAR, IDF_MAP, rollclouds, 0, 0, 360);
+MPVDECL(FVAR, IDF_MAP, cloudclip, 0, 0.5f, 1);
+MPVDECL(VAR, IDF_MAP, atmo, 0, 1, 2);
+MPVDECL(VAR, IDF_MAP, atmostyle, 0, 0, 1);
+MPVDECL(FVAR, IDF_MAP, atmoplanetsize, FVAR_NONZERO, 1, FVAR_MAX);
+MPVDECL(FVAR, IDF_MAP, atmoheight, FVAR_NONZERO, 1, FVAR_MAX);
+MPVDECL(FVAR, IDF_MAP, atmobright, 0, 1, 16);
+MPVDECL(FVAR, IDF_MAP|IDF_READONLY, atmoclarity, 0, 0, 10); // old map compat for fixatmo, don't use
+MPVDECL(CVAR, IDF_MAP, atmolight, 0);
+MPVDECL(FVAR, IDF_MAP, atmolightscale, 0, 1, 16);
+MPVDECL(FVAR, IDF_MAP, atmohaze, 0, 0.1f, 100);
+MPVDECL(FVAR, IDF_MAP, atmodensity, 0, 1, 100);
+MPVDECL(FVAR, IDF_MAP, atmoozone, 0, 1, 100);
+MPVDECL(FVAR, IDF_MAP, atmoblend, 0, 1, 1);
+MPVDECL(CVAR, IDF_MAP, atmodisk, 0);
+MPVDECL(FVAR, IDF_MAP, atmodisksize, 0, 12, 90);
+MPVDECL(FVAR, IDF_MAP, atmodiskcorona, 0, 0.4f, 1);
+MPVDECL(FVAR, IDF_MAP, atmodiskbright, 0, 1, 16);
+MPVDECL(FVAR, IDF_MAP, fogdomeheight, -1, -0.5f, 1);
+MPVDECL(FVAR, IDF_MAP, fogdomemin, 0, 0, 1);
+MPVDECL(FVAR, IDF_MAP, fogdomemax, 0, 0, 1);
+MPVDECL(VAR, IDF_MAP, fogdomecap, 0, 1, 1);
+MPVDECL(FVAR, IDF_MAP, fogdomeclip, 0, 1, 1);
+MPVDECL(CVAR, IDF_MAP, fogdomecolour, 0xFFFFFF);
+MPVDECL(VAR, IDF_MAP, fogdomeclouds, 0, 1, 1);
+MPVDECL(VAR, IDF_MAP, fogdomesquare, 0, 0, 1);
+MPVDECL(VAR, IDF_MAP, skytexture, 0, 0, 1);
+MPVDECL(VARF, IDF_MAP, skyshadow, 0, 0, 1, if(checkmapvariant(id)) clearshadowcache());
+MPVLAYER(cloud) MPVCYLINDER(cloudcylinder)
+MPVLAYER(env) MPVCYLINDER(envcylinder)
 
-MPVVARS(, MPV_DEFAULT);
-MPVVARS(alt, MPV_ALTERNATE);
-
-#define GETMPV(name, type) \
-    type get##name() \
-    { \
-        if(checkmapvariant(MPV_ALTERNATE)) return name##alt; \
-        return name; \
-    }
-
-#define GETMPVDARK(name, type) \
-    type get##name() \
-    { \
-        if(checkmapvariant(MPV_ALTERNATE)) return name##alt * game::darkness(DARK_ENV); \
-        return name * game::darkness(DARK_ENV); \
-    }
-
-#define GETMPVDARKSUN(name, type) \
-    type get##name() \
-    { \
-        if(checkmapvariant(MPV_ALTERNATE)) return name##alt * game::darkness(DARK_SUN); \
-        return name * game::darkness(DARK_SUN); \
-    }
+#define GETMPVDARK(name, type) type get##name() { return MPV(name) * game::darkness(DARK_ENV); }
+#define GETMPVDARKSUN(name, type) type get##name() { return MPV(name) * game::darkness(DARK_SUN); }
 
 GETMPV(ambient, const bvec &);
 GETMPVDARK(ambientscale, float);

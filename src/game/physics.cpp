@@ -7,17 +7,7 @@ namespace physics
     FVAR(IDF_MAP, wallz, 0, 0.2f, 1);
     FVAR(IDF_MAP, stepspeed, 1e-4f, 1.f, 1000);
 
-    #define MPVVARS(type) \
-        FVAR(IDF_MAP, deathplane##type, 0, 0, 1);
-    MPVVARS();
-    MPVVARS(alt);
-
-    #define GETMPV(name, type) \
-        type get##name() \
-        { \
-            if(checkmapvariant(MPV_ALTERNATE)) return name##alt; \
-            return name; \
-        }
+    MPVDECL(FVAR, IDF_MAP, deathplane, 0, 0, 1);
     GETMPV(deathplane, float);
 
     VAR(IDF_PERSIST, showphyslayers, 0, 1, 1);
@@ -63,7 +53,7 @@ namespace physics
 
     GETLIQUIDVARS(water)
     GETLIQUIDVARS(lava)
-    GETMATIDXVAR(water, extinguish, float) \
+    GETMATIDXVAR(water, extinguish, float)
     GETMATIDXVAR(water, extinguishscale, float)
 
     int physsteps = 0, lastphysframe = 0, lastmove = 0, lastdirmove = 0, laststrafe = 0, lastdirstrafe = 0, lastcrouch = 0, lastwalk = 0;

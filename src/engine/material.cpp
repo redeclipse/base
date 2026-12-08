@@ -144,14 +144,10 @@ const char *getmaterialdesc(ushort *mat, const char *prefix)
 }
 
 #define MATFACEVARS(name) \
-    VARF(IDF_MAP, name##faces, 0, O_ALL, O_ALL, if(!(identflags&IDF_MAP)) allchanged()); \
-    VARF(IDF_MAP, name##2faces, 0, O_ALL, O_ALL, if(!(identflags&IDF_MAP)) allchanged()); \
-    VARF(IDF_MAP, name##3faces, 0, O_ALL, O_ALL, if(!(identflags&IDF_MAP)) allchanged()); \
-    VARF(IDF_MAP, name##4faces, 0, O_ALL, O_ALL, if(!(identflags&IDF_MAP)) allchanged()); \
-    VARF(IDF_MAP, name##facesalt, 0, O_ALL, O_ALL, if(!(identflags&IDF_MAP)) allchanged()); \
-    VARF(IDF_MAP, name##2facesalt, 0, O_ALL, O_ALL, if(!(identflags&IDF_MAP)) allchanged()); \
-    VARF(IDF_MAP, name##3facesalt, 0, O_ALL, O_ALL, if(!(identflags&IDF_MAP)) allchanged()); \
-    VARF(IDF_MAP, name##4facesalt, 0, O_ALL, O_ALL, if(!(identflags&IDF_MAP)) allchanged());
+    MPVDECL(VARF, IDF_MAP, name##faces, 0, O_ALL, O_ALL, if(!(identflags&IDF_MAP)) allchanged()); \
+    MPVDECL(VARF, IDF_MAP, name##2faces, 0, O_ALL, O_ALL, if(!(identflags&IDF_MAP)) allchanged()); \
+    MPVDECL(VARF, IDF_MAP, name##3faces, 0, O_ALL, O_ALL, if(!(identflags&IDF_MAP)) allchanged()); \
+    MPVDECL(VARF, IDF_MAP, name##4faces, 0, O_ALL, O_ALL, if(!(identflags&IDF_MAP)) allchanged());
 
 MATFACEVARS(water);
 MATFACEVARS(lava);
@@ -728,20 +724,16 @@ void renderareamaterials()
     xtraverts += gle::end();
 }
 
-#define GLASSVARS(type, name) \
-    VAR(IDF_MAP, name##enabled##type, 0, 1, 1); \
-    CVAR(IDF_MAP, name##colour##type, 0xB0D8FF); \
-    FVAR(IDF_MAP, name##refract##type, 0, 0.1f, 1e3f); \
-    VAR(IDF_MAP, name##spec##type, 0, 150, 200);
+#define GLASSVARS(name) \
+    MPVDECL(VAR, IDF_MAP, name##enabled, 0, 1, 1); \
+    MPVDECL(CVAR, IDF_MAP, name##colour, 0xB0D8FF); \
+    MPVDECL(FVAR, IDF_MAP, name##refract, 0, 0.1f, 1e3f); \
+    MPVDECL(VAR, IDF_MAP, name##spec, 0, 150, 200);
 
-GLASSVARS(, glass)
-GLASSVARS(, glass2)
-GLASSVARS(, glass3)
-GLASSVARS(, glass4)
-GLASSVARS(alt, glass)
-GLASSVARS(alt, glass2)
-GLASSVARS(alt, glass3)
-GLASSVARS(alt, glass4)
+GLASSVARS(glass)
+GLASSVARS(glass2)
+GLASSVARS(glass3)
+GLASSVARS(glass4)
 
 GETMATIDXVAR(glass, enabled, int)
 GETMATIDXCOL(glass, colour, WORLDCOL_S_GLASS1)

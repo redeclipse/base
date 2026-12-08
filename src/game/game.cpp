@@ -160,21 +160,10 @@ namespace game
     VAR(IDF_PERSIST, flashlightmax, 1, 4, VAR_MAX);
     VAR(IDF_PERSIST, flashlightmaxdark, 1, 16, VAR_MAX);
 
-    #define FLASHLIGHTVARS(name) \
-        VAR(IDF_MAP|IDF_HEX, flashlightcolour##name, 0, 0, 0xFFFFFF); \
-        FVAR(IDF_MAP, flashlightlevel##name, 0, 1.5f, FVAR_MAX); \
-        FVAR(IDF_MAP, flashlightradius##name, 0, 512, FVAR_MAX); \
-        VAR(IDF_MAP, flashlightspot##name, 0, 35, 89);
-
-    FLASHLIGHTVARS();
-    FLASHLIGHTVARS(alt);
-
-    #define GETMPV(name, type) \
-    type get##name() \
-    { \
-        if(checkmapvariant(MPV_ALTERNATE)) return name##alt; \
-        return name; \
-    }
+    MPVDECL(VAR, IDF_MAP|IDF_HEX, flashlightcolour, 0, 0, 0xFFFFFF);
+    MPVDECL(FVAR, IDF_MAP, flashlightlevel, 0, 1.5f, FVAR_MAX);
+    MPVDECL(FVAR, IDF_MAP, flashlightradius, 0, 512, FVAR_MAX);
+    MPVDECL(VAR, IDF_MAP, flashlightspot, 0, 35, 89);
 
     GETMPV(flashlightcolour, int);
     GETMPV(flashlightlevel, float);

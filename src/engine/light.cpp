@@ -8,29 +8,27 @@ void setlightdir(vec &dir, float yaw, float pitch)
     clearradiancehintscache();
 }
 
-#define PIESKYVARS(name, type) \
-    CVARF(IDF_MAP, sunlight##name, 0xA0A090, \
-    { \
-        if(!checkmapvariant(type)) return; \
-        clearradiancehintscache(); \
-        cleardeferredlightshaders(); \
-        clearshadowcache(); \
-    }); \
-    FVARF(IDF_MAP, sunlightscale##name, 0, 1, 16, if(checkmapvariant(type)) clearradiancehintscache()); \
-    vec sunlightdir##name(0, 0, 1); \
-    extern float sunlightpitch##name; \
-    FVARF(IDF_MAP, sunlightyaw##name, 0, 0, 360, setlightdir(sunlightdir##name, sunlightyaw##name, sunlightpitch##name)); \
-    FVARF(IDF_MAP, sunlightpitch##name, -90, 90, 90, setlightdir(sunlightdir##name, sunlightyaw##name, sunlightpitch##name)); \
+MPVDECL(CVARF, IDF_MAP, sunlight, 0xA0A090,
+{
+    if(!checkmapvariant(id)) return;
+    clearradiancehintscache();
+    cleardeferredlightshaders();
+    clearshadowcache();
+});
+MPVDECL(FVARF, IDF_MAP, sunlightscale, 0, 1, 16, if(checkmapvariant(id)) clearradiancehintscache());
 
-PIESKYVARS(, MPV_DEFAULT);
-PIESKYVARS(alt, MPV_ALTERNATE);
+// each variant's sun direction, from its yaw and pitch
+vec sunlightdir(0, 0, 1), sunlightdiralt(0, 0, 1);
+extern float sunlightyaw, sunlightyawalt, sunlightpitch, sunlightpitchalt;
+static void setsunlightdir(ident *id)
+{
+    if(id->flags&IDF_VARIANTALT) setlightdir(sunlightdiralt, sunlightyawalt, sunlightpitchalt);
+    else setlightdir(sunlightdir, sunlightyaw, sunlightpitch);
+}
+MPVDECL(FVARF, IDF_MAP, sunlightyaw, 0, 0, 360, setsunlightdir(id));
+MPVDECL(FVARF, IDF_MAP, sunlightpitch, -90, 90, 90, setsunlightdir(id));
 
-#define GETSKYPIE(name, type) \
-    type getpie##name() \
-    { \
-        if(checkmapvariant(MPV_ALTERNATE)) return sun##name##alt; \
-        return sun##name; \
-    }
+#define GETSKYPIE(name, type) type getpie##name() { return MPV(sun##name); }
 
 GETSKYPIE(light, const bvec &);
 GETSKYPIE(lightscale, float);
