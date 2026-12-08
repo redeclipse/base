@@ -271,6 +271,8 @@ namespace ai
     { // ahead of where the target is going and above it for shots that fall, drifting around it as far as the bot is unskilled, or where it should be when out of sight
         int weap = d->weapselect;
         vec base = insight ? e->o : holdpos(d);
+        float head = clamp(clamp(d->skill, 0, 100)/100.f + trait(d, AI_P_HEAD, A(d->actortype, aiheadmin), A(d->actortype, aiheadmax)), 0.f, 1.f);
+        base.add(vec(e->center()).sub(e->o).mul(1 - head)); // from the middle of the body at low skill up to the head at high skill
         float dist = d->o.dist(base);
         d->ai->aimpos = base;
         if(!(A(d->actortype, abilities)&(1<<A_A_KAMIKAZE)) && d->skill < 100)

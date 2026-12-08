@@ -274,6 +274,12 @@ AIVAR(IDF_GAMEMOD, 0, aihacktype, 0, 15,
 AIVAR(IDF_GAMEMOD, 0, aihackweap, 0, W_MAX-1,
                     0,              0,              0,              0,              0,              0,              W_ZAPPER
 );
+AIFVAR(IDF_GAMEMOD, 0, aiheadmax, -1, 1,
+                    0.25f,          0.25f,          0.25f,          0.25f,          0.25f,          0.25f,          0.25f
+);
+AIFVAR(IDF_GAMEMOD, 0, aiheadmin, -1, 1,
+                    -0.25f,         -0.25f,         -0.25f,         -0.25f,         -0.25f,         -0.25f,         -0.25f
+);
 AIVAR(IDF_GAMEMOD, 0, aihearrange, 0, VAR_MAX,
                     1024,           1024,           1024,           1024,           1024,           1024,           1024
 );
