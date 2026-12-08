@@ -250,14 +250,14 @@ namespace ai
     {
         vector<aistate> state;
         vector<int> route;
-        vec target, spot, views, aimpos, bottom, lookpos, alertpos, seenpos, seenvel, throwat;
+        vec target, spot, views, aimpos, bottom, lookpos, alertpos, seenpos, seenvel, throwat, steerpos;
         float turnvel[2], trackvel[2], tracklast[2], turnleft, traits[AI_P_MAX], mood;
         int moodmillis, itemgoal, itemgoalat;
         vector<int> items; // weapons this actor believes are waiting, from seeing them or hearing them announced
         int enemy, enemyseen, enemymillis, prevnodes[NUMPREVNODES], targnode, targlast, targtime, targseq,
             lastrun, lastaction, lastcheck, jumpseed, blocktime, blockseq, blocklast, lastmelee, lastturn, lastbottom, fleeseen,
             rollshot, rolls[AI_R_MAX], strafedir, strafemillis, lostmillis, lostnode, reactto, reactmillis, trackenemy,
-            lookmillis, lookuntil, lookkind, glancemillis, dodgemillis, dodgeat, covernode, coverlast, covertry, throwweap, throwmillis, throwpress, throwstart, panicmillis, backupmillis, fidgetmillis, fidgetkind, fidgetuntil, alertmillis, alertlast, alerthurt, alertcheck, seenmillis, seenenemy;
+            lookmillis, lookuntil, lookkind, glancemillis, dodgemillis, dodgeat, covernode, coverlast, covertry, steernode, steermillis, steered, throwweap, throwmillis, throwpress, throwstart, panicmillis, backupmillis, fidgetmillis, fidgetkind, fidgetuntil, alertmillis, alertlast, alerthurt, alertcheck, seenmillis, seenenemy;
         float targyaw, targpitch;
         bool dontmove, tryreset;
         vector<ivec2> spots; // who this actor last spotted, and when
@@ -283,7 +283,8 @@ namespace ai
             lastmelee = lastturn = lastbottom = fleeseen = 0;
             rollshot = lostnode = -1;
             strafedir = strafemillis = lostmillis = reactmillis = 0;
-            reactto = trackenemy = seenenemy = covernode = -1;
+            reactto = trackenemy = seenenemy = covernode = steernode = -1;
+            steermillis = steered = 0;
             coverlast = covertry = throwmillis = throwpress = throwstart = panicmillis = backupmillis = fidgetmillis = fidgetkind = fidgetuntil = 0;
             throwweap = -1;
             lookmillis = lookuntil = lookkind = glancemillis = dodgemillis = dodgeat = alertmillis = alertlast = alerthurt = alertcheck = seenmillis = 0;

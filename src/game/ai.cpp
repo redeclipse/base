@@ -12,6 +12,7 @@ namespace ai
     #define AILOSTLOOKS 16 // how many of the closest waypoints a bot off the waypoints looks for
     #define AITHROWWAIT 3000 // how long a bot keeps trying to get a planned grenade or mine into its hand and thrown before giving up
     #define AICOVERRETRY 1000 // how long a bot that found no cover waits before looking again
+    #define AISTEERTIME 100 // how long a bot keeps the point it steers for before checking the way again, while heading for the same waypoint
     #define AIITEMSTART 15000 // how long after a map starts bots take every weapon to be waiting, as players know they all spawn then
 
     VAR(0, aitimeout, 1000, 1000, VAR_MAX);
@@ -2432,6 +2433,14 @@ namespace ai
         if(reach <= 0 || physics::movepitch(d) || d->blocked) return;
         int k = d->ai->route.find(d->ai->targnode);
         if(k <= 0) return; // at the end, or avoiding someone in the way
+        if(d->ai->steernode == d->ai->targnode && lastmillis - d->ai->steermillis < AISTEERTIME)
+        { // the rays are costly, so keep the last answer for a moment
+            if(d->ai->steered) d->ai->spot = d->ai->steerpos;
+            return;
+        }
+        d->ai->steernode = d->ai->targnode;
+        d->ai->steermillis = lastmillis;
+        d->ai->steered = 0;
         vec feet = getbottom(d), knee(0, 0, JUMPMIN + 1), waist(0, 0, d->height/2), hit;
         for(int i = k - 1; i >= 0; i--)
         {
@@ -2446,7 +2455,8 @@ namespace ai
                !raycubelos(vec(feet).add(waist), vec(o).add(waist), hit)) break;
             vec mid = vec(feet).add(o).mul(0.5f).add(knee);
             if(raycube(mid, vec(0, 0, -1), JUMPMIN*3) >= JUMPMIN*3) break; // no floor halfway
-            d->ai->spot = o;
+            d->ai->spot = d->ai->steerpos = o;
+            d->ai->steered = 1;
         }
     }
 
