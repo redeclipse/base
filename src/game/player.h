@@ -358,6 +358,12 @@ AIFVAR(IDF_GAMEMOD, 0, aitargetvisible, 0, FVAR_MAX,
 AIFVAR(IDF_GAMEMOD, 0, aitargetweak, 0, FVAR_MAX,
                     0.75f,          0.75f,          0.75f,          0.75f,          0.75f,          0.75f,          0.75f
 );
+AIFVAR(IDF_GAMEMOD, 0, aiteamworkmax, 0, 1,
+                    1,              1,              1,              1,              1,              1,              1
+);
+AIFVAR(IDF_GAMEMOD, 0, aiteamworkmin, 0, 1,
+                    0,              0,              0,              0,              0,              0,              0
+);
 AIVAR(IDF_GAMEMOD, 0, aithrowtime, 0, VAR_MAX,
                     10000,          10000,          10000,          10000,          10000,          10000,          10000
 );

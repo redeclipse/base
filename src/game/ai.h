@@ -238,7 +238,7 @@ namespace ai
     const int NUMPREVNODES = 8;
 
     enum { AI_R_ALT = 0, AI_R_CARELESS, AI_R_MAX }; // a bot's dice for its next shot
-    enum { AI_P_AGGRESSION = 0, AI_P_RANGE, AI_P_STRAFE, AI_P_WATCH, AI_P_FLICK, AI_P_AGILITY, AI_P_OBJECTIVE, AI_P_MAX }; // a bot's personality, each from 0 to 1
+    enum { AI_P_AGGRESSION = 0, AI_P_RANGE, AI_P_STRAFE, AI_P_WATCH, AI_P_FLICK, AI_P_AGILITY, AI_P_OBJECTIVE, AI_P_TEAMWORK, AI_P_MAX }; // a bot's personality, each from 0 to 1
 
     struct aiknown
     {
@@ -255,7 +255,7 @@ namespace ai
         int enemy, enemyseen, enemymillis, prevnodes[NUMPREVNODES], targnode, targlast, targtime, targseq,
             lastrun, lastaction, lastcheck, jumpseed, blocktime, blockseq, blocklast, lastmelee, lastturn, lastbottom, fleeseen,
             rollshot, rolls[AI_R_MAX], strafedir, strafemillis, lostmillis, lostnode, reactto, reactmillis, trackenemy,
-            lookmillis, lookuntil, lookkind, glancemillis, dodgemillis, dodgeat, covernode, coverlast, throwweap, throwmillis, throwpress, alertmillis, alertlast, alerthurt, alertcheck, seenmillis, seenenemy;
+            lookmillis, lookuntil, lookkind, glancemillis, dodgemillis, dodgeat, covernode, coverlast, throwweap, throwmillis, throwpress, backupmillis, alertmillis, alertlast, alerthurt, alertcheck, seenmillis, seenenemy;
         float targyaw, targpitch;
         bool dontmove, tryreset;
         vector<ivec2> spots; // who this actor last spotted, and when
@@ -279,7 +279,7 @@ namespace ai
             rollshot = lostnode = -1;
             strafedir = strafemillis = lostmillis = reactmillis = 0;
             reactto = trackenemy = seenenemy = covernode = -1;
-            coverlast = throwmillis = throwpress = 0;
+            coverlast = throwmillis = throwpress = backupmillis = 0;
             throwweap = -1;
             lookmillis = lookuntil = lookkind = glancemillis = dodgemillis = dodgeat = alertmillis = alertlast = alerthurt = alertcheck = seenmillis = 0;
             loopk(2) turnvel[k] = trackvel[k] = tracklast[k] = 0;

@@ -61,6 +61,7 @@ namespace ai
     static float trait(gameent *d, int k, float lo, float hi) { return lo + (hi - lo)*d->ai->traits[clamp(k, 0, AI_P_MAX-1)]; }
     static float agility(gameent *d) { return max(trait(d, AI_P_AGILITY, A(d->actortype, aiagilitymin), A(d->actortype, aiagilitymax)), 0.01f); }
     float objectivefocus(gameent *d) { return d->ai ? max(trait(d, AI_P_OBJECTIVE, A(d->actortype, aiobjectivemin), A(d->actortype, aiobjectivemax)), 0.01f) : 1.f; }
+    static float teamwork(gameent *d) { return trait(d, AI_P_TEAMWORK, A(d->actortype, aiteamworkmin), A(d->actortype, aiteamworkmax)); }
     static float aggression(gameent *d) { return trait(d, AI_P_AGGRESSION, A(d->actortype, aiaggressionmin), A(d->actortype, aiaggressionmax)); }
 
     void setviews(gameent *d)
@@ -783,7 +784,7 @@ namespace ai
             n.node = e->lastnode;
             n.target = e->clientnum;
             n.targtype = AI_T_ACTOR;
-            n.setscore(e->o.dist(d->o), G(aigoalassist));
+            n.setscore(e->o.dist(d->o), G(aigoalassist)/(0.5f + teamwork(d))); // the team-minded escort more
             if(force) n.priority = 1;
             n.tolerance = 0.25f;
             n.team = true;
@@ -2471,6 +2472,38 @@ namespace ai
         return true;
     }
 
+    static void backup(gameent *d, aistate &b)
+    { // a team-minded actor not already fighting joins a team mate's fight against an enemy it can see too
+        if(lastmillis < d->ai->backupmillis) return;
+        d->ai->backupmillis = lastmillis + 500 + rnd(501);
+        if((d->ai->enemyseen && lastmillis - d->ai->enemyseen < 1000) || rnd(1000) >= int(teamwork(d)*1000)) return;
+        gameent *f = NULL;
+        int numdyns = game::numdynents();
+        loopi(numdyns) if((f = (gameent *)game::iterdynents(i)) && f != d && f->isalive() && isfriendly(d, f))
+        {
+            gameent *e = NULL;
+            if(f->ai)
+            {
+                if(f->ai->enemyseen && lastmillis - f->ai->enemyseen < 500) e = game::getclient(f->ai->enemy);
+            }
+            else if(f->lastshoot && lastmillis - f->lastshoot < 500)
+            { // a player firing: the enemy nearest the line of their aim
+                vec dir;
+                vecfromyawpitch(f->yaw, f->pitch, 1, 0, dir);
+                float best = 0.95f;
+                gameent *g = NULL;
+                loopj(numdyns) if((g = (gameent *)game::iterdynents(j)) && g->isalive() && !isfriendly(f, g))
+                {
+                    float dot = vec(g->o).sub(f->o).normalize().dot(dir);
+                    if(dot <= best) continue;
+                    best = dot;
+                    e = g;
+                }
+            }
+            if(e && targetable(d, e) && cansee(d, d->o, e->o) && violence(d, b, e, 1)) return;
+        }
+    }
+
     void process(gameent *d, aistate &b, bool &occupied, bool &firing, bool &wantitem)
     {
         if(d->actortype == A_HAZARD)
@@ -2480,6 +2513,7 @@ namespace ai
         }
 
         listen(d);
+        if(m_team(game::gamemode, game::mutators)) backup(d, b);
 
         float frame = 1, lookyaw = d->ai->targyaw, lookpitch = d->ai->targpitch; // turning speeds up for a berserker, a prize carrier, close fights and haste
         bool looked = false;
