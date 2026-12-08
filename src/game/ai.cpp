@@ -2616,7 +2616,7 @@ namespace ai
                     e = g;
                 }
             }
-            if(e && targetable(d, e) && cansee(d, d->o, e->o) && violence(d, b, e, 1)) return;
+            if(e && targetable(d, e) && cansee(d, d->o, e->o) && violence(d, b, e, 0)) return; // takes them on where it stands, keeping to orders, cover and objectives
         }
     }
 
