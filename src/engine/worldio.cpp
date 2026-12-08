@@ -1262,10 +1262,10 @@ static void copyvariantvar(ident *src, ident *dst)
 }
 
 // copies every Variant variable from Default to Alternate, or back with rev; with fill, only into those still at their default
-// the server's own idents are left to it
+// the server's own idents are left to it, and the world is rebuilt once rather than for each variable that would
 void copyvariants(bool rev, bool fill)
 {
-    enumerate(idents, ident, id,
+    WITHMAP(enumerate(idents, ident, id,
     {
         if(!(id.flags&IDF_VARIANT) || id.flags&IDF_SERVER) continue;
         ident *alt = variantsibling(&id);
@@ -1274,7 +1274,8 @@ void copyvariants(bool rev, bool fill)
         ident *dst = rev ? &id : alt;
         if(fill && !isvardefault(dst)) continue;
         copyvariantvar(src, dst);
-    });
+    }));
+    allchanged();
     conoutf(colouryellow, rev ? "Alternate variables copied to Default." : "Default variables copied to Alternate.");
 }
 ICOMMAND(0, copyvariantvars, "ii", (int *n, int *f), if(editmode) copyvariants(*n != 0, *f != 0));
