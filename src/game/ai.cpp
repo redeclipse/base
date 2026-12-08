@@ -63,6 +63,7 @@ namespace ai
     float objectivefocus(gameent *d) { return d->ai ? max(trait(d, AI_P_OBJECTIVE, A(d->actortype, aiobjectivemin), A(d->actortype, aiobjectivemax)), 0.01f) : 1.f; }
     static float teamwork(gameent *d) { return trait(d, AI_P_TEAMWORK, A(d->actortype, aiteamworkmin), A(d->actortype, aiteamworkmax)); }
     static float scavenge(gameent *d) { return max(trait(d, AI_P_SCAVENGE, A(d->actortype, aiscavengemin), A(d->actortype, aiscavengemax)), 0.01f); }
+    static float patience(gameent *d) { return trait(d, AI_P_PATIENCE, A(d->actortype, aipatiencemin), A(d->actortype, aipatiencemax)); }
     static float aggression(gameent *d) { return trait(d, AI_P_AGGRESSION, A(d->actortype, aiaggressionmin), A(d->actortype, aiaggressionmax)); }
 
     void setviews(gameent *d)
@@ -673,7 +674,7 @@ namespace ai
     }
 
     static bool knows(gameent *d, gameent *e, vec &pos, int *age = NULL)
-    { // where the actor knows an enemy to be: on the radar now, or where it last saw, heard or felt them, for a while, longer the more aggressive
+    { // where the actor knows an enemy to be: on the radar now, or where it last saw, heard or felt them, for a while, longer the more patient
         if(age) *age = 0;
         if(radarknows(d, e))
         {
@@ -683,7 +684,7 @@ namespace ai
         loopv(d->ai->known) if(d->ai->known[i].enemy == e->clientnum)
         {
             int since = lastmillis - d->ai->known[i].millis;
-            if(since > A(d->actortype, aichasetime)*(0.5f + aggression(d))) return false;
+            if(since > A(d->actortype, aichasetime)*patience(d)) return false;
             pos = d->ai->known[i].pos;
             if(age) *age = since;
             return true;
@@ -1197,7 +1198,7 @@ namespace ai
         {
             case AI_T_COVER:
             { // hide out of the enemy's sight until recovered, or for a while if it doesn't, then go back to what it was doing
-                if(!iswaypoint(b.target) || lastmillis - b.millis >= A(d->actortype, aicovertime) || d->health >= d->gethealth(game::gamemode, game::mutators)) return false;
+                if(!iswaypoint(b.target) || lastmillis - b.millis >= A(d->actortype, aicovertime)*patience(d) || d->health >= d->gethealth(game::gamemode, game::mutators)) return false;
                 return defense(d, b, waypoints[b.target].o, CLOSEDIST/2, 0, 0, AI_A_IDLE);
             }
             case AI_T_ENTITY:
@@ -2260,7 +2261,7 @@ namespace ai
                     if(!scanspot(d, d->ai->lookpos, d->yaw, 180))
                         d->ai->lookpos = vec((d->yaw + 90 + rnd(181))*RAD, 0.f).mul(CLOSEDIST*4).add(d->o);
                     d->ai->lookkind = AI_L_SCAN;
-                    d->ai->lookuntil = lastmillis + int(A(d->actortype, ailookscan)*(1.25f - skill*0.5f)*(0.5f + rnd(101)/100.f)/max(watch, 0.01f));
+                    d->ai->lookuntil = lastmillis + int(A(d->actortype, ailookscan)*patience(d)*(1.25f - skill*0.5f)*(0.5f + rnd(101)/100.f)/max(watch, 0.01f));
                 }
             }
             else if(d->ai->lookkind != AI_L_GLANCE || lastmillis >= d->ai->lookuntil)
@@ -2393,7 +2394,7 @@ namespace ai
     { // when hurt and losing to the enemy in sight, break away to cover; the more aggressive and the less skilled, the later
         if(m_insta(game::gamemode, game::mutators) || A(d->actortype, aicoverrange) <= 0 || !(A(d->actortype, abilities)&(1<<A_A_MOVE)) || A(d->actortype, abilities)&(1<<A_A_KAMIKAZE)) return;
         if(b.targtype == AI_T_AFFINITY || b.targtype == AI_T_COVER || b.type == AI_S_OVERRIDE || physics::hasaffinity(d)) return; // objectives and orders come first
-        if(d->ai->covernode >= 0 || (d->ai->coverlast && lastmillis - d->ai->coverlast < A(d->actortype, aicovertime))) return;
+        if(d->ai->covernode >= 0 || (d->ai->coverlast && lastmillis - d->ai->coverlast < A(d->actortype, aicovertime)*patience(d))) return;
         int hp = d->gethealth(game::gamemode, game::mutators);
         float frac = (A(d->actortype, airetreathigh) + (A(d->actortype, airetreatlow) - A(d->actortype, airetreathigh))*aggression(d))*clamp(d->skill, 0, 100)/100.f;
         if(d->health > hp*frac || e->health <= d->health) return;
