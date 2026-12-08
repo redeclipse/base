@@ -933,6 +933,9 @@ void uploadtexture(int tnum, GLenum target, GLenum internal, int tw, int th, GLe
             if(mh > 1) mh /= 2;
             glTexImage2D(target, level, internal, mw, mh, 0, format, type, NULL);
         }
+        // a texture can load mid-draw, as an icon in clipped text does, and a blit is cut by the scissor like any draw
+        GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
+        if(scissor) glDisable(GL_SCISSOR_TEST);
         if(!mipmapfbo[0]) glGenFramebuffers_(2, mipmapfbo);
         glBindFramebuffer_(GL_READ_FRAMEBUFFER, mipmapfbo[0]);
         glBindFramebuffer_(GL_DRAW_FRAMEBUFFER, mipmapfbo[1]);
@@ -948,6 +951,7 @@ void uploadtexture(int tnum, GLenum target, GLenum internal, int tw, int th, GLe
         glFramebufferTexture2D_(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, target, 0, 0);
         glFramebufferTexture2D_(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, target, 0, 0);
         glBindFramebuffer_(GL_FRAMEBUFFER, fbo);
+        if(scissor) glEnable(GL_SCISSOR_TEST);
     }
 }
 
