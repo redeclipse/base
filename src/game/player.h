@@ -205,6 +205,12 @@ APFVAR(IDF_GAMEMOD, 0, aiavoidteam, 0, 1,
 AIVAR(IDF_GAMEMOD, 0, aichasetime, 0, VAR_MAX,
                     5000,           5000,           5000,           5000,           5000,           5000,           5000
 );
+AIFVAR(IDF_GAMEMOD, 0, aicomposuremax, 0, 1,
+                    1,              1,              1,              1,              1,              1,              1
+);
+AIFVAR(IDF_GAMEMOD, 0, aicomposuremin, 0, 1,
+                    0,              0,              0,              0,              0,              0,              0
+);
 AIFVAR(IDF_GAMEMOD, 0, aiconenarrow, 0, FVAR_MAX,
                     0.25f,          0.25f,          0.25f,          0.25f,          0.25f,          0.25f,          0.25f
 );

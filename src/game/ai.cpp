@@ -64,6 +64,13 @@ namespace ai
     static float teamwork(gameent *d) { return trait(d, AI_P_TEAMWORK, A(d->actortype, aiteamworkmin), A(d->actortype, aiteamworkmax)); }
     static float scavenge(gameent *d) { return max(trait(d, AI_P_SCAVENGE, A(d->actortype, aiscavengemin), A(d->actortype, aiscavengemax)), 0.01f); }
     static float patience(gameent *d) { return trait(d, AI_P_PATIENCE, A(d->actortype, aipatiencemin), A(d->actortype, aipatiencemax)); }
+    static float stress(gameent *d)
+    { // how much being hurt, and shot at in the last second, shakes an actor that lacks composure, from 1 = unshaken
+        int hp = max(d->gethealth(game::gamemode, game::mutators), 1);
+        float hurt = clamp(1 - d->health/float(hp), 0.f, 1.f) + (d->lastpain && lastmillis - d->lastpain <= 1000 ? 0.5f : 0.f);
+        return 1 + (1 - trait(d, AI_P_COMPOSURE, A(d->actortype, aicomposuremin), A(d->actortype, aicomposuremax)))*hurt;
+    }
+
     static float aggression(gameent *d) { return trait(d, AI_P_AGGRESSION, A(d->actortype, aiaggressionmin), A(d->actortype, aiaggressionmax)); }
 
     void setviews(gameent *d)
@@ -269,7 +276,7 @@ namespace ai
         if(!(A(d->actortype, abilities)&(1<<A_A_KAMIKAZE)) && d->skill < 100)
         { // three slow waves on each axis, out of step with every other bot, so the aim wanders smoothly instead of jumping
             static const float waves[3] = { 0.31f, 0.67f, 1.43f };
-            float radius = e->radius*W2(weap, aiskew, alt)*A(d->actortype, aiwanderscale)*(100 - d->skill)/100.f, secs = lastmillis/1000.f*A(d->actortype, aiwanderrate);
+            float radius = e->radius*W2(weap, aiskew, alt)*A(d->actortype, aiwanderscale)*stress(d)*(100 - d->skill)/100.f, secs = lastmillis/1000.f*A(d->actortype, aiwanderrate);
             loopk(3)
             {
                 float drift = 0;
@@ -2088,7 +2095,7 @@ namespace ai
               damp = A(d->actortype, aiturndampslow) + (A(d->actortype, aiturndampfast) - A(d->actortype, aiturndampslow))*skill,
               track = A(d->actortype, aiturntrackslow) + (A(d->actortype, aiturntrackfast) - A(d->actortype, aiturntrackslow))*skill,
               flick = trait(d, AI_P_FLICK, A(d->actortype, aiflickmin), A(d->actortype, aiflickmax)) - 0.5f; // flickers settle faster, overshoot more and follow less
-        settle *= 1 - flick*0.6f;
+        settle *= (1 - flick*0.6f)*stress(d);
         damp *= 1 - flick*0.3f;
         track = min(track*(1 - flick*0.3f), 1.f);
         float freq = 4.74f/settle, // a critically damped turn is within 5% after this long
