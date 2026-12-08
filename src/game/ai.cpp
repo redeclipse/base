@@ -2639,6 +2639,25 @@ namespace ai
         return false;
     }
 
+    static int superweap(gameent *d, gameent *e)
+    { // the super weapon with ammo the bot carries that suits the enemy's distance best, the shortest reach that still gets there, or any of them with no enemy
+        int sweap = m_weapon(d->actortype, game::gamemode, game::mutators), best = -1;
+        float bestreach = 0, dist = e ? e->o.squaredist(d->o) : 0;
+        for(int w = W_SUPER; w < W_SUPER + W_SUPERS; w++)
+        {
+            if(!d->hasweap(w, sweap, 2)) continue;
+            float reach = e ? -1 : 0;
+            if(e) loopk(2) if(weaprange(d, w, k!=0, dist)) reach = max(reach, weapmaxdist(w, k!=0));
+            if(reach < 0) continue; // a rocket too close to fire safely, or the enemy out of reach
+            if(best < 0 || reach < bestreach)
+            {
+                best = w;
+                bestreach = reach;
+            }
+        }
+        return best;
+    }
+
     bool request(gameent *d, aistate &b)
     {
         int sweap = m_weapon(d->actortype, game::gamemode, game::mutators);
@@ -2673,13 +2692,16 @@ namespace ai
             return true;
         }
 
-        if(d->actortype != A_HAZARD && !firing && timepassed)
-        {
-            bool usedeploy = d->actortype == A_JANITOR && !d->hasprize && d->lasthacker < 0;
+        bool usedeploy = d->actortype == A_JANITOR && !d->hasprize && d->lasthacker < 0;
+        gameent *e = game::getclient(d->ai->enemy);
+        if(e && !targetable(d, e)) e = NULL;
+        int super = usedeploy || d->actortype == A_HAZARD ? -1 : superweap(d, e);
+        if(d->actortype != A_HAZARD && !firing && (timepassed || (isweap(super) && super != d->weapselect && d->weapstate[d->weapselect] == W_S_IDLE)))
+        { // a super weapon comes out as soon as the bot can switch, and stays out while it has ammo and reaches
             int weap = usedeploy ? A(d->actortype, weapondeploy) : weappref(d);
-            
-            gameent *e = game::getclient(d->ai->enemy);
-            if(!usedeploy && e && targetable(d, e))
+
+            if(isweap(super)) weap = super;
+            else if(!usedeploy && e)
             { // the carried loadout weapon made for the enemy's distance, the one whose furthest reach is the shortest that still gets there, in loadout order when they match
                 int best = -1, bestorder = 0;
                 float bestdist = 0, dist = e->o.squaredist(d->o);
@@ -2700,7 +2722,7 @@ namespace ai
                 }
                 if(isweap(best)) weap = best;
             }
-            if(!isweap(weap) || (!usedeploy && (!hasweap(d, weap) || (e && !hasrange(d, e, weap)))))
+            if(!isweap(weap) || (!usedeploy && weap != super && (!hasweap(d, weap) || (e && !hasrange(d, e, weap)))))
             {
                 weap = -1;
                 loopj(2)
