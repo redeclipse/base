@@ -257,7 +257,7 @@ namespace ai
         int enemy, enemyseen, enemymillis, prevnodes[NUMPREVNODES], targnode, targlast, targtime, targseq,
             lastrun, lastaction, lastcheck, jumpseed, blocktime, blockseq, blocklast, lastmelee, lastturn, lastbottom, fleeseen,
             rollshot, rolls[AI_R_MAX], strafedir, strafemillis, lostmillis, lostnode, reactto, reactmillis, trackenemy,
-            lookmillis, lookuntil, lookkind, glancemillis, dodgemillis, dodgeat, covernode, coverlast, throwweap, throwmillis, throwpress, throwstart, panicmillis, backupmillis, fidgetmillis, fidgetkind, fidgetuntil, alertmillis, alertlast, alerthurt, alertcheck, seenmillis, seenenemy;
+            lookmillis, lookuntil, lookkind, glancemillis, dodgemillis, dodgeat, covernode, coverlast, covertry, throwweap, throwmillis, throwpress, throwstart, panicmillis, backupmillis, fidgetmillis, fidgetkind, fidgetuntil, alertmillis, alertlast, alerthurt, alertcheck, seenmillis, seenenemy;
         float targyaw, targpitch;
         bool dontmove, tryreset;
         vector<ivec2> spots; // who this actor last spotted, and when
@@ -284,7 +284,7 @@ namespace ai
             rollshot = lostnode = -1;
             strafedir = strafemillis = lostmillis = reactmillis = 0;
             reactto = trackenemy = seenenemy = covernode = -1;
-            coverlast = throwmillis = throwpress = throwstart = panicmillis = backupmillis = fidgetmillis = fidgetkind = fidgetuntil = 0;
+            coverlast = covertry = throwmillis = throwpress = throwstart = panicmillis = backupmillis = fidgetmillis = fidgetkind = fidgetuntil = 0;
             throwweap = -1;
             lookmillis = lookuntil = lookkind = glancemillis = dodgemillis = dodgeat = alertmillis = alertlast = alerthurt = alertcheck = seenmillis = 0;
             loopk(2) turnvel[k] = trackvel[k] = tracklast[k] = 0;

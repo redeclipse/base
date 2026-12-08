@@ -11,6 +11,7 @@ namespace ai
     #define AIGOALROUTES 3 // how many of a bot's best goals it weighs by their routes
     #define AILOSTLOOKS 16 // how many of the closest waypoints a bot off the waypoints looks for
     #define AITHROWWAIT 3000 // how long a bot keeps trying to get a planned grenade or mine into its hand and thrown before giving up
+    #define AICOVERRETRY 1000 // how long a bot that found no cover waits before looking again
     #define AIITEMSTART 15000 // how long after a map starts bots take every weapon to be waiting, as players know they all spawn then
 
     VAR(0, aitimeout, 1000, 1000, VAR_MAX);
@@ -2478,9 +2479,11 @@ namespace ai
         if(m_insta(game::gamemode, game::mutators) || A(d->actortype, aicoverrange) <= 0 || !(A(d->actortype, abilities)&(1<<A_A_MOVE)) || A(d->actortype, abilities)&(1<<A_A_KAMIKAZE)) return;
         if(b.targtype == AI_T_AFFINITY || b.targtype == AI_T_COVER || b.type == AI_S_OVERRIDE || physics::hasaffinity(d)) return; // objectives and orders come first
         if(d->ai->covernode >= 0 || (d->ai->coverlast && lastmillis - d->ai->coverlast < A(d->actortype, aicovertime)*patience(d))) return;
+        if(d->ai->covertry && lastmillis - d->ai->covertry < AICOVERRETRY) return; // the search is costly, so not every frame
         int hp = d->gethealth(game::gamemode, game::mutators);
         float frac = (A(d->actortype, airetreathigh) + (A(d->actortype, airetreatlow) - A(d->actortype, airetreathigh))*aggression(d))*clamp(d->skill, 0, 100)/100.f;
         if(d->health > hp*frac || e->health <= d->health) return;
+        d->ai->covertry = lastmillis;
         int n = findcover(d, e);
         if(n < 0) return; // nowhere to go, so fight on
         d->ai->covernode = n;
