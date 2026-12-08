@@ -16,11 +16,11 @@ This document provides a comprehensive reference for the CubeScript scripting la
 #### Integer Operations
 ```cubescript
 // Arithmetic operators
-result = (+ $a $b)        // Addition
-result = (- $a $b)        // Subtraction  
-result = (* $a $b)        // Multiplication
-result = (div $a $b)      // Division
-result = (mod $a $b)      // Modulo
+x = (+ $a $b)             // Addition
+x = (- $a $b)             // Subtraction  
+x = (* $a $b)             // Multiplication
+x = (div $a $b)           // Division
+x = (mod $a $b)           // Modulo
 
 // Comparison operators
 if (= $a $b) [ echo "Equal" ]
@@ -31,23 +31,23 @@ if (<= $a $b) [ echo "Less or equal" ]
 if (>= $a $b) [ echo "Greater or equal" ]
 
 // Bitwise operations
-result = (& $a $b)        // Bitwise AND
-result = (| $a $b)        // Bitwise OR
-result = (^ $a $b)        // Bitwise XOR
-result = (~ $a)           // Bitwise NOT
-result = (<< $a $shift)   // Left shift
-result = (>> $a $shift)   // Right shift
-result = (&~ $a $b)       // AND NOT (clear bits)
+x = (& $a $b)             // Bitwise AND
+x = (| $a $b)             // Bitwise OR
+x = (^ $a $b)             // Bitwise XOR
+x = (~ $a)                // Bitwise NOT
+x = (<< $a $shift)        // Left shift
+x = (>> $a $shift)        // Right shift
+x = (&~ $a $b)            // AND NOT (clear bits)
 ```
 
 #### Floating Point Operations
 ```cubescript
 // Float arithmetic (note the 'f' suffix)
-result = (+f $a $b)       // Float addition
-result = (-f $a $b)       // Float subtraction
-result = (*f $a $b)       // Float multiplication
-result = (divf $a $b)     // Float division
-result = (modf $a $b)     // Float modulo
+x = (+f $a $b)            // Float addition
+x = (-f $a $b)            // Float subtraction
+x = (*f $a $b)            // Float multiplication
+x = (divf $a $b)          // Float division
+x = (modf $a $b)          // Float modulo
 
 // Float comparisons
 if (=f $a $b) [ echo "Float equal" ]
@@ -64,12 +64,12 @@ if (!=s $str1 $str2) [ echo "Strings not equal" ]
 if (~=s $str1 $str2) [ echo "Strings equal, ignoring case" ]
 
 // String manipulation
-result = (concatword $str1 $str2 $str3)    // Concatenate strings
-result = (substr $string $start $length)   // Extract substring
-result = (strlen $string)                  // String length
-result = (strstr $haystack $needle)        // Find substring (returns position or -1)
-result = (listlen $list)                   // List length
-result = (at $list $index)                 // Get list element at index
+x = (concatword $str1 $str2 $str3)         // Concatenate strings
+x = (substr $string $start $length)        // Extract substring
+x = (strlen $string)                       // String length
+x = (strstr $haystack $needle)             // Find substring (returns position or -1)
+x = (listlen $list)                        // List length
+x = (at $list $index)                      // Get list element at index
 ```
 
 ### Control Flow
@@ -146,9 +146,9 @@ greet "World"
 
 // Function with multiple parameters
 addnumbers = [
-    result = (+ $arg1 $arg2)
-    echo (concatword $arg1 " + " $arg2 " = " $result)
-    result $result
+    total = (+ $arg1 $arg2)
+    echo (concatword $arg1 " + " $arg2 " = " $total)
+    result $total
 ]
 sum = (addnumbers 5 10)
 
@@ -175,11 +175,11 @@ weapon = (getrandomweapon)
 ```cubescript
 // Use 'local' to create function-scoped variables
 calculate = [
-    local temp result
+    local temp total
     temp = (* $arg1 $arg1)
-    result = (+ $temp $arg2)
-    echo (concatword "Result: " $result)
-    result $result
+    total = (+ $temp $arg2)
+    echo (concatword "Result: " $total)
+    result $total
 ]
 ```
 
