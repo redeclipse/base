@@ -2911,6 +2911,20 @@ namespace ai
                 }
             }
             else if(d->ai->dontmove && !foe && !dancing && A(d->actortype, abilities)&(1<<A_A_MOVE)) fidget(d);
+            else if(d->ai->fidgetkind)
+            { // a fight or anything else cut the fidget short, so let go of its hop or crouch
+                if(d->ai->fidgetkind == 1 && d->action[AC_JUMP])
+                {
+                    d->action[AC_JUMP] = false;
+                    d->actiontime[AC_JUMP] = -lastmillis;
+                }
+                if(d->ai->fidgetkind == 2 && d->action[AC_CROUCH])
+                {
+                    d->action[AC_CROUCH] = false;
+                    d->actiontime[AC_CROUCH] = -lastmillis;
+                }
+                d->ai->fidgetkind = 0;
+            }
         }
 
         if(dancing || !occupied)
