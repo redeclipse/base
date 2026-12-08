@@ -2286,6 +2286,30 @@ namespace ai
 
     static float aggression(gameent *d) { return 0.5f; }
 
+    static void steer(gameent *d)
+    { // head for a point further along the route when the floor there is level, clear and solid, cutting corners instead of zigzagging between waypoints
+        float reach = A(d->actortype, aisteer);
+        if(reach <= 0 || physics::movepitch(d) || d->blocked) return;
+        int k = d->ai->route.find(d->ai->targnode);
+        if(k <= 0) return; // at the end, or avoiding someone in the way
+        vec feet = getbottom(d), knee(0, 0, JUMPMIN + 1), waist(0, 0, d->height/2), hit;
+        for(int i = k - 1; i >= 0; i--)
+        {
+            if(!iswaypoint(d->ai->route[i])) break;
+            const vec &o = waypoints[d->ai->route[i]].o;
+            if(fabs(o.z - feet.z) >= JUMPMIN || o.dist(feet) > reach) break; // jumps and drops keep to their waypoints
+            vec side = vec(o).sub(feet);
+            side.z = 0;
+            if(side.iszero()) continue;
+            side = vec(-side.y, side.x, 0).normalize().mul(d->radius); // check along both sides of the actor's body, not only its middle
+            if(!raycubelos(vec(feet).add(knee).add(side), vec(o).add(knee).add(side), hit) || !raycubelos(vec(feet).add(knee).sub(side), vec(o).add(knee).sub(side), hit) ||
+               !raycubelos(vec(feet).add(waist), vec(o).add(waist), hit)) break;
+            vec mid = vec(feet).add(o).mul(0.5f).add(knee);
+            if(raycube(mid, vec(0, 0, -1), JUMPMIN*3) >= JUMPMIN*3) break; // no floor halfway
+            d->ai->spot = o;
+        }
+    }
+
     static int findcover(gameent *d, gameent *e)
     { // the nearest waypoint within reach the enemy can't see, favouring those away from them
         static vector<int> found;
@@ -2358,6 +2382,7 @@ namespace ai
         else if(hunt(d, b, allowrnd))
         {
             d->ai->lastturn = 0;
+            steer(d);
             game::getyawpitch(d->o, d->ai->spot, d->ai->targyaw, d->ai->targpitch);
             if(d->ai->route.length() <= 1 && d->ai->spot.squaredist(getbottom(d)) <= MINWPDIST*MINWPDIST)
                 d->ai->dontmove = true;

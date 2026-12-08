@@ -298,6 +298,9 @@ AIFVAR(IDF_GAMEMOD, 0, aisightmax, 0, FVAR_MAX,
 AIFVAR(IDF_GAMEMOD, 0, aisightmin, 0, FVAR_MAX,
                     128,            128,            128,            128,            128,            128,            128
 );
+AIFVAR(IDF_GAMEMOD, 0, aisteer, 0, FVAR_MAX,
+                    80,             80,             80,             80,             80,             80,             80
+);
 AIVAR(IDF_GAMEMOD, 0, aistrafetime, 0, VAR_MAX,
                     1000,           1000,           1000,           1000,           1000,           1000,           1000
 );
