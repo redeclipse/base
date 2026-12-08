@@ -2139,10 +2139,10 @@ namespace ai
     static void keeprange(gameent *d, aistate &b, gameent *e, bool alt)
     { // chasing this enemy at range, step in or back towards the distance the bot likes within its weapon's reach, but not off ledges
         if(d->ai->dontmove || b.type != AI_S_PURSUE || b.targtype != AI_T_ACTOR || b.target != e->clientnum) return;
-        float near = weapmindist(d->weapselect, alt), far = weapmaxdist(d->weapselect, alt);
-        if(far <= near) return;
+        float rangemin = weapmindist(d->weapselect, alt), rangemax = weapmaxdist(d->weapselect, alt);
+        if(rangemax <= rangemin) return;
         float like = d->ai->fightstand && d->ai->fightenemy == e->clientnum ? A(d->actortype, airangemin) : trait(d, AI_P_RANGE, A(d->actortype, airangemin), A(d->actortype, airangemax)), // standing its ground, it closes to the near end of what it likes
-              want = near + (far - near)*like, dist = d->o.dist(e->o);
+              want = rangemin + (rangemax - rangemin)*like, dist = d->o.dist(e->o);
         int move = dist > want*1.2f ? 1 : (dist < want*0.8f ? -1 : 0);
         if(move)
         {
@@ -2424,8 +2424,8 @@ namespace ai
         else d->ai->dodgeat = 0;
         if(!aside)
         { // too far for the weapon and moving in, or too close and backing off
-            float dist = d->o.dist(e->o), near = weapmindist(d->weapselect, alt), far = weapmaxdist(d->weapselect, alt);
-            if(!((dist > far && d->move > 0) || (dist < near && d->move < 0))) return;
+            float dist = d->o.dist(e->o), rangemin = weapmindist(d->weapselect, alt), rangemax = weapmaxdist(d->weapselect, alt);
+            if(!((dist > rangemax && d->move > 0) || (dist < rangemin && d->move < 0))) return;
         }
         else
         {
