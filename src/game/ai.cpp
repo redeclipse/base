@@ -58,6 +58,8 @@ namespace ai
         }
     }
 
+    static int reactdelay(gameent *d);
+
     static float trait(gameent *d, int k, float lo, float hi) { return lo + (hi - lo)*d->ai->traits[clamp(k, 0, AI_P_MAX-1)]; }
     static float agility(gameent *d) { return max(trait(d, AI_P_AGILITY, A(d->actortype, aiagilitymin), A(d->actortype, aiagilitymax)), 0.01f); }
     float objectivefocus(gameent *d) { return d->ai ? max(trait(d, AI_P_OBJECTIVE, A(d->actortype, aiobjectivemin), A(d->actortype, aiobjectivemax)), 0.01f) : 1.f; }
@@ -686,6 +688,22 @@ namespace ai
         return patrol(d, b, pos, guard, wander, walk);
     }
 
+    static bool knowsitem(gameent *d, int ent)
+    { // whether the actor believes a weapon is waiting there: seen there or heard announced, and not seen gone since
+        gameentity &e = *(gameentity *)entities::ents[ent];
+        vec pos = e.pos();
+        pos.z += WAYPOINTRADIUS;
+        if(cansee(d, d->o, pos))
+        {
+            bool up = e.spawned();
+            int i = d->ai->items.find(ent);
+            if(up && i < 0) d->ai->items.add(ent);
+            else if(!up && i >= 0) d->ai->items.remove(i);
+            return up;
+        }
+        return d->ai->items.find(ent) >= 0;
+    }
+
     static bool radarknows(gameent *d, gameent *e)
     { // whether a player in the actor's place would have the enemy on the radar, under the same rules
         if(m_hard(game::gamemode, game::mutators) || m_duke(game::gamemode, game::mutators) || e->state != CS_ALIVE || e->actortype >= A_ENVIRONMENT) return false;
@@ -866,7 +884,7 @@ namespace ai
             gameentity &e = *(gameentity *)entities::ents[j];
             if(enttype[e.type].usetype != EU_ITEM || e.type != WEAPON || !entities::isallowed(e)) continue;
             int attr = m_attr(e.type, e.attrs[0]);
-            if(e.spawned() && isweap(attr) && wantsweap(d, attr, !force) && (force || !isarmed || !d->hasweap(attr, sweap, 3)))
+            if(isweap(attr) && wantsweap(d, attr, !force) && (force || !isarmed || !d->hasweap(attr, sweap, 3)) && knowsitem(d, j))
             { // go get a weapon upgrade
                 interest &n = interests.add();
                 n.state = AI_S_INTEREST;
@@ -1174,32 +1192,40 @@ namespace ai
     }
 
     void itemspawned(int ent, int spawned)
-    {
+    { // bots hear of announced weapons like players do; on each side the one with the best claim to it goes, after a moment, if no known enemy is nearer
         if(!m_play(game::gamemode) || !entities::ents.inrange(ent) || entities::ents[ent]->type != WEAPON || spawned <= 0 || !entities::isallowed(ent)) return;
         gameentity &e = *(gameentity *)entities::ents[ent];
+        int attr = m_attr(e.type, e.attrs[0]);
+        if(!isweap(attr) || !(G(itemannouncespawn)&(1<<attr))) return; // others they find out about by seeing them
 
-        loopv(game::players) if(game::players[i] && game::players[i]->ai && game::players[i]->actortype == A_BOT && game::players[i]->state == CS_ALIVE && iswaypoint(game::players[i]->lastnode))
+        static vector<gameent *> best;
+        best.setsize(0);
+        loopv(game::players) if(game::players[i] && game::players[i]->ai && game::players[i]->actortype == A_BOT)
         {
             gameent *d = game::players[i];
-            if(d->actortype >= A_ENEMY) continue;
+            if(d->ai->items.find(ent) < 0) d->ai->items.add(ent);
+            if(d->state != CS_ALIVE || !iswaypoint(d->lastnode)) continue;
             aistate &b = d->ai->getstate();
-            int sweap = m_weapon(d->actortype, game::gamemode, game::mutators), attr = m_attr(e.type, e.attrs[0]);
-            if(!isweap(attr) || b.targtype == AI_T_AFFINITY) continue; // don't override any affinity states
-            if((A(d->actortype, abilities)&(1<<A_A_PRIMARY) || A(d->actortype, abilities)&(1<<A_A_SECONDARY)) && !d->hasweap(attr, sweap, 3) && (!armed(d) || d->carry(sweap) == 0) && wantsweap(d, attr))
-            {
-                if(b.type == AI_S_INTEREST && (b.targtype == AI_T_ENTITY || b.targtype == AI_T_DROP))
-                {
-                    if(entities::ents.inrange(b.target))
-                    {
-                        gameentity &f = *(gameentity *)entities::ents[b.target];
-                        int weap = m_attr(e.type, f.attrs[0]);
-                        if(isweap(attr) && ((attr == weappref(d) && weap != weappref(d)) || d->o.squaredist(e.pos()) < d->o.squaredist(f.pos())))
-                            d->ai->switchstate(b, AI_S_INTEREST, AI_T_ENTITY, ent);
-                    }
-                    continue;
-                }
-                d->ai->switchstate(b, AI_S_INTEREST, AI_T_ENTITY, ent);
-            }
+            int sweap = m_weapon(d->actortype, game::gamemode, game::mutators);
+            if(b.targtype == AI_T_AFFINITY || b.targtype == AI_T_COVER || d->ai->itemgoal >= 0) continue; // objectives and cover come first
+            if(!(A(d->actortype, abilities)&((1<<A_A_PRIMARY)|(1<<A_A_SECONDARY))) || d->hasweap(attr, sweap, 3) || !wantsweap(d, attr)) continue;
+            if(rnd(1000) >= int(min(scavenge(d)*0.67f, 1.f)*1000)) continue; // not everyone fancies it
+            float dist = d->o.dist(e.pos()), enemy = 1e16f;
+            gameent *f = NULL;
+            int numdyns = game::numdynents();
+            loopj(numdyns) if((f = (gameent *)game::iterdynents(j)) && f != d && f->isalive() && !isfriendly(d, f) && f->actortype < A_ENEMY && (radarknows(d, f) || cansee(d, d->o, f->o)))
+                enemy = min(enemy, f->o.dist(e.pos()));
+            if(dist > enemy) continue; // a known enemy would get there first
+            int side = -1;
+            loopvj(best) if(m_team(game::gamemode, game::mutators) ? best[j]->team == d->team : best[j] == d) side = j;
+            if(side < 0) best.add(d);
+            else if(dist < best[side]->o.dist(e.pos())) best[side] = d;
+        }
+        loopv(best)
+        {
+            gameent *d = best[i];
+            d->ai->itemgoal = ent;
+            d->ai->itemgoalat = lastmillis + reactdelay(d) + int(skillrange(d, 2000, 500));
         }
     }
 
@@ -1329,7 +1355,7 @@ namespace ai
                     gameentity &e = *(gameentity *)entities::ents[b.target];
                     if(enttype[e.type].usetype != EU_ITEM || e.type != WEAPON || !entities::isallowed(e)) return false;
                     int attr = m_attr(e.type, e.attrs[0]);
-                    if(!isweap(attr) || !e.spawned() || !wantsweap(d, attr, false)) return false;
+                    if(!isweap(attr) || !knowsitem(d, b.target) || !wantsweap(d, attr, false)) return false; // until it sees the weapon gone
                     return makeroute(d, b, e.pos());
                 }
                 break;
@@ -3192,6 +3218,16 @@ namespace ai
         // it or pops the stack and goes back along the history until it finds a suitable command to execute
         bool cleannext = false;
         if(d->ai->state.empty()) d->ai->addstate(AI_S_WAIT);
+        if(d->ai->itemgoal >= 0 && lastmillis >= d->ai->itemgoalat)
+        { // off for the announced weapon it decided on
+            int ent = d->ai->itemgoal;
+            d->ai->itemgoal = -1;
+            if(d->state == CS_ALIVE && entities::ents.inrange(ent) && d->ai->getstate().targtype != AI_T_AFFINITY)
+            {
+                aistate &c = d->ai->addstate(AI_S_INTEREST, AI_T_ENTITY, ent);
+                if(!makeroute(d, c, ((gameentity *)entities::ents[ent])->pos())) d->ai->removestate();
+            }
+        }
         if(d->ai->covernode >= 0)
         { // run for the cover chosen while fighting
             aistate &c = d->ai->addstate(AI_S_DEFEND, AI_T_COVER, d->ai->covernode, AI_A_HASTE);
