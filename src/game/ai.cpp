@@ -2440,12 +2440,14 @@ namespace ai
         if(reach <= 0 || physics::movepitch(d) || d->blocked) return;
         int k = d->ai->route.find(d->ai->targnode);
         if(k <= 0) return; // at the end, or avoiding someone in the way
-        if(d->ai->steernode == d->ai->targnode && lastmillis - d->ai->steermillis < AISTEERTIME)
-        { // the rays are costly, so keep the last answer for a moment
+        if(d->ai->steernode == d->ai->targnode && d->ai->steerlen == d->ai->route.length() && d->ai->steerdest == d->ai->route[0] && lastmillis - d->ai->steermillis < AISTEERTIME)
+        { // the rays are costly, so keep the last answer for a moment while the route stays the same
             if(d->ai->steered) d->ai->spot = d->ai->steerpos;
             return;
         }
         d->ai->steernode = d->ai->targnode;
+        d->ai->steerlen = d->ai->route.length();
+        d->ai->steerdest = d->ai->route[0];
         d->ai->steermillis = lastmillis;
         d->ai->steered = 0;
         vec feet = getbottom(d), knee(0, 0, JUMPMIN + 1), waist(0, 0, d->height/2), hit;
