@@ -2359,7 +2359,15 @@ namespace ai
         bool aside = false;
         if(shotat(d))
         {
-            if(!d->ai->dodgeat) d->ai->dodgeat = lastmillis + reactdelay(d);
+            if(!d->ai->dodgeat)
+            {
+                d->ai->dodgeat = lastmillis + reactdelay(d);
+                if(d->skill < 100 && d->canimpulse(IM_T_JUMP) && rnd(1000) < int(A(d->actortype, aipanic)*(100 - d->skill)*10)) // the less skilled jump in panic
+                {
+                    d->action[AC_JUMP] = true;
+                    d->actiontime[AC_JUMP] = lastmillis;
+                }
+            }
             aside = lastmillis >= d->ai->dodgeat;
         }
         else d->ai->dodgeat = 0;
@@ -2540,6 +2548,53 @@ namespace ai
                 }
             }
             if(e && targetable(d, e) && cansee(d, d->o, e->o) && violence(d, b, e, 1)) return;
+        }
+    }
+
+    static void fidget(gameent *d)
+    { // waiting with nothing to do, now and then a hop, a crouch or a look at a team mate in sight, the agile more often
+        int every = int(A(d->actortype, aifidgettime)/agility(d));
+        bool hop = d->ai->fidgetkind == 1 && lastmillis < d->ai->fidgetuntil, duck = d->ai->fidgetkind == 2 && lastmillis < d->ai->fidgetuntil;
+        if(!hop && !duck && every > 0 && d->physstate >= PHYS_SLOPE)
+        {
+            if(!d->ai->fidgetmillis) d->ai->fidgetmillis = lastmillis + every/2 + rnd(every + 1);
+            else if(lastmillis >= d->ai->fidgetmillis)
+            {
+                d->ai->fidgetmillis = lastmillis + every/2 + rnd(every + 1);
+                d->ai->fidgetkind = 1 + rnd(3);
+                d->ai->fidgetuntil = lastmillis + (d->ai->fidgetkind == 1 ? 100 : 600 + rnd(600));
+                if(d->ai->fidgetkind == 3)
+                { // a look at the nearest team mate in sight
+                    gameent *f = NULL, *best = NULL;
+                    float bestdist = 1e16f;
+                    int numdyns = game::numdynents();
+                    loopi(numdyns) if((f = (gameent *)game::iterdynents(i)) && f != d && f->isalive() && isfriendly(d, f) && cansee(d, d->o, f->o))
+                    {
+                        float dist = f->o.squaredist(d->o);
+                        if(dist >= bestdist) continue;
+                        bestdist = dist;
+                        best = f;
+                    }
+                    if(best)
+                    {
+                        d->ai->lookpos = best->o;
+                        d->ai->lookkind = AI_L_SCAN;
+                        d->ai->lookuntil = d->ai->fidgetuntil;
+                    }
+                }
+                hop = d->ai->fidgetkind == 1;
+                duck = d->ai->fidgetkind == 2;
+            }
+        }
+        if(d->action[AC_JUMP] != hop)
+        {
+            d->action[AC_JUMP] = hop;
+            d->actiontime[AC_JUMP] = hop ? lastmillis : -lastmillis;
+        }
+        if(d->action[AC_CROUCH] != duck)
+        {
+            d->action[AC_CROUCH] = duck;
+            d->actiontime[AC_CROUCH] = duck ? lastmillis : -lastmillis;
         }
     }
 
@@ -2749,6 +2804,9 @@ namespace ai
 
         if(!firing) d->action[AC_PRIMARY] = d->action[AC_SECONDARY] = false;
 
+        if(!foe && A(d->actortype, abilities)&(1<<A_A_MOVE) && d->lastspawn && lastmillis - d->lastspawn < int(skillrange(d, A(d->actortype, aispawnlookslow), A(d->actortype, aispawnlookfast))))
+            d->ai->dontmove = true; // a look around after spawning before setting off
+
         if(updatemovement(d, occupied))
         {
             strafe(d, ranged && b.acttype != AI_A_LOCKON);
@@ -2764,6 +2822,7 @@ namespace ai
                 d->actiontime[AC_CROUCH] = crouch ? lastmillis : -lastmillis;
             }
         }
+        else if(d->ai->dontmove && !foe && !dancing && A(d->actortype, abilities)&(1<<A_A_MOVE) && !physics::movepitch(d)) fidget(d);
 
         if(dancing || !occupied)
         {
