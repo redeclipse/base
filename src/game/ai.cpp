@@ -10,6 +10,7 @@ namespace ai
 
     #define AIGOALROUTES 3 // how many of a bot's best goals it weighs by their routes
     #define AILOSTLOOKS 16 // how many of the closest waypoints a bot off the waypoints looks for
+    #define AITHROWWAIT 3000 // how long a bot keeps trying to get a planned grenade or mine into its hand and thrown before giving up
     #define AIITEMSTART 15000 // how long after a map starts bots take every weapon to be waiting, as players know they all spawn then
 
     VAR(0, aitimeout, 1000, 1000, VAR_MAX);
@@ -2509,6 +2510,7 @@ namespace ai
             {
                 d->ai->throwweap = W_GRENADE;
                 d->ai->throwat = at;
+                d->ai->throwstart = lastmillis;
             }
         }
         if(!isweap(d->ai->throwweap) && !fighting && d->ai->dontmove && (b.targtype == AI_T_AFFINITY || b.targtype == AI_T_COVER) && d->hasweap(W_MINE, sweap, 2))
@@ -2519,6 +2521,7 @@ namespace ai
             {
                 d->ai->throwweap = W_MINE;
                 d->ai->throwat = dir.normalize().mul(CLOSEDIST).add(getbottom(d));
+                d->ai->throwstart = lastmillis;
             }
         }
         float keen = (0.5f + aggression(d))*agility(d);
@@ -2529,8 +2532,9 @@ namespace ai
     { // with the grenade or mine in hand, turn to where it goes, allowing for its drop, and throw it once the aim is there
         if(!isweap(d->ai->throwweap)) return false;
         int weap = d->ai->throwweap;
-        if(d->ai->throwpress && (d->lastshoot >= d->ai->throwpress || lastmillis - d->ai->throwpress > 1500))
-        { // thrown, or given up on
+        if((d->ai->throwpress && (d->lastshoot >= d->ai->throwpress || lastmillis - d->ai->throwpress > 1500)) ||
+           (!d->ai->throwpress && (!d->hasweap(weap, m_weapon(d->actortype, game::gamemode, game::mutators), 2) || lastmillis - d->ai->throwstart > AITHROWWAIT)))
+        { // thrown, or given up on when it's gone from the bot or never came to hand
             d->ai->throwweap = -1;
             d->ai->throwpress = 0;
             return false;
