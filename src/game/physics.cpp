@@ -36,25 +36,38 @@ namespace physics
     VAR(IDF_PERSIST, grabstyle, 0, 2, 2); // 0 = up=up down=down, 1 = up=down down=up, 2 = up=up, down=up
     VAR(IDF_PERSIST, grabplayerstyle, 0, 3, 3); // 0 = up=up down=down, 1 = up=down down=up, 2 = up=up, down=up, 3 = directly toward player
 
+    // the operator scales of each liquid don't vary by Map variant
+    #define GETMATIDXSCALE(name, var) \
+        float get##name##var(int mat) \
+        { \
+            switch(mat&MATF_INDEX) \
+            { \
+                default: case 0: return name##var; \
+                case 1: return name##2##var; \
+                case 2: return name##3##var; \
+                case 3: return name##4##var; \
+            } \
+        }
+
     #define GETLIQUIDVARS(name) \
         GETMATIDXVAR(name, buoyancy, float) \
-        GETMATIDXVAR(name, buoyancyscale, float) \
+        GETMATIDXSCALE(name, buoyancyscale) \
         GETMATIDXVAR(name, falldist, float) \
         GETMATIDXVAR(name, fallspeed, float) \
         GETMATIDXVAR(name, fallpush, float) \
         GETMATIDXVAR(name, speed, float) \
-        GETMATIDXVAR(name, speedscale, float) \
+        GETMATIDXSCALE(name, speedscale) \
         GETMATIDXVAR(name, coast, float) \
-        GETMATIDXVAR(name, coastscale, float) \
+        GETMATIDXSCALE(name, coastscale) \
         GETMATIDXVAR(name, boost, float) \
-        GETMATIDXVAR(name, boostscale, float) \
+        GETMATIDXSCALE(name, boostscale) \
         GETMATIDXVAR(name, submerge, float) \
-        GETMATIDXVAR(name, submergescale, float)
+        GETMATIDXSCALE(name, submergescale)
 
     GETLIQUIDVARS(water)
     GETLIQUIDVARS(lava)
     GETMATIDXVAR(water, extinguish, float)
-    GETMATIDXVAR(water, extinguishscale, float)
+    GETMATIDXSCALE(water, extinguishscale)
 
     int physsteps = 0, lastphysframe = 0, lastmove = 0, lastdirmove = 0, laststrafe = 0, lastdirstrafe = 0, lastcrouch = 0, lastwalk = 0;
 

@@ -38,18 +38,18 @@ GFVAR(IDF_GAMEMOD, 0, buoyancycrouch, 0, 0, FVAR_MAX);
 
 #define LIQUIDVARS(name) \
     MPVGDECL(GFVAR, IDF_MAP, 0, name##buoyancy, FVAR_MIN, 50.f, FVAR_MAX); \
-    MPVGDECL(GFVAR, IDF_GAMEMOD, 0, name##buoyancyscale, 0, 1, FVAR_MAX); \
+    GFVAR(IDF_GAMEMOD, 0, name##buoyancyscale, 0, 1, FVAR_MAX); \
     MPVGDECL(GFVAR, IDF_MAP, 0, name##falldist, 0, 12.f, FVAR_MAX); \
     MPVGDECL(GFVAR, IDF_MAP, 0, name##fallspeed, FVAR_MIN, 250.f, FVAR_MAX); \
     MPVGDECL(GFVAR, IDF_MAP, 0, name##fallpush, 0, 0.35f, FVAR_MAX); \
     MPVGDECL(GFVAR, IDF_MAP, 0, name##speed, 0, 0.85f, 1); \
-    MPVGDECL(GFVAR, IDF_GAMEMOD, 0, name##speedscale, 0, 1, FVAR_MAX); \
+    GFVAR(IDF_GAMEMOD, 0, name##speedscale, 0, 1, FVAR_MAX); \
     MPVGDECL(GFVAR, IDF_MAP, 0, name##coast, FVAR_NONZERO, 10.f, 1000); \
-    MPVGDECL(GFVAR, IDF_GAMEMOD, 0, name##coastscale, FVAR_NONZERO, 1, FVAR_MAX); \
+    GFVAR(IDF_GAMEMOD, 0, name##coastscale, FVAR_NONZERO, 1, FVAR_MAX); \
     MPVGDECL(GFVAR, IDF_MAP, 0, name##boost, 0, 0.5f, 1); \
-    MPVGDECL(GFVAR, IDF_GAMEMOD, 0, name##boostscale, 0, 1, FVAR_MAX); \
+    GFVAR(IDF_GAMEMOD, 0, name##boostscale, 0, 1, FVAR_MAX); \
     MPVGDECL(GFVAR, IDF_MAP, 0, name##submerge, 0, 0.75f, 1); \
-    MPVGDECL(GFVAR, IDF_GAMEMOD, 0, name##submergescale, 0, 1, FVAR_MAX);
+    GFVAR(IDF_GAMEMOD, 0, name##submergescale, 0, 1, FVAR_MAX);
 
 LIQUIDVARS(water)
 LIQUIDVARS(water2)
@@ -62,7 +62,7 @@ LIQUIDVARS(lava4)
 
 #define WATERVARS(name) \
     MPVGDECL(GFVAR, IDF_MAP, 0, name##extinguish, 0, 0.25f, 1); \
-    MPVGDECL(GFVAR, IDF_GAMEMOD, 0, name##extinguishscale, 0, 1, FVAR_MAX);
+    GFVAR(IDF_GAMEMOD, 0, name##extinguishscale, 0, 1, FVAR_MAX);
 
 WATERVARS(water)
 WATERVARS(water2)

@@ -4807,11 +4807,12 @@ namespace server
         } \
     }
 #define GETMATVAR(name, var, type) GETMATIDX(name, var, type, SVMPV)
+#define GETMATSCALE(name, var) GETMATIDX(name, var, float, G) // the operator scales don't vary by Map variant
 
     GETMATVAR(lava, burntime, int)
     GETMATVAR(lava, burndelay, int)
     GETMATVAR(water, extinguish, float)
-    GETMATVAR(water, extinguishscale, float)
+    GETMATSCALE(water, extinguishscale)
 
     void dodamage(clientinfo *m, clientinfo *v, int damage, int weap, int flags, int fromweap, int fromflags, int material, const ivec &hitpush = ivec(0, 0, 0), const ivec &hitvel = ivec(0, 0, 0), float dist = 0, bool first = true)
     {
