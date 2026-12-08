@@ -2813,7 +2813,22 @@ namespace ai
 
         bool timepassed = d->weapstate[d->weapselect] == W_S_IDLE && (d->weapammo[d->weapselect][W_A_CLIP] <= 0 || lastmillis-d->weaptime[d->weapselect] >= max(6000-(d->skill*50), W(d->weapselect, delayswitch)));
 
-        if(!firing && (!occupied || d->weapammo[d->weapselect][W_A_CLIP] <= 0) && timepassed && d->hasweap(d->weapselect, sweap) && weapons::weapreload(d, d->weapselect))
+        bool empty = d->weapammo[d->weapselect][W_A_CLIP] <= 0,
+             topup = !occupied && (empty || airoll(d, AI_R_TOPUP) < 50 + d->skill/2); // the less skilled now and then forget to top up after a fight
+        int swap = -1;
+        if(occupied && empty && airoll(d, AI_R_SWAP) < d->skill)
+        { // out of rounds in a fight, the skilled draw another loaded weapon rather than reload
+            gameent *f = game::getclient(d->ai->enemy);
+            for(int w = W_OFFSET; w < W_ALL && !isweap(swap); w++)
+                if(w != d->weapselect && w != W_GRENADE && w != W_MINE && d->weapammo[w][W_A_CLIP] > 0 && d->hasweap(w, sweap, 2) && (!f || hasrange(d, f, w))) swap = w;
+        }
+        if(isweap(swap) && !firing && d->weapstate[d->weapselect] == W_S_IDLE && weapons::weapselect(d, swap, (1<<W_S_SWITCH)|(1<<W_S_RELOAD)))
+        {
+            d->ai->lastaction = lastmillis;
+            return true;
+        }
+
+        if(!firing && (topup || (occupied && empty)) && timepassed && d->hasweap(d->weapselect, sweap) && weapons::weapreload(d, d->weapselect))
         {
             d->ai->lastaction = lastmillis;
             return true;
