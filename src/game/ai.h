@@ -238,6 +238,7 @@ namespace ai
     const int NUMPREVNODES = 8;
 
     enum { AI_R_ALT = 0, AI_R_CARELESS, AI_R_MAX }; // a bot's dice for its next shot
+    enum { AI_P_AGGRESSION = 0, AI_P_RANGE, AI_P_STRAFE, AI_P_WATCH, AI_P_MAX }; // a bot's personality, each from 0 to 1
 
     struct aiknown
     {
@@ -250,7 +251,7 @@ namespace ai
         vector<aistate> state;
         vector<int> route;
         vec target, spot, views, aimpos, bottom, lookpos, alertpos, seenpos, seenvel;
-        float turnvel[2], trackvel[2], tracklast[2], turnleft;
+        float turnvel[2], trackvel[2], tracklast[2], turnleft, traits[AI_P_MAX];
         int enemy, enemyseen, enemymillis, prevnodes[NUMPREVNODES], targnode, targlast, targtime, targseq,
             lastrun, lastaction, lastcheck, jumpseed, blocktime, blockseq, blocklast, lastmelee, lastturn, lastbottom, fleeseen,
             rollshot, rolls[AI_R_MAX], strafedir, strafemillis, lostmillis, lostnode, reactto, reactmillis, trackenemy,
@@ -266,6 +267,7 @@ namespace ai
             clean();
             reset();
             loopk(3) views[k] = aimpos[k] = 0.f;
+            loopk(AI_P_MAX) traits[k] = 0.5f;
         }
         ~aiinfo() {}
 
@@ -367,6 +369,7 @@ namespace ai
     extern void startmap(bool empty);
 
     extern void setviews(gameent *d);
+    extern void setpersonality(gameent *d);
 
     extern vec getbottom(gameent *d);
     extern bool targetable(gameent *d, gameent *e, bool solid = false);

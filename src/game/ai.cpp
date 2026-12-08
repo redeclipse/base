@@ -41,6 +41,26 @@ namespace ai
         if(!empty) getwaypoints();
     }
 
+    void setpersonality(gameent *d)
+    { // each trait from a hash of the actor's colours, so it plays the same whichever client runs it, or at random when botcolourseed doesn't seed personality
+        loopk(AI_P_MAX)
+        {
+            if(!(G(botcolourseed)&16))
+            {
+                d->ai->traits[k] = rnd(1001)/1000.f;
+                continue;
+            }
+            uint h = uint(d->colours[0])*0x9E3779B1U ^ uint(d->colours[1])*0x85EBCA77U ^ uint(k + 1)*0xC2B2AE3DU;
+            h ^= h >> 15;
+            h *= 0x2C1B3C6DU;
+            h ^= h >> 12;
+            d->ai->traits[k] = (h&0xFFFF)/65535.f;
+        }
+    }
+
+    static float trait(gameent *d, int k, float lo, float hi) { return lo + (hi - lo)*d->ai->traits[clamp(k, 0, AI_P_MAX-1)]; }
+    static float aggression(gameent *d) { return trait(d, AI_P_AGGRESSION, A(d->actortype, aiaggressionmin), A(d->actortype, aiaggressionmax)); }
+
     void setviews(gameent *d)
     { // how wide and how far an actor sees, by skill, and never beyond the fog
         float skill = clamp(d->skill, 0, 100)/100.f, fog = max(float(getfog()), SIGHTMIN);
@@ -190,6 +210,8 @@ namespace ai
             float chance = clamp(W(weap, aialtchance), 0, 100), primary = W2(weap, aidist, false), secondary = W2(weap, aidist, true);
             if(chance > 0 && chance < 100 && primary != secondary)
                 chance += ((secondary < primary ? 100 : 0) - chance)*clamp(d->skill, 0, 100)/200.f;
+            if(primary != secondary) // and leaning towards the mode for the range the bot likes
+                chance += ((secondary > primary ? 100 : 0) - chance)*(d->ai->traits[AI_P_RANGE] - 0.5f)*0.5f;
             alt = airoll(d, AI_R_ALT) < chance;
         }
         if(alt && weap == W_TRIDENT && holdthrow(d, e)) return false;
@@ -376,7 +398,11 @@ namespace ai
         if(d->ownernum >= 0 && game::player1->clientnum == d->ownernum)
         {
             create(d);
-            if(d->ai) setviews(d);
+            if(d->ai)
+            {
+                setviews(d);
+                setpersonality(d);
+            }
         }
         else if(d->ai) destroy(d);
         checkinfo(d);
@@ -642,8 +668,9 @@ namespace ai
         k->millis = lastmillis;
     }
 
-    static bool knows(gameent *d, gameent *e, vec &pos)
-    { // where the actor knows an enemy to be: on the radar now, or where it last saw, heard or felt them, for a while
+    static bool knows(gameent *d, gameent *e, vec &pos, int *age = NULL)
+    { // where the actor knows an enemy to be: on the radar now, or where it last saw, heard or felt them, for a while, longer the more aggressive
+        if(age) *age = 0;
         if(radarknows(d, e))
         {
             pos = e->feetpos();
@@ -651,8 +678,10 @@ namespace ai
         }
         loopv(d->ai->known) if(d->ai->known[i].enemy == e->clientnum)
         {
-            if(lastmillis - d->ai->known[i].millis > A(d->actortype, aichasetime)) return false;
+            int since = lastmillis - d->ai->known[i].millis;
+            if(since > A(d->actortype, aichasetime)*(0.5f + aggression(d))) return false;
             pos = d->ai->known[i].pos;
+            if(age) *age = since;
             return true;
         }
         return false;
@@ -1332,7 +1361,10 @@ namespace ai
                             return false;
                         }
                         vec pos; // chase where it knows them to be, searching there for a while once it loses track
-                        if(!knows(d, e, pos)) return false;
+                        int age = 0;
+                        if(!knows(d, e, pos, &age)) return false;
+                        if(age > 0 && age < A(d->actortype, aichasetime)*(0.5f - aggression(d))) // the cautious hold where they are for a while before following
+                            return defense(d, b, getbottom(d), CLOSEDIST, 0, 0, AI_A_IDLE);
                         return patrol(d, b, radarknows(d, e) ? getbottom(e) : pos, weapmindist(d->weapselect, alt), weapmaxdist(d->weapselect, alt));
                     }
                     if(b.owner >= 0) return patrol(d, b, getbottom(d));
@@ -1995,7 +2027,7 @@ namespace ai
         if(lastmillis >= d->ai->strafemillis)
         {
             int skill = clamp(d->skill, 0, 100), time = A(d->actortype, aistrafetime);
-            d->ai->strafedir = rnd(100) < skill ? (d->ai->strafedir > 0 ? -1 : 1) : 0;
+            d->ai->strafedir = rnd(100) < skill*trait(d, AI_P_STRAFE, A(d->actortype, aistrafemin), A(d->actortype, aistrafemax)) ? (d->ai->strafedir > 0 ? -1 : 1) : 0;
             d->ai->strafemillis = lastmillis + time + (time*(rnd(101)-50)/100)*skill/100;
         }
         if(!d->ai->strafedir || d->strafe) return;
@@ -2007,6 +2039,22 @@ namespace ai
             return;
         }
         d->strafe = d->ai->strafedir;
+    }
+
+    static void keeprange(gameent *d, aistate &b, gameent *e, bool alt)
+    { // chasing this enemy at range, step in or back towards the distance the bot likes within its weapon's reach, but not off ledges
+        if(d->ai->dontmove || b.type != AI_S_PURSUE || b.targtype != AI_T_ACTOR || b.target != e->clientnum) return;
+        float near = weapmindist(d->weapselect, alt), far = weapmaxdist(d->weapselect, alt);
+        if(far <= near) return;
+        float want = near + (far - near)*trait(d, AI_P_RANGE, A(d->actortype, airangemin), A(d->actortype, airangemax)), dist = d->o.dist(e->o);
+        int move = dist > want*1.2f ? 1 : (dist < want*0.8f ? -1 : 0);
+        if(move)
+        {
+            vec dir;
+            vecfromyawpitch(d->yaw, 0, move, 0, dir);
+            if(closestwaypoint(vec(dir).mul(d->radius*4).add(getbottom(d)), CLOSEDIST, true) < 0) move = 0;
+        }
+        d->move = move;
     }
 
     static int reactdelay(gameent *d)
@@ -2179,7 +2227,7 @@ namespace ai
             pos = d->ai->alertpos;
             haspos = true;
         }
-        else if(d->ai->seenmillis && lastmillis - d->ai->seenmillis < A(d->actortype, aialerttime))
+        else if(d->ai->seenmillis && (lastmillis - d->ai->seenmillis < A(d->actortype, aialerttime) || (b.targtype == AI_T_COVER && aggression(d) >= 0.5f))) // the aggressive in cover hold the corner
         {
             gameent *e = game::getclient(d->ai->seenenemy);
             if(e && e->isalive())
@@ -2196,7 +2244,7 @@ namespace ai
                 pitch = d->pitch;
                 return;
             }
-            float skill = clamp(d->skill, 0, 100)/100.f;
+            float skill = clamp(d->skill, 0, 100)/100.f, watch = trait(d, AI_P_WATCH, A(d->actortype, aiwatchmin), A(d->actortype, aiwatchmax));
             if(d->ai->dontmove || b.type == AI_S_DEFEND)
             { // watch the far sightlines, which is where enemies come from
                 if(d->ai->lookkind != AI_L_SCAN || lastmillis >= d->ai->lookuntil)
@@ -2204,12 +2252,12 @@ namespace ai
                     if(!scanspot(d, d->ai->lookpos, d->yaw, 180))
                         d->ai->lookpos = vec((d->yaw + 90 + rnd(181))*RAD, 0.f).mul(CLOSEDIST*4).add(d->o);
                     d->ai->lookkind = AI_L_SCAN;
-                    d->ai->lookuntil = lastmillis + int(A(d->actortype, ailookscan)*(1.25f - skill*0.5f)*(0.5f + rnd(101)/100.f));
+                    d->ai->lookuntil = lastmillis + int(A(d->actortype, ailookscan)*(1.25f - skill*0.5f)*(0.5f + rnd(101)/100.f)/max(watch, 0.01f));
                 }
             }
             else if(d->ai->lookkind != AI_L_GLANCE || lastmillis >= d->ai->lookuntil)
             { // look ahead along the route, glancing aside now and then, more often the more skilled
-                int every = int(A(d->actortype, aiglanceslow) + (A(d->actortype, aiglancefast) - A(d->actortype, aiglanceslow))*skill);
+                int every = int((A(d->actortype, aiglanceslow) + (A(d->actortype, aiglancefast) - A(d->actortype, aiglanceslow))*skill)/max(watch, 0.01f));
                 bool glance = false;
                 if(every > 0)
                 {
@@ -2284,7 +2332,6 @@ namespace ai
         d->ai->dodgemillis = lastmillis + every/2 + rnd(every + 1);
     }
 
-    static float aggression(gameent *d) { return 0.5f; }
 
     static void steer(gameent *d)
     { // head for a point further along the route when the floor there is level, clear and solid, cutting corners instead of zigzagging between waypoints
@@ -2550,6 +2597,7 @@ namespace ai
         if(updatemovement(d, occupied))
         {
             strafe(d, ranged && b.acttype != AI_A_LOCKON);
+            if(foe && ranged && b.acttype != AI_A_LOCKON) keeprange(d, b, foe, foealt);
             if(foe && b.acttype != AI_A_LOCKON) dodge(d, foe, foealt);
             if(foe) retreat(d, b, foe);
             if(d->canimpulse(IM_T_JUMP) || d->canimpulse(IM_T_BOOST) || d->canimpulse(IM_T_KICK)) jumpto(d, b, d->ai->spot);
