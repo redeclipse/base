@@ -59,6 +59,7 @@ namespace ai
     }
 
     static float trait(gameent *d, int k, float lo, float hi) { return lo + (hi - lo)*d->ai->traits[clamp(k, 0, AI_P_MAX-1)]; }
+    static float agility(gameent *d) { return max(trait(d, AI_P_AGILITY, A(d->actortype, aiagilitymin), A(d->actortype, aiagilitymax)), 0.01f); }
     static float aggression(gameent *d) { return trait(d, AI_P_AGGRESSION, A(d->actortype, aiaggressionmin), A(d->actortype, aiaggressionmax)); }
 
     void setviews(gameent *d)
@@ -1704,7 +1705,7 @@ namespace ai
         if(allowspecial)
         {
             bool climb = off.z >= JUMPMIN || d->blocked; // only when the way on needs it
-            if(climb && !d->hasparkour() && (d->skill >= 100 || !rnd(101-d->skill)) && d->canimpulse(airtime > impulsejumpdelay ? IM_T_DASH : IM_T_WALLRUN))
+            if(climb && !d->hasparkour() && (d->skill >= 100 || !rnd(max(int((101-d->skill)/agility(d)), 1))) && d->canimpulse(airtime > impulsejumpdelay ? IM_T_DASH : IM_T_WALLRUN))
                 d->action[AC_SPECIAL] = true;
             else if(lastmillis-d->ai->lastmelee >= (201-d->skill)*35 && d->canmelee(m_weapon(d->actortype, game::gamemode, game::mutators), lastmillis))
             {
@@ -2312,7 +2313,7 @@ namespace ai
 
     static void dodge(gameent *d, gameent *e, bool alt)
     { // dash aside a moment after being shot at, or dash to close or open the distance the weapon wants, the skilled more often
-        int every = int(skillrange(d, A(d->actortype, aidodgeslow), A(d->actortype, aidodgefast)));
+        int every = int(skillrange(d, A(d->actortype, aidodgeslow), A(d->actortype, aidodgefast))/agility(d));
         if(every <= 0 || lastmillis < d->ai->dodgemillis || d->physstate < PHYS_SLOPE || d->hasparkour() || !d->canimpulse(IM_T_DASH)) return;
         bool aside = false;
         if(shotat(d))
@@ -2431,7 +2432,7 @@ namespace ai
                 d->ai->throwat = dir.normalize().mul(CLOSEDIST).add(getbottom(d));
             }
         }
-        float keen = 0.5f + (aggression(d) + d->ai->traits[AI_P_STRAFE])*0.5f;
+        float keen = (0.5f + aggression(d))*agility(d);
         d->ai->throwmillis = lastmillis + int(every*(0.5f + rnd(101)/100.f)/max(keen, 0.1f));
     }
 

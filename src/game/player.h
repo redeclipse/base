@@ -190,6 +190,12 @@ AIFVAR(IDF_GAMEMOD, 0, aiaggressionmax, 0, 1,
 AIFVAR(IDF_GAMEMOD, 0, aiaggressionmin, 0, 1,
                     0,              0,              0,              0,              0,              0,              0
 );
+AIFVAR(IDF_GAMEMOD, 0, aiagilitymax, 0, FVAR_MAX,
+                    1.5f,           1.5f,           1.5f,           1.5f,           1.5f,           1.5f,           1.5f
+);
+AIFVAR(IDF_GAMEMOD, 0, aiagilitymin, 0, FVAR_MAX,
+                    0.5f,           0.5f,           0.5f,           0.5f,           0.5f,           0.5f,           0.5f
+);
 AIVAR(IDF_GAMEMOD, 0, aialerttime, 0, VAR_MAX,
                     2500,           2500,           2500,           2500,           2500,           2500,           2500
 );
