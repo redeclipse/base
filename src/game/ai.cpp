@@ -2901,8 +2901,8 @@ namespace ai
             }
         }
         else if(!physics::movepitch(d))
-        { // standing still: turrets and bots ordered to crouch do, the rest fidget now and then while they wait
-            if(d->actortype == A_TURRET || (b.type == AI_S_OVERRIDE && b.overridetype == AI_O_CROUCH))
+        { // standing still: bots ordered to crouch do, the rest fidget now and then while they wait
+            if(b.type == AI_S_OVERRIDE && b.overridetype == AI_O_CROUCH)
             {
                 if(!d->action[AC_CROUCH])
                 {
