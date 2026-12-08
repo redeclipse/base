@@ -301,6 +301,15 @@ AIVAR(IDF_GAMEMOD, 0, ailostswitch, 0, VAR_MAX,
 AIVAR(IDF_GAMEMOD, 0, ailosttime, 0, VAR_MAX,
                     10000,          10000,          10000,          10000,          10000,          10000,          10000
 );
+AIFVAR(IDF_GAMEMOD, 0, aimoodstep, 0, 1,
+                    0.35f,          0.35f,          0.35f,          0.35f,          0.35f,          0.35f,          0.35f
+);
+AIFVAR(IDF_GAMEMOD, 0, aimoodsway, 0, 1,
+                    0.3f,           0.3f,           0.3f,           0.3f,           0.3f,           0.3f,           0.3f
+);
+AIVAR(IDF_GAMEMOD, 0, aimoodtime, 1, VAR_MAX,
+                    60000,          60000,          60000,          60000,          60000,          60000,          60000
+);
 AIFVAR(IDF_GAMEMOD, 0, aiobjectivemax, 0.01f, FVAR_MAX,
                     1.5f,           1.5f,           1.5f,           1.5f,           1.5f,           1.5f,           1.5f
 );

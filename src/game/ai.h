@@ -251,7 +251,8 @@ namespace ai
         vector<aistate> state;
         vector<int> route;
         vec target, spot, views, aimpos, bottom, lookpos, alertpos, seenpos, seenvel, throwat;
-        float turnvel[2], trackvel[2], tracklast[2], turnleft, traits[AI_P_MAX];
+        float turnvel[2], trackvel[2], tracklast[2], turnleft, traits[AI_P_MAX], mood;
+        int moodmillis;
         int enemy, enemyseen, enemymillis, prevnodes[NUMPREVNODES], targnode, targlast, targtime, targseq,
             lastrun, lastaction, lastcheck, jumpseed, blocktime, blockseq, blocklast, lastmelee, lastturn, lastbottom, fleeseen,
             rollshot, rolls[AI_R_MAX], strafedir, strafemillis, lostmillis, lostnode, reactto, reactmillis, trackenemy,
@@ -268,6 +269,8 @@ namespace ai
             reset();
             loopk(3) views[k] = aimpos[k] = 0.f;
             loopk(AI_P_MAX) traits[k] = 0.5f;
+            mood = 0; // kept through deaths, so not in clean()
+            moodmillis = 0;
         }
         ~aiinfo() {}
 

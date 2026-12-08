@@ -64,14 +64,37 @@ namespace ai
     static float teamwork(gameent *d) { return trait(d, AI_P_TEAMWORK, A(d->actortype, aiteamworkmin), A(d->actortype, aiteamworkmax)); }
     static float scavenge(gameent *d) { return max(trait(d, AI_P_SCAVENGE, A(d->actortype, aiscavengemin), A(d->actortype, aiscavengemax)), 0.01f); }
     static float patience(gameent *d) { return trait(d, AI_P_PATIENCE, A(d->actortype, aipatiencemin), A(d->actortype, aipatiencemax)); }
+    static float mood(gameent *d)
+    { // how the actor's recent kills and deaths sway it, from -1 on a bad run to 1 on a good one, fading back to calm
+        if(!d->ai->moodmillis) return 0;
+        return d->ai->mood*expf(-(lastmillis - d->ai->moodmillis)/float(max(A(d->actortype, aimoodtime), 1)));
+    }
+
+    static void moodshift(gameent *d, float amt)
+    {
+        d->ai->mood = clamp(mood(d) + amt*A(d->actortype, aimoodstep), -1.f, 1.f);
+        d->ai->moodmillis = max(lastmillis, 1);
+    }
+
+    static float composure(gameent *d)
+    { // steadier on a good run, and on a bad run shaken the more it lacked composure
+        float lo = A(d->actortype, aicomposuremin), hi = A(d->actortype, aicomposuremax), c = trait(d, AI_P_COMPOSURE, lo, hi), m = mood(d)*A(d->actortype, aimoodsway);
+        return clamp(c + (m > 0 ? m : m*(1 - c)), min(lo, hi), max(lo, hi));
+    }
+
+    static float aggression(gameent *d)
+    { // bolder on a good run, and on a bad run reckless without composure or cautious with it
+        float lo = A(d->actortype, aiaggressionmin), hi = A(d->actortype, aiaggressionmax), m = mood(d)*A(d->actortype, aimoodsway),
+              a = trait(d, AI_P_AGGRESSION, lo, hi) + (m > 0 ? m : -m*(1 - 2*trait(d, AI_P_COMPOSURE, A(d->actortype, aicomposuremin), A(d->actortype, aicomposuremax))));
+        return clamp(a, min(lo, hi), max(lo, hi));
+    }
+
     static float stress(gameent *d)
     { // how much being hurt, and shot at in the last second, shakes an actor that lacks composure, from 1 = unshaken
         int hp = max(d->gethealth(game::gamemode, game::mutators), 1);
         float hurt = clamp(1 - d->health/float(hp), 0.f, 1.f) + (d->lastpain && lastmillis - d->lastpain <= 1000 ? 0.5f : 0.f);
-        return 1 + (1 - trait(d, AI_P_COMPOSURE, A(d->actortype, aicomposuremin), A(d->actortype, aicomposuremax)))*hurt;
+        return 1 + (1 - composure(d))*hurt;
     }
-
-    static float aggression(gameent *d) { return trait(d, AI_P_AGGRESSION, A(d->actortype, aiaggressionmin), A(d->actortype, aiaggressionmax)); }
 
     void setviews(gameent *d)
     { // how wide and how far an actor sees, by skill, and never beyond the fog
@@ -1142,7 +1165,12 @@ namespace ai
 
     void killed(gameent *d, gameent *e)
     {
-        if(d->ai) d->ai->reset(true);
+        if(d->ai)
+        {
+            d->ai->reset(true);
+            moodshift(d, -1);
+        }
+        if(e && e != d && e->ai) moodshift(e, 1);
     }
 
     void itemspawned(int ent, int spawned)

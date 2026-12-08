@@ -60,18 +60,6 @@ namespace aiman
                 { \
                     m = max(G(a##skillmax), G(a##skillmin)); \
                     n = min(G(a##skillmin), m); \
-                    if(ci->deaths != 0 && G(a##skilldeaths) != 0) \
-                    { \
-                        int amt = int(G(a##skilldeaths) * ci->deaths); \
-                        m += amt; \
-                        n += amt; \
-                    } \
-                    if(ci->frags != 0 && G(a##skillfrags) != 0) \
-                    { \
-                        int amt = int(G(a##skillfrags) * ci->frags); \
-                        m += amt; \
-                        n += amt; \
-                    } \
                 }
                 if(m_coop(gamemode, mutators)) BOTSKILL(coop)
                 else BOTSKILL(bot)

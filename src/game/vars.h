@@ -507,8 +507,6 @@ GVAR(IDF_GAMEMOD, 0, botbalanceduel, -1, 2, VAR_MAX); // -1 = always use numplay
 GVAR(IDF_GAMEMOD, 0, botbalancesurvivor, -1, 2, VAR_MAX); // -1 = always use numplayers, 0 = don't balance, 1 or more = fill only with this many
 GVAR(IDF_GAMEMOD, 0, botskillmin, 1, 65, 101);
 GVAR(IDF_GAMEMOD, 0, botskillmax, 1, 90, 101);
-GFVAR(IDF_GAMEMOD, 0, botskillfrags, -100, -0.1f, 100);
-GFVAR(IDF_GAMEMOD, 0, botskilldeaths, -100, 0.1f, 100);
 GVAR(IDF_GAMEMOD, 0, botlimit, 0, 32, MAXAI);
 GVAR(IDF_GAMEMOD, 0, botoffset, VAR_MIN, 0, VAR_MAX);
 GSVAR(0, PRIV_MODERATOR, botmalenames, "");
@@ -525,8 +523,6 @@ GVAR(0, PRIV_ADMINISTRATOR, botoverrideffalock, PRIV_NONE, PRIV_MODERATOR, PRIV_
 GFVAR(IDF_GAMEMOD, 0, coopbalance, FVAR_NONZERO, 1.5f, FVAR_MAX);
 GVAR(IDF_GAMEMOD, 0, coopskillmin, 1, 80, 101);
 GVAR(IDF_GAMEMOD, 0, coopskillmax, 1, 90, 101);
-GFVAR(IDF_GAMEMOD, 0, coopskillfrags, -100, 0, 100);
-GFVAR(IDF_GAMEMOD, 0, coopskilldeaths, -100, 1, 100);
 
 GVAR(IDF_GAMEMOD, 0, enemybalance, 1, 1, 3);
 GVAR(IDF_GAMEMOD, 0, enemyskillmin, 1, 55, 101);
