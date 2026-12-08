@@ -751,7 +751,7 @@ namespace ai
         loopv(d->ai->known) if(d->ai->known[i].enemy == e->clientnum)
         {
             int since = lastmillis - d->ai->known[i].millis;
-            if(since > A(d->actortype, aichasetime)*patience(d)) return false;
+            if(since > A(d->actortype, aichasetime)*patience(d)*(d->ai->chasing && d->ai->chaseenemy == e->clientnum ? 1.5f : 1.f)) return false; // a bold chase searches longer
             pos = d->ai->known[i].pos;
             if(age) *age = since;
             return true;
@@ -1448,7 +1448,13 @@ namespace ai
                         vec pos; // chase where it knows them to be, searching there for a while once it loses track
                         int age = 0;
                         if(!knows(d, e, pos, &age)) return false;
-                        if(age > 0 && age < A(d->actortype, aichasetime)*(0.5f - aggression(d))) // the cautious hold where they are for a while before following
+                        if(!age) d->ai->chaseenemy = -1; // in sight or on the radar, so the next time they slip away is a fresh decision
+                        else if(d->ai->chaseenemy != e->clientnum)
+                        { // a hurt enemy breaking away gets chased straight down by the bold
+                            d->ai->chaseenemy = e->clientnum;
+                            d->ai->chasing = e->health <= e->gethealth(game::gamemode, game::mutators)/2 && rnd(1000) < int(aggression(d)*1000) ? 1 : 0;
+                        }
+                        if(age > 0 && !d->ai->chasing && age < A(d->actortype, aichasetime)*(0.5f - aggression(d))) // the cautious hold where they are for a while before following
                             return defense(d, b, getbottom(d), CLOSEDIST, 0, 0, AI_A_IDLE);
                         return patrol(d, b, radarknows(d, e) ? getbottom(e) : pos, weapmindist(d->weapselect, alt), weapmaxdist(d->weapselect, alt));
                     }
@@ -2131,7 +2137,8 @@ namespace ai
         if(d->ai->dontmove || b.type != AI_S_PURSUE || b.targtype != AI_T_ACTOR || b.target != e->clientnum) return;
         float near = weapmindist(d->weapselect, alt), far = weapmaxdist(d->weapselect, alt);
         if(far <= near) return;
-        float want = near + (far - near)*trait(d, AI_P_RANGE, A(d->actortype, airangemin), A(d->actortype, airangemax)), dist = d->o.dist(e->o);
+        float want = d->ai->fightstand && d->ai->fightenemy == e->clientnum ? near : near + (far - near)*trait(d, AI_P_RANGE, A(d->actortype, airangemin), A(d->actortype, airangemax)), // standing its ground, it closes in
+              dist = d->o.dist(e->o);
         int move = dist > want*1.2f ? 1 : (dist < want*0.8f ? -1 : 0);
         if(move)
         {
@@ -2485,14 +2492,19 @@ namespace ai
     }
 
     static void retreat(gameent *d, aistate &b, gameent *e)
-    { // when hurt and losing to the enemy in sight, break away to cover; the more aggressive and the less skilled, the later
+    { // when hurt and losing to the enemy in sight, break away to cover or stand and fight, by a roll on aggression once per fight
         if(m_insta(game::gamemode, game::mutators) || A(d->actortype, aicoverrange) <= 0 || !(A(d->actortype, abilities)&(1<<A_A_MOVE)) || A(d->actortype, abilities)&(1<<A_A_KAMIKAZE)) return;
         if(b.targtype == AI_T_AFFINITY || b.targtype == AI_T_COVER || b.type == AI_S_OVERRIDE || physics::hasaffinity(d)) return; // objectives and orders come first
         if(d->ai->covernode >= 0 || (d->ai->coverlast && lastmillis - d->ai->coverlast < A(d->actortype, aicovertime)*patience(d))) return;
         if(d->ai->covertry && lastmillis - d->ai->covertry < AICOVERRETRY) return; // the search is costly, so not every frame
         int hp = d->gethealth(game::gamemode, game::mutators);
-        float frac = (A(d->actortype, airetreathigh) + (A(d->actortype, airetreatlow) - A(d->actortype, airetreathigh))*aggression(d))*clamp(d->skill, 0, 100)/100.f;
-        if(d->health > hp*frac || e->health <= d->health) return;
+        if(d->health > hp*A(d->actortype, airetreathealth)*clamp(d->skill, 0, 100)/100.f || e->health <= d->health) return;
+        if(d->ai->fightenemy != e->clientnum)
+        { // once per fight, the cautious break away and the aggressive stand their ground
+            d->ai->fightenemy = e->clientnum;
+            d->ai->fightstand = rnd(1000) < int(aggression(d)*1000) ? 1 : 0;
+        }
+        if(d->ai->fightstand) return;
         d->ai->covertry = lastmillis;
         int n = findcover(d, e);
         if(n < 0) return; // nowhere to go, so fight on
@@ -2766,6 +2778,7 @@ namespace ai
                     {
                         d->ai->reactto = e->clientnum;
                         d->ai->reactmillis = lastmillis + reactdelay(d);
+                        if(d->ai->fightenemy == e->clientnum) d->ai->fightenemy = -1; // a new fight, so a fresh choice to stand or break away
                     }
                     observe(d, e, fresh || d->ai->seenenemy != e->clientnum);
                     d->ai->enemyseen = d->ai->seenmillis = lastmillis;
