@@ -13,6 +13,7 @@ namespace ai
     #define AITHROWWAIT 3000 // how long a bot keeps trying to get a planned grenade or mine into its hand and thrown before giving up
     #define AICOVERRETRY 1000 // how long a bot that found no cover waits before looking again
     #define AISTEERTIME 100 // how long a bot keeps the point it steers for before checking the way again, while heading for the same waypoint
+    #define AITURNSETTLE 20 // the quickest a bot's view can settle, in milliseconds, which keeps its turning stable
     #define AIITEMSTART 15000 // how long after a map starts bots take every weapon to be waiting, as players know they all spawn then
 
     VAR(0, aitimeout, 1000, 1000, VAR_MAX);
@@ -2168,7 +2169,7 @@ namespace ai
               damp = A(d->actortype, aiturndampslow) + (A(d->actortype, aiturndampfast) - A(d->actortype, aiturndampslow))*skill,
               track = A(d->actortype, aiturntrackslow) + (A(d->actortype, aiturntrackfast) - A(d->actortype, aiturntrackslow))*skill,
               flick = trait(d, AI_P_FLICK, A(d->actortype, aiflickmin), A(d->actortype, aiflickmax)) - 0.5f; // flickers settle faster, overshoot more and follow less
-        settle *= (1 - flick*0.6f)*stress(d);
+        settle = max(settle*(1 - flick*0.6f)*stress(d), AITURNSETTLE/1000.f); // any quicker and the 2ms steps below can't keep the turn stable
         damp *= 1 - flick*0.3f;
         track = min(track*(1 - flick*0.3f), 1.f);
         float freq = 4.74f/settle, // a critically damped turn is within 5% after this long
