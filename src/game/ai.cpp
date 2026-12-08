@@ -13,6 +13,7 @@ namespace ai
     #define AITHROWWAIT 3000 // how long a bot keeps trying to get a planned grenade or mine into its hand and thrown before giving up
     #define AICOVERRETRY 1000 // how long a bot that found no cover waits before looking again
     #define AISTEERTIME 100 // how long a bot keeps the point it steers for before checking the way again, while heading for the same waypoint
+    #define AISTATESPARE 8 // room kept in a bot's state list so pushing states mid-run never moves the one being run
     #define AIITEMSTART 15000 // how long after a map starts bots take every weapon to be waiting, as players know they all spawn then
 
     VAR(0, aitimeout, 1000, 1000, VAR_MAX);
@@ -3313,6 +3314,7 @@ namespace ai
             if(!makeroute(d, c, d->ai->covernode)) d->ai->removestate();
             d->ai->covernode = -1;
         }
+        d->ai->state.reserve(AISTATESPARE); // a state pushed while one is being run, as violence can, mustn't move the one held by reference
         loopvrev(d->ai->state)
         {
             aistate &c = d->ai->state[i];
