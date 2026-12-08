@@ -1261,21 +1261,35 @@ static void copyvariantvar(ident *src, ident *dst)
     }
 }
 
+static bool samevarvalue(ident *a, ident *b)
+{
+    switch(a->type)
+    {
+        case ID_VAR: return *a->storage.i == *b->storage.i;
+        case ID_FVAR: return *a->storage.f == *b->storage.f;
+        case ID_SVAR: return !strcmp(*a->storage.s, *b->storage.s);
+        default: return true;
+    }
+}
+
 // copies every Variant variable from Default to Alternate, or back with rev; with fill, only into those still at their default
-// the server's own idents are left to it, and the world is rebuilt once rather than for each variable that would
+// each value that changes is sent as an edit, as one typed would be, so an online editing session gets it too; the world is
+// rebuilt once at the end rather than for each variable that would, and the server's own idents are left to it
 void copyvariants(bool rev, bool fill)
 {
-    WITHMAP(enumerate(idents, ident, id,
+    deferallchanged(true);
+    enumerate(idents, ident, id,
     {
         if(!(id.flags&IDF_VARIANT) || id.flags&IDF_SERVER) continue;
         ident *alt = variantsibling(&id);
         if(!alt) continue;
         ident *src = rev ? alt : &id;
         ident *dst = rev ? &id : alt;
-        if(fill && !isvardefault(dst)) continue;
+        if((fill && !isvardefault(dst)) || samevarvalue(src, dst)) continue;
         copyvariantvar(src, dst);
-    }));
-    allchanged();
+        client::editvar(dst, true);
+    });
+    deferallchanged(false);
     conoutf(colouryellow, rev ? "Alternate variables copied to Default." : "Default variables copied to Alternate.");
 }
 ICOMMAND(0, copyvariantvars, "ii", (int *n, int *f), if(editmode) copyvariants(*n != 0, *f != 0));
