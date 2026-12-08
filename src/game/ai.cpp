@@ -14,9 +14,10 @@ namespace ai
     #define AICOVERRETRY 1000 // how long a bot that found no cover waits before looking again
     #define AISTEERTIME 100 // how long a bot keeps the point it steers for before checking the way again, while heading for the same waypoint
     #define AISTATESPARE 8 // room kept in a bot's state list so pushing states mid-run never moves the one being run
-    #define AIITEMSTART 15000 // how long after a map starts bots take every weapon to be waiting, as players know they all spawn then
+    #define AIITEMSTART 15000 // how long after play starts bots take every weapon to be waiting, as players know they all spawn then
 
     VAR(0, aitimeout, 1000, 1000, VAR_MAX);
+    static int playstart = 0;
     VAR(0, aiavoiddelay, 0, 100, 1000);
     VAR(0, aifleereact, 0, 500, VAR_MAX); // time a skill 0 bot takes to notice it must run from a live explosive, shorter the higher the skill
     VAR(0, aifleemargin, 0, 250, VAR_MAX); // time to spare that a bot allows itself to get clear of a live explosive
@@ -462,6 +463,8 @@ namespace ai
 
     void update()
     {
+        if(!gs_playing(game::gamestate)) playstart = 0; // when play began, as the match starts a while after the map loads
+        else if(!playstart) playstart = max(lastmillis, 1);
         if(!gs_playing(game::gamestate))
         {
             loopv(game::players) if(game::players[i] && game::players[i]->ai) game::players[i]->completehalt();
@@ -714,7 +717,7 @@ namespace ai
             else if(!up && i >= 0) d->ai->items.remove(i);
             return up;
         }
-        if(game::maptime > 0 && lastmillis - game::maptime <= AIITEMSTART && e.spawned())
+        if(playstart && lastmillis - playstart <= AIITEMSTART && e.spawned())
         { // everything is up when a match begins, and players know where it spawns
             if(d->ai->items.find(ent) < 0) d->ai->items.add(ent);
             return true;
