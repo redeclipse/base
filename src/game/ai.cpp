@@ -39,6 +39,14 @@ namespace ai
         waypointversion = -1;
         showwaypoints = dropwaypoints = 0;
         if(!empty) getwaypoints();
+        loopv(game::players) if(game::players[i] && game::players[i]->ai)
+        { // what a bot believed about the last map's weapons, and how it felt, don't carry over
+            aiinfo &a = *game::players[i]->ai;
+            a.items.setsize(0);
+            a.itemgoal = -1;
+            a.mood = 0;
+            a.moodmillis = 0;
+        }
     }
 
     void setpersonality(gameent *d)
