@@ -62,6 +62,7 @@ namespace ai
     static float agility(gameent *d) { return max(trait(d, AI_P_AGILITY, A(d->actortype, aiagilitymin), A(d->actortype, aiagilitymax)), 0.01f); }
     float objectivefocus(gameent *d) { return d->ai ? max(trait(d, AI_P_OBJECTIVE, A(d->actortype, aiobjectivemin), A(d->actortype, aiobjectivemax)), 0.01f) : 1.f; }
     static float teamwork(gameent *d) { return trait(d, AI_P_TEAMWORK, A(d->actortype, aiteamworkmin), A(d->actortype, aiteamworkmax)); }
+    static float scavenge(gameent *d) { return max(trait(d, AI_P_SCAVENGE, A(d->actortype, aiscavengemin), A(d->actortype, aiscavengemax)), 0.01f); }
     static float aggression(gameent *d) { return trait(d, AI_P_AGGRESSION, A(d->actortype, aiaggressionmin), A(d->actortype, aiaggressionmax)); }
 
     void setviews(gameent *d)
@@ -816,10 +817,10 @@ namespace ai
     {
         if(wantsweap(d, weap))
         {
-            n.setscore(dist, isarmed ? G(aigoalrestock) : G(aigoalweapon));
+            n.setscore(dist, (isarmed ? G(aigoalrestock) : G(aigoalweapon))/scavenge(d)); // scavengers go further for weapons
             if(force && !d->carry(m_weapon(d->actortype, game::gamemode, game::mutators))) n.priority = 1; // nothing to fight with
         }
-        else n.setscore(dist, G(aigoalitem));
+        else n.setscore(dist, G(aigoalitem)/scavenge(d));
     }
 
     void items(gameent *d, aistate &b, vector<interest> &interests, bool force = false)

@@ -322,6 +322,12 @@ AIFVAR(IDF_GAMEMOD, 0, airetreathigh, 0, 1,
 AIFVAR(IDF_GAMEMOD, 0, airetreatlow, 0, 1,
                     0.15f,          0.15f,          0.15f,          0.15f,          0.15f,          0.15f,          0.15f
 );
+AIFVAR(IDF_GAMEMOD, 0, aiscavengemax, 0.01f, FVAR_MAX,
+                    1.5f,           1.5f,           1.5f,           1.5f,           1.5f,           1.5f,           1.5f
+);
+AIFVAR(IDF_GAMEMOD, 0, aiscavengemin, 0.01f, FVAR_MAX,
+                    0.5f,           0.5f,           0.5f,           0.5f,           0.5f,           0.5f,           0.5f
+);
 AIFVAR(IDF_GAMEMOD, 0, aisightmax, 0, FVAR_MAX,
                     1024,           1024,           1024,           1024,           1024,           1024,           1024
 );
