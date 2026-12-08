@@ -2395,6 +2395,76 @@ namespace ai
         d->ai->coverlast = lastmillis;
     }
 
+    static void planthrow(gameent *d, aistate &b, gameent *e)
+    { // now and then, a grenade at an enemy at middle range or where one just went out of sight, or a mine while guarding or hiding
+        int every = A(d->actortype, aithrowtime), sweap = m_weapon(d->actortype, game::gamemode, game::mutators);
+        if(every <= 0 || isweap(d->ai->throwweap)) return;
+        if(!d->ai->throwmillis)
+        {
+            d->ai->throwmillis = lastmillis + rnd(every + 1);
+            return;
+        }
+        if(lastmillis < d->ai->throwmillis) return;
+        bool fighting = e && d->ai->enemyseen && lastmillis - d->ai->enemyseen <= 2000;
+        if(e && d->hasweap(W_GRENADE, sweap, 2))
+        {
+            bool insight = d->ai->enemyseen == lastmillis;
+            vec at = insight ? e->o : holdpos(d);
+            float dist = d->o.dist(at);
+            if((insight || (d->ai->seenenemy == e->clientnum && lastmillis - d->ai->seenmillis <= 1500)) && dist >= weapmindist(W_GRENADE, false)*2 && weaprange(d, W_GRENADE, false, dist*dist))
+            {
+                d->ai->throwweap = W_GRENADE;
+                d->ai->throwat = at;
+            }
+        }
+        if(!isweap(d->ai->throwweap) && !fighting && d->ai->dontmove && (b.targtype == AI_T_AFFINITY || b.targtype == AI_T_COVER) && d->hasweap(W_MINE, sweap, 2))
+        { // on the floor a little way towards where it watches
+            vec dir = vec(d->ai->lookpos).sub(d->o);
+            dir.z = 0;
+            if(!dir.iszero())
+            {
+                d->ai->throwweap = W_MINE;
+                d->ai->throwat = dir.normalize().mul(CLOSEDIST).add(getbottom(d));
+            }
+        }
+        float keen = 0.5f + (aggression(d) + d->ai->traits[AI_P_STRAFE])*0.5f;
+        d->ai->throwmillis = lastmillis + int(every*(0.5f + rnd(101)/100.f)/max(keen, 0.1f));
+    }
+
+    static bool throwing(gameent *d, float &yaw, float &pitch, bool &firing)
+    { // with the grenade or mine in hand, turn to where it goes, allowing for its drop, and throw it once the aim is there
+        if(!isweap(d->ai->throwweap)) return false;
+        int weap = d->ai->throwweap;
+        if(d->ai->throwpress && (d->lastshoot >= d->ai->throwpress || lastmillis - d->ai->throwpress > 1500))
+        { // thrown, or given up on
+            d->ai->throwweap = -1;
+            d->ai->throwpress = 0;
+            return false;
+        }
+        if(d->weapselect != weap) return false;
+        vec at = d->ai->throwat;
+        float dist = d->o.dist(at), speed = W2(weap, speed, false), weight = WF(false, weap, weight, false);
+        if(speed > 0 && weight > 0)
+        {
+            float secs = dist/speed;
+            at.z += min(PHYS(gravity)*(weight/100.f)*0.5f*secs*secs, dist);
+        }
+        game::getyawpitch(d->o, at, yaw, pitch);
+        float offyaw = yaw - d->yaw;
+        offyaw -= 360*floorf((offyaw + 180)/360);
+        if(d->ai->throwpress || (fabs(offyaw) <= 3 && fabs(pitch - d->pitch) <= 3 && d->weapstate[weap] == W_S_IDLE))
+        { // hold just long enough to throw, not to cook it
+            if(!d->ai->throwpress) d->ai->throwpress = lastmillis;
+            if(lastmillis - d->ai->throwpress < 150)
+            {
+                d->action[AC_PRIMARY] = true;
+                d->actiontime[AC_PRIMARY] = d->ai->throwpress;
+                firing = true;
+            }
+        }
+        return true;
+    }
+
     void process(gameent *d, aistate &b, bool &occupied, bool &firing, bool &wantitem)
     {
         if(d->actortype == A_HAZARD)
@@ -2553,7 +2623,7 @@ namespace ai
                         tracking = e->clientnum;
                     }
 
-                    if(shootable && !reacting)
+                    if(shootable && !reacting && d->weapselect != d->ai->throwweap) // a grenade or mine in hand is thrown on purpose, not fired at will
                     {
                         if(kamikaze)
                         {
@@ -2591,6 +2661,12 @@ namespace ai
             }
         }
         else occupied = false;
+
+        if(throwing(d, lookyaw, lookpitch, firing))
+        {
+            looked = true;
+            tracking = -1;
+        }
 
         if(!firing) d->action[AC_PRIMARY] = d->action[AC_SECONDARY] = false;
 
@@ -2695,8 +2771,10 @@ namespace ai
         bool usedeploy = d->actortype == A_JANITOR && !d->hasprize && d->lasthacker < 0;
         gameent *e = game::getclient(d->ai->enemy);
         if(e && !targetable(d, e)) e = NULL;
-        int super = usedeploy || d->actortype == A_HAZARD ? -1 : superweap(d, e);
-        if(d->actortype != A_HAZARD && !firing && (timepassed || (isweap(super) && super != d->weapselect && d->weapstate[d->weapselect] == W_S_IDLE)))
+        if(!usedeploy && d->actortype != A_HAZARD && !firing) planthrow(d, b, e);
+        int super = usedeploy || d->actortype == A_HAZARD ? -1 : (isweap(d->ai->throwweap) ? d->ai->throwweap : superweap(d, e));
+        bool thrown = (d->weapselect == W_GRENADE || d->weapselect == W_MINE) && d->weapselect != d->ai->throwweap; // put away once used
+        if(d->actortype != A_HAZARD && !firing && (timepassed || ((thrown || (isweap(super) && super != d->weapselect)) && d->weapstate[d->weapselect] == W_S_IDLE)))
         { // a super weapon comes out as soon as the bot can switch, and stays out while it has ammo and reaches
             int weap = usedeploy ? A(d->actortype, weapondeploy) : weappref(d);
 

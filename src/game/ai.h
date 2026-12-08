@@ -250,12 +250,12 @@ namespace ai
     {
         vector<aistate> state;
         vector<int> route;
-        vec target, spot, views, aimpos, bottom, lookpos, alertpos, seenpos, seenvel;
+        vec target, spot, views, aimpos, bottom, lookpos, alertpos, seenpos, seenvel, throwat;
         float turnvel[2], trackvel[2], tracklast[2], turnleft, traits[AI_P_MAX];
         int enemy, enemyseen, enemymillis, prevnodes[NUMPREVNODES], targnode, targlast, targtime, targseq,
             lastrun, lastaction, lastcheck, jumpseed, blocktime, blockseq, blocklast, lastmelee, lastturn, lastbottom, fleeseen,
             rollshot, rolls[AI_R_MAX], strafedir, strafemillis, lostmillis, lostnode, reactto, reactmillis, trackenemy,
-            lookmillis, lookuntil, lookkind, glancemillis, dodgemillis, dodgeat, covernode, coverlast, alertmillis, alertlast, alerthurt, alertcheck, seenmillis, seenenemy;
+            lookmillis, lookuntil, lookkind, glancemillis, dodgemillis, dodgeat, covernode, coverlast, throwweap, throwmillis, throwpress, alertmillis, alertlast, alerthurt, alertcheck, seenmillis, seenenemy;
         float targyaw, targpitch;
         bool dontmove, tryreset;
         vector<ivec2> spots; // who this actor last spotted, and when
@@ -279,7 +279,8 @@ namespace ai
             rollshot = lostnode = -1;
             strafedir = strafemillis = lostmillis = reactmillis = 0;
             reactto = trackenemy = seenenemy = covernode = -1;
-            coverlast = 0;
+            coverlast = throwmillis = throwpress = 0;
+            throwweap = -1;
             lookmillis = lookuntil = lookkind = glancemillis = dodgemillis = dodgeat = alertmillis = alertlast = alerthurt = alertcheck = seenmillis = 0;
             loopk(2) turnvel[k] = trackvel[k] = tracklast[k] = 0;
             seenvel = vec(0, 0, 0);
