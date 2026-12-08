@@ -2137,8 +2137,8 @@ namespace ai
         if(d->ai->dontmove || b.type != AI_S_PURSUE || b.targtype != AI_T_ACTOR || b.target != e->clientnum) return;
         float near = weapmindist(d->weapselect, alt), far = weapmaxdist(d->weapselect, alt);
         if(far <= near) return;
-        float want = d->ai->fightstand && d->ai->fightenemy == e->clientnum ? near : near + (far - near)*trait(d, AI_P_RANGE, A(d->actortype, airangemin), A(d->actortype, airangemax)), // standing its ground, it closes in
-              dist = d->o.dist(e->o);
+        float like = d->ai->fightstand && d->ai->fightenemy == e->clientnum ? A(d->actortype, airangemin) : trait(d, AI_P_RANGE, A(d->actortype, airangemin), A(d->actortype, airangemax)), // standing its ground, it closes to the near end of what it likes
+              want = near + (far - near)*like, dist = d->o.dist(e->o);
         int move = dist > want*1.2f ? 1 : (dist < want*0.8f ? -1 : 0);
         if(move)
         {
