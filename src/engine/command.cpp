@@ -1240,14 +1240,8 @@ ident *variantsibling(ident *id)
     return sib && sib->type == id->type && sib->flags&(id->flags&IDF_VARIANT ? IDF_VARIANTALT : IDF_VARIANT) ? sib : NULL;
 }
 
-void setvardesc(const char *s, const char *v, const char *f)
+static void setidentdesc(ident *id, const char *v, const char *f)
 {
-    ident *id = idents.access(s);
-    if(!id)
-    {
-        if(verbose) conoutf(colourred, "Adding description of %s failed as it is not available", s);
-        return;
-    }
     if(!id->desc && v && *v)
     {
         descs.order.add(id->index);
@@ -1257,6 +1251,23 @@ void setvardesc(const char *s, const char *v, const char *f)
     if(v && *v) id->desc = newstring(v);
     id->fields.deletearrays();
     if(f && *f) explodelist(f, id->fields);
+}
+
+void setvardesc(const char *s, const char *v, const char *f)
+{
+    ident *id = idents.access(s);
+    if(!id)
+    {
+        if(verbose) conoutf(colourred, "Adding description of %s failed as it is not available", s);
+        return;
+    }
+    setidentdesc(id, v, f);
+    // a Variant variable is described once, on its Default name, and its Alternate shares it
+    if(id->flags&IDF_VARIANT) if(ident *alt = variantsibling(id))
+    {
+        defformatstring(altdesc, "%s (Alternate)", v ? v : "");
+        setidentdesc(alt, v && *v ? altdesc : v, f);
+    }
 }
 ICOMMAND(0, setdesc, "sss", (char *s, char *t, char *f), setvardesc(s, t, f));
 

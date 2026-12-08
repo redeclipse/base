@@ -97,26 +97,26 @@ void parsemessages(int cn, gameent *d, ucharbuf &p)
 
 ## Map Variant Variables (MPV)
 
-### Pattern for Map Variant Support
+A map is played in one of two map variants, Default (`MPV_DEFAULT`) and Alternate (`MPV_ALTERNATE`), which the server picks for each match. A variant variable is a map setting with a value for each: declare it once with `MPVDECL` (or `MPVGDECL` for game variables), which makes `name` and `name##alt` with the same limits and flags them `IDF_VARIANT` and `IDF_VARIANTALT`, so the engine can find every pair without a list.
+
 ```cpp
-#define MPVVARS(name, type) \
-    VARF(IDF_MAP, haze##name, 0, 0, 1, hazesurf.create()); \
-    CVAR(IDF_MAP, hazecolour##name, 0); \
-    FVAR(IDF_MAP, hazecolourmix##name, 0, 0.5f, 1);
+// any variable macro taking (flags, name, ...) works
+MPVDECL(FVAR, IDF_MAP, hazecolourmix, 0, 0.5f, 1);
+MPVDECL(CVAR, IDF_MAP, hazecolour, 0);
+// a change callback gets its ident, so checkmapvariant(id) says whether it is the active variant's
+MPVDECL(SVARF, IDF_MAP, skybox, "", { if(**id->storage.s && checkmapvariant(id)) loadsky(*id->storage.s, sky); });
+MPVGDECL(GFVAR, IDF_MAP, 0, waterbuoyancy, FVAR_MIN, 50.f, FVAR_MAX);
 
-MPVVARS(, MPV_DEFAULT);      // Standard variables
-MPVVARS(alt, MPV_ALTERNATE); // Alternate map variant
-
-// Access via getter functions (see src/engine/renderfx.cpp, src/engine/rendersky.cpp)
-#define GETMPV(name, type) \
-    type get##name() { \
-        if(checkmapvariant(MPV_ALTERNATE)) return name##alt; \
-        return name; \
-    }
-
+// MPV(name) is the active variant's value; GETMPV makes a getter of it
 GETMPV(hazecolourmix, float);
-GETMPV(hazecolour, const bvec &);
+float speed = MPV(windspeed);
 ```
+
+- `variantsibling(id)` returns the other ident of a pair.
+- When a map loads, any `alt` value the file doesn't store is given the map's Default value, so a newly added variant variable starts out the same in both variants on existing maps.
+- `copyvariantvars <reverse> [fill]` copies every pair one way, or with `fill` only into values still at their default.
+- A description set with `setdesc` on the Default name is shared with the Alternate one, as is `listcomplete`.
+- The server reads game variables for its own variant (`servermapvariant`), not the client's. Settings operators set (`IDF_GAMEMOD`) are never variant variables.
 
 ## Namespace Organization Patterns
 

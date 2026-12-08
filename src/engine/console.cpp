@@ -1025,6 +1025,14 @@ void addfilecomplete(char *command, char *dir, char *ext)
 void addlistcomplete(char *command, char *list)
 {
     addcomplete(command, FILES_LIST, list, NULL);
+    // a Variant variable completes the same on its Alternate name
+    ident *id = idents.access(command);
+    if(id && id->flags&IDF_VARIANT) if(ident *alt = variantsibling(id))
+    {
+        string altname;
+        copystring(altname, alt->name);
+        addcomplete(altname, FILES_LIST, list, NULL);
+    }
 }
 
 void addplayercomplete(char *command, int *remove)
