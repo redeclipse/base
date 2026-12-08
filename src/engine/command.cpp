@@ -1265,8 +1265,17 @@ void setvardesc(const char *s, const char *v, const char *f)
     // a Variant variable is described once, on its Default name, and its Alternate shares it
     if(id->flags&IDF_VARIANT) if(ident *alt = variantsibling(id))
     {
-        defformatstring(altdesc, "%s (Alternate)", v ? v : "");
-        setidentdesc(alt, v && *v ? altdesc : v, f);
+        if(!v || !*v) setidentdesc(alt, v, f);
+        else
+        {
+            static const char suffix[] = " (Alternate)";
+            size_t len = strlen(v);
+            char *altdesc = newstring(len + sizeof(suffix) - 1);
+            memcpy(altdesc, v, len);
+            memcpy(&altdesc[len], suffix, sizeof(suffix));
+            setidentdesc(alt, altdesc, f);
+            delete[] altdesc;
+        }
     }
 }
 ICOMMAND(0, setdesc, "sss", (char *s, char *t, char *f), setvardesc(s, t, f));
