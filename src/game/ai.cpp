@@ -1228,7 +1228,7 @@ namespace ai
             if(d->state != CS_ALIVE || !iswaypoint(d->lastnode)) continue;
             aistate &b = d->ai->getstate();
             int sweap = m_weapon(d->actortype, game::gamemode, game::mutators);
-            if(b.targtype == AI_T_AFFINITY || b.targtype == AI_T_COVER || d->ai->itemgoal >= 0) continue; // objectives and cover come first
+            if(b.type == AI_S_OVERRIDE || b.targtype == AI_T_AFFINITY || b.targtype == AI_T_COVER || d->ai->itemgoal >= 0) continue; // orders, objectives and cover come first
             if(!(A(d->actortype, abilities)&((1<<A_A_PRIMARY)|(1<<A_A_SECONDARY))) || d->hasweap(attr, sweap, 3) || !wantsweap(d, attr)) continue;
             if(rnd(1000) >= int(min(scavenge(d)*0.67f, 1.f)*1000)) continue; // not everyone fancies it
             float dist = d->o.dist(e.pos()), enemy = 1e16f;
@@ -3305,7 +3305,7 @@ namespace ai
         { // off for the announced weapon it decided on
             int ent = d->ai->itemgoal;
             d->ai->itemgoal = -1;
-            if(d->state == CS_ALIVE && entities::ents.inrange(ent) && d->ai->getstate().targtype != AI_T_AFFINITY)
+            if(d->state == CS_ALIVE && entities::ents.inrange(ent) && d->ai->getstate().type != AI_S_OVERRIDE && d->ai->getstate().targtype != AI_T_AFFINITY)
             {
                 aistate &c = d->ai->addstate(AI_S_INTEREST, AI_T_ENTITY, ent);
                 if(!makeroute(d, c, ((gameentity *)entities::ents[ent])->pos())) d->ai->removestate();
