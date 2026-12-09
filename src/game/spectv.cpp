@@ -103,6 +103,7 @@ namespace spectv
     #define ZOOM_OPPONENT 1.6f       // the view is kept this many times wider than the gap between the Subject and opponent
 
     VAR(IDF_PERSIST, spectvpace, 1, 2, 3); // how quickly SpecTV cuts and changes Subject: 1 = calm, 2 = normal, 3 = busy
+    FVAR(IDF_PERSIST, spectvsmooth, 0.25f, 1, 4); // how gently SpecTV turns, moves and zooms, as a multiple of its usual settling times
     VAR(IDF_PERSIST, spectvfollowself, 0, 1, 2); // while waiting to respawn, SpecTV shows your killer, then your team; 0 = off, 1 = not duel/survivor, 2 = always
 
     static const int paceminshot[3] = { 4000, 3000, 2200 }, pacemaxshot[3] = { 15000, 11000, 8000 }, pacehold[3] = { 8000, 6000, 4500 };
@@ -163,9 +164,9 @@ namespace spectv
         float dt = curtime/1000.f;
         if(dt <= 0) return;
 
-        aim.point.x = smoothdamp(aim.point.x, target.x, aim.pointvel.x, AIM_POINTTIME, 0, dt);
-        aim.point.y = smoothdamp(aim.point.y, target.y, aim.pointvel.y, AIM_POINTTIME, 0, dt);
-        aim.point.z = smoothdamp(aim.point.z, target.z, aim.pointvel.z, AIM_POINTTIME, 0, dt);
+        aim.point.x = smoothdamp(aim.point.x, target.x, aim.pointvel.x, AIM_POINTTIME*spectvsmooth, 0, dt);
+        aim.point.y = smoothdamp(aim.point.y, target.y, aim.pointvel.y, AIM_POINTTIME*spectvsmooth, 0, dt);
+        aim.point.z = smoothdamp(aim.point.z, target.z, aim.pointvel.z, AIM_POINTTIME*spectvsmooth, 0, dt);
 
         vec dir = vec(aim.point).sub(from);
         if(dir.squaredlen() < 1e-4f) return;
@@ -176,8 +177,8 @@ namespace spectv
         float scale = off > AIM_DEADZONE ? (off - AIM_DEADZONE)/off : 0.f; // only turn by as much as the point has left the dead zone
 
         float goalyaw = yaw + offyaw*scale, goalpitch = pitch + offpitch*scale;
-        yaw = smoothdamp(yaw, goalyaw, aim.yawvel, AIM_TURNTIME, AIM_TURNMAX, dt);
-        pitch = smoothdamp(pitch, goalpitch, aim.pitchvel, AIM_TURNTIME, AIM_TURNMAX, dt);
+        yaw = smoothdamp(yaw, goalyaw, aim.yawvel, AIM_TURNTIME*spectvsmooth, AIM_TURNMAX, dt);
+        pitch = smoothdamp(pitch, goalpitch, aim.pitchvel, AIM_TURNTIME*spectvsmooth, AIM_TURNMAX, dt);
         fixrange(yaw, pitch);
     }
 
@@ -186,8 +187,8 @@ namespace spectv
     {
         float dt = curtime/1000.f;
         if(dt <= 0) return;
-        yaw = smoothdamp(yaw, yaw + wrapangle(wantyaw - yaw), aim.yawvel, AIM_TURNTIME, AIM_TURNMAX, dt);
-        pitch = smoothdamp(pitch, wantpitch, aim.pitchvel, AIM_TURNTIME, AIM_TURNMAX, dt);
+        yaw = smoothdamp(yaw, yaw + wrapangle(wantyaw - yaw), aim.yawvel, AIM_TURNTIME*spectvsmooth, AIM_TURNMAX, dt);
+        pitch = smoothdamp(pitch, wantpitch, aim.pitchvel, AIM_TURNTIME*spectvsmooth, AIM_TURNMAX, dt);
         fixrange(yaw, pitch);
     }
 
@@ -1070,7 +1071,7 @@ namespace spectv
             if(!d) return;
             anchor = d->headpos();
             float want = chaseheading(d, hasopp && d == chase, opp);
-            tv.genyaw = smoothdamp(tv.genyaw, tv.genyaw + wrapangle(want - tv.genyaw), tv.genside, SHOT_CHASETURN, AIM_TURNMAX, secs);
+            tv.genyaw = smoothdamp(tv.genyaw, tv.genyaw + wrapangle(want - tv.genyaw), tv.genside, SHOT_CHASETURN*spectvsmooth, AIM_TURNMAX, secs);
             offset = vec(tv.genyaw*RAD, -SHOT_CHASEPITCH*RAD).mul(-SHOT_CHASEDIST);
         }
         else if(tv.shot == SHOT_ORBIT)
@@ -1089,9 +1090,9 @@ namespace spectv
         if(open && tv.shot == SHOT_ORBIT) tv.genoffset = offset; // an orbit that meets a wall waits there for the action to move
         if(!open) want = tv.genpos; // no room: stop and turn to follow, which is cut away from if they're lost
         vec next = tv.genpos, vel = tv.genvel;
-        next.x = smoothdamp(next.x, want.x, vel.x, GEN_TIME, 0, secs);
-        next.y = smoothdamp(next.y, want.y, vel.y, GEN_TIME, 0, secs);
-        next.z = smoothdamp(next.z, want.z, vel.z, GEN_TIME, 0, secs);
+        next.x = smoothdamp(next.x, want.x, vel.x, GEN_TIME*spectvsmooth, 0, secs);
+        next.y = smoothdamp(next.y, want.y, vel.y, GEN_TIME*spectvsmooth, 0, secs);
+        next.z = smoothdamp(next.z, want.z, vel.z, GEN_TIME*spectvsmooth, 0, secs);
         if(!clearpath(tv.genpos, next) || (!roomy(next) && roomy(tv.genpos)))
         { // never brushes past anything on the way, and never moves into a tight spot, though one that started in one may move out
             tv.genvel = vec(0, 0, 0);
@@ -1169,7 +1170,7 @@ namespace spectv
 
         int age = lastmillis - tv.shotstart;
         int lostfor = tv.lostsince ? lastmillis - tv.lostsince : 0;
-        bool lost = framed ? age >= paceminshot[pace()] && lostfor >= SHOT_HIDDEN : lostfor >= (blocked ? SHOT_CLUTTERLOST : SHOT_LOST),
+        bool lost = framed ? age >= paceminshot[pace()] && lostfor >= SHOT_HIDDEN : lostfor >= (blocked ? SHOT_CLUTTERLOST : SHOT_LOST*max(spectvsmooth, 1.f)), // a gentler camera is given longer to catch up
              cut = !hasshot || (age >= SHOT_FLOOR && (lost || (tv.shot == SHOT_CHASE && tv.subject >= 0 && tv.chase != tv.subject && tv.dead < 0)));
         bool timeup = hasshot && age >= pacemaxshot[pace()];
         if(!cut && !timeup) return;
@@ -1333,7 +1334,7 @@ namespace spectv
 
         float want = shotfov(tv.shot, pos, focus, hasopp, opp);
         if(tv.fov <= 0) tv.fov = want;
-        else if(secs > 0) tv.fov = smoothdamp(tv.fov, want, tv.fovvel, ZOOM_TIME, 0, secs);
+        else if(secs > 0) tv.fov = smoothdamp(tv.fov, want, tv.fovvel, ZOOM_TIME*spectvsmooth, 0, secs);
         curfov = tv.fov;
         return true;
     }
