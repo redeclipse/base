@@ -40,11 +40,38 @@ namespace spectv
     #define SUBJECT_THINK 250        // how often interest, Subjects and opponents are re-ranked
 
     #define SHOT_NONE -1
-    #define SHOT_CHASE -2
-    #define SHOT_FLOOR 1000          // no Shot is cut shorter than this
-    #define SHOT_LOST 500            // cut early once the Subject has been out of frame this long...
-    #define SHOT_HIDDEN 1000         // ...or in frame but behind something this long
-    #define SHOT_AHEAD 0.3f          // score for each of the Subject's next positions the camera can see
+    #define SHOT_CHASE -2            // trailing behind the Subject
+    #define SHOT_WIDE -3             // high and to the side of the action
+    #define SHOT_SHOULDER -4         // behind the Subject, looking past them at a close opponent
+    #define SHOT_ORBIT -5            // a slow arc around the action, for the aftermath of a death and intermission
+    #define GEN_TIME 0.5f            // seconds a Generated shot's camera takes to catch up with the action
+    #define GEN_WALLGAP 8.f          // how far a Generated shot's camera keeps from walls
+    #define GEN_TRIPODGAP 32.f       // how far a wide shot's camera, which stays put, is placed from walls
+    #define GEN_RADIUS 6.f           // the size of a Generated shot's camera, which slides along walls rather than passing into them
+    #define GEN_STEP 4.f
+    #define GEN_WIDEDIST 260.f
+    #define GEN_WIDEMIN 72.f         // a wide shot hemmed in closer than this isn't wide
+    #define GEN_ROOM 24.f            // a Generated shot's camera is only placed, and only moves, where it has this much room on every side
+    #define GEN_FULLREACH 0.9f       // a chase or shoulder shot pushed in nearer than this much of its distance has no room
+    #define GEN_SHOULDERRANGE 450.f  // an opponent nearer than this can be shown over the Subject's shoulder
+    #define GEN_SHOULDERBACK 36.f
+    #define GEN_SHOULDERSIDE 14.f
+    #define GEN_SHOULDERUP 10.f
+    #define GEN_ORBITDIST 150.f
+    #define GEN_ORBITMIN 64.f
+    #define GEN_ORBITPITCH 22.f
+    #define GEN_ORBITSPEED 9.f       // degrees a second
+    #define SHOT_FLOOR 1000          // no Shot is cut shorter than this, and only when the Subject is out of frame
+    #define SHOT_LOST 800            // cut early once the Subject has been out of frame this long...
+    #define SHOT_HIDDEN 1500         // ...or in frame but behind something this long, once the Shot is past the pace's shortest
+    #define SHOT_AHEAD 0.5f          // score for each of the Subject's next positions the camera can see
+    #define SHOT_COVER 1.f           // score for seeing all of the open ground around the Subject, where they're likely to go next...
+    #define SHOT_COVERDIST 96.f      // ...out to this far
+    #define SHOT_COVERPOINTS 8
+    #define SHOT_CLUTTER 48.f        // geometry this close across the view, and well nearer than the Subject, is in the way...
+    #define SHOT_CLUTTERNEAR 0.5f    // ...where well nearer is this much of their distance...
+    #define SHOT_CLUTTERCOST 0.25f   // ...marking a Shot down for each part of the view it fills...
+    #define SHOT_CLUTTERMAX 4        // ...and ruling it out when it fills this many
     #define SHOT_JUMPANGLE 30.f      // the next Shot must look from at least this many degrees away...
     #define SHOT_JUMPDIST 256.f      // ...or from at least this far away
     #define SHOT_IDEALDIST 200.f     // the distance that frames a player best
@@ -57,7 +84,10 @@ namespace spectv
     #define SHOT_MAPCAMBIAS 0.8f     // a Map camera wins within this fraction of the best other Shot
     #define SHOT_CHECKS 48           // most cameras tested for sight on one cut, nearest the ideal distance first
     #define SHOT_FRAME 0.85f         // the part of the view the Subject must be inside to count as framed
-    #define SHOT_CHASEDIST 32.f
+    #define SHOT_CHASEDIST 48.f      // how far a chase trails behind...
+    #define SHOT_CHASEPITCH 14.f     // ...and how many degrees above
+    #define SHOT_CHASETURN 0.8f      // seconds a chase takes to swing round behind a change of direction
+    #define SHOT_CLUTTERLOST 400     // cut a Shot this soon once geometry fills the view
     #define SHOT_RAILSTEPS 3         // a rail camera is judged where it will be this many times over the Shot...
     #define SHOT_RAILSTEP 1000       // ...this far apart
     #define SHOT_RAILSEE 0.15f       // score for each of those it will see the Subject from
@@ -66,12 +96,11 @@ namespace spectv
     #define ZOOM_MIN 35.f            // a Map camera can narrow its view to this many degrees to frame a distant Subject
     #define ZOOM_TIME 0.8f           // seconds a zoom takes to settle
     #define ZOOM_OPPONENT 1.6f       // the view is kept this many times wider than the gap between the Subject and opponent
-    #define SHOT_CHASESIDE 8.f
 
     VAR(IDF_PERSIST, spectvpace, 1, 2, 3); // how quickly SpecTV cuts and changes Subject: 1 = calm, 2 = normal, 3 = busy
     VAR(IDF_PERSIST, spectvfollowself, 0, 1, 2); // while waiting to respawn, SpecTV follows you; 0 = off, 1 = not duel/survivor, 2 = always
 
-    static const int paceminshot[3] = { 4000, 3000, 2200 }, pacemaxshot[3] = { 12000, 9000, 6500 }, pacehold[3] = { 8000, 6000, 4500 };
+    static const int paceminshot[3] = { 4000, 3000, 2200 }, pacemaxshot[3] = { 15000, 11000, 8000 }, pacehold[3] = { 8000, 6000, 4500 };
     static int pace() { return clamp(spectvpace, 1, 3) - 1; }
 
     // aiming
@@ -170,6 +199,28 @@ namespace spectv
         return raycubelos(from, to, hit);
     }
 
+    // how many parts of the view have geometry close in front of the camera, as a wall, pillar or ceiling filling it
+    static int clutter(const vec &from, float yaw, float pitch, float subjectdist, float fovx = -1)
+    {
+        if(fovx <= 0) fovx = curfov;
+        float reach = min(SHOT_CLUTTER, subjectdist*SHOT_CLUTTERNEAR);
+        static const float spots[8][2] = { { -0.45f, 0 }, { 0.45f, 0 }, { 0, -0.45f }, { 0, 0.45f }, { -0.45f, -0.45f }, { 0.45f, -0.45f }, { -0.45f, 0.45f }, { 0.45f, 0.45f } }; // the middle of the view, as a wall at its edges is no matter
+        vec fwd(yaw*RAD, pitch*RAD), right, up;
+        right.cross(fwd, vec(0, 0, 1));
+        if(right.iszero()) right = vec(1, 0, 0);
+        right.normalize();
+        up.cross(right, fwd).normalize();
+        float tx = tanf(fovx*0.5f*RAD), ty = tanf(fovyfor(fovx)*0.5f*RAD);
+        int count = 0;
+        loopi(8)
+        {
+            vec dir = vec(fwd).add(vec(right).mul(spots[i][0]*tx)).add(vec(up).mul(spots[i][1]*ty)).normalize();
+            float hit = raycube(from, dir, reach, RAY_CLIPMAT|RAY_POLY);
+            if(hit >= 0 && hit < reach) count++;
+        }
+        return count;
+    }
+
     static float viewangle(const vec &from, const vec &a, const vec &b)
     {
         vec da = vec(a).sub(from), db = vec(b).sub(from);
@@ -191,20 +242,16 @@ namespace spectv
     {
         mapcams.setsize(0);
         mapcamsbuilt = true;
-        loopk(2)
+        loopv(entities::ents)
         {
-            loopv(entities::ents)
-            {
-                gameentity &e = *(gameentity *)entities::ents[i];
-                if(k ? (e.type != LIGHT && e.type != ENVMAP && e.type != PLAYERSTART && e.type != WEAPON) : (e.type != CAMERA || e.attrs[0] != CAMERA_NORMAL || !entities::isallowed(e))) continue;
-                mapcam &c = mapcams.add();
-                c.ent = i;
-                c.fixed = e.type == CAMERA && e.attrs[1]&(1<<CAMERA_F_STATIC);
-                vec pos;
-                float yaw, pitch;
-                c.railed = entities::railpredict(i, 0, pos, yaw, pitch);
-            }
-            if(!mapcams.empty()) break;
+            gameentity &e = *(gameentity *)entities::ents[i];
+            if(e.type != CAMERA || e.attrs[0] != CAMERA_NORMAL || !entities::isallowed(e)) continue;
+            mapcam &c = mapcams.add();
+            c.ent = i;
+            c.fixed = (e.attrs[1]&(1<<CAMERA_F_STATIC)) != 0;
+            vec pos;
+            float yaw, pitch;
+            c.railed = entities::railpredict(i, 0, pos, yaw, pitch);
         }
     }
 
@@ -312,7 +359,8 @@ namespace spectv
         int subject, subjectobj, subjectsince, challenger, challengesince, lastthink;
         int aftermath, killer, dead;
         int shot, chase, shotstart, lostsince, recent[2], opponent, sidesopponent;
-        float sides, fov, fovvel;
+        float sides, fov, fovvel, genyaw, genside;
+        vec genpos, genvel, genoffset;
         bool active;
 
         void reset()
@@ -321,7 +369,8 @@ namespace spectv
             subjectsince = challengesince = lastthink = aftermath = shotstart = lostsince = 0;
             shot = SHOT_NONE;
             recent[0] = recent[1] = SHOT_NONE;
-            sides = fov = fovvel = 0;
+            sides = fov = fovvel = genyaw = genside = 0;
+            genpos = genvel = genoffset = vec(0, 0, 0);
             active = false;
         }
     } tv;
@@ -608,7 +657,134 @@ namespace spectv
 
     // Shots
 
-    static vec chasepos(gameent *d, float yaw, float pitch) { return game::thirdpos(d->headpos(), yaw, pitch, SHOT_CHASEDIST, SHOT_CHASESIDE); }
+    static bool isgenerated(int shot) { return shot == SHOT_CHASE || shot == SHOT_WIDE || shot == SHOT_SHOULDER || shot == SHOT_ORBIT; }
+
+    // the way a chase looks: towards the opponent, or the way the player is going, or facing
+    static float chaseheading(gameent *d, bool hasopp, const vec &opp)
+    {
+        float yaw = d->yaw, pitch;
+        if(hasopp) vectoyawpitch(vec(opp).sub(d->o).normalize(), yaw, pitch);
+        else if(vec2(d->vel.x, d->vel.y).magnitude() > INTEREST_TOPSPEED*0.3f) vectoyawpitch(vec(d->vel.x, d->vel.y, 0).normalize(), yaw, pitch);
+        return yaw;
+    }
+
+    // pulls a camera in towards what it watches until it's clear of walls, returning how far out it ended up
+    static float clearof(const vec &anchor, vec &pos, float gap = GEN_WALLGAP)
+    {
+        vec dir = vec(pos).sub(anchor);
+        float dist = dir.magnitude();
+        if(dist <= 0) return 0;
+        dir.div(dist);
+        float hit = raycube(anchor, dir, dist, RAY_CLIPMAT|RAY_POLY);
+        if(hit >= 0 && hit < dist)
+        {
+            dist = max(hit - gap, 0.f);
+            pos = vec(dir).mul(dist).add(anchor);
+        }
+        return dist;
+    }
+
+    // moves a camera body from one place towards another, sliding along whatever it meets
+    static vec slidecam(const vec &from, const vec &to)
+    {
+        static struct gencam : physent
+        {
+            gencam()
+            {
+                physent::reset();
+                type = ENT_CAMERA;
+                state = CS_ALIVE;
+                height = zradius = radius = xradius = yradius = GEN_RADIUS;
+            }
+        } c;
+        c.o = from;
+        vec dir = vec(to).sub(from);
+        float dist = dir.magnitude();
+        if(dist <= 0) return from;
+        dir.div(dist);
+        if(!physics::movecamera(&c, dir, dist, GEN_STEP)) loopi(3)
+        {
+            float rest = to[i] - c.o[i];
+            if(fabs(rest) < 0.01f) continue;
+            vec axis(0, 0, 0);
+            axis[i] = rest > 0 ? 1 : -1;
+            physics::movecamera(&c, axis, fabs(rest), GEN_STEP);
+        }
+        return c.o;
+    }
+
+    // whether a camera has room on every side, so it never fills the view with a wall or ceiling, or touches one
+    static bool roomy(const vec &pos)
+    {
+        static const vec dirs[6] = { vec(1, 0, 0), vec(-1, 0, 0), vec(0, 1, 0), vec(0, -1, 0), vec(0, 0, 1), vec(0, 0, -1) };
+        loopi(6)
+        {
+            float hit = raycube(pos, dirs[i], GEN_ROOM, RAY_CLIPMAT|RAY_POLY);
+            if(hit >= 0 && hit < GEN_ROOM) return false;
+        }
+        return true;
+    }
+
+    // whether a camera can move from one spot to another without touching anything on the way
+    static bool clearpath(const vec &from, const vec &to)
+    {
+        vec dir = vec(to).sub(from);
+        float dist = dir.magnitude();
+        if(dist <= 1e-3f) return true;
+        dir.div(dist);
+        float hit = raycube(from, dir, dist + GEN_RADIUS, RAY_CLIPMAT|RAY_POLY);
+        return hit < 0 || hit >= dist + GEN_RADIUS;
+    }
+
+    static const float widepitches[3] = { 28, 14, 4 }; // degrees above the action, lower where a ceiling is in the way
+
+    // where a Generated shot wants its camera: shot is the kind, yaw and side its choice of angle
+    static bool genwant(int shot, float yaw, float side, const vec &focus, bool hasopp, const vec &opp, gameent *chase, vec &anchor, vec &pos)
+    {
+        switch(shot)
+        {
+            case SHOT_WIDE:
+            {
+                anchor = hasopp ? vec(focus).add(opp).mul(0.5f) : focus;
+                pos = vec(yaw*RAD, widepitches[clamp(int(side), 0, 2)]*RAD).mul(GEN_WIDEDIST).add(anchor);
+                clearof(anchor, pos, GEN_TRIPODGAP);
+                pos = slidecam(focus, pos);
+                return pos.dist(anchor) >= GEN_WIDEMIN && cansee(pos, focus) && roomy(pos);
+            }
+            case SHOT_SHOULDER:
+            {
+                if(!chase || !hasopp) return false;
+                anchor = chase->headpos();
+                vec back = vec(anchor).sub(opp);
+                back.z = 0;
+                if(back.iszero()) return false;
+                back.normalize();
+                vec across = vec(-back.y, back.x, 0).mul(GEN_SHOULDERSIDE*side);
+                vec want = vec(back).mul(GEN_SHOULDERBACK).add(across).add(anchor).addz(GEN_SHOULDERUP);
+                pos = slidecam(anchor, want);
+                return pos.dist(want) <= GEN_SHOULDERBACK*(1 - GEN_FULLREACH) && roomy(pos);
+            }
+            case SHOT_CHASE:
+            {
+                if(!chase) return false;
+                anchor = chase->headpos();
+                pos = slidecam(anchor, vec(yaw*RAD, -SHOT_CHASEPITCH*RAD).mul(-SHOT_CHASEDIST).add(anchor));
+                return pos.dist(anchor) >= SHOT_CHASEDIST*GEN_FULLREACH && roomy(pos);
+            }
+            case SHOT_ORBIT:
+            {
+                anchor = focus;
+                pos = vec(yaw*RAD, GEN_ORBITPITCH*RAD).mul(GEN_ORBITDIST).add(anchor);
+                clearof(anchor, pos, GEN_ROOM);
+                pos = slidecam(anchor, pos);
+                return pos.dist(anchor) >= GEN_ORBITMIN && roomy(pos);
+            }
+            default: break;
+        }
+        return false;
+    }
+
+    struct genchoice { int shot; float yaw, side; } pendinggen;
 
     static float sideof(const vec &focus, const vec &opp, const vec &p)
     {
@@ -622,6 +798,22 @@ namespace spectv
         float width = 2*SHOT_IDEALDIST*tanf(game::specfov*0.5f*RAD), dist = max(pos.dist(focus), 1.f);
         if(hasopp) width = max(width, focus.dist(opp)*ZOOM_OPPONENT);
         return clamp(2*atanf(width*0.5f/dist)/RAD, min(ZOOM_MIN, widest), widest);
+    }
+
+    // how much of the open ground around the Subject a camera sees, so it keeps them in view as they move about
+    static float coverage(const vec &pos, const vec &focus)
+    {
+        int open = 0, seen = 0;
+        loopi(SHOT_COVERPOINTS)
+        {
+            vec dir(i*360.f/SHOT_COVERPOINTS*RAD, 0.f), p;
+            float hit = raycube(focus, dir, SHOT_COVERDIST, RAY_CLIPMAT|RAY_POLY);
+            p = vec(dir).mul(hit >= 0 && hit < SHOT_COVERDIST ? max(hit - GEN_WALLGAP, 0.f) : SHOT_COVERDIST).add(focus);
+            if(p.dist(focus) < SHOT_COVERDIST*0.5f) continue; // a wall, not ground to move into
+            open++;
+            if(cansee(pos, p)) seen++;
+        }
+        return open ? seen/float(open) : 1.f;
     }
 
     static float scoreshot(const vec &pos, const vec &focus, bool hasopp, const vec &opp, int id, bool fixed, float fyaw, float fpitch, bool jumpcheck, const vec &vel, float fov)
@@ -643,10 +835,20 @@ namespace spectv
         if(id == tv.recent[0] || id == tv.recent[1]) score -= SHOT_RECENT;
         loopi(2)
         { // will it still see them where they're heading?
-            vec ahead = vec(vel).mul(0.5f*(i+1)).add(focus);
+            vec ahead = vec(vel).mul(0.75f*(i+1)).add(focus);
             score += cansee(pos, ahead) && inframe(pos, yaw, pitch, ahead, 1, fov) ? SHOT_AHEAD : -SHOT_AHEAD;
         }
-        return score;
+        int cluttered = clutter(pos, yaw, pitch, pos.dist(focus), fov);
+        if(cluttered >= SHOT_CLUTTERMAX) return -1;
+        return score + coverage(pos, focus)*SHOT_COVER - cluttered*SHOT_CLUTTERCOST;
+    }
+
+    // a Map camera or a wide shot zooms in on a distant Subject; the others are near enough already
+    static float shotfov(int shot, const vec &pos, const vec &focus, bool hasopp, const vec &opp)
+    {
+        if(mapcams.inrange(shot)) return zoomfov(pos, focus, hasopp, opp, mapcamfov(mapcams[shot]));
+        if(shot == SHOT_WIDE) return zoomfov(pos, focus, hasopp, opp, game::specfov);
+        return game::specfov;
     }
 
     struct shotcand { int id; float order; };
@@ -699,11 +901,47 @@ namespace spectv
         }
         if(chase && (tv.shot != SHOT_CHASE || tv.chase != chase->clientnum))
         {
-            float yaw = chase->yaw, pitch = -10;
-            if(hasopp) vectoyawpitch(vec(opp).sub(chase->o).normalize(), yaw, pitch);
-            pitch = min(pitch, -10.f);
-            float score = scoreshot(chasepos(chase, yaw, pitch), focus, hasopp, opp, SHOT_CHASE, false, 0, 0, jumpcheck, vel, game::specfov);
-            if(score > 0 && score*SHOT_MAPCAMBIAS > bestscore) { bestscore = score; best = SHOT_CHASE; }
+            vec anchor, pos;
+            float yaw = chaseheading(chase, hasopp, opp);
+            if(genwant(SHOT_CHASE, yaw, 0, focus, hasopp, opp, chase, anchor, pos))
+            {
+                float score = scoreshot(pos, focus, hasopp, opp, SHOT_CHASE, false, 0, 0, jumpcheck, vel, game::specfov);
+                if(score > 0 && score*SHOT_MAPCAMBIAS > bestscore) { bestscore = score*SHOT_MAPCAMBIAS; best = SHOT_CHASE; pendinggen.shot = SHOT_CHASE; pendinggen.yaw = yaw; pendinggen.side = 0; }
+            }
+        }
+
+        float baseyaw = camera1->yaw, basepitch;
+        if(hasopp) vectoyawpitch(vec(opp).sub(focus).normalize(), baseyaw, basepitch);
+        else if(chase) baseyaw = chase->yaw;
+        static const float wideyaws[] = { 90, -90, 60, -60, 120, -120, 180 };
+        loopi(sizeof(wideyaws)/sizeof(wideyaws[0])) loopj(3)
+        {
+            vec anchor, pos;
+            float yaw = baseyaw + wideyaws[i];
+            if(!genwant(SHOT_WIDE, yaw, j, focus, hasopp, opp, chase, anchor, pos)) continue;
+            float score = scoreshot(pos, focus, hasopp, opp, SHOT_WIDE, false, 0, 0, jumpcheck, vel, zoomfov(pos, focus, hasopp, opp, game::specfov));
+            if(score > 0 && score*SHOT_MAPCAMBIAS > bestscore) { bestscore = score*SHOT_MAPCAMBIAS; best = SHOT_WIDE; pendinggen.shot = SHOT_WIDE; pendinggen.yaw = yaw; pendinggen.side = j; }
+        }
+        if(chase && hasopp && tv.dead < 0 && focus.dist(opp) <= GEN_SHOULDERRANGE) loopi(2)
+        {
+            vec anchor, pos;
+            float side = i ? -1 : 1;
+            if(!genwant(SHOT_SHOULDER, 0, side, focus, hasopp, opp, chase, anchor, pos)) continue;
+            float score = scoreshot(pos, focus, hasopp, opp, SHOT_SHOULDER, false, 0, 0, jumpcheck, vel, game::specfov);
+            if(score > 0 && score*SHOT_MAPCAMBIAS > bestscore) { bestscore = score*SHOT_MAPCAMBIAS; best = SHOT_SHOULDER; pendinggen.shot = SHOT_SHOULDER; pendinggen.yaw = 0; pendinggen.side = side; }
+        }
+        if(tv.dead >= 0 || !gs_playing(game::gamestate))
+        {
+            float yaw, pitch;
+            vectoyawpitch(vec(camera1->o).sub(focus).normalize(), yaw, pitch);
+            loopi(4)
+            {
+                vec anchor, pos;
+                float oyaw = yaw + i*90;
+                if(!genwant(SHOT_ORBIT, oyaw, 0, focus, hasopp, opp, chase, anchor, pos)) continue;
+                float score = scoreshot(pos, focus, hasopp, opp, SHOT_ORBIT, false, 0, 0, jumpcheck, vel, game::specfov);
+                if(score > 0 && score*SHOT_MAPCAMBIAS > bestscore) { bestscore = score*SHOT_MAPCAMBIAS; best = SHOT_ORBIT; pendinggen.shot = SHOT_ORBIT; pendinggen.yaw = oyaw; pendinggen.side = 0; }
+            }
         }
         return best;
     }
@@ -714,12 +952,58 @@ namespace spectv
         {
             gameent *d = tv.chase >= 0 ? game::getclient(tv.chase) : NULL;
             if(!d || d->isspectator()) return false;
-            pos = chasepos(d, yaw, pitch);
+        }
+        if(isgenerated(tv.shot))
+        {
+            pos = tv.genpos;
             return true;
         }
         if(!mapcams.inrange(tv.shot) || !entities::ents.inrange(mapcams[tv.shot].ent)) return false;
         pos = mapcampos(mapcams[tv.shot]);
         return true;
+    }
+
+    // moves a Generated shot's camera after the action, keeping the offset it was given at the cut, but only through open space:
+    // a wide shot stays put like a camera on a tripod, and the others stop where they are, turning to follow, rather than touch a wall
+    static void genupdate(const vec &focus, bool hasopp, const vec &opp, gameent *chase, float secs)
+    {
+        if(secs <= 0 || tv.shot == SHOT_WIDE) return;
+        vec anchor = tv.shot == SHOT_SHOULDER && chase ? chase->headpos() : focus, offset = tv.genoffset;
+        if(tv.shot == SHOT_CHASE)
+        { // swings round behind the player as they change direction, at its own pace
+            gameent *d = tv.chase >= 0 ? game::getclient(tv.chase) : NULL;
+            if(!d) return;
+            anchor = d->headpos();
+            float want = chaseheading(d, hasopp && d == chase, opp);
+            tv.genyaw = smoothdamp(tv.genyaw, tv.genyaw + wrapangle(want - tv.genyaw), tv.genside, SHOT_CHASETURN, AIM_TURNMAX, secs);
+            offset = vec(tv.genyaw*RAD, -SHOT_CHASEPITCH*RAD).mul(-SHOT_CHASEDIST);
+        }
+        else if(tv.shot == SHOT_ORBIT)
+        {
+            float yaw, pitch;
+            vectoyawpitch(vec(offset).normalize(), yaw, pitch);
+            offset = vec((yaw + GEN_ORBITSPEED*secs)*RAD, pitch*RAD).mul(offset.magnitude());
+        }
+        else if(tv.shot == SHOT_SHOULDER && hasopp)
+        { // stays behind the Subject as they and their opponent move around each other
+            vec want;
+            if(genwant(SHOT_SHOULDER, 0, tv.genside, focus, hasopp, opp, chase, anchor, want)) offset = vec(want).sub(anchor);
+        }
+        vec want = vec(anchor).add(offset), test = want;
+        bool open = clearof(anchor, test, GEN_ROOM) >= offset.magnitude()*GEN_FULLREACH && roomy(want);
+        if(open && tv.shot == SHOT_ORBIT) tv.genoffset = offset; // an orbit that meets a wall waits there for the action to move
+        if(!open) want = tv.genpos; // no room: stop and turn to follow, which is cut away from if they're lost
+        vec next = tv.genpos, vel = tv.genvel;
+        next.x = smoothdamp(next.x, want.x, vel.x, GEN_TIME, 0, secs);
+        next.y = smoothdamp(next.y, want.y, vel.y, GEN_TIME, 0, secs);
+        next.z = smoothdamp(next.z, want.z, vel.z, GEN_TIME, 0, secs);
+        if(!clearpath(tv.genpos, next) || (!roomy(next) && roomy(tv.genpos)))
+        { // never brushes past anything on the way, and never moves into a tight spot, though one that started in one may move out
+            tv.genvel = vec(0, 0, 0);
+            return;
+        }
+        tv.genpos = next;
+        tv.genvel = vel;
     }
 
     static void cutto(int shot, gameent *chase, const vec &focus, bool hasopp, const vec &opp)
@@ -733,25 +1017,31 @@ namespace spectv
 
         float yaw = camera1->yaw, pitch = camera1->pitch;
         vec pos;
-        if(shot == SHOT_CHASE && chase)
+        if(isgenerated(shot))
         {
-            yaw = chase->yaw;
-            pitch = -10;
-            if(hasopp) vectoyawpitch(vec(opp).sub(chase->o).normalize(), yaw, pitch);
-            pitch = min(pitch, -10.f);
-            pos = chasepos(chase, yaw, pitch);
+            vec anchor;
+            if(pendinggen.shot != shot && shot == SHOT_CHASE && chase)
+            { // a chase chosen without being scored, as nothing else would do
+                pendinggen.yaw = chaseheading(chase, hasopp, opp);
+                pendinggen.side = 0;
+            }
+            tv.genyaw = pendinggen.yaw;
+            tv.genside = shot == SHOT_CHASE ? 0 : pendinggen.side; // a chase keeps its turning speed here
+            if(!genwant(shot, tv.genyaw, tv.genside, focus, hasopp, opp, chase, anchor, pos) && shot != SHOT_CHASE) pos = anchor = focus; // a chase without room still trails as far as it can
+            tv.genpos = pos;
+            tv.genvel = vec(0, 0, 0);
+            tv.genoffset = vec(pos).sub(anchor);
         }
         else if(!shotpos(pos, yaw, pitch)) return;
         vec aimat = aimpoint(pos, focus, hasopp, opp);
         if(mapcams.inrange(shot) && mapcams[shot].fixed) mapcamview(mapcams[shot], yaw, pitch);
         else vectoyawpitch(vec(aimat).sub(pos).normalize(), yaw, pitch);
-        if(shot == SHOT_CHASE && chase) pos = chasepos(chase, yaw, pitch);
         camera1->yaw = yaw;
         camera1->pitch = pitch;
         camera1->roll = 0;
         camera1->o = pos;
         aimreset(aimat);
-        tv.fov = mapcams.inrange(shot) ? zoomfov(pos, focus, hasopp, opp, mapcamfov(mapcams[shot])) : float(game::specfov);
+        tv.fov = shotfov(shot, pos, focus, hasopp, opp);
         tv.fovvel = 0;
         tv.sides = hasopp ? sideof(focus, opp, pos) : 0;
         tv.sidesopponent = hasopp ? tv.opponent : -1;
@@ -767,7 +1057,8 @@ namespace spectv
             mapcamrange(mapcams[tv.shot], mindist, maxdist);
             if(pos.dist(focus) > maxdist) tv.lostsince = tv.lostsince ? tv.lostsince : lastmillis;
         }
-        bool framed = hasshot && inframe(pos, camera1->yaw, camera1->pitch, focus, 1), seen = framed && cansee(pos, focus);
+        bool blocked = hasshot && clutter(pos, camera1->yaw, camera1->pitch, pos.dist(focus)) >= SHOT_CLUTTERMAX,
+             framed = hasshot && !blocked && inframe(pos, camera1->yaw, camera1->pitch, focus, 1), seen = framed && cansee(pos, focus);
         if(seen && mapcams.inrange(tv.shot) && mapcams[tv.shot].railed)
         { // cut before the rail carries the camera behind something
             vec ahead;
@@ -775,10 +1066,15 @@ namespace spectv
             if(mapcamahead(mapcams[tv.shot], SHOT_RAILAHEAD, ahead, ayaw, apitch) && !cansee(ahead, focus)) seen = framed = false;
         }
         if(seen) tv.lostsince = 0;
-        else if(!tv.lostsince) tv.lostsince = lastmillis;
+        else
+        {
+            if(!tv.lostsince) tv.lostsince = lastmillis;
+        }
 
         int age = lastmillis - tv.shotstart;
-        bool lost = tv.lostsince && lastmillis - tv.lostsince >= (framed ? SHOT_HIDDEN : SHOT_LOST), cut = !hasshot || (age >= SHOT_FLOOR && (lost || (tv.shot == SHOT_CHASE && tv.subject >= 0 && tv.chase != tv.subject && tv.dead < 0)));
+        int lostfor = tv.lostsince ? lastmillis - tv.lostsince : 0;
+        bool lost = framed ? age >= paceminshot[pace()] && lostfor >= SHOT_HIDDEN : lostfor >= (blocked ? SHOT_CLUTTERLOST : SHOT_LOST),
+             cut = !hasshot || (age >= SHOT_FLOOR && (lost || (tv.shot == SHOT_CHASE && tv.subject >= 0 && tv.chase != tv.subject && tv.dead < 0)));
         bool timeup = hasshot && age >= pacemaxshot[pace()];
         if(!cut && !timeup) return;
 
@@ -786,9 +1082,9 @@ namespace spectv
         if(next == SHOT_NONE) next = pickshot(focus, chase, hasopp, opp, false); // allow a jump cut over showing nothing
         if(next == SHOT_NONE)
         {
-            if(hasshot) return; // nothing better: hold this one
-            if(!chase) return;
-            next = SHOT_CHASE;
+            if(hasshot && (seen || timeup)) return; // nothing better: hold this one
+            if(!chase || (tv.shot == SHOT_CHASE && tv.chase == chase->clientnum)) return;
+            next = SHOT_CHASE; // never stay on a view of nothing
         }
         cutto(next, chase, focus, hasopp, opp);
     }
@@ -887,19 +1183,16 @@ namespace spectv
         thinkshot(focus, chase, hasopp, opp);
         setfocus(chase);
 
+        if(isgenerated(tv.shot)) genupdate(focus, hasopp, opp, chase, secs);
         vec pos;
         if(!shotpos(pos, camera1->yaw, camera1->pitch)) return true;
         if(mapcams.inrange(tv.shot) && mapcams[tv.shot].fixed) mapcamview(mapcams[tv.shot], camera1->yaw, camera1->pitch);
-        else
-        {
-            aimupdate(pos, aimpoint(pos, focus, hasopp, opp), camera1->yaw, camera1->pitch);
-            if(tv.shot == SHOT_CHASE) shotpos(pos, camera1->yaw, camera1->pitch);
-        }
+        else aimupdate(pos, aimpoint(pos, focus, hasopp, opp), camera1->yaw, camera1->pitch);
         camera1->roll = 0;
         camera1->o = pos;
         camera1->resetinterp();
 
-        float want = mapcams.inrange(tv.shot) ? zoomfov(pos, focus, hasopp, opp, mapcamfov(mapcams[tv.shot])) : float(game::specfov);
+        float want = shotfov(tv.shot, pos, focus, hasopp, opp);
         if(tv.fov <= 0) tv.fov = want;
         else if(secs > 0) tv.fov = smoothdamp(tv.fov, want, tv.fovvel, ZOOM_TIME, 0, secs);
         curfov = tv.fov;
