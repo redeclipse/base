@@ -39,6 +39,10 @@ namespace spectv
     #define SUBJECT_FOETIME 3000     // a player traded damage with this recently is the opponent
     #define SUBJECT_THINK 250        // how often interest, Subjects and opponents are re-ranked
 
+    #define INTERM_WINNER 7000       // at intermission the winner is held this long...
+    #define INTERM_RUNNERUP 3500     // ...between this long on each runner-up in turn...
+    #define INTERM_PODIUM 3          // ...counting this many players from the top
+
     #define SHOT_NONE -1
     #define SHOT_CHASE -2            // trailing behind the Subject
     #define SHOT_WIDE -3             // high and to the side of the action
@@ -371,8 +375,9 @@ namespace spectv
         int shot, chase, shotstart, lostsince, recent[2], opponent, sidesopponent;
         float sides, fov, fovvel, genyaw, genside;
         vec genpos, genvel, genoffset;
-        bool active;
+        bool active, intermission;
         int waitdeath, waitkiller;  // the viewer's death being shown while they wait to respawn, and who killed them
+        int intermstep, intermnext;
         int viewframe;              // the frame the view below was directed for...
         vec viewpos;                // ...kept so a second pass in the same frame, after UI viewports drew with their own cameras, puts it back
         float viewyaw, viewpitch, viewfov;
@@ -385,8 +390,8 @@ namespace spectv
             recent[0] = recent[1] = SHOT_NONE;
             sides = fov = fovvel = genyaw = genside = 0;
             genpos = genvel = genoffset = vec(0, 0, 0);
-            active = false;
-            waitdeath = 0;
+            active = intermission = false;
+            waitdeath = intermstep = intermnext = 0;
             waitkiller = -1;
             viewframe = -1;
         }
@@ -566,6 +571,30 @@ namespace spectv
             return; // a followed player stays the Subject, dead or alive
         }
 
+        if(gs_intermission(game::gamestate))
+        { // the winner, with cuts to each runner-up in turn
+            static vector<gameent *> podium;
+            podium.setsize(0);
+            hud::podium(podium, INTERM_PODIUM);
+            loopvrev(podium) if(!canwatch(podium[i])) podium.remove(i);
+            if(podium.empty())
+            {
+                if(!canwatch(subjectplayer())) choosesubject();
+                return;
+            }
+            if(tv.intermnext && lastmillis < tv.intermnext && canwatch(subjectplayer())) return;
+            int step = tv.intermnext ? tv.intermstep + 1 : 0, n = podium.length();
+            gameent *d = step%2 && n > 1 ? podium[1 + (step/2)%(n - 1)] : podium[0];
+            tv.intermstep = step;
+            tv.intermnext = lastmillis + (step%2 && n > 1 ? INTERM_RUNNERUP : INTERM_WINNER);
+            if(tv.subject != d->clientnum)
+            {
+                setsubject(d->clientnum, -1);
+                tv.shot = SHOT_NONE; // a new player at intermission is a cut, not a glide
+            }
+            return;
+        }
+
         if(waitview())
         { // the killer stays the Subject until they die, then the view moves on through the aftermath as usual
             gameent *p = game::player1;
@@ -631,6 +660,7 @@ namespace spectv
     static void thinkopponent()
     {
         tv.opponent = -1;
+        if(gs_intermission(game::gamestate)) return; // the fighting's over
         if(tv.subjectobj >= 0)
         {
             if(!objs.inrange(tv.subjectobj)) return;
@@ -904,9 +934,10 @@ namespace spectv
     static int pickshot(const vec &focus, gameent *chase, bool hasopp, const vec &opp, bool jumpcheck)
     {
         vec vel = chase && tv.dead < 0 ? chase->vel : vec(0, 0, 0);
+        bool interm = gs_intermission(game::gamestate); // intermission is a slow orbit
         static vector<shotcand> cands;
         cands.setsize(0);
-        loopv(mapcams)
+        if(!interm) loopv(mapcams)
         {
             if(i == tv.shot || !entities::ents.inrange(mapcams[i].ent)) continue;
             float mindist, maxdist, dist = mapcampos(mapcams[i]).dist(focus);
@@ -944,7 +975,7 @@ namespace spectv
             }
             if(score > bestscore) { bestscore = score; best = cands[i].id; }
         }
-        if(chase && (tv.shot != SHOT_CHASE || tv.chase != chase->clientnum))
+        if(!interm && chase && (tv.shot != SHOT_CHASE || tv.chase != chase->clientnum))
         {
             vec anchor, pos;
             float yaw = chaseheading(chase, hasopp, opp);
@@ -959,7 +990,7 @@ namespace spectv
         if(hasopp) vectoyawpitch(vec(opp).sub(focus).normalize(), baseyaw, basepitch);
         else if(chase) baseyaw = chase->yaw;
         static const float wideyaws[] = { 90, -90, 60, -60, 120, -120, 180 };
-        loopi(sizeof(wideyaws)/sizeof(wideyaws[0])) loopj(3)
+        if(!interm) loopi(sizeof(wideyaws)/sizeof(wideyaws[0])) loopj(3)
         {
             vec anchor, pos;
             float yaw = baseyaw + wideyaws[i];
@@ -967,7 +998,7 @@ namespace spectv
             float score = scoreshot(pos, focus, hasopp, opp, SHOT_WIDE, false, 0, 0, jumpcheck, vel, zoomfov(pos, focus, hasopp, opp, game::specfov));
             if(score > 0 && score*SHOT_MAPCAMBIAS > bestscore) { bestscore = score*SHOT_MAPCAMBIAS; best = SHOT_WIDE; pendinggen.shot = SHOT_WIDE; pendinggen.yaw = yaw; pendinggen.side = j; }
         }
-        if(chase && hasopp && tv.dead < 0 && focus.dist(opp) <= GEN_SHOULDERRANGE) loopi(2)
+        if(!interm && chase && hasopp && tv.dead < 0 && focus.dist(opp) <= GEN_SHOULDERRANGE) loopi(2)
         {
             vec anchor, pos;
             float side = i ? -1 : 1;
@@ -1216,7 +1247,18 @@ namespace spectv
             int follow = game::spectvfollow;
             tv.reset();
             tv.active = true;
+            tv.intermission = gs_intermission(game::gamestate);
             game::spectvfollow = follow;
+        }
+        if(tv.intermission != gs_intermission(game::gamestate))
+        { // into or out of intermission: a fresh start
+            tv.intermission = !tv.intermission;
+            tv.intermnext = tv.intermstep = 0;
+            tv.subject = tv.subjectobj = -1;
+            tv.dead = -1;
+            tv.aftermath = 0;
+            tv.shot = SHOT_NONE;
+            tv.lastthink = 0;
         }
 
         float secs = curtime/1000.f;

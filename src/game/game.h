@@ -3002,6 +3002,7 @@ namespace hud
     extern void showscores(bool on, bool interm = false, bool onauto = true, bool ispress = false);
     extern score &teamscore(int team);
     extern void resetscores();
+    extern void podium(vector<gameent *> &list, int count);
     extern void removeplayer(gameent *d);
 }
 
