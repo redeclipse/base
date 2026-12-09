@@ -1044,6 +1044,8 @@ namespace game
 
     ICOMMANDV(0, tvmode, tvmode() ? 1 : 0);
 
+    #define SPECTV_DEATHVIEW 3000 // how long the death view shows before SpecTV takes over
+
     bool tvmode()
     {
         if(intermthresh() && intermmode) return true;
@@ -1051,6 +1053,7 @@ namespace game
         {
             case CS_SPECTATOR: return specmode != 0;
             case CS_WAITING: return waitmode && (!player1->lastdeath || lastmillis - player1->lastdeath >= 500);
+            case CS_DEAD: return waitmode && player1->lastdeath && lastmillis - player1->lastdeath >= SPECTV_DEATHVIEW; // after the death view, until they choose to respawn
             default: break;
         }
         return false;
@@ -3699,7 +3702,7 @@ namespace game
             camera1->state = CS_ALIVE;
             camera1->height = camera1->zradius = camera1->radius = camera1->xradius = camera1->yradius = 2;
         }
-        if(player1->state < CS_SPECTATOR && focus != player1 && gs_playing(gamestate)) specreset();
+        if(player1->state < CS_SPECTATOR && focus != player1 && gs_playing(gamestate) && !tvmode()) specreset(); // SpecTV can watch others while the player is dead
         if(tvmode() || player1->state < CS_SPECTATOR)
         {
             camera1->vel = vec(0, 0, 0);
