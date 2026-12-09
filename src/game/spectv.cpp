@@ -43,6 +43,8 @@ namespace spectv
     #define INTERM_RUNNERUP 3500     // ...between this long on each runner-up in turn...
     #define INTERM_PODIUM 3          // ...counting this many players from the top
 
+    #define FADE_TIME 600            // a change of context, such as starting to watch or the match ending, fades in from black over this long
+
     #define SHOT_NONE -1
     #define SHOT_CHASE -2            // trailing behind the Subject
     #define SHOT_WIDE -3             // high and to the side of the action
@@ -396,6 +398,21 @@ namespace spectv
             viewframe = -1;
         }
     } tv;
+
+    struct fadestate
+    {
+        int start;
+
+        fadestate() : start(0) {}
+        void begin() { start = lastmillis ? lastmillis : 1; }
+        float amount() const
+        {
+            if(!start || !game::tvmode()) return 0;
+            int age = lastmillis - start;
+            return age < 0 || age >= FADE_TIME ? 0.f : 1.f - age/float(FADE_TIME);
+        }
+    } fade;
+    ICOMMAND(0, spectvfade, "", (), floatret(fade.amount())); // how far the view is faded to black, 0 to 1
 
     void killed(gameent *d, gameent *v)
     {
@@ -1249,6 +1266,7 @@ namespace spectv
             tv.active = true;
             tv.intermission = gs_intermission(game::gamestate);
             game::spectvfollow = follow;
+            fade.begin(); // starting to watch
         }
         if(tv.intermission != gs_intermission(game::gamestate))
         { // into or out of intermission: a fresh start
@@ -1259,6 +1277,7 @@ namespace spectv
             tv.aftermath = 0;
             tv.shot = SHOT_NONE;
             tv.lastthink = 0;
+            fade.begin();
         }
 
         float secs = curtime/1000.f;
