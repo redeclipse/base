@@ -98,7 +98,7 @@ namespace spectv
     #define ZOOM_OPPONENT 1.6f       // the view is kept this many times wider than the gap between the Subject and opponent
 
     VAR(IDF_PERSIST, spectvpace, 1, 2, 3); // how quickly SpecTV cuts and changes Subject: 1 = calm, 2 = normal, 3 = busy
-    VAR(IDF_PERSIST, spectvfollowself, 0, 1, 2); // while waiting to respawn, SpecTV follows you; 0 = off, 1 = not duel/survivor, 2 = always
+    VAR(IDF_PERSIST, spectvfollowself, 0, 1, 2); // while waiting to respawn, SpecTV shows your killer, then your team; 0 = off, 1 = not duel/survivor, 2 = always
 
     static const int paceminshot[3] = { 4000, 3000, 2200 }, pacemaxshot[3] = { 15000, 11000, 8000 }, pacehold[3] = { 8000, 6000, 4500 };
     static int pace() { return clamp(spectvpace, 1, 3) - 1; }
@@ -372,6 +372,7 @@ namespace spectv
         float sides, fov, fovvel, genyaw, genside;
         vec genpos, genvel, genoffset;
         bool active;
+        int waitdeath, waitkiller;  // the viewer's death being shown while they wait to respawn, and who killed them
         int viewframe;              // the frame the view below was directed for...
         vec viewpos;                // ...kept so a second pass in the same frame, after UI viewports drew with their own cameras, puts it back
         float viewyaw, viewpitch, viewfov;
@@ -385,6 +386,8 @@ namespace spectv
             sides = fov = fovvel = genyaw = genside = 0;
             genpos = genvel = genoffset = vec(0, 0, 0);
             active = false;
+            waitdeath = 0;
+            waitkiller = -1;
             viewframe = -1;
         }
     } tv;
@@ -494,20 +497,30 @@ namespace spectv
         tv.aftermath = 0;
     }
 
+    // while the viewer waits to respawn, SpecTV shows who killed them, and then their own team
+    static bool waitview()
+    {
+        gameent *p = game::player1;
+        return !p->isspectator() && !p->isalive() && gs_playing(game::gamestate) && spectvfollowself >= (m_duke(game::gamemode, game::mutators) ? 2 : 1);
+    }
+
+    static bool teamview() { return waitview() && m_team(game::gamemode, game::mutators); }
+
     // the most interesting player or loose Objective; Objectives are returned as -2 - index
     static int bestsubject(int exclude, float &score, int bonuscn = -1)
     {
         int best = -1;
+        bool team = teamview();
         score = -1;
         loopv(game::players)
         {
             gameent *d = game::players[i];
-            if(!canwatch(d) || d->clientnum == exclude) continue;
+            if(!canwatch(d) || d->clientnum == exclude || (team && d->team != game::player1->team)) continue;
             float s = interest(d);
             if(d->clientnum == bonuscn) s += SUBJECT_KILLERBONUS;
             if(s > score) { score = s; best = d->clientnum; }
         }
-        loopv(objs)
+        if(!team) loopv(objs)
         {
             if(-2 - i == exclude) continue;
             float s = objinterest(i);
@@ -551,6 +564,24 @@ namespace spectv
                 tv.aftermath = lastmillis + SUBJECT_AFTERMATH;
             }
             return; // a followed player stays the Subject, dead or alive
+        }
+
+        if(waitview())
+        { // the killer stays the Subject until they die, then the view moves on through the aftermath as usual
+            gameent *p = game::player1;
+            if(tv.waitdeath != p->lastdeath)
+            {
+                tv.waitdeath = p->lastdeath;
+                tv.waitkiller = p->lastattacker != p->clientnum ? p->lastattacker : -1;
+            }
+            gameent *k = tv.waitkiller >= 0 ? game::getclient(tv.waitkiller) : NULL;
+            if(canwatch(k))
+            {
+                if(tv.subject != k->clientnum) setsubject(k->clientnum, -1);
+                return;
+            }
+            tv.waitkiller = -1;
+            if(teamview() && tv.subjectobj < 0 && canwatch(subjectplayer()) && subjectplayer()->team != p->team) { choosesubject(); return; }
         }
 
         gameent *d = subjectplayer();
@@ -1172,8 +1203,7 @@ namespace spectv
     static bool direct()
     {
 
-        if(!gs_playing(game::gamestate)) game::spectvfollow = -1;
-        else if(!game::player1->isspectator() && spectvfollowself >= (m_duke(game::gamemode, game::mutators) ? 2 : 1)) game::spectvfollow = game::player1->clientnum;
+        if(!gs_playing(game::gamestate) || game::spectvfollow == game::player1->clientnum) game::spectvfollow = -1;
         if(game::spectvfollow >= 0)
         {
             gameent *d = game::getclient(game::spectvfollow);
