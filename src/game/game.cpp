@@ -814,7 +814,7 @@ namespace game
     int fov()
     {
         if(player1->isediting()) return editfov;
-        if(focus == player1 && player1->isspectator()) return specfov;
+        if((focus == player1 && player1->isspectator()) || tvmode()) return specfov;
         if(thirdpersonview(true)) return thirdpersonfov;
         return firstpersonfov;
     }
