@@ -100,6 +100,7 @@ namespace spectv
     #define SHOT_RAILAHEAD 500       // a rail camera about to lose the Subject this soon counts as losing them now
     #define ZOOM_MIN 35.f            // a Map camera can narrow its view to this many degrees to frame a distant Subject
     #define ZOOM_TIME 0.8f           // seconds a zoom takes to settle
+    #define ZOOM_HIDDEN 300          // a Subject lost from view this long has the camera widen back out, rather than zoom in on a wall
     #define ZOOM_OPPONENT 1.6f       // the view is kept this many times wider than the gap between the Subject and opponent
 
     VAR(IDF_PERSIST, spectvpace, 1, 2, 3); // how quickly SpecTV cuts and changes Subject: 1 = calm, 2 = normal, 3 = busy
@@ -1333,8 +1334,10 @@ namespace spectv
         camera1->resetinterp();
 
         float want = shotfov(tv.shot, pos, focus, hasopp, opp);
+        bool hidden = tv.lostsince && lastmillis - tv.lostsince >= ZOOM_HIDDEN;
+        if(hidden) want = mapcams.inrange(tv.shot) ? mapcamfov(mapcams[tv.shot]) : float(game::specfov);
         if(tv.fov <= 0) tv.fov = want;
-        else if(secs > 0) tv.fov = smoothdamp(tv.fov, want, tv.fovvel, ZOOM_TIME*spectvsmooth, 0, secs);
+        else if(secs > 0) tv.fov = smoothdamp(tv.fov, want, tv.fovvel, (hidden ? ZOOM_TIME*0.5f : ZOOM_TIME)*spectvsmooth, 0, secs); // widening on a wall is quicker
         curfov = tv.fov;
         return true;
     }
