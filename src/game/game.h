@@ -3110,6 +3110,7 @@ namespace entities
     extern void setitemstreak(modelstate &mdl, int millis, int colour);
     extern void physents(physent *d);
     extern void runrails();
+    extern bool railpredict(int n, int ahead, vec &pos, float &yaw, float &pitch);
     extern void updaterails();
     extern void localpassenger(inanimate *m, physent *d);
     extern inanimate *remotepassenger(int ent, physent *d, const vec &offset);

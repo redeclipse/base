@@ -339,6 +339,49 @@ namespace entities
             }
         }
 
+        // where the line is at a time: the rail it's on (or -1 at a station), with the offset from the first rail and the aim
+        int locate(int secs, int &iter, vec &off, vec &aim)
+        {
+            int elapsed = secs, start = 0;
+            iter = 0;
+            if(elapsed >= length[0])
+            { // allow the loop point to be different from the start
+                elapsed -= length[0];
+                start = retpoint;
+                iter++;
+            }
+
+            int ms = elapsed%max(length[iter], 1), span = 0;
+            off = rails[0].pos;
+            if(flags&(1<<RAIL_YAW) || flags&(1<<RAIL_PITCH)) aim = rails[0].dir;
+            for(int i = start; i < rails.length(); i++)
+            { // look for the station on the timetable
+                rail &r = rails[i];
+                if(r.length > 0 && ms <= span+r.length)
+                { // interpolate toward the next station
+                    int step = ms-span;
+                    generate(i, iter, step/float(r.length), step, off, aim);
+                    off.sub(rails[0].pos); // all coordinates translate based on first rail
+                    return i;
+                }
+                span += r.length;
+            }
+            off.sub(rails[0].pos);
+            return -1;
+        }
+
+        bool predict(int secs, vec &off, float &pyaw, float &ppitch)
+        {
+            if(rails.empty()) return false;
+            int iter = 0;
+            vec aim = dir;
+            locate(secs, iter, off, aim);
+            pyaw = yaw;
+            ppitch = pitch;
+            if(flags&(1<<RAIL_YAW) || flags&(1<<RAIL_PITCH)) vectoyawpitch(aim, pyaw, ppitch);
+            return true;
+        }
+
         bool run(int secs)
         {
             if(rails.empty()) return false;
@@ -366,14 +409,6 @@ namespace entities
                 return true;
             }
 
-            int elapsed = secs, start = 0, iter = 0;
-            if(elapsed >= length[0])
-            { // allow the loop point to be different from the start
-                elapsed -= length[0];
-                start = retpoint;
-                iter++;
-            }
-
             curstep = lastsecs ? secs-lastsecs : 0;
             lastpoint = curpoint;
             lastyaw = yaw;
@@ -381,36 +416,18 @@ namespace entities
             lastoffset = offset;
             lastdir = dir;
 
-            millis = elapsed%max(length[iter], 1);
-            offset = rails[0].pos;
-            if(flags&(1<<RAIL_YAW) || flags&(1<<RAIL_PITCH)) dir = rails[0].dir;
-
-            int span = 0, anim = rails[0].animtype;
+            int iter = 0, at = locate(secs, iter, offset, dir), anim = rails[0].animtype;
             float aspeed = rails[0].animspeed;
-            bool moved = false;
-            for(int i = start; i < rails.length(); i++)
-            { // look for the station on the timetable
-                rail &r = rails[i];
-
-                if(r.length > 0 && millis <= span+r.length)
-                { // interpolate toward the next station
-                    int step = millis-span;
-                    float amt = step/float(r.length);
-
-                    moved = true;
-                    curpoint = i;
-                    anim = r.animtype;
-                    aspeed = r.animspeed;
-                    generate(i, iter, amt, step, offset, dir);
-
-                    break;
-                }
-
-                span += r.length;
+            bool moved = at >= 0;
+            millis = (secs >= length[0] ? secs - length[0] : secs)%max(length[iter], 1);
+            if(moved)
+            {
+                curpoint = at;
+                anim = rails[at].animtype;
+                aspeed = rails[at].animspeed;
             }
             if(lastpoint != curpoint && rails.inrange(curpoint)) execlink(NULL, rails[curpoint].ent, false);
 
-            offset.sub(rails[0].pos); // all coordinates translate based on first rail
             if(flags&(1<<RAIL_YAW) || flags&(1<<RAIL_PITCH)) vectoyawpitch(dir, yaw, pitch);
 
             if(anim != animtype)
@@ -697,6 +714,24 @@ namespace entities
         loopv(ents) if(ents[i]->type == RAIL) makerail(i);
         loopv(railways) if(!railways[i].build()) railways.remove(i--);
         railbuilt = totalmillis ? totalmillis : 1;
+    }
+
+    // where an entity carried by a rail will be this many milliseconds from now, and which way the rail turns it
+    bool railpredict(int n, int ahead, vec &pos, float &yaw, float &pitch)
+    {
+        if(!ents.inrange(n)) return false;
+        int w = -1;
+        loopv(railways) if(railways[i].findparent(n) >= 0) { w = i; break; }
+        if(w < 0) return false;
+        gameentity &e = *(gameentity *)ents[n];
+        railway &r = railways[w];
+        vec off;
+        float ryaw = e.yaw, rpitch = e.pitch;
+        if(!r.predict(game::gettimesync() + ahead, off, ryaw, rpitch)) return false;
+        pos = vec(e.o).add(off);
+        yaw = r.flags&(1<<RAIL_YAW) ? ryaw : e.yaw;
+        pitch = r.flags&(1<<RAIL_PITCH) ? rpitch : e.pitch;
+        return true;
     }
 
     void runrails()

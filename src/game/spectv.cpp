@@ -58,6 +58,11 @@ namespace spectv
     #define SHOT_CHECKS 48           // most cameras tested for sight on one cut, nearest the ideal distance first
     #define SHOT_FRAME 0.85f         // the part of the view the Subject must be inside to count as framed
     #define SHOT_CHASEDIST 32.f
+    #define SHOT_RAILSTEPS 3         // a rail camera is judged where it will be this many times over the Shot...
+    #define SHOT_RAILSTEP 1000       // ...this far apart
+    #define SHOT_RAILSEE 0.15f       // score for each of those it will see the Subject from
+    #define SHOT_RAILHIDE 0.3f       // penalty for each it won't
+    #define SHOT_RAILAHEAD 500       // a rail camera about to lose the Subject this soon counts as losing them now
     #define SHOT_CHASESIDE 8.f
 
     VAR(IDF_PERSIST, spectvpace, 1, 2, 3); // how quickly SpecTV cuts and changes Subject: 1 = calm, 2 = normal, 3 = busy
@@ -171,7 +176,7 @@ namespace spectv
     struct mapcam
     {
         int ent;
-        bool fixed;
+        bool fixed, railed;
     };
     static vector<mapcam> mapcams;
     static bool mapcamsbuilt = false;
@@ -189,6 +194,9 @@ namespace spectv
                 mapcam &c = mapcams.add();
                 c.ent = i;
                 c.fixed = e.type == CAMERA && e.attrs[1]&(1<<CAMERA_F_STATIC);
+                vec pos;
+                float yaw, pitch;
+                c.railed = entities::railpredict(i, 0, pos, yaw, pitch);
             }
             if(!mapcams.empty()) break;
         }
@@ -211,6 +219,19 @@ namespace spectv
             pitch += e.pitch;
         }
         fixrange(yaw, pitch);
+    }
+
+    // where a rail camera will be, and which way a fixed one will look, this far ahead
+    static bool mapcamahead(const mapcam &c, int ahead, vec &pos, float &yaw, float &pitch)
+    {
+        gameentity &e = *(gameentity *)entities::ents[c.ent];
+        float ryaw, rpitch;
+        if(!entities::railpredict(c.ent, ahead, pos, ryaw, rpitch)) return false;
+        pos.addz(enttype[e.type].radius);
+        yaw = e.attrs[2] + ryaw;
+        pitch = e.attrs[3] + rpitch;
+        fixrange(yaw, pitch);
+        return true;
     }
 
     static void mapcamrange(const mapcam &c, float &mindist, float &maxdist)
@@ -635,7 +656,22 @@ namespace spectv
             mapcam &c = mapcams[cands[i].id];
             float yaw = 0, pitch = 0;
             if(c.fixed) mapcamview(c, yaw, pitch);
-            float score = scoreshot(mapcampos(c), focus, hasopp, opp, cands[i].id, c.fixed, yaw, pitch, jumpcheck, vel);
+            vec pos = mapcampos(c);
+            float score = scoreshot(pos, focus, hasopp, opp, cands[i].id, c.fixed, yaw, pitch, jumpcheck, vel);
+            if(score > 0 && c.railed)
+            { // a rail camera is only as good as where the rail takes it
+                float mindist, maxdist;
+                mapcamrange(c, mindist, maxdist);
+                loopk(SHOT_RAILSTEPS)
+                {
+                    vec ahead;
+                    float ayaw, apitch;
+                    if(!mapcamahead(c, (k+1)*SHOT_RAILSTEP, ahead, ayaw, apitch)) break;
+                    float dist = ahead.dist(focus);
+                    bool sees = dist >= mindist && dist <= maxdist && cansee(ahead, focus) && (!c.fixed || inframe(ahead, ayaw, apitch, focus, 1));
+                    score += sees ? SHOT_RAILSEE : -SHOT_RAILHIDE;
+                }
+            }
             if(score > bestscore) { bestscore = score; best = cands[i].id; }
         }
         if(chase && (tv.shot != SHOT_CHASE || tv.chase != chase->clientnum))
@@ -707,6 +743,12 @@ namespace spectv
             if(pos.dist(focus) > maxdist) tv.lostsince = tv.lostsince ? tv.lostsince : lastmillis;
         }
         bool framed = hasshot && inframe(pos, camera1->yaw, camera1->pitch, focus, 1), seen = framed && cansee(pos, focus);
+        if(seen && mapcams.inrange(tv.shot) && mapcams[tv.shot].railed)
+        { // cut before the rail carries the camera behind something
+            vec ahead;
+            float ayaw, apitch;
+            if(mapcamahead(mapcams[tv.shot], SHOT_RAILAHEAD, ahead, ayaw, apitch) && !cansee(ahead, focus)) seen = framed = false;
+        }
         if(seen) tv.lostsince = 0;
         else if(!tv.lostsince) tv.lostsince = lastmillis;
 
