@@ -3009,7 +3009,7 @@ namespace game
 {
     extern int nextmode, nextmuts, lastzoom,
             maptime, mapstart, timeremaining, timeelapsed, timelast, timesync, bloodfade, bloodsize, bloodsparks, damageinteger,
-            announcefilter, dynlighteffects, followthirdperson, nogore, playertonebody, playertoneaccent, playertonedisplay, playerauratone, playertoneteam,
+            announcefilter, dynlighteffects, followthirdperson, specfov, nogore, playertonebody, playertoneaccent, playertonedisplay, playerauratone, playertoneteam,
             follow, specmode, spectvfollow, clientcrc;
     extern float bloodscale, aboveitemiconsize, playertonebodylevel, playertoneaccentlevel, playertonedisplaylevel, playerauratonelevel, playertoneteamlevel,
             playertonebodymix, playertoneaccentmix, playertonedisplaymix, playerauratonemix, playertoneteammix, affinityfadeat, affinityfadecut, affinityfollowblend, affinitythirdblend, damagedivisor, damagecritical,

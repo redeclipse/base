@@ -63,6 +63,9 @@ namespace spectv
     #define SHOT_RAILSEE 0.15f       // score for each of those it will see the Subject from
     #define SHOT_RAILHIDE 0.3f       // penalty for each it won't
     #define SHOT_RAILAHEAD 500       // a rail camera about to lose the Subject this soon counts as losing them now
+    #define ZOOM_MIN 35.f            // a Map camera can narrow its view to this many degrees to frame a distant Subject
+    #define ZOOM_TIME 0.8f           // seconds a zoom takes to settle
+    #define ZOOM_OPPONENT 1.6f       // the view is kept this many times wider than the gap between the Subject and opponent
     #define SHOT_CHASESIDE 8.f
 
     VAR(IDF_PERSIST, spectvpace, 1, 2, 3); // how quickly SpecTV cuts and changes Subject: 1 = calm, 2 = normal, 3 = busy
@@ -146,8 +149,11 @@ namespace spectv
 
     // views
 
-    static bool inframe(const vec &from, float yaw, float pitch, const vec &point, float margin = SHOT_FRAME)
+    static float fovyfor(float fovx) { return 2*atanf(tanf(fovx*0.5f*RAD)/max(aspect, 1e-3f))/RAD; }
+
+    static bool inframe(const vec &from, float yaw, float pitch, const vec &point, float margin = SHOT_FRAME, float fovx = -1)
     {
+        if(fovx <= 0) fovx = curfov;
         vec fwd(yaw*RAD, pitch*RAD), right, up, rel = vec(point).sub(from);
         right.cross(fwd, vec(0, 0, 1));
         if(right.iszero()) right = vec(1, 0, 0);
@@ -155,7 +161,7 @@ namespace spectv
         up.cross(right, fwd).normalize();
         float z = rel.dot(fwd);
         if(z <= 1) return false;
-        return fabs(rel.dot(right)/z) <= tanf(curfov*0.5f*RAD)*margin && fabs(rel.dot(up)/z) <= tanf(fovy*0.5f*RAD)*margin;
+        return fabs(rel.dot(right)/z) <= tanf(fovx*0.5f*RAD)*margin && fabs(rel.dot(up)/z) <= tanf(fovyfor(fovx)*0.5f*RAD)*margin;
     }
 
     static bool cansee(const vec &from, const vec &to)
@@ -234,6 +240,14 @@ namespace spectv
         return true;
     }
 
+    // the widest view a Map camera has: its own field of view if it sets one
+    static float mapcamfov(const mapcam &c)
+    {
+        gameentity &e = *(gameentity *)entities::ents[c.ent];
+        if(e.type == CAMERA && e.attrs.inrange(11) && e.attrs[11] > 0) return clamp(float(e.attrs[11]), 10.f, 150.f);
+        return game::specfov;
+    }
+
     static void mapcamrange(const mapcam &c, float &mindist, float &maxdist)
     {
         gameentity &e = *(gameentity *)entities::ents[c.ent];
@@ -298,7 +312,7 @@ namespace spectv
         int subject, subjectobj, subjectsince, challenger, challengesince, lastthink;
         int aftermath, killer, dead;
         int shot, chase, shotstart, lostsince, recent[2], opponent, sidesopponent;
-        float sides;
+        float sides, fov, fovvel;
         bool active;
 
         void reset()
@@ -307,7 +321,7 @@ namespace spectv
             subjectsince = challengesince = lastthink = aftermath = shotstart = lostsince = 0;
             shot = SHOT_NONE;
             recent[0] = recent[1] = SHOT_NONE;
-            sides = 0;
+            sides = fov = fovvel = 0;
             active = false;
         }
     } tv;
@@ -602,26 +616,35 @@ namespace spectv
         return line.cross(rel);
     }
 
-    static float scoreshot(const vec &pos, const vec &focus, bool hasopp, const vec &opp, int id, bool fixed, float fyaw, float fpitch, bool jumpcheck, const vec &vel)
+    // how far a Map camera narrows its view so a distant Subject, and their opponent, fill it as they would at the ideal distance
+    static float zoomfov(const vec &pos, const vec &focus, bool hasopp, const vec &opp, float widest)
+    {
+        float width = 2*SHOT_IDEALDIST*tanf(game::specfov*0.5f*RAD), dist = max(pos.dist(focus), 1.f);
+        if(hasopp) width = max(width, focus.dist(opp)*ZOOM_OPPONENT);
+        return clamp(2*atanf(width*0.5f/dist)/RAD, min(ZOOM_MIN, widest), widest);
+    }
+
+    static float scoreshot(const vec &pos, const vec &focus, bool hasopp, const vec &opp, int id, bool fixed, float fyaw, float fpitch, bool jumpcheck, const vec &vel, float fov)
     {
         if(!cansee(pos, focus)) return -1;
         vec aimat = aimpoint(pos, focus, hasopp, opp);
         float yaw = fyaw, pitch = fpitch;
         if(!fixed) vectoyawpitch(vec(aimat).sub(pos).normalize(), yaw, pitch);
-        if(!inframe(pos, yaw, pitch, focus)) return -1;
+        if(!inframe(pos, yaw, pitch, focus, SHOT_FRAME, fov)) return -1;
         if(jumpcheck && tv.shot != SHOT_NONE)
         {
             float turned = acosf(clamp(vec(yaw*RAD, pitch*RAD).dot(vec(camera1->yaw*RAD, camera1->pitch*RAD)), -1.f, 1.f))/RAD;
             if(turned < SHOT_JUMPANGLE && pos.dist(camera1->o) < SHOT_JUMPDIST) return -1;
         }
-        float dist = pos.dist(focus), size = 1 - clamp(fabs(logf(max(dist, 1.f)/SHOT_IDEALDIST))/logf(4.f), 0.f, 1.f), score = 1 + size*SHOT_SIZE;
-        if(hasopp && inframe(pos, yaw, pitch, opp) && cansee(pos, opp)) score += SHOT_OPPONENT;
+        float dist = pos.dist(focus)*tanf(fov*0.5f*RAD)/tanf(game::specfov*0.5f*RAD), // as near as the zoom makes it look
+              size = 1 - clamp(fabs(logf(max(dist, 1.f)/SHOT_IDEALDIST))/logf(4.f), 0.f, 1.f), score = 1 + size*SHOT_SIZE;
+        if(hasopp && inframe(pos, yaw, pitch, opp, SHOT_FRAME, fov) && cansee(pos, opp)) score += SHOT_OPPONENT;
         if(hasopp && tv.sides != 0 && tv.sidesopponent == tv.opponent && sideof(focus, opp, pos)*tv.sides < 0) score -= SHOT_SIDES;
         if(id == tv.recent[0] || id == tv.recent[1]) score -= SHOT_RECENT;
         loopi(2)
         { // will it still see them where they're heading?
             vec ahead = vec(vel).mul(0.5f*(i+1)).add(focus);
-            score += cansee(pos, ahead) && inframe(pos, yaw, pitch, ahead, 1) ? SHOT_AHEAD : -SHOT_AHEAD;
+            score += cansee(pos, ahead) && inframe(pos, yaw, pitch, ahead, 1, fov) ? SHOT_AHEAD : -SHOT_AHEAD;
         }
         return score;
     }
@@ -657,7 +680,7 @@ namespace spectv
             float yaw = 0, pitch = 0;
             if(c.fixed) mapcamview(c, yaw, pitch);
             vec pos = mapcampos(c);
-            float score = scoreshot(pos, focus, hasopp, opp, cands[i].id, c.fixed, yaw, pitch, jumpcheck, vel);
+            float fov = zoomfov(pos, focus, hasopp, opp, mapcamfov(c)), score = scoreshot(pos, focus, hasopp, opp, cands[i].id, c.fixed, yaw, pitch, jumpcheck, vel, fov);
             if(score > 0 && c.railed)
             { // a rail camera is only as good as where the rail takes it
                 float mindist, maxdist;
@@ -668,7 +691,7 @@ namespace spectv
                     float ayaw, apitch;
                     if(!mapcamahead(c, (k+1)*SHOT_RAILSTEP, ahead, ayaw, apitch)) break;
                     float dist = ahead.dist(focus);
-                    bool sees = dist >= mindist && dist <= maxdist && cansee(ahead, focus) && (!c.fixed || inframe(ahead, ayaw, apitch, focus, 1));
+                    bool sees = dist >= mindist && dist <= maxdist && cansee(ahead, focus) && (!c.fixed || inframe(ahead, ayaw, apitch, focus, 1, fov));
                     score += sees ? SHOT_RAILSEE : -SHOT_RAILHIDE;
                 }
             }
@@ -679,7 +702,7 @@ namespace spectv
             float yaw = chase->yaw, pitch = -10;
             if(hasopp) vectoyawpitch(vec(opp).sub(chase->o).normalize(), yaw, pitch);
             pitch = min(pitch, -10.f);
-            float score = scoreshot(chasepos(chase, yaw, pitch), focus, hasopp, opp, SHOT_CHASE, false, 0, 0, jumpcheck, vel);
+            float score = scoreshot(chasepos(chase, yaw, pitch), focus, hasopp, opp, SHOT_CHASE, false, 0, 0, jumpcheck, vel, game::specfov);
             if(score > 0 && score*SHOT_MAPCAMBIAS > bestscore) { bestscore = score; best = SHOT_CHASE; }
         }
         return best;
@@ -728,6 +751,8 @@ namespace spectv
         camera1->roll = 0;
         camera1->o = pos;
         aimreset(aimat);
+        tv.fov = mapcams.inrange(shot) ? zoomfov(pos, focus, hasopp, opp, mapcamfov(mapcams[shot])) : float(game::specfov);
+        tv.fovvel = 0;
         tv.sides = hasopp ? sideof(focus, opp, pos) : 0;
         tv.sidesopponent = hasopp ? tv.opponent : -1;
     }
@@ -873,6 +898,11 @@ namespace spectv
         camera1->roll = 0;
         camera1->o = pos;
         camera1->resetinterp();
+
+        float want = mapcams.inrange(tv.shot) ? zoomfov(pos, focus, hasopp, opp, mapcamfov(mapcams[tv.shot])) : float(game::specfov);
+        if(tv.fov <= 0) tv.fov = want;
+        else if(secs > 0) tv.fov = smoothdamp(tv.fov, want, tv.fovvel, ZOOM_TIME, 0, secs);
+        curfov = tv.fov;
         return true;
     }
 }
