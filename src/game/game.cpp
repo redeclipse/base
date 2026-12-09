@@ -4052,7 +4052,7 @@ namespace game
         if(input != inputmouse || view != inputview || mode != inputmode || focus != lastfocus)
         {
             if(input != inputmouse) resetcursor();
-            else resetcamera();
+            else if(!mode) resetcamera(); // SpecTV places the camera itself
 
             inputmouse = input;
             inputview = view;
