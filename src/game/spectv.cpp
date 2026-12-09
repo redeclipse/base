@@ -63,10 +63,9 @@ namespace spectv
     #define GEN_SHOULDERBACK 36.f
     #define GEN_SHOULDERSIDE 14.f
     #define GEN_SHOULDERUP 10.f
-    #define GEN_ORBITDIST 150.f
     #define GEN_ORBITMIN 64.f
-    #define GEN_ORBITPITCH 22.f
     #define GEN_ORBITSPEED 9.f       // degrees a second
+    #define GEN_STEEP 55.f           // a wide shot looking down more steeply than this has lost the action below it
     #define SHOT_FLOOR 1000          // no Shot is cut shorter than this, and only when the Subject is out of frame
     #define SHOT_LOST 800            // cut early once the Subject has been out of frame this long...
     #define SHOT_HIDDEN 1500         // ...or in frame but behind something this long, once the Shot is past the pace's shortest
@@ -829,6 +828,7 @@ namespace spectv
     }
 
     static const float widepitches[3] = { 28, 14, 4 }; // degrees above the action, lower where a ceiling is in the way
+    static const float orbitpitches[2] = { 22, 40 }, orbitdists[2] = { 150, 96 }; // an orbit's distance and height, nearer and higher where there's less room
 
     // where a Generated shot wants its camera: shot is the kind, yaw and side its choice of angle
     static bool genwant(int shot, float yaw, float side, const vec &focus, bool hasopp, const vec &opp, gameent *chase, vec &anchor, vec &pos)
@@ -866,7 +866,8 @@ namespace spectv
             case SHOT_ORBIT:
             {
                 anchor = focus;
-                pos = vec(yaw*RAD, GEN_ORBITPITCH*RAD).mul(GEN_ORBITDIST).add(anchor);
+                int k = clamp(int(side), 0, 1);
+                pos = vec(yaw*RAD, orbitpitches[k]*RAD).mul(orbitdists[k]).add(anchor);
                 clearof(anchor, pos, GEN_ROOM);
                 pos = slidecam(anchor, pos);
                 return pos.dist(anchor) >= GEN_ORBITMIN && roomy(pos);
@@ -914,6 +915,7 @@ namespace spectv
         vec aimat = aimpoint(pos, focus, hasopp, opp);
         float yaw = fyaw, pitch = fpitch;
         if(!fixed) vectoyawpitch(vec(aimat).sub(pos).normalize(), yaw, pitch);
+        if(id == SHOT_WIDE && pitch < -GEN_STEEP*0.8f) return -1; // would soon be looking straight down on them
         if(!inframe(pos, yaw, pitch, focus, SHOT_FRAME, fov)) return -1;
         if(jumpcheck && tv.shot != SHOT_NONE)
         {
@@ -1027,13 +1029,13 @@ namespace spectv
         {
             float yaw, pitch;
             vectoyawpitch(vec(camera1->o).sub(focus).normalize(), yaw, pitch);
-            loopi(4)
+            loopi(8) loopj(2)
             {
                 vec anchor, pos;
-                float oyaw = yaw + i*90;
-                if(!genwant(SHOT_ORBIT, oyaw, 0, focus, hasopp, opp, chase, anchor, pos)) continue;
+                float oyaw = yaw + i*45;
+                if(!genwant(SHOT_ORBIT, oyaw, j, focus, hasopp, opp, chase, anchor, pos)) continue;
                 float score = scoreshot(pos, focus, hasopp, opp, SHOT_ORBIT, false, 0, 0, jumpcheck, vel, game::specfov);
-                if(score > 0 && score*SHOT_MAPCAMBIAS > bestscore) { bestscore = score*SHOT_MAPCAMBIAS; best = SHOT_ORBIT; pendinggen.shot = SHOT_ORBIT; pendinggen.yaw = oyaw; pendinggen.side = 0; }
+                if(score > 0 && score*SHOT_MAPCAMBIAS > bestscore) { bestscore = score*SHOT_MAPCAMBIAS; best = SHOT_ORBIT; pendinggen.shot = SHOT_ORBIT; pendinggen.yaw = oyaw; pendinggen.side = j; }
             }
         }
         return best;
@@ -1151,7 +1153,8 @@ namespace spectv
             if(pos.dist(focus) > maxdist) tv.lostsince = tv.lostsince ? tv.lostsince : lastmillis;
         }
         bool blocked = hasshot && clutter(pos, camera1->yaw, camera1->pitch, pos.dist(focus)) >= SHOT_CLUTTERMAX,
-             framed = hasshot && !blocked && inframe(pos, camera1->yaw, camera1->pitch, focus, 1), seen = framed && cansee(pos, focus);
+             steep = tv.shot == SHOT_WIDE && camera1->pitch < -GEN_STEEP,
+             framed = hasshot && !blocked && !steep && inframe(pos, camera1->yaw, camera1->pitch, focus, 1), seen = framed && cansee(pos, focus);
         if(seen && mapcams.inrange(tv.shot) && mapcams[tv.shot].railed)
         { // cut before the rail carries the camera behind something
             vec ahead;
