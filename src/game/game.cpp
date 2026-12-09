@@ -282,7 +282,16 @@ namespace game
     FVAR(IDF_PERSIST, followblend, 0, 1, 1);
 
     VAR(0, spectvintermthresh, 0, 1000, VAR_MAX); // wait this long before exiting intermission camera
-    VAR(0, spectvfollow, -1, -1, VAR_MAX); // the player SpecTV keeps as its Subject
+    int spectvfollow = -1; // the player SpecTV keeps as its Subject, -1 when SpecTV chooses
+
+    // spectvfollow <cn>: SpecTV keeps this player as its Subject, or chooses for itself again when given none
+    static void setspectvfollow(int *cn)
+    {
+        gameent *d = *cn >= 0 ? getclient(*cn) : NULL;
+        spectvfollow = d && !d->isspectator() && d->actortype < A_ENEMY ? d->clientnum : -1;
+    }
+    COMMANDN(0, spectvfollow, setspectvfollow, "b");
+    ICOMMANDV(0, spectvfollowing, spectvfollow);
 
     VAR(IDF_PERSIST, deathcamstyle, 0, 1, 2); // 0 = no follow, 1 = follow attacker, 2 = follow self
     VAR(IDF_PERSIST, deathcamspeed, 0, 250, VAR_MAX);
