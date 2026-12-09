@@ -5,7 +5,7 @@ namespace game
 {
     int nextmode = G_EDITING, nextmuts = 0, gamestate = G_S_WAITING, gamemode = G_EDITING, mutators = 0,
         maptime = 0, mapstart = 0, timeremaining = 0, timeelapsed = 0, timelast = 0, timewait = 0, timesync = 0,
-        lastcamera = 0, lasttvcam = 0, lasttvchg = 0, lastzoom = 0, lastcamcn = -1;
+        lastcamera = 0, lastzoom = 0;
     bool zooming = false, inputmouse = false, inputview = false, inputmode = false, wantsloadoutmenu = false, hasspotlights = false;
     float swayfade = 0, swayspeed = 0, swaydist = 0, bobfade = 0, bobdist = 0;
     vec swaydir(0, 0, 0), swaypush(0, 0, 0);
@@ -16,7 +16,6 @@ namespace game
     gameent *player1 = new gameent(), *focus = player1, *lastfocus = focus, *previewent = NULL;
     avatarent avatarmodel, bodymodel;
     vector<gameent *> players, waiting;
-    vector<cament *> cameras;
 
     VAR(IDF_PERSIST, playersoundpos, 0, 2, 2);
 
@@ -282,33 +281,8 @@ namespace game
     FVAR(IDF_PERSIST, followside, FVAR_MIN, 8, FVAR_MAX);
     FVAR(IDF_PERSIST, followblend, 0, 1, 1);
 
-    VAR(0, spectvcamera, -1, -1, VAR_MAX); // use this specific camera id
-    VAR(0, spectvcameraaim, 0, 1, 1); // use this specific camera aiming
     VAR(0, spectvintermthresh, 0, 1000, VAR_MAX); // wait this long before exiting intermission camera
-    VAR(IDF_PERSIST, spectviters, 1, 6, 6);
-    VAR(IDF_PERSIST, spectvmintime, 1, 5000, VAR_MAX);
-    VAR(IDF_PERSIST, spectvtime, 1000, 10000, VAR_MAX);
-    VAR(IDF_PERSIST, spectvmaxtime, 0, 20000, VAR_MAX);
-    VAR(IDF_PERSIST, spectvdead, 0, 1, 2); // 0 = never, 1 = in all but duel/survivor, 2 = always
-    VAR(IDF_PERSIST, spectvfirstperson, 0, 2, 3); // bit: 0 = aim in direction followed player is facing, 1 = aim in direction determined by spectv when dead, 2 = aim in direction
-    VAR(IDF_PERSIST, spectvthirdperson, 0, 2, 3);
-
-    VAR(IDF_PERSIST, spectvintermiters, 1, 6, 6);
-    VAR(IDF_PERSIST, spectvintermmintime, 1000, 5000, VAR_MAX);
-    VAR(IDF_PERSIST, spectvintermtime, 1000, 10000, VAR_MAX);
-    VAR(IDF_PERSIST, spectvintermmaxtime, 0, 20000, VAR_MAX);
-
-    VAR(0, spectvfollow, -1, -1, VAR_MAX); // attempts to always keep this client in view
-    VAR(IDF_PERSIST, spectvfollowself, 0, 1, 2); // if we are not spectating, spectv should show us; 0 = off, 1 = not duel/survivor, 2 = always
-    VAR(IDF_PERSIST, spectvfollowiters, 1, 6, 6);
-    VAR(IDF_PERSIST, spectvfollowmintime, 1000, 5000, VAR_MAX);
-    VAR(IDF_PERSIST, spectvfollowtime, 1000, 10000, VAR_MAX);
-    VAR(IDF_PERSIST, spectvfollowmaxtime, 0, 20000, VAR_MAX);
-
-    FVAR(IDF_PERSIST, spectvmindist, 0, 4, FVAR_MAX);
-    FVAR(IDF_PERSIST, spectvmaxdist, 0, 1024, FVAR_MAX);
-    FVAR(IDF_PERSIST, spectvfollowmindist, 0, 4, FVAR_MAX);
-    FVAR(IDF_PERSIST, spectvfollowmaxdist, 0, 512, FVAR_MAX);
+    VAR(0, spectvfollow, -1, -1, VAR_MAX); // the player SpecTV keeps as its Subject
 
     VAR(IDF_PERSIST, deathcamstyle, 0, 1, 2); // 0 = no follow, 1 = follow attacker, 2 = follow self
     VAR(IDF_PERSIST, deathcamspeed, 0, 250, VAR_MAX);
@@ -826,6 +800,7 @@ namespace game
         if(!gs_playing(gamestate)) return true;
         if(!d) d = focus;
         if(!viewonly && d->isnotalive()) return true;
+        if(d != player1 && tvmode()) return true; // SpecTV only shows players from outside
         if(player1->isediting()) return false;
         if(player1->iswatching() && d == player1) return false;
         if(d == focus && inzoom()) return false;
@@ -1046,38 +1021,14 @@ namespace game
     {
         if(d)
         {
-            if(d->team >= T_ENEMY) return;
-            if(clear)
-            {
-                loopv(cameras)
-                {
-                    cament *c = cameras[i];
-                    if(c->player == d)
-                    {
-                        if(c->type == cament::PLAYER)
-                        {
-                            cameras.remove(i);
-                            delete c;
-                            for(int j = i+1; j < cameras.length(); j++) cameras[j]->cn--;
-                            if(i == lastcamcn)
-                            {
-                                lastcamcn = spectvcamera = -1;
-                                lastcamera = lasttvcam = lasttvchg = 0;
-                            }
-                        }
-                        else c->player = NULL;
-                    }
-                }
-                if(d == focus) resetfollow();
-            }
-            else if(!cameras.empty()) // otherwise cameras will be built by main loop
-                cameras.add(new cament(cameras.length(), cament::PLAYER, d->clientnum, d->center(), d));
+            if(d->team >= T_ENEMY || !clear) return;
+            spectv::removeplayer(d);
+            if(d == focus) resetfollow();
         }
         else
         {
-            cameras.deletecontents();
-            lastcamcn = spectvcamera = -1;
-            lastcamera = lasttvcam = lasttvchg = 0;
+            spectv::reset();
+            lastcamera = 0;
             resetfollow();
         }
     }
@@ -1093,21 +1044,14 @@ namespace game
 
     ICOMMANDV(0, tvmode, tvmode() ? 1 : 0);
 
-    bool tvmode(bool check)
+    bool tvmode()
     {
-        if(!check || !cameras.empty())
+        if(intermthresh() && intermmode) return true;
+        switch(player1->state)
         {
-            if(intermthresh() && intermmode) return true;
-            else switch(player1->state)
-            {
-                case CS_SPECTATOR:
-                    if(specmode) return true;
-                    break;
-                case CS_WAITING:
-                    if(waitmode && (!player1->lastdeath || lastmillis - player1->lastdeath >= 500)) return true;
-                    break;
-                default: break;
-            }
+            case CS_SPECTATOR: return specmode != 0;
+            case CS_WAITING: return waitmode && (!player1->lastdeath || lastmillis - player1->lastdeath >= 500);
+            default: break;
         }
         return false;
     }
@@ -1154,7 +1098,7 @@ namespace game
                 else
                 {
                     gameent *d = players[*f];
-                    if(!d || !allowspec(d, istv ? spectvdead : followdead)) addfollow
+                    if(!d || !allowspec(d, istv ? 0 : followdead)) addfollow
                     else
                     {
                         if(!istv)
@@ -1172,19 +1116,7 @@ namespace game
     }
     ICOMMAND(0, followdelta, "ii", (int *n, int *o), followswitch(*n != 0 ? *n : 1, *o != 0));
 
-    void spectvcamupdate()
-    {
-        while(spectvcamera < -1) spectvcamera += cameras.length() + 1;
-        while(spectvcamera >= cameras.length()) spectvcamera -= cameras.length() + 1;
-        if(spectvcamera >= 0 && !cameras.inrange(spectvcamera)) spectvcamera = -1;
-    }
-
-    void spectvswitch(int n)
-    {
-        spectvcamera += n;
-        spectvcamupdate();
-    }
-    ICOMMAND(0, spectvdelta, "i", (int *n), spectvswitch(*n != 0 ? *n : 1));
+    ICOMMAND(0, spectvdelta, "i", (int *n), followswitch(*n != 0 ? *n : 1));
 
     bool allowmove(physent *d)
     {
@@ -2598,6 +2530,7 @@ namespace game
                 d->lastregen = d->lastregenamt = 0;
                 d->lastpain = lastmillis;
                 v->totaldamage += damage;
+                spectv::damaged(d, v, damage);
                 jolt(d, dir, clamp(damage / float(playerjoltdamagemax), playerjoltdamagemin, 1.0f) * playerjoltdamage);
             }
         }
@@ -2745,6 +2678,7 @@ namespace game
         d->state = CS_DEAD;
         d->obliterated = (style&FRAG_OBLITERATE) != 0 || (flags&HIT_PRIZE) != 0;
         d->headless = (style&FRAG_HEADSHOT) != 0;
+        spectv::killed(d, v);
 
         bool burnfunc = burn(d, weap, flags), bleedfunc = bleed(d, weap, flags), shockfunc = shock(d, weap, flags), corrodefunc = corrode(d, weap, flags);
         int curmat = material&MATF_VOLUME;
@@ -3725,282 +3659,6 @@ namespace game
         }
     }
 
-    bool camrefresh(cament *cam, bool renew = false)
-    {
-        bool rejigger = false;
-        if(cam->player && cam->type != cament::PLAYER)
-        {
-            loopv(cameras)
-            {
-                cament *c = cameras[i];
-                if(c->type == cament::PLAYER && c->player == cam->player)
-                {
-                    cam = c;
-                    rejigger = true;
-                    break;
-                }
-            }
-            if(!rejigger) cam->player = NULL;
-        }
-        if(renew || rejigger || (cam->player && focus != cam->player) || (!cam->player && focus != player1))
-        {
-            if(cam->player) focus = cam->player;
-            else focus = player1;
-            return true;
-        }
-        return false;
-    }
-
-    bool spectvaiming(gameent *d)
-    {
-        bool third = d != player1 ? followthirdperson : thirdperson;
-        int level = third ? spectvthirdperson : spectvfirstperson;
-        if(level&(d->isnotalive() ? 1 : 2)) return true;
-        return false;
-    }
-
-    vec camvec(cament *c, float yaw = 0, float pitch = 0)
-    {
-        if(c->type == cament::ENTITY && entities::ents.inrange(c->id))
-        {
-            gameentity &e = *(gameentity *)entities::ents[c->id];
-            return vec(e.pos()).addz(enttype[e.type].radius);
-        }
-
-        if(c->player) return camerapos(c->player, true, true, yaw, pitch);
-
-        return thirdpos(c->o, yaw, pitch, followdist);;
-    }
-
-    void getcamyawpitch(cament *c, float &yaw, float &pitch, bool renew = false)
-    {
-        if(!c) return;
-
-        c->chase = true;
-
-        if(c->type == cament::ENTITY && entities::ents.inrange(c->id))
-        {
-            gameentity &e = *(gameentity *)entities::ents[c->id];
-            bool dynamic = true;
-            switch(e.type)
-            {
-                case PLAYERSTART:
-                    yaw = e.attrs[1];
-                    pitch = e.attrs[2];
-                    break;
-                case CAMERA:
-                    if(e.attrs[1]&(1<<CAMERA_F_STATIC)) c->chase = false;
-                    else if(!renew)
-                    {
-                        yaw = camera1->yaw;
-                        pitch = camera1->pitch;
-                        dynamic = false;
-                        break;
-                    }
-                    yaw = e.attrs[2];
-                    pitch = e.attrs[3];
-                    break;
-                default:
-                    yaw = 0;
-                    pitch = 0;
-                    break;
-            }
-            if(dynamic && e.dynamic())
-            {
-                yaw += e.yaw;
-                pitch += e.pitch;
-            }
-        }
-        else if(c->player)
-        {
-            if(!c->player->isalive()) deathcamyawpitch(c->player, yaw, pitch);
-            else
-            {
-                yaw = c->player->yaw;
-                pitch = c->player->pitch;
-            }
-            if(!spectvaiming(c->player)) c->chase = false;
-        }
-        else
-        {
-            yaw = camera1->yaw;
-            pitch = camera1->pitch;
-        }
-        fixrange(yaw, pitch);
-    }
-
-    void getcamdist(cament *c, float &maxdist, float &mindist)
-    {
-        maxdist = c && c->player ? spectvfollowmaxdist : spectvmaxdist;
-        mindist = c && c->player ? spectvfollowmindist : spectvmindist;
-        if(c && c->type == cament::ENTITY && entities::ents.inrange(c->id))
-        {
-            gameentity &e = *(gameentity *)entities::ents[c->id];
-            switch(e.type)
-            {
-                case CAMERA:
-                    if(e.attrs[4] > 0) maxdist = e.attrs[4];
-                    if(e.attrs[5] > 0) mindist = e.attrs[5];
-                    break;
-                default: break;
-            }
-        }
-        maxdist = min(maxdist, float(getfog()*2/3));
-        mindist = min(mindist, maxdist);
-    }
-
-    bool camaura(cament *c, cament *v)
-    {
-        if(c && v) switch(v->type)
-        {
-            case cament::AFFINITY:
-            {
-                if(m_capture(gamemode) && capture::auraallow(c->o, v->id, 0, true)) return true;
-                if(m_defend(gamemode) && defend::auraallow(c->o, v->id, 0, true)) return true;
-                if(m_bomber(gamemode) && bomber::auraallow(c->o, v->id, 0, true)) return true;
-                // fall-through as affinities can be carried by players
-            }
-            case cament::PLAYER:
-            {
-                if(v->player && auraallow(c->o, v->player, false)) return true; // override and switch to x-ray
-                break;
-            }
-            default: break;
-        }
-
-        return false;
-    }
-
-    bool camcansee(cament *c, cament *v, vec &from, float &yaw, float &pitch, float maxdist, float mindist, int iter = 0)
-    {
-        if(!c || !v || v->flagged || (iter != 5 && v->type == cament::ENTITY)) return false;
-
-        if(!v->checked)
-        {
-            if(!v->player || v->player == c->player || !allowspec(v->player, spectvdead, spectvfollow))
-            {
-                v->flagged = true;
-                return false;
-            }
-
-            float dist = from.dist(v->o);
-            if(dist < mindist || dist > maxdist)
-            {
-                v->flagged = true;
-                return false;
-            }
-
-            v->checked = true;
-        }
-
-        if(v->visible) return true; // an earlier round already passed
-
-        vec trg;
-        switch(v->type != cament::ENTITY ? iter : 1)
-        {
-            case 0:
-                if(!getsight(from, yaw, pitch, v->o, trg, maxdist, curfov, fovy)) return false; // check if the current view can see this
-               break;
-            case 1:
-                if(!getsight(from, yaw, pitch, v->o, trg, maxdist, curfov + 45.f, fovy + 45.f)) return false; // gives a bit more fov wiggle room in case someone went out of shot
-                break;
-            case 2:
-                if(!camaura(c, v) || !getvisible(from, yaw, pitch, v->o, curfov, fovy)) return false;
-                break;
-            case 3:
-                if(!camaura(c, v) || !getvisible(from, yaw, pitch, v->o, curfov + 45.f, fovy + 45.f)) return false;
-                break;
-            case 4:
-                if(!camaura(c, v)) return false;
-                break;
-            case 5:
-                if(v->type == cament::ENTITY)
-                {
-                    if(!getvisible(from, yaw, pitch, v->o, curfov, fovy) || !camaura(c, v)) return false;
-                    return true;
-                }
-            default:
-                return false;
-                break;
-        }
-
-        v->visible = true;
-
-        return true;
-    }
-
-    bool camsetup(cament *c, bool full = false)
-    {
-        if(!c) return false;
-
-        c->reset();
-
-        loopv(cameras)
-        {
-            cament *v = cameras[i];
-            if(!v) continue;
-
-            if(full) v->checked = v->flagged = (c == v);
-            v->visible = false;
-        }
-
-        return true;
-    }
-
-    bool cameraaim(cament *c)
-    {
-        return spectvcameraaim && c->chase && (!c->player || thirdpersonview(true, c->player));
-    }
-
-    bool camupdate(cament *c, int iters, bool renew = false)
-    {
-        if(!c || (c->player && !allowspec(c->player, spectvdead, spectvfollow))) return false;
-
-        float yaw = 0, pitch = 0, mindist = 0, maxdist = 0;
-        getcamyawpitch(c, yaw, pitch, renew);
-        getcamdist(c, maxdist, mindist);
-        vec from = camvec(c, yaw, pitch);
-
-        loopj(iters)
-        {
-            if(!cameraaim(c) && j%4 != 0) continue;
-
-            int count = 0;
-            vec dir(0, 0, 0);
-
-            if(!camsetup(c, j == 0)) break;
-
-            loopv(cameras)
-            {
-                cament *v = cameras[i];
-                if(!camcansee(c, v, from, yaw, pitch, maxdist, mindist, j)) continue;
-                c->inview[v->type]++;
-                dir.add(v->o);
-                count++;
-            }
-
-            if(!count) continue; // can't fix it without a free camera or something visible
-
-            dir.div(count);
-            c->dist = from.dist(dir);
-
-            if(!cameraaim(c))
-            {
-                getcamyawpitch(c, yaw, pitch, true);
-                c->dir = vec(yaw*RAD, pitch*RAD);
-            }
-            else if(!dir.iszero()) c->dir = vec(dir).sub(from).safenormalize();
-            else continue;
-
-            return true;
-        }
-
-        getcamyawpitch(c, yaw, pitch, true);
-        c->dir = vec(yaw*RAD, pitch*RAD);
-
-        return false;
-    }
-
     bool camcheck(vec &pos, int csize)
     {
         if(!insideworld(pos)) return false;
@@ -4029,218 +3687,6 @@ namespace game
             }
         }
         return false;
-    }
-
-    bool buildcams()
-    {
-        loopk(2)
-        {
-            int found = 0;
-            loopv(entities::ents)
-            {
-                gameentity &e = *(gameentity *)entities::ents[i];
-                if(k ? (e.type != LIGHT && e.type != ENVMAP && e.type != PLAYERSTART && e.type != WEAPON && e.type != CAMERA) : (e.type != CAMERA || e.attrs[0] != CAMERA_NORMAL || !entities::isallowed(e))) continue;
-                vec pos = e.pos();
-                float radius = e.type == PLAYERSTART || !enttype[e.type].radius ? actors[A_PLAYER].height : enttype[e.type].radius;
-                loopj(16) if(camcheck(pos, radius + j)) break;
-                cameras.add(new cament(cameras.length(), cament::ENTITY, i, pos));
-                found++;
-            }
-            if(found) break;
-        }
-
-        vec pos = player1->center();
-        cameras.add(new cament(cameras.length(), cament::PLAYER, player1->clientnum, pos, player1));
-
-        loopv(players) if(players[i])
-        {
-            gameent *d = players[i];
-            if(d->team >= T_ENEMY) continue;
-            vec pos = d->center();
-            cameras.add(new cament(cameras.length(), cament::PLAYER, d->clientnum, pos, d));
-        }
-
-        if(m_capture(gamemode)) capture::checkcams(cameras);
-        else if(m_defend(gamemode)) defend::checkcams(cameras);
-        else if(m_bomber(gamemode)) bomber::checkcams(cameras);
-
-        return !cameras.empty();
-    }
-
-    int findcams(cament *cam)
-    {
-        int count = 0;
-        bool found = false;
-        loopv(cameras)
-        {
-            cament *c = cameras[i];
-
-            c->dist = 0.0f;
-
-            if(c->type == cament::ENTITY && entities::ents.inrange(c->id))
-            {
-                gameentity &e = *(gameentity *)entities::ents[c->id];
-                c->o = e.pos();
-            }
-
-            if(c->type == cament::PLAYER && (c->player || ((c->player = getclient(c->id)) != NULL)))
-            {
-                if(!c->player->isspectator())
-                {
-                    if(!found && c->id == spectvfollow) found = true;
-                    if(allowspec(c->player, spectvdead, spectvfollow)) count++;
-                }
-                c->o = c->player->o;
-            }
-            else if(c->type != cament::PLAYER && c->player) c->player = NULL;
-
-            if(m_capture(gamemode)) capture::updatecam(c);
-            else if(m_defend(gamemode)) defend::updatecam(c);
-            else if(m_bomber(gamemode)) bomber::updatecam(c);
-        }
-        if(!found) spectvfollow = -1;
-        return count;
-    }
-
-    int getcurrentcam()
-    {
-        if(tvmode() && cameras.inrange(lastcamcn)) return lastcamcn;
-        return -1;
-    }
-    ICOMMAND(0, currentcam, "iN$", (int *n, int *numargs, ident *id),
-    {
-        if(*numargs > 0)
-        {
-            spectvcamera = *n;
-            spectvcamupdate();
-        }
-        else if(*numargs < 0) intret(getcurrentcam());
-        else printvar(id, getcurrentcam());
-    });
-
-    float cameradist()
-    {
-        if(tvmode() && cameras.inrange(lastcamcn))
-            return cameras[lastcamcn]->dist;
-        return 0.0f;
-    }
-
-    bool cameratv()
-    {
-        if(gs_waiting(gamestate)) return true; // override
-        if(!tvmode(false) || (cameras.empty() && !buildcams())) return false;
-        if(!gs_playing(gamestate)) spectvfollow = -1;
-        else if(!player1->isspectator() && spectvfollowself >= (m_duke(gamemode, mutators) ? 2 : 1)) spectvfollow = player1->clientnum;
-
-        bool restart = !lastcamera;
-        if(!cameras.inrange(lastcamcn))
-        {
-            lastcamcn = rnd(cameras.length());
-            restart = true;
-        }
-        cament *cam = cameras[lastcamcn];
-        bool reset = false;
-        int count = findcams(cam), lastcn = cam->cn;
-
-        #define stvf(z) (intermthresh() ? spectvinterm##z : (spectvfollow >= 0 ? spectvfollow##z : spectv##z))
-
-        if(spectvcamera >= 0)
-        {
-            while(spectvcamera >= cameras.length()) spectvcamera--;
-            if(spectvcamera != lastcamcn) reset = true;
-            cam = cameras[spectvcamera];
-            lastcamcn = cam->cn;
-            camupdate(cam, stvf(iters), restart || !count || !cameraaim(cam));
-        }
-        else
-        {
-            camrefresh(cam);
-
-            int millis = lasttvchg ? totalmillis - lasttvchg : 0;
-            bool updated = camupdate(cam, stvf(iters), restart || !count || !cameraaim(cam)), override = !lasttvchg || millis >= stvf(mintime),
-                timeup = !lasttvcam || totalmillis-lasttvcam >= stvf(time), overtime = stvf(maxtime) && millis >= stvf(maxtime);
-
-            if(restart || overtime || timeup || (!updated && override))
-            {
-                loopv(cameras) if(cameras[i]->ignore) cameras[i]->ignore = false;
-                if(overtime) cam->ignore = true; // so we don't use the last one we just used
-                int goodcams = 0;
-                loopv(cameras)
-                {
-                    cament *c = cameras[i];
-                    if(!camupdate(c, 1, true)) continue;
-                    loopj(cament::MAX) c->lastinview[j] = c->inview[j];
-                    if(!c->ignore) goodcams++;
-                }
-                if(!goodcams) cam->ignore = false; // in case there's only one good camera
-                else reset = true;
-            }
-
-            if(restart || reset || overtime)
-            {
-                vector<cament *> scams;
-                scams.reserve(cameras.length());
-                scams.put(cameras.getbuf(), cameras.length());
-                scams.sort(cament::compare);
-                lastcamcn = scams[0]->cn;
-                if(restart || !lasttvcam || cam != cameras[lastcamcn])
-                {
-                    cam = cameras[lastcamcn];
-                    lasttvcam = totalmillis;
-                    reset = true;
-                }
-                else reset = false;
-            }
-        }
-
-        camrefresh(cam, reset);
-        if(!lasttvchg || cam->cn != lastcn)
-        {
-            lasttvchg = totalmillis;
-            reset = true;
-        }
-
-        float yaw = camera1->yaw, pitch = camera1->pitch;
-        if(!cam->dir.iszero()) vectoyawpitch(cam->dir, yaw, pitch);
-
-        if(!cam->player || cam->chase)
-        {
-            if(cameraaim(cam))
-            {
-                vec from = camvec(cam, camera1->yaw, camera1->pitch), target = vec(cam->dir).mul(max(cam->dist, 16.f)).add(from);
-                if(reset)
-                {
-                    camera1->yaw = yaw;
-                    camera1->pitch = pitch;
-                    spectv::aimreset(target);
-                }
-                else spectv::aimupdate(from, target, camera1->yaw, camera1->pitch);
-            }
-            else
-            {
-                camera1->yaw = yaw;
-                camera1->pitch = pitch;
-                spectv::aimclear();
-            }
-        }
-        else
-        {
-            if(focus->isnotalive() && focus->lastdeath)
-                deathcamyawpitch(focus, camera1->yaw, camera1->pitch);
-            else
-            {
-                camera1->yaw = focus->yaw;
-                camera1->pitch = focus->pitch;
-                camera1->roll = focus->roll;
-            }
-        }
-        fixrange(camera1->yaw, camera1->pitch);
-        if(reset || !cam->player || (cam->player->isalive() || cam->player->isediting()))
-        {
-            camera1->o = camvec(cam, camera1->yaw, camera1->pitch);
-            camera1->resetinterp(); // because this just sets position directly
-        }
-        return true;
     }
 
     void checkcamera()
@@ -4304,7 +3750,7 @@ namespace game
         if(input && !hud::hasinput(true)) resetcursor();
         checkcamera();
 
-        if(gs_waiting(gamestate) && cameratv() && entities::getcamera(camera1->o, camera1->yaw, camera1->pitch, curfov))
+        if(gs_waiting(gamestate) && spectv::update() && entities::getcamera(camera1->o, camera1->yaw, camera1->pitch, curfov))
             return;
 
         if(cam || !focus)
@@ -4566,9 +4012,8 @@ namespace game
 
         checkcamera();
 
-        if(!cameratv())
+        if(!spectv::update())
         {
-            lasttvchg = lasttvcam = 0;
             if((focus->state == CS_DEAD || (focus != player1 && focus->state == CS_WAITING)) && focus->lastdeath)
                 deathcamyawpitch(focus, camera1->yaw, camera1->pitch);
             else

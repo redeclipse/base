@@ -2848,59 +2848,26 @@ struct projent : dynent
     }
 };
 
-struct cament
-{
-    enum { ENTITY = 0, PLAYER, AFFINITY, MAX };
-
-    int cn, type, id, inview[MAX], lastinview[MAX];
-    vec o, dir;
-    float dist;
-    gameent *player;
-    bool ignore, chase, flagged, checked, visible;
-
-    cament(int p, int t) : cn(p), type(t), id(-1), o(0, 0, 0), dir(0, 0, 0), player(NULL), ignore(false), chase(true), flagged(false), checked(false), visible(false)
-    {
-        reset();
-    }
-    cament(int p, int t, int n) : cn(p), type(t), id(n), o(0, 0, 0), dir(0, 0, 0), player(NULL), ignore(false), chase(true), flagged(false), checked(false), visible(false)
-    {
-        reset();
-    }
-    cament(int p, int t, int n, const vec &d) : cn(p), type(t), id(n), o(0, 0, 0), dir(0, 0, 0), player(NULL), ignore(false), chase(true), flagged(false), checked(false), visible(false)
-    {
-        reset();
-        o = d;
-    }
-    cament(int p, int t, int n, const vec &c, gameent *d) : cn(p), type(t), id(n), o(0, 0, 0), dir(0, 0, 0), player(d), ignore(false), chase(true), flagged(false), checked(false), visible(false)
-    {
-        reset();
-        o = c;
-    }
-    ~cament() {}
-
-    void reset()
-    {
-        loopi(MAX) inview[i] = lastinview[i] = 0;
-        if(dir.iszero()) dir = vec(float(rnd(360)), float(rnd(91)-45));
-    }
-
-    static bool compare(const cament *a, const cament *b)
-    {
-        if(!a->ignore && b->ignore) return true;
-        if(a->ignore && !b->ignore) return false;
-        if(a->inview[cament::PLAYER] > b->inview[cament::PLAYER]) return true;
-        if(a->inview[cament::PLAYER] < b->inview[cament::PLAYER]) return false;
-        if(a->inview[cament::AFFINITY] > b->inview[cament::AFFINITY]) return true;
-        if(a->inview[cament::AFFINITY] < b->inview[cament::AFFINITY]) return false;
-        return !rnd(a->player ? 2 : 3);
-    }
-};
-
 namespace spectv
 {
+    struct objective
+    {
+        vec o;
+        gameent *owner, *lastowner;
+        bool loose, contested; // loose: nobody carries it, as it was dropped or thrown; contested: a point being fought over
+        float radius;
+
+        objective() : o(0, 0, 0), owner(NULL), lastowner(NULL), loose(false), contested(false), radius(0) {}
+    };
+
     extern void aimreset(const vec &point);
     extern void aimclear();
     extern void aimupdate(const vec &from, const vec &target, float &yaw, float &pitch);
+    extern void damaged(gameent *d, gameent *v, int damage);
+    extern void killed(gameent *d, gameent *v);
+    extern void removeplayer(gameent *d);
+    extern void reset();
+    extern bool update();
 }
 
 namespace client
@@ -3040,7 +3007,7 @@ namespace hud
 
 namespace game
 {
-    extern int nextmode, nextmuts, lastzoom, lasttvcam, lasttvchg, spectvtime, waittvtime,
+    extern int nextmode, nextmuts, lastzoom,
             maptime, mapstart, timeremaining, timeelapsed, timelast, timesync, bloodfade, bloodsize, bloodsparks, damageinteger,
             announcefilter, dynlighteffects, followthirdperson, nogore, playertonebody, playertoneaccent, playertonedisplay, playerauratone, playertoneteam,
             follow, specmode, spectvfollow, clientcrc;
@@ -3066,7 +3033,6 @@ namespace game
     extern bool needname(gameent *d);
     extern const char *vanityfname(gameent *d, int n, int head = -1, bool proj = false);
     extern void followswitch(int n, bool other = false);
-    extern vector<cament *> cameras;
     extern gameent *newclient(int cn);
     extern gameent *getclient(int cn);
     extern gameent *intersectclosest(vec &from, vec &to, gameent *at);
@@ -3103,8 +3069,7 @@ namespace game
     extern float zoomscale();
     extern float mapreveal();
     extern bool camcheck(vec &pos, int csize);
-    extern bool tvmode(bool check = true);
-    extern float cameradist();
+    extern bool tvmode();
     extern void resetcamera(bool cam = true, bool input = true);
     extern void resetsway();
     extern void jolt(gameent *d, const vec &dir, float amount);

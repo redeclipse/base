@@ -242,32 +242,17 @@ namespace bomber
     }
     ICOMMANDV(0, bombercurtarget, curtarget());
 
-    void checkcams(vector<cament *> &cameras)
+    void spectvobjectives(vector<spectv::objective> &objs)
     {
-        loopv(st.flags) // flags/bases
+        loopv(st.flags)
         {
             bomberstate::flag &f = st.flags[i];
-            cament *c = cameras.add(new cament(cameras.length(), cament::AFFINITY, i));
-            c->o = f.pos(true);
-            c->o.z += enttype[AFFINITY].radius / 2;
-            c->player = f.owner;
-        }
-    }
-
-    void updatecam(cament *c)
-    {
-        switch(c->type)
-        {
-            case cament::AFFINITY:
-            {
-                if(!st.flags.inrange(c->id)) break;
-                bomberstate::flag &f = st.flags[c->id];
-                c->o = f.pos(true);
-                c->o.z += enttype[AFFINITY].radius / 2;
-                c->player = f.owner;
-                break;
-            }
-            default: break;
+            if(!isbomberaffinity(f)) continue;
+            spectv::objective &o = objs.add();
+            o.o = f.pos(true);
+            o.owner = f.owner;
+            o.lastowner = f.lastowner;
+            o.loose = !f.owner && f.droptime;
         }
     }
 

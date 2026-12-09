@@ -231,8 +231,7 @@ namespace defend
     extern bool aipursue(gameent *d, ai::aistate &b);
     extern bool aicheckpos(gameent *d, ai::aistate &b);
     extern void removeplayer(gameent *d);
-    extern void checkcams(vector<cament *> &cameras);
-    extern void updatecam(cament *c);
+    extern void spectvobjectives(vector<spectv::objective> &objs);
     extern void checkui();
 }
 #endif

@@ -144,30 +144,15 @@ namespace defend
         return colour;
     }
 
-    void checkcams(vector<cament *> &cameras)
+    void spectvobjectives(vector<spectv::objective> &objs)
     {
-        loopv(st.flags) // flags/bases
+        loopv(st.flags)
         {
             defendstate::flag &f = st.flags[i];
-            cament *c = cameras.add(new cament(cameras.length(), cament::AFFINITY, i));
-            c->o = f.o;
-            c->o.z += enttype[AFFINITY].radius / 2;
-        }
-    }
-
-    void updatecam(cament *c)
-    {
-        switch(c->type)
-        {
-            case cament::AFFINITY:
-            {
-                if(!st.flags.inrange(c->id)) break;
-                defendstate::flag &f = st.flags[c->id];
-                c->o = f.o;
-                c->o.z += enttype[AFFINITY].radius / 2;
-                break;
-            }
-            default: break;
+            spectv::objective &o = objs.add();
+            o.o = f.o;
+            o.contested = f.enemies > 0;
+            o.radius = G(defendarea);
         }
     }
 
