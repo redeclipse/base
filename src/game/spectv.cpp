@@ -372,6 +372,9 @@ namespace spectv
         float sides, fov, fovvel, genyaw, genside;
         vec genpos, genvel, genoffset;
         bool active;
+        int viewframe;              // the frame the view below was directed for...
+        vec viewpos;                // ...kept so a second pass in the same frame, after UI viewports drew with their own cameras, puts it back
+        float viewyaw, viewpitch, viewfov;
 
         void reset()
         {
@@ -382,6 +385,7 @@ namespace spectv
             sides = fov = fovvel = genyaw = genside = 0;
             genpos = genvel = genoffset = vec(0, 0, 0);
             active = false;
+            viewframe = -1;
         }
     } tv;
 
@@ -1132,6 +1136,8 @@ namespace spectv
         else game::focus = game::player1;
     }
 
+    static bool direct();
+
     bool update()
     {
         if(gs_waiting(game::gamestate)) return true; // the map's own camera holds until the match starts
@@ -1144,6 +1150,27 @@ namespace spectv
             }
             return false;
         }
+        if(tv.active && tv.viewframe >= 0)
+        { // start from the view SpecTV left, as UI viewports draw with cameras of their own
+            camera1->o = tv.viewpos;
+            camera1->yaw = tv.viewyaw;
+            camera1->pitch = tv.viewpitch;
+            camera1->roll = 0;
+            camera1->resetinterp();
+            curfov = tv.viewfov;
+            if(tv.viewframe == totalmillis) return true; // already directed this frame
+        }
+        if(!direct()) return false;
+        tv.viewframe = totalmillis;
+        tv.viewpos = camera1->o;
+        tv.viewyaw = camera1->yaw;
+        tv.viewpitch = camera1->pitch;
+        tv.viewfov = curfov;
+        return true;
+    }
+
+    static bool direct()
+    {
 
         if(!gs_playing(game::gamestate)) game::spectvfollow = -1;
         else if(!game::player1->isspectator() && spectvfollowself >= (m_duke(game::gamemode, game::mutators) ? 2 : 1)) game::spectvfollow = game::player1->clientnum;
