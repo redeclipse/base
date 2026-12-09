@@ -1386,7 +1386,7 @@ namespace master
                     c.listserver = c.shouldping = false;
                     if(waslisted) marksiblingschanged(c.address.host, c.authhandle);
                     masteroutf(c, "error \"ping attempts failed (tried %d times on port %d), server will not be listed\"\n", c.numpings, c.port+1);
-                    foldnoticef("listing", NOTICE_WARNING, tempformatstring("ping %s:%d", c.name, c.port), "Server %s:%d (%s) wasn't listed, as it didn't answer %d pings on port %d", c.name, c.port, serverdetails(c), c.numpings, c.port+1);
+                    conoutf(colourorange, "Server %s:%d (%s) wasn't listed, as it didn't answer %d pings on port %d", c.name, c.port, serverdetails(c), c.numpings, c.port+1);
                 }
             }
 
