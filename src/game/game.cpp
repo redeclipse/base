@@ -282,13 +282,6 @@ namespace game
     FVAR(IDF_PERSIST, followside, FVAR_MIN, 8, FVAR_MAX);
     FVAR(IDF_PERSIST, followblend, 0, 1, 1);
 
-    VAR(IDF_PERSIST, followtvspeed, 1, 100, VAR_MAX);
-    VAR(IDF_PERSIST, followtvyawspeed, 1, 500, VAR_MAX);
-    VAR(IDF_PERSIST, followtvpitchspeed, 1, 500, VAR_MAX);
-    FVAR(IDF_PERSIST, followtvrotate, FVAR_MIN, 0, FVAR_MAX); // rotate style, < 0 = absolute angle, 0 = scaled, > 0 = scaled with max angle
-    FVAR(IDF_PERSIST, followtvyawscale, FVAR_MIN, 0.5f, 1000);
-    FVAR(IDF_PERSIST, followtvpitchscale, FVAR_MIN, 0.25f, 1000);
-
     VAR(0, spectvcamera, -1, -1, VAR_MAX); // use this specific camera id
     VAR(0, spectvcameraaim, 0, 1, 1); // use this specific camera aiming
     VAR(0, spectvintermthresh, 0, 1000, VAR_MAX); // wait this long before exiting intermission camera
@@ -296,12 +289,6 @@ namespace game
     VAR(IDF_PERSIST, spectvmintime, 1, 5000, VAR_MAX);
     VAR(IDF_PERSIST, spectvtime, 1000, 10000, VAR_MAX);
     VAR(IDF_PERSIST, spectvmaxtime, 0, 20000, VAR_MAX);
-    VAR(IDF_PERSIST, spectvspeed, 1, 250, VAR_MAX);
-    VAR(IDF_PERSIST, spectvyawspeed, 1, 500, VAR_MAX);
-    VAR(IDF_PERSIST, spectvpitchspeed, 1, 500, VAR_MAX);
-    FVAR(IDF_PERSIST, spectvrotate, FVAR_MIN, 0, FVAR_MAX); // rotate style, < 0 = absolute angle, 0 = scaled, > 0 = scaled with max angle
-    FVAR(IDF_PERSIST, spectvyawscale, FVAR_MIN, 1, 1000);
-    FVAR(IDF_PERSIST, spectvpitchscale, FVAR_MIN, 1, 1000);
     VAR(IDF_PERSIST, spectvdead, 0, 1, 2); // 0 = never, 1 = in all but duel/survivor, 2 = always
     VAR(IDF_PERSIST, spectvfirstperson, 0, 2, 3); // bit: 0 = aim in direction followed player is facing, 1 = aim in direction determined by spectv when dead, 2 = aim in direction
     VAR(IDF_PERSIST, spectvthirdperson, 0, 2, 3);
@@ -310,12 +297,6 @@ namespace game
     VAR(IDF_PERSIST, spectvintermmintime, 1000, 5000, VAR_MAX);
     VAR(IDF_PERSIST, spectvintermtime, 1000, 10000, VAR_MAX);
     VAR(IDF_PERSIST, spectvintermmaxtime, 0, 20000, VAR_MAX);
-    VAR(IDF_PERSIST, spectvintermspeed, 1, 500, VAR_MAX);
-    VAR(IDF_PERSIST, spectvintermyawspeed, 1, 500, VAR_MAX);
-    VAR(IDF_PERSIST, spectvintermpitchspeed, 1, 500, VAR_MAX);
-    FVAR(IDF_PERSIST, spectvintermrotate, FVAR_MIN, 0, FVAR_MAX); // rotate style, < 0 = absolute angle, 0 = scaled, > 0 = scaled with max angle
-    FVAR(IDF_PERSIST, spectvintermyawscale, FVAR_MIN, 0.5f, 1000);
-    FVAR(IDF_PERSIST, spectvintermpitchscale, FVAR_MIN, 0.25f, 1000);
 
     VAR(0, spectvfollow, -1, -1, VAR_MAX); // attempts to always keep this client in view
     VAR(IDF_PERSIST, spectvfollowself, 0, 1, 2); // if we are not spectating, spectv should show us; 0 = off, 1 = not duel/survivor, 2 = always
@@ -323,12 +304,6 @@ namespace game
     VAR(IDF_PERSIST, spectvfollowmintime, 1000, 5000, VAR_MAX);
     VAR(IDF_PERSIST, spectvfollowtime, 1000, 10000, VAR_MAX);
     VAR(IDF_PERSIST, spectvfollowmaxtime, 0, 20000, VAR_MAX);
-    VAR(IDF_PERSIST, spectvfollowspeed, 1, 100, VAR_MAX);
-    VAR(IDF_PERSIST, spectvfollowyawspeed, 1, 500, VAR_MAX);
-    VAR(IDF_PERSIST, spectvfollowpitchspeed, 1, 500, VAR_MAX);
-    FVAR(IDF_PERSIST, spectvfollowrotate, FVAR_MIN, 0, FVAR_MAX); // rotate style, < 0 = absolute angle, 0 = scaled, > 0 = scaled with max angle
-    FVAR(IDF_PERSIST, spectvfollowyawscale, FVAR_MIN, 0.75f, 1000);
-    FVAR(IDF_PERSIST, spectvfollowpitchscale, FVAR_MIN, 0.5f, 1000);
 
     FVAR(IDF_PERSIST, spectvmindist, 0, 4, FVAR_MAX);
     FVAR(IDF_PERSIST, spectvmaxdist, 0, 1024, FVAR_MAX);
@@ -4221,7 +4196,6 @@ namespace game
         camrefresh(cam, reset);
         if(!lasttvchg || cam->cn != lastcn)
         {
-            cam->resetlast();
             lasttvchg = totalmillis;
             reset = true;
         }
@@ -4231,34 +4205,22 @@ namespace game
 
         if(!cam->player || cam->chase)
         {
-            if(!reset && cameraaim(cam))
+            if(cameraaim(cam))
             {
-                float speed = curtime / float(cam->player ? followtvspeed : stvf(speed));
-                #define SCALEAXIS(x) \
-                    float x##scale = 1, adj##x = camera1->x, off##x = x; \
-                    if(adj##x < x - 180.0f) adj##x += 360.0f; \
-                    if(adj##x > x + 180.0f) adj##x -= 360.0f; \
-                    off##x -= adj##x; \
-                    if(cam->last##x == 0 || (off##x > 0 && cam->last##x < 0) || (off##x < 0 && cam->last##x > 0)) \
-                    { \
-                        cam->last##x##time = totalmillis; \
-                        x##scale = 0; \
-                    } \
-                    else if(cam->last##x##time) \
-                    { \
-                        int offtime = totalmillis - cam->last##x##time, x##speed = cam->player ? followtv##x##speed : stvf(x##speed); \
-                        if(offtime <= x##speed) x##scale = smoothinterp(offtime / float(x##speed)); \
-                    } \
-                    cam->last##x = off##x; \
-                    float x##speed = speed * (cam->player ? followtv##x##scale : stvf(x##scale)) * x##scale;
-                SCALEAXIS(yaw);
-                SCALEAXIS(pitch);
-                scaleyawpitch(camera1->yaw, camera1->pitch, yaw, pitch, yawspeed, pitchspeed, cam->player ? followtvrotate : stvf(rotate));
+                vec from = camvec(cam, camera1->yaw, camera1->pitch), target = vec(cam->dir).mul(max(cam->dist, 16.f)).add(from);
+                if(reset)
+                {
+                    camera1->yaw = yaw;
+                    camera1->pitch = pitch;
+                    spectv::aimreset(target);
+                }
+                else spectv::aimupdate(from, target, camera1->yaw, camera1->pitch);
             }
             else
             {
                 camera1->yaw = yaw;
                 camera1->pitch = pitch;
+                spectv::aimclear();
             }
         }
         else

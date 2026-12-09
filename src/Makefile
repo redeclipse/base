@@ -386,6 +386,7 @@ CLIENT_OBJS = \
     game/projs.o \
     game/scoreboard.o \
     game/server.o \
+    game/spectv.o \
     game/waypoint.o \
     game/weapons.o
 
@@ -1199,6 +1200,17 @@ game/scoreboard.o: engine/sound.h engine/soundenvprop.h game/gamemode.h
 game/scoreboard.o: game/weapons.h game/weapdef.h game/player.h game/teamdef.h
 game/scoreboard.o: game/playerdef.h game/vars.h game/ai.h game/capture.h
 game/scoreboard.o: game/defend.h game/bomber.h
+game/spectv.o: game/game.h game/gamelog.h engine/engine.h engine/version.h shared/cube.h
+game/spectv.o: shared/tools.h shared/command.h shared/enum.h
+game/spectv.o: shared/geom.h shared/prop.h shared/ents.h engine/wind.h
+game/spectv.o: engine/fx.h shared/glexts.h shared/glemu.h
+game/spectv.o: shared/iengine.h shared/igame.h engine/json.h engine/http.h engine/irc.h
+game/spectv.o: engine/world.h engine/octa.h engine/light.h
+game/spectv.o: engine/texture.h engine/bih.h engine/model.h
+game/spectv.o: engine/sound.h engine/soundenvprop.h game/gamemode.h
+game/spectv.o: game/weapons.h game/weapdef.h game/player.h game/teamdef.h
+game/spectv.o: game/playerdef.h game/vars.h game/ai.h game/capture.h
+game/spectv.o: game/defend.h game/bomber.h
 game/server.o: game/game.h game/gamelog.h engine/engine.h engine/version.h shared/cube.h
 game/server.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 game/server.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h

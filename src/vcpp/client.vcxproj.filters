@@ -475,6 +475,9 @@
     <ClCompile Include="..\game\scoreboard.cpp">
       <Filter>Source Files\game</Filter>
     </ClCompile>
+    <ClCompile Include="..\game\spectv.cpp">
+      <Filter>Source Files\game</Filter>
+    </ClCompile>
     <ClCompile Include="..\game\server.cpp">
       <Filter>Source Files\game</Filter>
     </ClCompile>

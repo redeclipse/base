@@ -2852,32 +2852,28 @@ struct cament
 {
     enum { ENTITY = 0, PLAYER, AFFINITY, MAX };
 
-    int cn, type, id, inview[MAX], lastinview[MAX], lastyawtime, lastpitchtime;
+    int cn, type, id, inview[MAX], lastinview[MAX];
     vec o, dir;
-    float dist, lastyaw, lastpitch;
+    float dist;
     gameent *player;
     bool ignore, chase, flagged, checked, visible;
 
     cament(int p, int t) : cn(p), type(t), id(-1), o(0, 0, 0), dir(0, 0, 0), player(NULL), ignore(false), chase(true), flagged(false), checked(false), visible(false)
     {
         reset();
-        resetlast();
     }
     cament(int p, int t, int n) : cn(p), type(t), id(n), o(0, 0, 0), dir(0, 0, 0), player(NULL), ignore(false), chase(true), flagged(false), checked(false), visible(false)
     {
         reset();
-        resetlast();
     }
     cament(int p, int t, int n, const vec &d) : cn(p), type(t), id(n), o(0, 0, 0), dir(0, 0, 0), player(NULL), ignore(false), chase(true), flagged(false), checked(false), visible(false)
     {
         reset();
-        resetlast();
         o = d;
     }
     cament(int p, int t, int n, const vec &c, gameent *d) : cn(p), type(t), id(n), o(0, 0, 0), dir(0, 0, 0), player(d), ignore(false), chase(true), flagged(false), checked(false), visible(false)
     {
         reset();
-        resetlast();
         o = c;
     }
     ~cament() {}
@@ -2886,12 +2882,6 @@ struct cament
     {
         loopi(MAX) inview[i] = lastinview[i] = 0;
         if(dir.iszero()) dir = vec(float(rnd(360)), float(rnd(91)-45));
-    }
-
-    void resetlast()
-    {
-        lastyawtime = lastpitchtime = totalmillis;
-        lastyaw = lastpitch = 0;
     }
 
     static bool compare(const cament *a, const cament *b)
@@ -2905,6 +2895,13 @@ struct cament
         return !rnd(a->player ? 2 : 3);
     }
 };
+
+namespace spectv
+{
+    extern void aimreset(const vec &point);
+    extern void aimclear();
+    extern void aimupdate(const vec &from, const vec &target, float &yaw, float &pitch);
+}
 
 namespace client
 {
