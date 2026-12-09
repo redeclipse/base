@@ -176,6 +176,16 @@ namespace spectv
         fixrange(yaw, pitch);
     }
 
+    // eases the view to a direction it's given, as a static-view camera's rail turns it
+    static void aimturn(float wantyaw, float wantpitch, float &yaw, float &pitch)
+    {
+        float dt = curtime/1000.f;
+        if(dt <= 0) return;
+        yaw = smoothdamp(yaw, yaw + wrapangle(wantyaw - yaw), aim.yawvel, AIM_TURNTIME, AIM_TURNMAX, dt);
+        pitch = smoothdamp(pitch, wantpitch, aim.pitchvel, AIM_TURNTIME, AIM_TURNMAX, dt);
+        fixrange(yaw, pitch);
+    }
+
     // views
 
     static float fovyfor(float fovx) { return 2*atanf(tanf(fovx*0.5f*RAD)/max(aspect, 1e-3f))/RAD; }
@@ -1186,8 +1196,16 @@ namespace spectv
         if(isgenerated(tv.shot)) genupdate(focus, hasopp, opp, chase, secs);
         vec pos;
         if(!shotpos(pos, camera1->yaw, camera1->pitch)) return true;
-        if(mapcams.inrange(tv.shot) && mapcams[tv.shot].fixed) mapcamview(mapcams[tv.shot], camera1->yaw, camera1->pitch);
-        else aimupdate(pos, aimpoint(pos, focus, hasopp, opp), camera1->yaw, camera1->pitch);
+        if(mapcams.inrange(tv.shot) && mapcams[tv.shot].fixed)
+        {
+            float yaw, pitch;
+            mapcamview(mapcams[tv.shot], yaw, pitch);
+            aimturn(yaw, pitch, camera1->yaw, camera1->pitch);
+        }
+        else
+        {
+            aimupdate(pos, aimpoint(pos, focus, hasopp, opp), camera1->yaw, camera1->pitch);
+        }
         camera1->roll = 0;
         camera1->o = pos;
         camera1->resetinterp();
