@@ -1080,7 +1080,7 @@ namespace game
 
     void followswitch(int n, bool other)
     {
-        if(player1->isspectator() || (player1->state == CS_WAITING && (!player1->lastdeath || !deathbuttonmash || lastmillis-player1->lastdeath > deathbuttonmash)))
+        if(player1->isspectator() || (player1->state == CS_WAITING && (!player1->lastdeath || !deathbuttonmash || lastmillis-player1->lastdeath > deathbuttonmash)) || (player1->state == CS_DEAD && tvmode()))
         {
             bool istv = tvmode();
             int *f = istv ? &spectvfollow : &follow;
