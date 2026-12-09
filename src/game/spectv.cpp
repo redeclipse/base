@@ -56,6 +56,7 @@ namespace spectv
     #define GEN_RADIUS 6.f           // the size of a Generated shot's camera, which slides along walls rather than passing into them
     #define GEN_STEP 4.f
     #define GEN_WIDEDIST 260.f
+    #define GEN_WIDEMAX 650.f        // a wide shot stays put, so has lost the action once it's this far away
     #define GEN_WIDEMIN 72.f         // a wide shot hemmed in closer than this isn't wide
     #define GEN_ROOM 24.f            // a Generated shot's camera is only placed, and only moves, where it has this much room on every side
     #define GEN_FULLREACH 0.9f       // a chase or shoulder shot pushed in nearer than this much of its distance has no room
@@ -1148,15 +1149,10 @@ namespace spectv
     {
         vec pos;
         bool hasshot = tv.shot != SHOT_NONE && shotpos(pos, camera1->yaw, camera1->pitch);
-        if(hasshot && mapcams.inrange(tv.shot))
-        {
-            float mindist, maxdist;
-            mapcamrange(mapcams[tv.shot], mindist, maxdist);
-            if(pos.dist(focus) > maxdist) tv.lostsince = tv.lostsince ? tv.lostsince : lastmillis;
-        }
+        bool toofar = hasshot && tv.shot == SHOT_WIDE && pos.dist(focus) > GEN_WIDEMAX; // it stays put, so the action can leave it behind
         bool blocked = hasshot && clutter(pos, camera1->yaw, camera1->pitch, pos.dist(focus)) >= SHOT_CLUTTERMAX,
              steep = tv.shot == SHOT_WIDE && camera1->pitch < -GEN_STEEP,
-             framed = hasshot && !blocked && !steep && inframe(pos, camera1->yaw, camera1->pitch, focus, 1), seen = framed && cansee(pos, focus);
+             framed = hasshot && !blocked && !steep && !toofar && inframe(pos, camera1->yaw, camera1->pitch, focus, 1), seen = framed && cansee(pos, focus);
         if(seen && mapcams.inrange(tv.shot) && mapcams[tv.shot].railed)
         { // cut before the rail carries the camera behind something
             vec ahead;
