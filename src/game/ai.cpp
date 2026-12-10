@@ -1866,11 +1866,11 @@ namespace ai
 
         if(allowspecial)
         { // special in the air kicks whoever is in the way, so it's only pressed to climb with nobody there or to kick an enemy
-            gameent *kick = kicktarget(d);
-            bool climb = off.z >= JUMPMIN || d->blockedworld; // only when the way on needs it
-            if(!kick && climb && !d->hasparkour() && (d->skill >= 100 || !rnd(max(int((101-d->skill)/agility(d)), 1))) && d->canimpulse(airtime > impulsejumpdelay ? IM_T_DASH : IM_T_WALLRUN))
-                d->action[AC_SPECIAL] = true;
-            else if(kick && targetable(d, kick) && lastmillis-d->ai->lastmelee >= (201-d->skill)*35 && d->canmelee(m_weapon(d->actortype, game::gamemode, game::mutators), lastmillis))
+            bool climb = (off.z >= JUMPMIN || d->blockedworld) && !d->hasparkour() && (d->skill >= 100 || !rnd(max(int((101-d->skill)/agility(d)), 1))) && d->canimpulse(airtime > impulsejumpdelay ? IM_T_DASH : IM_T_WALLRUN), // only when the way on needs it
+                 melee = lastmillis-d->ai->lastmelee >= (201-d->skill)*35 && d->canmelee(m_weapon(d->actortype, game::gamemode, game::mutators), lastmillis);
+            gameent *kick = climb || melee ? kicktarget(d) : NULL;
+            if(climb && !kick) d->action[AC_SPECIAL] = true;
+            else if(melee && kick && targetable(d, kick))
             {
                 d->action[AC_SPECIAL] = true;
                 d->ai->lastmelee = lastmillis;
