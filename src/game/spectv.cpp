@@ -67,6 +67,7 @@ namespace spectv
     #define GEN_ORBITMIN 64.f
     #define GEN_ORBITSPEED 9.f       // degrees a second
     #define GEN_STEEP 55.f           // a wide shot looking down more steeply than this has lost the action below it
+    #define SHOT_RETRY 250           // after finding nothing better to cut to, look again no sooner than this
     #define SHOT_FLOOR 1000          // no Shot is cut shorter than this, and only when the Subject is out of frame
     #define SHOT_LOST 800            // cut early once the Subject has been out of frame this long...
     #define SHOT_HIDDEN 1500         // ...or in frame but behind something this long, once the Shot is past the pace's shortest
@@ -377,7 +378,7 @@ namespace spectv
     {
         int subject, subjectobj, subjectsince, challenger, challengesince, lastthink;
         int aftermath, killer, dead;
-        int shot, chase, shotstart, lostsince, recent[2], opponent, sidesopponent;
+        int shot, chase, shotstart, lostsince, recent[2], opponent, sidesopponent, nextpick;
         float sides, fov, fovvel, genyaw, genside;
         vec genpos, genvel, genoffset;
         bool active, intermission;
@@ -390,7 +391,7 @@ namespace spectv
         void reset()
         {
             subject = subjectobj = challenger = killer = dead = opponent = sidesopponent = chase = -1;
-            subjectsince = challengesince = lastthink = aftermath = shotstart = lostsince = 0;
+            subjectsince = challengesince = lastthink = aftermath = shotstart = lostsince = nextpick = 0;
             shot = SHOT_NONE;
             recent[0] = recent[1] = SHOT_NONE;
             sides = fov = fovvel = genyaw = genside = 0;
@@ -1120,6 +1121,7 @@ namespace spectv
         tv.chase = shot == SHOT_CHASE && chase ? chase->clientnum : -1;
         tv.shotstart = lastmillis;
         tv.lostsince = 0;
+        tv.nextpick = 0;
 
         float yaw = camera1->yaw, pitch = camera1->pitch;
         vec pos;
@@ -1179,11 +1181,13 @@ namespace spectv
              cut = !hasshot || (age >= SHOT_FLOOR && (lost || (tv.shot == SHOT_CHASE && tv.subject >= 0 && tv.chase != tv.subject && tv.dead < 0)));
         bool timeup = hasshot && age >= pacemaxshot[pace()];
         if(!cut && !timeup) return;
+        if(hasshot && lastmillis < tv.nextpick) return; // nothing better a moment ago: don't search every frame while holding
 
         int next = pickshot(focus, chase, hasopp, opp, true);
         if(next == SHOT_NONE) next = pickshot(focus, chase, hasopp, opp, false); // allow a jump cut over showing nothing
         if(next == SHOT_NONE)
         {
+            tv.nextpick = lastmillis + SHOT_RETRY;
             if(hasshot && (seen || timeup)) return; // nothing better: hold this one
             if(!chase || (tv.shot == SHOT_CHASE && tv.chase == chase->clientnum)) return;
             next = SHOT_CHASE; // never stay on a view of nothing
