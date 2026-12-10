@@ -1288,7 +1288,7 @@ namespace spectv
             tv.active = true;
             tv.intermission = gs_intermission(game::gamestate);
             game::spectvfollow = follow;
-            fade.begin(); // starting to watch
+            if(game::player1->state != CS_WAITING) fade.begin(); // starting to watch, but not when clicking to respawn hands over from the death view
         }
         if(tv.intermission != gs_intermission(game::gamestate))
         { // into or out of intermission: a fresh start
