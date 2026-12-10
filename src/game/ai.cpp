@@ -2497,7 +2497,10 @@ namespace ai
         vec taskpos;
         float taskradius = 0;
         if(taskarea(d, b, taskpos, taskradius) && getbottom(d).dist(taskpos) <= taskradius + CLOSEDIST && (!aside || getbottom(d).dist(taskpos) > taskradius*0.5f))
+        {
+            d->ai->dodgeat = 0; // a dodge put off now isn't owed once it's well inside
             return; // on a task it only dodges a shot, and only well inside the area so the dash keeps it there
+        }
         if(!aside)
         { // too far for the weapon and moving in, or too close and backing off
             float dist = d->o.dist(e->o), rangemin = weapmindist(d->weapselect, alt), rangemax = weapmaxdist(d->weapselect, alt);
