@@ -3222,6 +3222,7 @@ namespace ai
 
     void timeouts(gameent *d, aistate &b)
     {
+        bool crowded = d->blocked && !d->blockedworld; // other players in the way only ever make it find another way, never move it or end it
         if(d->blocked)
         {
             d->ai->blocklast = lastmillis;
@@ -3229,6 +3230,7 @@ namespace ai
             if(d->ai->blocktime > (d->ai->blockseq + 1) * aitimeout)
             {
                 d->ai->blockseq++;
+                if(crowded && d->ai->blockseq > 2) d->ai->blockseq = 2;
                 switch(d->ai->blockseq)
                 {
                     case 1: break;
@@ -3248,6 +3250,7 @@ namespace ai
                 }
                 if(aidebug >= 7 && dbgfocus(d))
                     conoutf(colourwhite, "%s blocked %dms sequence %d", game::colourname(d), d->ai->blocktime, d->ai->blockseq);
+                if(crowded && d->ai->blockseq >= 2) d->ai->blocktime = d->ai->blockseq = 0;
             }
         }
         else d->ai->blocktime = d->ai->blockseq = 0;
@@ -3258,6 +3261,7 @@ namespace ai
             if(d->ai->targtime > (d->ai->targseq + 1) * aitimeout)
             {
                 d->ai->targseq++;
+                if(crowded && d->ai->targseq > 2) d->ai->targseq = 2;
                 switch(d->ai->targseq)
                 {
                     case 1: break;
@@ -3274,6 +3278,7 @@ namespace ai
                 }
                 if(aidebug >= 7 && dbgfocus(d))
                     conoutf(colourwhite, "%s targeted %d too long %dms sequence %d", game::colourname(d), d->ai->targnode, d->ai->targtime, d->ai->targseq);
+                if(crowded && d->ai->targseq >= 2) d->ai->targtime = d->ai->targseq = 0;
             }
         }
         else
