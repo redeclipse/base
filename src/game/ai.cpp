@@ -14,6 +14,7 @@ namespace ai
     #define AICOVERRETRY 1000 // how long a bot that found no cover waits before looking again
     #define AISTEERTIME 100 // how long a bot keeps the point it steers for before checking the way again, while heading for the same waypoint
     #define AISTATESPARE 8 // room kept in a bot's state list so pushing states mid-run never moves the one being run
+    #define AISETTLETIME 1500 // how long an actor waits beside someone standing where it was headed before taking itself to have arrived
     #define AIITEMSTART 15000 // how long after play starts bots take every weapon to be waiting, as players know they all spawn then
 
     VAR(0, aitimeout, 1000, 1000, VAR_MAX);
@@ -2785,7 +2786,7 @@ namespace ai
 
         d->action[AC_SPECIAL] = d->ai->dontmove = false;
 
-        bool fleeing = flee(d), ranged = false, foealt = false;
+        bool fleeing = flee(d), ranged = false, foealt = false, settling = false;
         gameent *foe = NULL; // the enemy in sight being fought
         if(fleeing) d->ai->lastturn = 0; // running from a live explosive comes before anything else
         else if(b.acttype == AI_A_IDLE || !(A(d->actortype, abilities)&(1<<A_A_MOVE)))
@@ -2801,7 +2802,13 @@ namespace ai
             game::getyawpitch(d->o, d->ai->spot, d->ai->targyaw, d->ai->targpitch);
             if(d->ai->route.length() <= 1 && d->ai->spot.squaredist(getbottom(d)) <= MINWPDIST*MINWPDIST)
                 d->ai->dontmove = true;
-            else if(!ontask(d, b) && crowdedend(d)) d->ai->dontmove = true;
+            else if(!ontask(d, b) && crowdedend(d))
+            { // waits beside whoever stands there, and after a moment takes itself to have arrived, unless it was ordered there
+                d->ai->dontmove = true;
+                if(!d->ai->settlemillis) d->ai->settlemillis = lastmillis;
+                else if(b.owner < 0 && lastmillis - d->ai->settlemillis >= AISETTLETIME) d->ai->tryreset = true;
+                settling = true;
+            }
         }
         else if(!allowrnd)
         {
@@ -2828,6 +2835,7 @@ namespace ai
             d->ai->lastturn = lastmillis;
             game::getyawpitch(d->o, d->ai->spot, d->ai->targyaw, d->ai->targpitch);
         }
+        if(!settling) d->ai->settlemillis = 0;
 
         if(dancing)
         {
