@@ -362,7 +362,8 @@ namespace hud
         {
             gameent *d = NULL;
             int numdyns = game::numdynents();
-            loopi(numdyns) if((d = (gameent *)game::iterdynents(i)) && (d->actortype < A_ENEMY || d->ishighlight()) && d != game::focus && !d->isspectator())
+            bool tv = game::tvmode(); // SpecTV shows the player it watches from outside, like everyone else
+            loopi(numdyns) if((d = (gameent *)game::iterdynents(i)) && (d->actortype < A_ENEMY || d->ishighlight()) && (d != game::focus || tv) && !d->isspectator())
             {   // players that can't be seen are always on the world surface, so it is checked here
                 if(playerui >= 0) MAKEUI(player, d->clientnum, (game::focus->isspectator() || (m_team(game::gamemode, game::mutators) && d->team == game::focus->team) || d->ishighlight(game::focus)), d->abovehead());
                 MAKEUI(playeroverlay, d->clientnum, true, d->center());
