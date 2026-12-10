@@ -5547,6 +5547,7 @@ namespace client
     CLCOMMAND(cplast, intret(d->cplast));
     CLCOMMAND(cpmillis, intret(d->cpmillis ? lastmillis-d->cpmillis : 0));
     CLCOMMAND(frags, intret(d->frags));
+    CLCOMMAND(spree, intret(d->spree)); // frags since they last died
     CLCOMMAND(deaths, intret(d->deaths));
 
     CLCOMMAND(conopen, intret(d->conopen ? 1 : 0));
