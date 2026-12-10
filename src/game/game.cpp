@@ -1068,6 +1068,12 @@ namespace game
         return false;
     }
 
+    // personal audio cues (damage tones, critical health, reload) belong to the player, not SpecTV's subject
+    bool cuefocus(gameent *d)
+    {
+        return d == focus && !tvmode();
+    }
+
     #define MODESWITCH(name) \
         ICOMMAND(0, name##modeswitch, "", (), \
         { \
@@ -1857,7 +1863,7 @@ namespace game
                 emitsound(WSNDFE(d->weapselect, secondary), weapons::getweapsoundpos(d, d->getmuzzle()), d, &d->wschan[WS_END_CHAN]);
             }
 
-            if(d->weapselect < W_ALL && d->weapstate[d->weapselect] != W_S_RELOAD && prevstate == W_S_RELOAD && playreloadnotify&(d == focus ? 1 : 2) && (d->weapammo[d->weapselect][W_A_CLIP] >= W(d->weapselect, ammoclip) || playreloadnotify&(d == focus ? 4 : 8)) && reloadnotifygain > 0)
+            if(d->weapselect < W_ALL && d->weapstate[d->weapselect] != W_S_RELOAD && prevstate == W_S_RELOAD && playreloadnotify&(cuefocus(d) ? 1 : 2) && (d->weapammo[d->weapselect][W_A_CLIP] >= W(d->weapselect, ammoclip) || playreloadnotify&(cuefocus(d) ? 4 : 8)) && reloadnotifygain > 0)
                     emitsound(WSND(d->weapselect, S_W_NOTIFY), weapons::getweapsoundpos(d, TAG_ORIGIN), d, &d->wschan[WS_MAIN_CHAN], 0, reloadnotifygain);
 
             if(d->weapstate[d->weapselect] == W_S_POWER || d->weapstate[d->weapselect] == W_S_ZOOM)
@@ -2089,12 +2095,12 @@ namespace game
 
         void effect()
         {
-            if(playdamagetones && from == focus && (damagetoneself || to != focus))
+            if(playdamagetones && cuefocus(from) && (damagetoneself || to != focus))
             {
                 int snd = -1;
                 float gain = damagetonegain;
 
-                if(m_team(gamemode, mutators) && from == focus && to->team == from->team && from != to)
+                if(m_team(gamemode, mutators) && to->team == from->team && from != to)
                 {
                     snd = S_ALARM;
                     gain = damagetonealarm;
@@ -2531,7 +2537,7 @@ namespace game
         if(!gs_playing(gamestate) || !d->isalive()) return;
         if(hitdealt(flags))
         {
-            if(!m_insta(gamemode, mutators) && damagecritical > 0 && damagecriticalsound&(d == focus ? 1 : 2))
+            if(!m_insta(gamemode, mutators) && damagecritical > 0 && damagecriticalsound&(cuefocus(d) ? 1 : 2))
             {
                 int hp = d->gethealth(gamemode, mutators), crit = int(hp*damagecritical);
                 if(d->health > crit && health <= crit) emitsound(S_CRITICAL, getplayersoundpos(d), d);
