@@ -1766,6 +1766,20 @@ namespace ai
         return allowrnd ? anynode(d, b) : false;
     }
 
+    static gameent *kicktarget(gameent *d)
+    { // who a kick would land on now, tested as physics does: ahead along the view, then straight down
+        vec old = d->o, dir(d->yaw*RAD, 0.f);
+        loopi(2)
+        {
+            d->o.add(dir);
+            bool hit = collide(d, dir, 0, true, true);
+            d->o = old;
+            if(hit && collideplayer && gameent::is(collideplayer)) return (gameent *)collideplayer;
+            dir = vec(0, 0, -1);
+        }
+        return NULL;
+    }
+
     void jumpto(gameent *d, aistate &b, const vec &pos)
     {
         bool crowded = d->blocked && !d->blockedworld; // pressed on only by players, which is no reason to climb
@@ -1825,11 +1839,12 @@ namespace ai
         }
 
         if(allowspecial)
-        {
+        { // special in the air kicks whoever is in the way, so it's only pressed to climb with nobody there or to kick an enemy
+            gameent *kick = kicktarget(d);
             bool climb = off.z >= JUMPMIN || d->blockedworld; // only when the way on needs it
-            if(climb && !d->hasparkour() && (d->skill >= 100 || !rnd(max(int((101-d->skill)/agility(d)), 1))) && d->canimpulse(airtime > impulsejumpdelay ? IM_T_DASH : IM_T_WALLRUN))
+            if(!kick && climb && !d->hasparkour() && (d->skill >= 100 || !rnd(max(int((101-d->skill)/agility(d)), 1))) && d->canimpulse(airtime > impulsejumpdelay ? IM_T_DASH : IM_T_WALLRUN))
                 d->action[AC_SPECIAL] = true;
-            else if(lastmillis-d->ai->lastmelee >= (201-d->skill)*35 && d->canmelee(m_weapon(d->actortype, game::gamemode, game::mutators), lastmillis))
+            else if(kick && targetable(d, kick) && lastmillis-d->ai->lastmelee >= (201-d->skill)*35 && d->canmelee(m_weapon(d->actortype, game::gamemode, game::mutators), lastmillis))
             {
                 d->action[AC_SPECIAL] = true;
                 d->ai->lastmelee = lastmillis;
