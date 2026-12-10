@@ -1221,8 +1221,11 @@ namespace ai
         {
             loopvjrev(d->ai->known) if(d->ai->known[j].enemy == e->clientnum) d->ai->known.remove(j);
             loopvjrev(d->ai->spots) if(d->ai->spots[j].x == e->clientnum) d->ai->spots.remove(j);
-            loopvjrev(d->ai->state) if(d->ai->state[j].targtype == AI_T_ACTOR && d->ai->state[j].target == e->clientnum) d->ai->state.remove(j);
-            if(d->ai->state.empty()) d->ai->reset(true);
+            loopvjrev(d->ai->state) if(d->ai->state[j].targtype == AI_T_ACTOR && d->ai->state[j].target == e->clientnum)
+            {
+                if(j == d->ai->state.length()-1) d->ai->clear(); // the route was for the state being run
+                d->ai->state.remove(j);
+            }
             if(d->ai->enemy == e->clientnum)
             {
                 d->ai->enemy = -1;
