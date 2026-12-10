@@ -2726,7 +2726,7 @@ namespace projs
 
                     loopk(MAXMDLMATERIALS) mdl.material[k] = bvec::fromcolor(colour);
                     auracolour = vec::fromcolor(colour);
-                    aura = entities::auraallow(camera1->o, proj.id);
+                    aura = entities::auraallow(camera1->o, proj.id, false, &proj.o);
                     rimlight = entities::rimlightallow(camera1->o, proj.id);
 
                     break;

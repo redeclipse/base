@@ -3598,11 +3598,12 @@ namespace entities
         return game::player1->state == CS_EDITING ? (picked(n) ? 1 : 2) : 3;
     }
 
-    bool radarallow(const vec &o, int id, vec &dir, float &dist, bool justtest = false)
+    // whether visibility aids (radar blips, auras and rim lights) are allowed for an item, dir and dist being from o to it, at pos when given (a dropped weapon) or else where the entity sits
+    bool radarallow(const vec &o, int id, vec &dir, float &dist, bool justtest = false, const vec *pos = NULL)
     {
         if(!ents.inrange(id) || m_hard(game::gamemode, game::mutators)) return false;
         if(justtest) return true;
-        dir = vec(((gameentity *)ents[id])->pos()).sub(o);
+        dir = vec(pos ? *pos : ((gameentity *)ents[id])->pos()).sub(o);
         dist = dir.magnitude();
         if(hud::radarlimited(dist)) return false;
         return true;
@@ -3653,15 +3654,17 @@ namespace entities
         return a.pos.squaredist(camera1->o) > b.pos.squaredist(camera1->o);
     }
 
-    static void addradarweapon(const vec &pos, gameentity &e, int classes, float maxdist, int sweap, int millis)
+    static void addradarweapon(const vec &pos, int id, int classes, float maxdist, int sweap, int millis)
     {
+        gameentity &e = *(gameentity *)ents[id];
         if(e.type != WEAPON) return;
         int attr = m_attr(e.type, e.attrs[0]);
         if(!isweap(attr)) return;
         int cls = radarweaponclass(e, attr, sweap);
         if(!(cls&classes)) return;
-        float dist = pos.dist(camera1->o);
-        if((maxdist > 0 && dist > maxdist) || hud::radarlimited(dist)) return;
+        vec dir(0, 0, 0);
+        float dist = -1;
+        if(!radarallow(camera1->o, id, dir, dist, false, &pos) || (maxdist > 0 && dist > maxdist)) return;
 
         radarweapon &r = radarweapons.add();
         r.pos = pos;
@@ -3675,20 +3678,20 @@ namespace entities
     ICOMMAND(0, loopradarweapons, "rife", (ident *id, int *classes, float *maxdist, uint *body),
     {
         radarweapons.setsize(0);
-        if(!*classes || m_hard(game::gamemode, game::mutators)) return;
+        if(!*classes) return;
 
         int sweap = m_weapon(game::focus->actortype, game::gamemode, game::mutators);
         loopv(ents)
         {
             gameentity &e = *(gameentity *)ents[i];
             if(e.type != WEAPON || e.flags&EF_VIRTUAL || !e.spawned() || !isallowed(e)) continue;
-            addradarweapon(e.pos(), e, *classes, *maxdist, sweap, lastmillis - e.lastspawn);
+            addradarweapon(e.pos(), i, *classes, *maxdist, sweap, lastmillis - e.lastspawn);
         }
         loopv(projs::typeprojs[PROJ_ENTITY])
         {
             projent &proj = *projs::typeprojs[PROJ_ENTITY][i];
             if(proj.projtype != PROJ_ENTITY || !proj.ready() || !ents.inrange(proj.id) || !isallowed(proj.id)) continue;
-            addradarweapon(proj.o, *(gameentity *)ents[proj.id], *classes, *maxdist, sweap, proj.lifemillis - proj.lifetime);
+            addradarweapon(proj.o, proj.id, *classes, *maxdist, sweap, proj.lifemillis - proj.lifetime);
         }
         if(radarweapons.empty()) return;
         radarweapons.sort(radarweaponorder);
@@ -3716,14 +3719,14 @@ namespace entities
         floatret(-atan2(dir.x, dir.y)/RAD);
     });
 
-    bool auraallow(const vec &o, int id, bool justtest)
+    bool auraallow(const vec &o, int id, bool justtest, const vec *pos)
     {
         if(!ents.inrange(id) || !entityauras || !aurasurf.check()) return false;
         if(enttype[ents[id]->type].usetype != EU_ITEM && !game::player1->isediting()) return false;
 
         vec dir(0, 0, 0);
         float dist = -1;
-        if(!radarallow(o, id, dir, dist, justtest)) return false;
+        if(!radarallow(o, id, dir, dist, justtest, pos)) return false;
         if(dist > auradist) return false;
 
         return true;

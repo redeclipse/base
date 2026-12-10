@@ -3129,7 +3129,7 @@ namespace entities
     extern void spawnplayer(gameent *d, int ent = -1, bool suicide = false);
     extern void useeffects(gameent *d, int cn, int ent, int ammoamt, bool spawn, int weap, int drop, int ammo = -1, int delay = 0);
     extern int getweapent(gameent *d, int weap);
-    extern bool auraallow(const vec &o, int id, bool justtest = false);
+    extern bool auraallow(const vec &o, int id, bool justtest = false, const vec *pos = NULL);
     extern bool rimlightallow(const vec &o, int id, bool justtest = false);
     extern void checkui();
     extern void render();
