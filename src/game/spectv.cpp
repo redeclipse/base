@@ -80,7 +80,8 @@ namespace spectv
     #define SHOT_CLUTTERCOST 0.25f   // ...marking a Shot down for each part of the view it fills...
     #define SHOT_CLUTTERMAX 4        // ...and ruling it out when it fills this many
     #define SHOT_JUMPANGLE 30.f      // the next Shot must look from at least this many degrees away...
-    #define SHOT_JUMPDIST 256.f      // ...or from at least this far away
+    #define SHOT_JUMPDIST 256.f      // ...or from at least this far away...
+    #define SHOT_JUMPNEAR 64.f       // ...and never from nearer than this, which reads as the camera jumping whichever way it then faces
     #define SHOT_IDEALDIST 200.f     // the distance that frames a player best
     #define SHOT_MINDIST 16.f
     #define SHOT_MAXDIST 1024.f
@@ -932,7 +933,7 @@ namespace spectv
         if(jumpcheck && tv.shot != SHOT_NONE)
         {
             float turned = acosf(clamp(vec(yaw*RAD, pitch*RAD).dot(vec(camera1->yaw*RAD, camera1->pitch*RAD)), -1.f, 1.f))/RAD;
-            if(turned < SHOT_JUMPANGLE && pos.dist(camera1->o) < SHOT_JUMPDIST) return -1;
+            if((turned < SHOT_JUMPANGLE && pos.dist(camera1->o) < SHOT_JUMPDIST) || pos.dist(camera1->o) < SHOT_JUMPNEAR) return -1;
         }
         float dist = pos.dist(focus)*tanf(fov*0.5f*RAD)/tanf(game::specfov*0.5f*RAD), // as near as the zoom makes it look
               size = 1 - clamp(fabs(logf(max(dist, 1.f)/SHOT_IDEALDIST))/logf(4.f), 0.f, 1.f), score = 1 + size*SHOT_SIZE;
