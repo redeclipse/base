@@ -4869,7 +4869,7 @@ namespace game
         if(ontop) mdl.flags |= MDL_AURA_TOP;
     }
 
-    bool auraallow(const vec &o, gameent *d, bool justtest, bool firstperson)
+    bool auraallow(const vec &o, gameent *d, bool firstperson)
     {
         if(!aurasurf.check()) return false;
         if(d == focus) return !inzoom() && playerauras&(firstperson ? 2 : 1);
@@ -4877,7 +4877,7 @@ namespace game
 
         vec dir(0, 0, 0);
         float dist = -1;
-        if(!client::radarallow(o, d, dir, dist, justtest)) return false;
+        if(!client::radarallow(o, d, dir, dist, false)) return false;
         if(dist > auradist) return false;
 
         return true;
@@ -4988,7 +4988,7 @@ namespace game
         addaffinityring(o, radius, 0, colour, affinityringblend*teamblend*affinityringfade(o, radius, affinityringfadeat, affinityringfadecut));
     }
 
-    bool rimlightallow(const vec &o, gameent *d, bool justtest, bool firstperson)
+    bool rimlightallow(const vec &o, gameent *d, bool firstperson)
     {
         if(!rimlights) return false;
         if(d == focus) return !inzoom() && (firstperson ? firstpersonrimbright : thirdpersonrimbright) > 0;
@@ -4996,7 +4996,7 @@ namespace game
 
         vec dir(0, 0, 0);
         float dist = -1;
-        return client::radarallow(o, d, dir, dist, justtest, false); // seen at any distance, unlike the radar
+        return client::radarallow(o, d, dir, dist, false, false); // seen at any distance, unlike the radar
     }
 
     void renderplayer(gameent *d, int third, float size, int flags = 0, const vec4 &color = vec4(1, 1, 1, 1), bool vanitypoints = false)
@@ -5029,13 +5029,13 @@ namespace game
                 mdl.flags |= MDL_NOSHADOW;
         }
 
-        if(!(flags&MDL_NORENDER) && auraallow(camera1->o, d, false, third != 1))
+        if(!(flags&MDL_NORENDER) && auraallow(camera1->o, d, third != 1))
         {
             bool ontop = d == focus || d->ishighlight(focus) || focus->isobserver() || (m_team(gamemode, mutators) && focus->team == d->team);
             setaura(mdl, d->center(), damagecolour(d, vec::fromcolor(getcolour(d, playerauratone, playerauratonelevel, playerauratonemix)), playerauradamage, playerauradamagetime), ontop);
         }
 
-        if(!(flags&MDL_NORENDER) && rimlightallow(camera1->o, d, false, third != 1))
+        if(!(flags&MDL_NORENDER) && rimlightallow(camera1->o, d, third != 1))
         {
             vec rimcolour = damagecolour(d, vec::fromcolor(getcolour(d, playerrimlighttone, playerrimlighttonelevel, playerrimlighttonemix)), playerrimlightdamage, playerrimlightdamagetime);
             if(d != focus) setrimlight(mdl, rimcolour, playerrimbright, playerrimsharp, playerrimglow);

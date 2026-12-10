@@ -3092,7 +3092,7 @@ namespace game
     extern void getplayermaterials(gameent *d, modelstate &mdl);
     extern const char *getplayerstate(gameent *d, modelstate &mdl, int third = 1, float size = 1, int flags = 0, modelattach *mdlattach = NULL, bool vanitypoints = false);
     extern void setaura(modelstate &mdl, const vec &o, const vec &colour, bool ontop);
-    extern bool auraallow(const vec &o, gameent *d, bool justtest = false, bool firstperson = false);
+    extern bool auraallow(const vec &o, gameent *d, bool firstperson = false);
     extern float affinityrimbright, affinityrimsharp, affinityrimglow;
     extern void setrimlight(modelstate &mdl, const vec &colour, float bright, float sharp, float glow);
     extern void setstreak(modelstate &mdl, const vec &colour, float progress, float bright, float sharp, float glow);
@@ -3101,7 +3101,7 @@ namespace game
     extern int playerstreak(gameent *d, float &progress);
     extern void addaffinitycarrier(gameent *d, const vec *colours, int n);
     extern void addaffinityrings(int team, const vec &colour, const vec &o, float radius, float height, int buffteam = 0, const vec &buffo = vec(0, 0, 0), float buffradius = 0, float buffheight = 0);
-    extern bool rimlightallow(const vec &o, gameent *d, bool justtest = false, bool firstperson = false);
+    extern bool rimlightallow(const vec &o, gameent *d, bool firstperson = false);
 }
 
 namespace entities
