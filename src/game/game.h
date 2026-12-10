@@ -1452,7 +1452,7 @@ struct gameent : dynent, clientstate
         actiontime[AC_MAX], impulse[IM_MAX], impulsetime[IM_T_MAX], smoothmillis, turnside, turnmillis[3], turntime[3], plchan[PLCHAN_MAX], wschan[WS_CHANS], sschan[2],
         lasthit, lastteamhit, lastkill, lastattacker, lastpoints, quake, wasfiring, lastfoot, lastdir, sprinttime, emote, emotetime, emoteend;
     float deltayaw, deltapitch, newyaw, newpitch, stunscale, stungravity, turnangle[3], lastyaw, lastpitch;
-    bool action[AC_MAX], conopen, k_up, k_down, k_left, k_right, obliterated, headless;
+    bool action[AC_MAX], conopen, k_up, k_down, k_left, k_right, obliterated, headless, blockedworld; // blockedworld: slid against the world this move, not only against players
     vec tag[TAG_MAX];
     vec2 rotvel;
     string hostip, name, handle, steamid, info, obit;
@@ -1472,7 +1472,7 @@ struct gameent : dynent, clientstate
     vector<collectlist> collects;
 
     gameent() : edit(NULL), ai(NULL), team(T_NEUTRAL), clientnum(-1), privilege(PRIV_NONE), cplast(0), lastupdate(0), lastpredict(0), plag(0), ping(0),
-        totaldamage(0), smoothmillis(-1), lastattacker(-1), lastpoints(0), quake(0), wasfiring(-1), conopen(false), k_up(false), k_down(false), k_left(false), k_right(false), obliterated(false),
+        totaldamage(0), smoothmillis(-1), lastattacker(-1), lastpoints(0), quake(0), wasfiring(-1), conopen(false), k_up(false), k_down(false), k_left(false), k_right(false), obliterated(false), blockedworld(false),
         weaponfx(NULL), impulsefx(NULL), flashlightfx(NULL), prizefx(NULL), envfx(NULL), armfx(NULL), movefx(NULL), lockfx(NULL), projchain(NULL)
     {
         type = ENT_PLAYER;

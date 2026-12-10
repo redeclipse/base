@@ -1768,9 +1768,10 @@ namespace ai
 
     void jumpto(gameent *d, aistate &b, const vec &pos)
     {
+        bool crowded = d->blocked && !d->blockedworld; // pressed on only by players, which is no reason to climb
         vec off = vec(pos).sub(getbottom(d));
         int airtime = d->airtime(lastmillis);
-        bool sequenced = d->ai->blockseq > 1 || d->ai->targseq > 1, offground = airtime && !physics::liquidcheck(d) && !physics::laddercheck(d),
+        bool sequenced = !crowded && (d->ai->blockseq > 1 || d->ai->targseq > 1), offground = airtime && !physics::liquidcheck(d) && !physics::laddercheck(d),
              wallrun = d->impulsetimer(IM_T_WALLRUN) != 0 && d->turnside, // not climbing
              impulse = (wallrun ? d->canimpulse(IM_T_KICK) : !d->hasparkour() && d->canimpulse(IM_T_BOOST) && d->vel.z + d->falling.z <= 0) &&
                 airtime > (b.acttype >= AI_A_LOCKON ? 100 : 250) && (b.acttype >= AI_A_LOCKON || (off.z >= JUMPMIN && vec(off.x, off.y, 0).magnitude() <= CLOSEDIST)),
@@ -1825,7 +1826,7 @@ namespace ai
 
         if(allowspecial)
         {
-            bool climb = off.z >= JUMPMIN || d->blocked; // only when the way on needs it
+            bool climb = off.z >= JUMPMIN || d->blockedworld; // only when the way on needs it
             if(climb && !d->hasparkour() && (d->skill >= 100 || !rnd(max(int((101-d->skill)/agility(d)), 1))) && d->canimpulse(airtime > impulsejumpdelay ? IM_T_DASH : IM_T_WALLRUN))
                 d->action[AC_SPECIAL] = true;
             else if(lastmillis-d->ai->lastmelee >= (201-d->skill)*35 && d->canmelee(m_weapon(d->actortype, game::gamemode, game::mutators), lastmillis))

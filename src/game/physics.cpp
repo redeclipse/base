@@ -786,11 +786,12 @@ namespace physics
         vec old(d->o), obstacle(0, 0, 0);
         d->o.add(dir);
 
-        bool collided = false, slidecollide = false;
+        bool collided = false, slidecollide = false, byplayer = false;
         if(gameent::is(d))
         {
             if(collide(d, dir))
             {
+                byplayer = collideplayer != NULL;
                 obstacle = collidewall;
                 /* check to see if there is an obstacle that would prevent this one from being used as a floor */
                 if(((collidewall.z >= slopez && dir.z < 0) || (collidewall.z <= -slopez && dir.z > 0)) && (dir.x || dir.y) && collide(d, vec(dir.x, dir.y, 0)))
@@ -846,6 +847,7 @@ namespace physics
         {
             slideagainst(d, dir, slide ? obstacle : floor, found, slidecollide);
             d->blocked = true;
+            if(gameent::is(d) && !(collided && byplayer)) ((gameent *)d)->blockedworld = true;
         }
 
         if(found) landing(d, dir, floor, collided);
@@ -1450,6 +1452,7 @@ namespace physics
         float secs = millis/1000.f;
 
         d->blocked = false;
+        if(gameent::is(d)) ((gameent *)d)->blockedworld = false;
         if(!floating) updatematerial(d, d->center(), d->feetpos(), local); // no material in editing, camera updates itself
         modifyvelocity(d, local, millis);
 
