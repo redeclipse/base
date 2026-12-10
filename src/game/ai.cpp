@@ -1793,15 +1793,15 @@ namespace ai
     }
 
     static gameent *kicktarget(gameent *d)
-    { // who a kick would land on now, tested as physics does: ahead along the view, then straight down
-        vec old = d->o, dir(d->yaw*RAD, 0.f);
-        loopi(2)
+    { // who a kick would land on now, as physics tests it: someone touching the actor a step ahead along its view or a step below
+        vec ahead = vec(d->yaw*RAD, 0.f).add(d->o), below = vec(d->o).sub(vec(0, 0, 1));
+        gameent *f = NULL;
+        int numdyns = game::numdynents();
+        loopi(numdyns) if((f = (gameent *)game::iterdynents(i)) && f != d && f->isalive()) loopk(2)
         {
-            d->o.add(dir);
-            bool hit = collide(d, dir, 0, true, true);
-            d->o = old;
-            if(hit && collideplayer && gameent::is(collideplayer)) return (gameent *)collideplayer;
-            dir = vec(0, 0, -1);
+            const vec &o = k ? below : ahead;
+            float r = d->radius + f->radius;
+            if(fabs(o.x - f->o.x) <= r && fabs(o.y - f->o.y) <= r && o.z - d->height <= f->o.z + f->aboveeye && o.z + d->aboveeye >= f->o.z - f->height) return f;
         }
         return NULL;
     }
