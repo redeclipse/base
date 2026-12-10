@@ -1346,3 +1346,9 @@ namespace spectv
         return true;
     }
 }
+
+namespace game
+{
+    // whether SpecTV is showing its broadcast HUD in place of the followed player's own
+    bool broadcastview() { return tvmode() && spectv::spectvhud; }
+}

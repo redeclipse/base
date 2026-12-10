@@ -164,6 +164,7 @@ namespace game
 
     extern dynent *iterdynents(int i, int level = 0);
     extern dynent *focusedent(bool force = false);
+    extern bool broadcastview();
     extern int numdynents(int level = 0 );
     extern int touchtexkind(dynent *d, vec &rest);
 

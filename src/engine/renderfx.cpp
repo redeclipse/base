@@ -1176,6 +1176,7 @@ int VisorSurface::create(int w, int h, GLenum f, GLenum t, int count)
 static int visorcurmode()
 {
     if(progressing || !connected() || game::getprogresswait() != PROGRESS_NONE) return 2; // loading or waiting for the match
+    if(game::broadcastview()) return 0; // SpecTV's broadcast graphics are flat, with no helmet visor
     return game::focusedent()->isediting() ? 4 : 1;
 }
 
