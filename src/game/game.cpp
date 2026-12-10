@@ -4858,11 +4858,11 @@ namespace game
         return accumcolor;
     }
 
-    void setaura(modelstate &mdl, const vec &o, const vec &colour, bool ontop)
+    void setaura(modelstate &mdl, const vec &o, const vec &colour, bool ontop, float blend)
     {
         if(drawtex != DRAWTEX_NONE) return;
 
-        float alpha = clamp(hud::radardepth(o, auradist), 0.0f, 1.0f) * mdl.color.a;
+        float alpha = clamp(hud::radardepth(o, auradist), 0.0f, 1.0f) * mdl.color.a * blend;
         if(alpha <= 0) return;
 
         mdl.aura = vec4(colour, alpha);
@@ -4883,11 +4883,11 @@ namespace game
         return true;
     }
 
-    void setrimlight(modelstate &mdl, const vec &colour, float bright, float sharp, float glow)
+    void setrimlight(modelstate &mdl, const vec &colour, float bright, float sharp, float glow, float blend)
     {
-        if(drawtex != DRAWTEX_NONE || bright <= 0 || mdl.color.a <= 0) return;
+        if(drawtex != DRAWTEX_NONE || bright <= 0 || mdl.color.a*blend <= 0) return;
 
-        mdl.rimlight = vec4(colour, mdl.color.a);
+        mdl.rimlight = vec4(colour, mdl.color.a*blend);
         mdl.rimparams = vec(bright, sharp, glow);
     }
 
@@ -5032,13 +5032,13 @@ namespace game
         if(!(flags&MDL_NORENDER) && auraallow(camera1->o, d, third != 1))
         {
             bool ontop = d == focus || d->ishighlight(focus) || focus->isobserver() || (m_team(gamemode, mutators) && focus->team == d->team);
-            setaura(mdl, d->center(), damagecolour(d, vec::fromcolor(getcolour(d, playerauratone, playerauratonelevel, playerauratonemix)), playerauradamage, playerauradamagetime), ontop);
+            setaura(mdl, d->center(), damagecolour(d, vec::fromcolor(getcolour(d, playerauratone, playerauratonelevel, playerauratonemix)), playerauradamage, playerauradamagetime), ontop, client::radarfade(d));
         }
 
         if(!(flags&MDL_NORENDER) && rimlightallow(camera1->o, d, third != 1))
         {
             vec rimcolour = damagecolour(d, vec::fromcolor(getcolour(d, playerrimlighttone, playerrimlighttonelevel, playerrimlighttonemix)), playerrimlightdamage, playerrimlightdamagetime);
-            if(d != focus) setrimlight(mdl, rimcolour, playerrimbright, playerrimsharp, playerrimglow);
+            if(d != focus) setrimlight(mdl, rimcolour, playerrimbright, playerrimsharp, playerrimglow, client::radarfade(d));
             else if(third != 1) setrimlight(mdl, rimcolour, firstpersonrimbright, firstpersonrimsharp, firstpersonrimglow);
             else setrimlight(mdl, rimcolour, thirdpersonrimbright, thirdpersonrimsharp, thirdpersonrimglow);
         }

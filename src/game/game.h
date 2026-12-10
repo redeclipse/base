@@ -2878,6 +2878,7 @@ namespace client
     extern int showpresence, showpresencehostinfo, showteamchange, needsmap, gettingmap, triggerid, playercolourbody, playercolouraccent, playermodel;
     extern vector<uchar> messages;
     extern bool radarallow(const vec &o, gameent *d, vec &dir, float &dist, bool self = false, bool limit = true);
+    extern float radarfade(gameent *d);
     extern void clearvotes(gameent *d, bool msg = false);
     extern void ignore(int cn);
     extern void unignore(int cn);
@@ -3091,10 +3092,10 @@ namespace game
     extern void getplayermixer(gameent *d, modelstate &mdl, int third = 0);
     extern void getplayermaterials(gameent *d, modelstate &mdl);
     extern const char *getplayerstate(gameent *d, modelstate &mdl, int third = 1, float size = 1, int flags = 0, modelattach *mdlattach = NULL, bool vanitypoints = false);
-    extern void setaura(modelstate &mdl, const vec &o, const vec &colour, bool ontop);
+    extern void setaura(modelstate &mdl, const vec &o, const vec &colour, bool ontop, float blend = 1);
     extern bool auraallow(const vec &o, gameent *d, bool firstperson = false);
     extern float affinityrimbright, affinityrimsharp, affinityrimglow;
-    extern void setrimlight(modelstate &mdl, const vec &colour, float bright, float sharp, float glow);
+    extern void setrimlight(modelstate &mdl, const vec &colour, float bright, float sharp, float glow, float blend = 1);
     extern void setstreak(modelstate &mdl, const vec &colour, float progress, float bright, float sharp, float glow);
     extern void setaffinitystreak(modelstate &mdl, const vec &colour, int start, bool repeat);
     extern float affinitystreak(int start, bool repeat);

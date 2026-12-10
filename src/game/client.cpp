@@ -1137,7 +1137,7 @@ namespace client
     ICOMMANDVF(0, cameraroll, camera1->roll);
     ICOMMAND(0, cameraoffyaw, "f", (float *yaw), floatret(*yaw-camera1->yaw));
 
-    VAR(IDF_PERSIST, deathaidtime, 0, 1000, 1000); // how long in milliseconds a dead player keeps their radar blip, aura and rim light, 0 = they lose them the moment they die
+    VAR(IDF_PERSIST, deathaidtime, 0, 1000, 1000); // how long in milliseconds a dead player keeps their radar blip, aura and rim light, fading them out over its last half, 0 = they lose them the moment they die
 
     // whether visibility aids (radar blips, auras and rim lights) are allowed for a player, dir and dist being from o to them; limit applies the radar's range
     bool radarallow(const vec &o, gameent *d, vec &dir, float &dist, bool self, bool limit)
@@ -1152,6 +1152,16 @@ namespace client
         dir = vec(d->center()).sub(o);
         dist = dir.magnitude();
         return !limit || d->ishighlight(game::focus) || !hud::radarlimited(dist);
+    }
+
+    // how much of a player's visibility aids still show, fading out over the last half of deathaidtime once they die
+    float radarfade(gameent *d)
+    {
+        if(d->state != CS_DEAD && d->state != CS_WAITING) return 1;
+        if(!d->lastdeath || deathaidtime <= 0) return 0;
+        int half = deathaidtime/2, left = deathaidtime - (lastmillis - d->lastdeath);
+        if(left >= half) return 1;
+        return half > 0 ? clamp(left/float(half), 0.0f, 1.0f) : 0;
     }
 
     // critical health and the residual effects on a player in turn, n milliseconds round, as their radar blip's outline shows them, -1 when none, buffed being their streak instead
@@ -5433,6 +5443,8 @@ namespace client
         float dist = -1;
         intret(radarallow(camera1->o, d, dir, dist, *self >= 0 ? *self != 0 : false) ? 1 : 0);
     });
+
+    CLCOMMAND(radarfade, floatret(radarfade(d)));
 
     CLCOMMAND(radardist,
     {
