@@ -106,6 +106,7 @@ namespace spectv
 
     VAR(IDF_PERSIST, spectvpace, 1, 2, 3); // how quickly SpecTV cuts and changes Subject: 1 = calm, 2 = normal, 3 = busy
     FVAR(IDF_PERSIST, spectvsmooth, 0.25f, 1, 4); // how gently SpecTV turns, moves and zooms, as a multiple of its usual settling times
+    VAR(IDF_PERSIST, spectvhud, 0, 1, 1); // SpecTV shows a broadcast HUD rather than the followed player's own
     VAR(IDF_PERSIST, spectvfollowself, 0, 1, 2); // while waiting to respawn, SpecTV shows your killer, then your team; 0 = off, 1 = not duel/survivor, 2 = always
 
     static const int paceminshot[3] = { 4000, 3000, 2200 }, pacemaxshot[3] = { 15000, 11000, 8000 }, pacehold[3] = { 8000, 6000, 4500 };
@@ -400,6 +401,13 @@ namespace spectv
             viewframe = -1;
         }
     } tv;
+
+    // what the broadcast HUD shows: the Subject's opponent, and a loose Objective that's the Subject, its team and whether it's moving
+    static bool directing() { return tv.active && game::tvmode(); }
+    ICOMMANDV(0, spectvopponent, directing() ? tv.opponent : -1);
+    ICOMMANDV(0, spectvsubjectobj, directing() ? tv.subjectobj : -1);
+    ICOMMANDV(0, spectvsubjectobjteam, directing() && objs.inrange(tv.subjectobj) ? objs[tv.subjectobj].team : T_NEUTRAL);
+    ICOMMANDV(0, spectvsubjectobjmoving, directing() && objspeed.inrange(tv.subjectobj) && objspeed[tv.subjectobj] > INTEREST_TOPSPEED*0.5f ? 1 : 0);
 
     struct fadestate
     {

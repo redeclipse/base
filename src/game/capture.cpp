@@ -176,6 +176,7 @@ namespace capture
             o.owner = f.owner;
             o.lastowner = f.lastowner;
             o.loose = !f.owner && f.droptime;
+            o.team = f.team;
         }
     }
 

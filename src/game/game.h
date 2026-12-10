@@ -2856,8 +2856,9 @@ namespace spectv
         gameent *owner, *lastowner;
         bool loose, contested; // loose: nobody carries it, as it was dropped or thrown; contested: a point being fought over
         float radius;
+        int team; // whose it is, as a flag is a team's
 
-        objective() : o(0, 0, 0), owner(NULL), lastowner(NULL), loose(false), contested(false), radius(0) {}
+        objective() : o(0, 0, 0), owner(NULL), lastowner(NULL), loose(false), contested(false), radius(0), team(T_NEUTRAL) {}
     };
 
     extern void aimreset(const vec &point);
