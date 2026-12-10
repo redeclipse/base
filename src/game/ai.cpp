@@ -2695,6 +2695,26 @@ namespace ai
         }
     }
 
+    static bool crowdedend(gameent *d)
+    { // close to the end of its route with someone already standing there, so it settles where it is instead of pushing in
+        if(d->ai->route.empty() || d->ai->route.length() > 3 || !iswaypoint(d->ai->route[0])) return false;
+        vec end = waypoints[d->ai->route[0]].o, bottom = getbottom(d);
+        float mydist = vec2(bottom).dist(vec2(end));
+        if(mydist > CLOSEDIST) return false;
+        bool pressed = d->blocked && !d->blockedworld;
+        gameent *f = NULL;
+        int numdyns = game::numdynents();
+        loopi(numdyns) if((f = (gameent *)game::iterdynents(i)) && f != d && f->isalive())
+        {
+            vec other = getbottom(f);
+            if(fabs(other.z - end.z) > f->height) continue;
+            float dist = vec2(other).dist(vec2(end));
+            if(dist > d->radius + f->radius || dist >= mydist) continue; // nobody on the spot, or they are further from it
+            if(pressed || mydist <= (d->radius + f->radius)*3) return true;
+        }
+        return false;
+    }
+
     static void fidget(gameent *d, aistate &b)
     { // waiting with nothing to do, now and then a hop, a crouch or a look at a team mate in sight, the agile more often
         int every = int(A(d->actortype, aifidgettime)/agility(d));
@@ -2781,6 +2801,7 @@ namespace ai
             game::getyawpitch(d->o, d->ai->spot, d->ai->targyaw, d->ai->targpitch);
             if(d->ai->route.length() <= 1 && d->ai->spot.squaredist(getbottom(d)) <= MINWPDIST*MINWPDIST)
                 d->ai->dontmove = true;
+            else if(!ontask(d, b) && crowdedend(d)) d->ai->dontmove = true;
         }
         else if(!allowrnd)
         {
