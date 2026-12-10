@@ -2954,12 +2954,9 @@ namespace game
             e->dominator.removeobj(d);
             if(e->lastattacker == cn) e->lastattacker = -1;
             if(e->lasthacker == cn) e->lasthacker = -1;
-            if(e->ai) loopvj(e->ai->state)
-            {
-                if(e->ai->state[j].owner == cn) e->ai->state[j].owner = -1;
-                if(e->ai->state[j].targtype == ai::AI_T_ACTOR && e->ai->state[j].target == cn) e->ai->state.remove(j--);
-            }
+            if(e->ai) loopvj(e->ai->state) if(e->ai->state[j].owner == cn) e->ai->state[j].owner = -1;
         }
+        ai::leftplay(d);
         specreset(d, true);
         waiting.removeobj(d);
         gamelog::removeclient(d);

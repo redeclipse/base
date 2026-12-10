@@ -4359,6 +4359,7 @@ namespace client
                         s->state = CS_SPECTATOR;
                         s->quarantine = val == 2;
                         s->respawned = -1;
+                        ai::leftplay(s);
                     }
                     else
                     {

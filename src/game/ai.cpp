@@ -1212,6 +1212,33 @@ namespace ai
         if(e && e != d && e->ai) moodshift(e, 1);
     }
 
+    void leftplay(gameent *e)
+    { // a player gone to spectate or out of the game drops out of every actor's mind, as they vanish for players too
+        gameent *d = NULL;
+        int numdyns = game::numdynents();
+        loopi(numdyns) if((d = (gameent *)game::iterdynents(i)) && d != e && d->ai)
+        {
+            loopvjrev(d->ai->known) if(d->ai->known[j].enemy == e->clientnum) d->ai->known.remove(j);
+            loopvjrev(d->ai->spots) if(d->ai->spots[j].x == e->clientnum) d->ai->spots.remove(j);
+            loopvjrev(d->ai->state) if(d->ai->state[j].targtype == AI_T_ACTOR && d->ai->state[j].target == e->clientnum) d->ai->state.remove(j);
+            if(d->ai->state.empty()) d->ai->reset(true);
+            if(d->ai->enemy == e->clientnum)
+            {
+                d->ai->enemy = -1;
+                d->ai->enemyseen = d->ai->enemymillis = 0;
+            }
+            if(d->ai->seenenemy == e->clientnum)
+            {
+                d->ai->seenenemy = -1;
+                d->ai->seenmillis = 0;
+            }
+            if(d->ai->reactto == e->clientnum) d->ai->reactto = -1;
+            if(d->ai->trackenemy == e->clientnum) d->ai->trackenemy = -1;
+            if(d->ai->chaseenemy == e->clientnum) d->ai->chaseenemy = -1;
+            if(d->ai->fightenemy == e->clientnum) d->ai->fightenemy = -1;
+        }
+    }
+
     void itemspawned(int ent, int spawned)
     { // bots hear of announced weapons like players do; on each side the one with the best claim to it goes, after a moment, if no known enemy is nearer
         if(!m_play(game::gamemode) || !entities::ents.inrange(ent) || entities::ents[ent]->type != WEAPON || spawned <= 0 || !entities::isallowed(ent)) return;

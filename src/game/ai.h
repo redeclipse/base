@@ -405,6 +405,7 @@ namespace ai
     extern void damaged(gameent *d, gameent *e, int weap, int flags, int damage);
     extern void spotted(gameent *d, gameent *e);
     extern void killed(gameent *d, gameent *e);
+    extern void leftplay(gameent *e);
     extern void itemspawned(int ent, int spawned);
     extern void update();
     extern void avoid();
