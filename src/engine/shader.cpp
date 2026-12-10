@@ -22,19 +22,9 @@ VAR(0, mintexrectoffset, 1, 0, 0);
 VAR(0, maxtexrectoffset, 1, 0, 0);
 VAR(0, dbgshader, 0, 1, 2);
 
-GlobalShaderParamState *getglobalparam(const char *name);
-
 void loadshaders()
 {
-    // uniforms only bind to globals that exist when a shader links, and these are first set while rendering
-    static const char * const blendmapglobals[] = { "blendmapparams", "blendindexparams", "blendatlasparams", "camera" };
-    loopi(sizeof(blendmapglobals)/sizeof(blendmapglobals[0])) getglobalparam(blendmapglobals[i]);
-    static const char * const shadowcubeglobals[] = { "shadowcube", "shadowcubeproj", "shadowsides", "shadowsplits", "shadowsplittiles", "shadowviewports" };
-    loopi(sizeof(shadowcubeglobals)/sizeof(shadowcubeglobals[0])) getglobalparam(shadowcubeglobals[i]);
     GLOBALPARAMF(shadowcube, 0, 0, 0, 0); // a w of 0 projects by shadowmatrix until a point light's shadow sets it, rather than the NaN globals start as
-    // where model shaders find each draw's instance record, which models drawn on their own, such as players, first set when one is drawn
-    static const char * const mdlrecordglobals[] = { "mdlrecord", "mdlrecordu", "streakright" };
-    loopi(sizeof(mdlrecordglobals)/sizeof(mdlrecordglobals[0])) getglobalparam(mdlrecordglobals[i]);
 
     standardshaders = true;
     execfile("config/glsl.cfg");
@@ -390,19 +380,6 @@ static int addlocalparam(Shader &s, const char *name, int loc, int size, GLenum 
     return idx;
 }
 
-GlobalShaderParamState *getglobalparam(const char *name)
-{
-    GlobalShaderParamState *param = globalparams.access(name);
-    if(!param)
-    {
-        param = &globalparams[name];
-        param->name = name;
-        memset(param->buf, -1, sizeof(param->buf));
-        param->version = -1;
-    }
-    return param;
-}
-
 static GlobalShaderParamUse *addglobalparam(Shader &s, GlobalShaderParamState *param, int loc, int size, GLenum format)
 {
     GlobalShaderParamUse &g = s.globalparams.add();
@@ -412,6 +389,37 @@ static GlobalShaderParamUse *addglobalparam(Shader &s, GlobalShaderParamState *p
     g.size = size;
     g.format = format;
     return &g;
+}
+
+// shaders linked before this global existed took a uniform of its name as a local, so they follow the global from now on,
+// as a shader linked later would, rather than which map drew what first deciding whether they ever get its value
+static void bindnewglobalparam(GlobalShaderParamState *param)
+{
+    int *idx = localparams.access(param->name);
+    if(!idx) return;
+    enumerate(shaders, Shader, s,
+    {
+        if(!s.localparamremap.inrange(*idx)) continue;
+        uchar remap = s.localparamremap[*idx];
+        if(!s.localparams.inrange(remap)) continue;
+        const LocalShaderParamState &l = s.localparams[remap];
+        addglobalparam(s, param, l.loc, l.size, l.format);
+        s.localparamremap[*idx] = 0xFF; // its local setters find nothing, as for any uniform named after a global
+    });
+}
+
+GlobalShaderParamState *getglobalparam(const char *name)
+{
+    GlobalShaderParamState *param = globalparams.access(name);
+    if(!param)
+    {
+        param = &globalparams[name];
+        param->name = name;
+        memset(param->buf, -1, sizeof(param->buf));
+        param->version = -1;
+        bindnewglobalparam(param);
+    }
+    return param;
 }
 
 static void setglsluniformformat(Shader &s, const char *name, GLenum format, int size)
