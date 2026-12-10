@@ -381,6 +381,9 @@ struct gamelog
         }
 
         log.add(this);
+        // scripts hear of it as it arrives, whether or not a feed is drawn to show it
+        if(type == GAMELOG_EVENT) triggereventcallbacks(CMD_EVENT_GAME_EVENT);
+        else if(type == GAMELOG_DEATH) triggereventcallbacks(CMD_EVENT_GAME_DEATH);
 
         return true;
     }
