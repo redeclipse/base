@@ -865,6 +865,26 @@ namespace capture
         return true;
     }
 
+    bool aitask(gameent *d, ai::aistate &b, vec &pos, float &radius)
+    { // where a bot taking, returning, capturing or guarding a flag has to be, and how close counts, but not escorting or chasing a carrier
+        if(!st.flags.inrange(b.target)) return false;
+        loopv(st.flags) if(st.flags[i].owner == d)
+        { // carrying, so it's bound for home
+            loopvj(st.flags) if(st.flags[j].team == d->team)
+            {
+                pos = st.flags[j].spawnloc;
+                radius = capturearea;
+                return true;
+            }
+            return false;
+        }
+        capturestate::flag &f = st.flags[b.target];
+        if(f.owner) return false;
+        pos = f.pos();
+        radius = b.type == ai::AI_S_DEFEND ? capturearea : enttype[AFFINITY].radius;
+        return true;
+    }
+
     bool aipursue(gameent *d, ai::aistate &b)
     {
         if(!st.flags.inrange(b.target) || d->actortype != A_BOT) return false;

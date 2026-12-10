@@ -1766,6 +1766,31 @@ namespace ai
         return allowrnd ? anynode(d, b) : false;
     }
 
+    static bool taskarea(gameent *d, aistate &b, vec &pos, float &radius)
+    { // the objective a bot is taking, returning, scoring, securing or defending, or the spot a bot command has it defend, and how close counts as there
+        if(b.targtype == AI_T_AFFINITY && (b.type == AI_S_PURSUE || b.type == AI_S_DEFEND))
+        {
+            if(m_capture(game::gamemode)) return capture::aitask(d, b, pos, radius);
+            if(m_defend(game::gamemode)) return defend::aitask(d, b, pos, radius);
+            if(m_bomber(game::gamemode)) return bomber::aitask(d, b, pos, radius);
+            return false;
+        }
+        if(b.type == AI_S_DEFEND && b.targtype == AI_T_NODE && b.owner >= 0 && iswaypoint(b.target))
+        {
+            pos = waypoints[b.target].o;
+            radius = CLOSEDIST;
+            return true;
+        }
+        return false;
+    }
+
+    static bool ontask(gameent *d, aistate &b)
+    { // on its way into or inside the area of its objective task, where it moves with care
+        vec pos;
+        float radius = 0;
+        return taskarea(d, b, pos, radius) && getbottom(d).dist(pos) <= radius + CLOSEDIST;
+    }
+
     static gameent *kicktarget(gameent *d)
     { // who a kick would land on now, tested as physics does: ahead along the view, then straight down
         vec old = d->o, dir(d->yaw*RAD, 0.f);
@@ -1782,8 +1807,8 @@ namespace ai
 
     void jumpto(gameent *d, aistate &b, const vec &pos)
     {
-        bool crowded = d->blocked && !d->blockedworld; // pressed on only by players, which is no reason to climb
-        vec off = vec(pos).sub(getbottom(d));
+        bool task = ontask(d, b), crowded = d->blocked && !d->blockedworld; // pressed on only by players, which is no reason to climb
+        vec off = vec(task && iswaypoint(d->ai->targnode) ? waypoints[d->ai->targnode].o : pos).sub(getbottom(d)); // on a task only the route's own rises count, not a point steered for
         int airtime = d->airtime(lastmillis);
         bool sequenced = !crowded && (d->ai->blockseq > 1 || d->ai->targseq > 1), offground = airtime && !physics::liquidcheck(d) && !physics::laddercheck(d),
              wallrun = d->impulsetimer(IM_T_WALLRUN) != 0 && d->turnside, // not climbing
@@ -2449,7 +2474,7 @@ namespace ai
         return false;
     }
 
-    static void dodge(gameent *d, gameent *e, bool alt)
+    static void dodge(gameent *d, aistate &b, gameent *e, bool alt)
     { // dash aside a moment after being shot at, or dash to close or open the distance the weapon wants, the skilled more often
         int every = int(skillrange(d, A(d->actortype, aidodgeslow), A(d->actortype, aidodgefast))/agility(d));
         if(every <= 0 || lastmillis < d->ai->dodgemillis || d->physstate < PHYS_SLOPE || d->hasparkour() || !d->canimpulse(IM_T_DASH)) return;
@@ -2465,6 +2490,10 @@ namespace ai
             aside = lastmillis >= d->ai->dodgeat;
         }
         else d->ai->dodgeat = 0;
+        vec taskpos;
+        float taskradius = 0;
+        if(taskarea(d, b, taskpos, taskradius) && getbottom(d).dist(taskpos) <= taskradius + CLOSEDIST && (!aside || getbottom(d).dist(taskpos) > taskradius*0.5f))
+            return; // on a task it only dodges a shot, and only well inside the area so the dash keeps it there
         if(!aside)
         { // too far for the weapon and moving in, or too close and backing off
             float dist = d->o.dist(e->o), rangemin = weapmindist(d->weapselect, alt), rangemax = weapmaxdist(d->weapselect, alt);
@@ -2666,7 +2695,7 @@ namespace ai
         }
     }
 
-    static void fidget(gameent *d)
+    static void fidget(gameent *d, aistate &b)
     { // waiting with nothing to do, now and then a hop, a crouch or a look at a team mate in sight, the agile more often
         int every = int(A(d->actortype, aifidgettime)/agility(d));
         bool hop = d->ai->fidgetkind == 1 && lastmillis < d->ai->fidgetuntil, duck = d->ai->fidgetkind == 2 && lastmillis < d->ai->fidgetuntil;
@@ -2676,7 +2705,7 @@ namespace ai
             else if(lastmillis >= d->ai->fidgetmillis)
             {
                 d->ai->fidgetmillis = lastmillis + every/2 + rnd(every + 1);
-                d->ai->fidgetkind = 1 + rnd(3);
+                d->ai->fidgetkind = ontask(d, b) ? 2 + rnd(2) : 1 + rnd(3); // no hopping about on an objective
                 d->ai->fidgetuntil = lastmillis + (d->ai->fidgetkind == 1 ? 100 : 600 + rnd(600));
                 if(d->ai->fidgetkind == 3)
                 { // a look at the nearest team mate in sight
@@ -2939,7 +2968,7 @@ namespace ai
         {
             strafe(d, ranged && b.acttype != AI_A_LOCKON);
             if(foe && ranged && b.acttype != AI_A_LOCKON) keeprange(d, b, foe, foealt);
-            if(foe && b.acttype != AI_A_LOCKON) dodge(d, foe, foealt);
+            if(foe && b.acttype != AI_A_LOCKON) dodge(d, b, foe, foealt);
             if(foe) retreat(d, b, foe);
             if(d->canimpulse(IM_T_JUMP) || d->canimpulse(IM_T_BOOST) || d->canimpulse(IM_T_KICK)) jumpto(d, b, d->ai->spot);
             if(d->ai->panicmillis == lastmillis && !d->action[AC_JUMP])
@@ -2965,7 +2994,7 @@ namespace ai
                     d->actiontime[AC_CROUCH] = lastmillis;
                 }
             }
-            else if(d->ai->dontmove && !foe && !dancing && A(d->actortype, abilities)&(1<<A_A_MOVE)) fidget(d);
+            else if(d->ai->dontmove && !foe && !dancing && A(d->actortype, abilities)&(1<<A_A_MOVE)) fidget(d, b);
             else
             { // a fight or anything else cut a fidget short, or an order to crouch ended, so let go of any hop or crouch left held
                 if(d->ai->fidgetkind == 1 && d->action[AC_JUMP])

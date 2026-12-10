@@ -539,6 +539,14 @@ namespace defend
         return true;
     }
 
+    bool aitask(gameent *d, ai::aistate &b, vec &pos, float &radius)
+    { // a point is secured or defended from anywhere inside it
+        if(!st.flags.inrange(b.target)) return false;
+        pos = st.flags[b.target].o;
+        radius = defendarea;
+        return true;
+    }
+
     bool aipursue(gameent *d, ai::aistate &b)
     {
         b.type = ai::AI_S_DEFEND;

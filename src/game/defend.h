@@ -230,6 +230,7 @@ namespace defend
     extern bool aidefense(gameent *d, ai::aistate &b);
     extern bool aipursue(gameent *d, ai::aistate &b);
     extern bool aicheckpos(gameent *d, ai::aistate &b);
+    extern bool aitask(gameent *d, ai::aistate &b, vec &pos, float &radius);
     extern void removeplayer(gameent *d);
     extern void spectvobjectives(vector<spectv::objective> &objs);
     extern void checkui();

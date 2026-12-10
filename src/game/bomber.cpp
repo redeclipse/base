@@ -926,6 +926,24 @@ namespace bomber
         return true;
     }
 
+    bool aitask(gameent *d, ai::aistate &b, vec &pos, float &radius)
+    { // where a bot taking the bomb, scoring it or guarding a base has to be, and how close counts, but not escorting or chasing a carrier
+        if(!st.flags.inrange(b.target)) return false;
+        bomberstate::flag &f = st.flags[b.target];
+        if(!f.enabled) return false;
+        if(isbomberaffinity(f))
+        {
+            if(f.owner) return false;
+            pos = f.pos();
+            radius = enttype[AFFINITY].radius;
+            return true;
+        }
+        if(hasaffinity(d) ? !isbombertarg(f, d->team) : b.type != ai::AI_S_DEFEND) return false;
+        pos = f.spawnloc;
+        radius = bomberarea;
+        return true;
+    }
+
     bool aipursue(gameent *d, ai::aistate &b)
     {
         if(!st.flags.inrange(b.target) || d->actortype != A_BOT) return false;
