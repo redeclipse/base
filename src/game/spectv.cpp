@@ -393,7 +393,7 @@ namespace spectv
         int intermstep, intermnext;
         int viewframe;              // the frame the view below was directed for...
         vec viewpos;                // ...kept so a second pass in the same frame, after UI viewports drew with their own cameras, puts it back
-        float viewyaw, viewpitch, viewfov;
+        float viewyaw, viewpitch, viewfov, viewrestfov;
 
         void reset()
         {
@@ -1257,6 +1257,7 @@ namespace spectv
             camera1->roll = 0;
             camera1->resetinterp();
             curfov = tv.viewfov;
+            restfov = tv.viewrestfov;
             if(tv.viewframe == totalmillis) return true; // already directed this frame
         }
         if(!direct()) return false;
@@ -1265,6 +1266,7 @@ namespace spectv
         tv.viewyaw = camera1->yaw;
         tv.viewpitch = camera1->pitch;
         tv.viewfov = curfov;
+        tv.viewrestfov = restfov;
         return true;
     }
 
@@ -1354,6 +1356,7 @@ namespace spectv
         if(tv.fov <= 0) tv.fov = want;
         else if(secs > 0) tv.fov = smoothdamp(tv.fov, want, tv.fovvel, (hidden ? spectvzoomtime*0.5f : spectvzoomtime)*spectvsmooth, 0, secs); // widening on a wall is quicker
         curfov = tv.fov;
+        restfov = mapcams.inrange(tv.shot) ? mapcamfov(mapcams[tv.shot]) : float(game::specfov); // the shot's widest view, so its zoom leaves the lighting still
         return true;
     }
 }

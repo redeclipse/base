@@ -1118,7 +1118,7 @@ void pushhudtranslate(float tx, float ty, float sx, float sy)
 }
 
 int vieww = -1, viewh = -1, farplane;
-float curfov = 100, fovy = 100, aspect = 1, cursorx = 0.5f, cursory = 0.5f;
+float curfov = 100, restfov = 0, fovy = 100, aspect = 1, cursorx = 0.5f, cursory = 0.5f;
 vec cursordir(0, 0, 0);
 float cursoryaw = 0.0f, cursorpitch = 0.0f;
 FVARN(IDF_PERSIST, aspect, forceaspect, 0, 0, 1e3f);
@@ -1172,7 +1172,8 @@ float calcfrustumboundsphere(float nearplane, float farplane, const vec &pos, co
         return minimapradius.magnitude();
     }
 
-    float width = tan(curfov/2.0f*RAD), height = width / aspect,
+    // the main view sizes this for its resting FOV as well, so the lighting and shadows that use it hold still while the view zooms in
+    float fov = drawtex ? curfov : max(curfov, restfov), width = tan(fov/2.0f*RAD), height = width / aspect,
           cdist = ((nearplane + farplane)/2)*(1 + width*width + height*height);
     if(cdist <= farplane)
     {

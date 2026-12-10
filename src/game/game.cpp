@@ -3439,6 +3439,7 @@ namespace game
     
     void fixview()
     {
+        restfov = fov();
         if(inzoom())
         {
             checkzoom();
@@ -3760,7 +3761,10 @@ namespace game
         checkcamera();
 
         if(gs_waiting(gamestate) && spectv::update() && entities::getcamera(camera1->o, camera1->yaw, camera1->pitch, curfov))
+        {
+            restfov = curfov;
             return;
+        }
 
         if(cam || !focus)
         {

@@ -385,7 +385,7 @@ enum {
 };
 
 extern int vieww, viewh;
-extern float curfov, fovy, aspect, forceaspect;
+extern float curfov, restfov, fovy, aspect, forceaspect;
 extern float nearplane;
 extern int farplane;
 extern bool hdrfloat;

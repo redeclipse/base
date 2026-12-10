@@ -643,6 +643,7 @@ namespace hud
             else fovfy = fovfx;
 
             curfov = fovfx + (curfov - fovfx) * reveal;
+            restfov = max(restfov, fovfx);
             fovy = fovfy + (fovy - fovfy) * reveal;
         }
 
