@@ -1137,11 +1137,17 @@ namespace client
     ICOMMANDVF(0, cameraroll, camera1->roll);
     ICOMMAND(0, cameraoffyaw, "f", (float *yaw), floatret(*yaw-camera1->yaw));
 
+    VAR(IDF_PERSIST, deathaidtime, 0, 1000, 1000); // how long in milliseconds a dead player keeps their radar blip, aura and rim light, 0 = they lose them the moment they die
+
+    // whether visibility aids (radar blips, auras and rim lights) are allowed for a player, dir and dist being from o to them; limit applies the radar's range
     bool radarallow(const vec &o, gameent *d, vec &dir, float &dist, bool self, bool limit)
     {
         if(m_hard(game::gamemode, game::mutators) || (!self && d == game::focus)) return false;
-        if(d->state != CS_ALIVE && d->state != CS_EDITING && d->state != CS_DEAD && (!d->lastdeath || d->state != CS_WAITING)) return false;
-        if(m_duke(game::gamemode, game::mutators) && (!d->lastdeath || lastmillis-d->lastdeath >= 1000)) return false;
+        if(d->state == CS_DEAD || d->state == CS_WAITING)
+        {
+            if(!d->lastdeath || lastmillis-d->lastdeath >= deathaidtime) return false;
+        }
+        else if(d->state != CS_ALIVE && d->state != CS_EDITING) return false;
         if(d->actortype >= A_ENVIRONMENT && !d->ishighlight(game::focus)) return false;
         dir = vec(d->center()).sub(o);
         dist = dir.magnitude();
