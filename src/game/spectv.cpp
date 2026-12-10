@@ -4,115 +4,121 @@
 // then the best Shot of them from the map's cameras or a chase behind them, and cuts like a broadcast.
 namespace spectv
 {
-    #define AIM_POINTTIME 0.45f // seconds the aim point takes to settle on a target that moved
-    #define AIM_TURNTIME 0.35f  // seconds the view takes to settle on the aim point
-    #define AIM_TURNMAX 120.f   // fastest the view turns, in degrees a second
-    #define AIM_DEADZONE 4.f    // the aim point can drift this many degrees from the middle of the view before the view turns
-    #define AIM_OPPONENT 0.35f  // how far towards the opponent the aim point sits, so both are framed
-    #define AIM_LEAD 0.4f       // seconds of movement the aim point leads a Subject with no opponent by
     #define AIM_LEADMAX 64.f
 
-    #define INTEREST_DECAY 3.f       // seconds for a player's heat to fall to about a third
-    #define INTEREST_DEALT 1.f       // heat for each 100 damage dealt
-    #define INTEREST_TAKEN 0.6f      // heat for each 100 damage taken
-    #define INTEREST_KILL 2.5f
-    #define INTEREST_MULTIKILL 1.5f  // more for each further kill within INTEREST_MULTITIME of the last
     #define INTEREST_MULTITIME 4000
-    #define INTEREST_SPREE 0.2f      // for each kill in the current spree
-    #define INTEREST_ENGAGED 0.8f    // an enemy is close and in sight
     #define INTEREST_ENGAGEDIST 600.f
-    #define INTEREST_CARRIER 2.f     // carrying an Objective
-    #define INTEREST_CONTEST 1.f     // on a point being fought over
-    #define INTEREST_SPEED 0.3f      // moving at INTEREST_TOPSPEED or faster
     #define INTEREST_TOPSPEED 150.f
-    #define INTEREST_LOOSE 2.f       // an Objective nobody carries, once dropped or thrown
-    #define INTEREST_LOOSEMOVING 1.f
-    #define INTEREST_CONVERGE 0.5f   // for each player near a loose Objective, up to INTEREST_CONVERGEMAX
     #define INTEREST_CONVERGEMAX 4
     #define INTEREST_CONVERGEDIST 400.f
 
-    #define SUBJECT_MARGIN 1.4f      // a challenger must score this many times the Subject...
-    #define SUBJECT_LEAD 0.5f        // ...plus this...
-    #define SUBJECT_SUSTAIN 1000     // ...for this long
-    #define SUBJECT_AFTERMATH 2000   // how long a Subject's death is held, framing the killer
-    #define SUBJECT_KILLERBONUS 2.f  // the killer's head start as the next Subject
     #define SUBJECT_FOETIME 3000     // a player traded damage with this recently is the opponent
     #define SUBJECT_THINK 250        // how often interest, Subjects and opponents are re-ranked
-
-    #define INTERM_WINNER 7000       // at intermission the winner is held this long...
-    #define INTERM_RUNNERUP 3500     // ...between this long on each runner-up in turn...
-    #define INTERM_PODIUM 3          // ...counting this many players from the top
-
-    #define FADE_TIME 600            // a change of context, such as starting to watch or the match ending, fades in from black over this long
 
     #define SHOT_NONE -1
     #define SHOT_CHASE -2            // trailing behind the Subject
     #define SHOT_WIDE -3             // high and to the side of the action
     #define SHOT_SHOULDER -4         // behind the Subject, looking past them at a close opponent
     #define SHOT_ORBIT -5            // a slow arc around the action, for the aftermath of a death and intermission
-    #define GEN_TIME 0.5f            // seconds a Generated shot's camera takes to catch up with the action
     #define GEN_WALLGAP 8.f          // how far a Generated shot's camera keeps from walls
     #define GEN_TRIPODGAP 32.f       // how far a wide shot's camera, which stays put, is placed from walls
     #define GEN_RADIUS 6.f           // the size of a Generated shot's camera, which slides along walls rather than passing into them
     #define GEN_STEP 4.f
-    #define GEN_WIDEDIST 260.f
     #define GEN_WIDEMAX 650.f        // a wide shot stays put, so has lost the action once it's this far away
     #define GEN_WIDEMIN 72.f         // a wide shot hemmed in closer than this isn't wide
     #define GEN_ROOM 24.f            // a Generated shot's camera is only placed, and only moves, where it has this much room on every side
     #define GEN_FULLREACH 0.9f       // a chase or shoulder shot pushed in nearer than this much of its distance has no room
-    #define GEN_SHOULDERRANGE 450.f  // an opponent nearer than this can be shown over the Subject's shoulder
-    #define GEN_SHOULDERBACK 36.f
-    #define GEN_SHOULDERSIDE 14.f
-    #define GEN_SHOULDERUP 10.f
-    #define GEN_ORBITMIN 64.f
-    #define GEN_ORBITSPEED 9.f       // degrees a second
     #define GEN_STEEP 55.f           // a wide shot looking down more steeply than this has lost the action below it
     #define SHOT_RETRY 250           // after finding nothing better to cut to, look again no sooner than this
-    #define SHOT_FLOOR 1000          // no Shot is cut shorter than this, and only when the Subject is out of frame
-    #define SHOT_LOST 800            // cut early once the Subject has been out of frame this long...
-    #define SHOT_HIDDEN 1500         // ...or in frame but behind something this long, once the Shot is past the pace's shortest
-    #define SHOT_AHEAD 0.5f          // score for each of the Subject's next positions the camera can see
-    #define SHOT_COVER 1.f           // score for seeing all of the open ground around the Subject, where they're likely to go next...
-    #define SHOT_COVERDIST 96.f      // ...out to this far
     #define SHOT_COVERPOINTS 8
-    #define SHOT_CLUTTER 48.f        // geometry this close across the view, and well nearer than the Subject, is in the way...
-    #define SHOT_CLUTTERNEAR 0.5f    // ...where well nearer is this much of their distance...
-    #define SHOT_CLUTTERCOST 0.25f   // ...marking a Shot down for each part of the view it fills...
-    #define SHOT_CLUTTERMAX 4        // ...and ruling it out when it fills this many
-    #define SHOT_JUMPANGLE 30.f      // the next Shot must look from at least this many degrees away...
-    #define SHOT_JUMPDIST 256.f      // ...or from at least this far away...
-    #define SHOT_JUMPNEAR 64.f       // ...and never from nearer than this, which reads as the camera jumping whichever way it then faces
-    #define SHOT_IDEALDIST 200.f     // the distance that frames a player best
+    #define SHOT_CLUTTERNEAR 0.5f    // geometry only clutters a view when it's nearer than this much of the Subject's distance
+    #define SHOT_JUMPNEAR 64.f       // the next Shot never looks from nearer than this to the last, which reads as the camera jumping whichever way it then faces
     #define SHOT_MINDIST 16.f
     #define SHOT_MAXDIST 1024.f
-    #define SHOT_SIZE 0.6f           // score for framing at the ideal distance
-    #define SHOT_OPPONENT 0.8f       // score for framing the opponent too
-    #define SHOT_SIDES 0.6f          // penalty for crossing the line between the Subject and their opponent
-    #define SHOT_RECENT 0.4f         // penalty for a camera used in the last two Shots
-    #define SHOT_MAPCAMBIAS 0.8f     // a Map camera wins within this fraction of the best other Shot
     #define SHOT_CHECKS 48           // most cameras tested for sight on one cut, nearest the ideal distance first
     #define SHOT_FRAME 0.85f         // the part of the view the Subject must be inside to count as framed
-    #define SHOT_CHASEDIST 48.f      // how far a chase trails behind...
-    #define SHOT_CHASEPITCH 14.f     // ...and how many degrees above
-    #define SHOT_CHASETURN 0.8f      // seconds a chase takes to swing round behind a change of direction
     #define SHOT_CLUTTERLOST 400     // cut a Shot this soon once geometry fills the view
     #define SHOT_RAILSTEPS 3         // a rail camera is judged where it will be this many times over the Shot...
     #define SHOT_RAILSTEP 1000       // ...this far apart
-    #define SHOT_RAILSEE 0.15f       // score for each of those it will see the Subject from
-    #define SHOT_RAILHIDE 0.3f       // penalty for each it won't
     #define SHOT_RAILAHEAD 500       // a rail camera about to lose the Subject this soon counts as losing them now
-    #define ZOOM_MIN 35.f            // a Map camera can narrow its view to this many degrees to frame a distant Subject
-    #define ZOOM_TIME 0.8f           // seconds a zoom takes to settle
     #define ZOOM_HIDDEN 300          // a Subject lost from view this long has the camera widen back out, rather than zoom in on a wall
-    #define ZOOM_OPPONENT 1.6f       // the view is kept this many times wider than the gap between the Subject and opponent
+    #define PACE_CALM (4/3.f)        // how much longer Shots and Subjects are held at a calm spectvpace...
+    #define PACE_BUSY 0.75f          // ...and at a busy one
+
+    // the look of the broadcast
+    FVAR(IDF_PERSIST, spectvaimpointtime, 0.05f, 0.45f, 5); // seconds the point SpecTV aims at takes to settle on a Subject that moved, before spectvsmooth
+    FVAR(IDF_PERSIST, spectvaimturntime, 0.05f, 0.35f, 5); // seconds SpecTV's view takes to settle on the point it aims at, before spectvsmooth
+    FVAR(IDF_PERSIST, spectvaimturnmax, 10, 120, 1000); // fastest SpecTV's view turns, in degrees a second
+    FVAR(IDF_PERSIST, spectvaimdeadzone, 0, 4, 45); // how many degrees the point SpecTV aims at can drift from the middle of the view before the view turns
+    FVAR(IDF_PERSIST, spectvaimopponent, 0, 0.35f, 1); // how far towards the opponent SpecTV aims, so the Subject and opponent are both framed; 0 = at the Subject, 1 = at the opponent
+    FVAR(IDF_PERSIST, spectvaimlead, 0, 0.4f, 2); // seconds of movement SpecTV aims ahead of a Subject with no opponent
+    VAR(IDF_PERSIST, spectvshotmin, 500, 3000, 60000); // shortest SpecTV holds a Shot whose Subject is in frame but hidden, at normal spectvpace
+    VAR(IDF_PERSIST, spectvshotmax, 1000, 11000, 120000); // longest SpecTV holds one Shot before cutting, at normal spectvpace
+    VAR(IDF_PERSIST, spectvhold, 0, 6000, 60000); // shortest SpecTV keeps watching one Subject before changing to a more interesting one, at normal spectvpace
+    VAR(IDF_PERSIST, spectvsubjectaftermath, 0, 2000, 30000); // how long SpecTV holds on a Subject's death, framing the killer
+    VAR(IDF_PERSIST, spectvintermwinner, 1000, 7000, 60000); // how long SpecTV shows the winner at intermission, each time it returns to them
+    VAR(IDF_PERSIST, spectvintermrunnerup, 1000, 3500, 60000); // how long SpecTV shows each runner-up at intermission, between returns to the winner
+    VAR(IDF_PERSIST, spectvintermpodium, 1, 3, 16); // how many players from the top SpecTV shows at intermission, winner included
+    VAR(IDF_PERSIST, spectvfadetime, 0, 600, 5000); // how long SpecTV fades in from black on a change of context, such as starting to watch or the match ending
+    FVAR(IDF_PERSIST, spectvgentime, 0.05f, 0.5f, 5); // seconds a Generated shot's camera takes to catch up with the action, before spectvsmooth
+    FVAR(IDF_PERSIST, spectvshotchaseturn, 0.05f, 0.8f, 5); // seconds a chase takes to swing round behind the Subject's change of direction, before spectvsmooth
+    FVAR(IDF_PERSIST, spectvshotchasedist, 16, 48, 256); // how far a chase trails behind the Subject
+    FVAR(IDF_PERSIST, spectvshotchasepitch, -45, 14, 80); // how many degrees above the Subject a chase looks down from
+    FVAR(IDF_PERSIST, spectvgenshoulderrange, 0, 450, 2048); // an opponent nearer than this can be shown over the Subject's shoulder, 0 = never
+    FVAR(IDF_PERSIST, spectvgenshoulderback, 8, 36, 256); // how far behind the Subject a shoulder shot sits
+    FVAR(IDF_PERSIST, spectvgenshoulderside, 0, 14, 128); // how far to the side of the Subject a shoulder shot sits
+    FVAR(IDF_PERSIST, spectvgenshoulderup, -64, 10, 128); // how far above the Subject a shoulder shot sits
+    FVAR(IDF_PERSIST, spectvgenwidedist, 64, 260, 1024); // how far from the action a wide shot is placed
+    FVAR(IDF_PERSIST, spectvgenorbitmin, 0, 64, 1024); // an orbit nearer the action than this has no room
+    FVAR(IDF_PERSIST, spectvgenorbitspeed, 0, 9, 90); // how fast an orbit circles the action, in degrees a second
+    FVAR(IDF_PERSIST, spectvshotidealdist, 16, 200, 1024); // the distance that frames a player best
+    FVAR(IDF_PERSIST, spectvzoommin, 5, 35, 150); // how many degrees a Map camera can narrow its view to, to frame a distant Subject
+    FVAR(IDF_PERSIST, spectvzoomtime, 0.05f, 0.8f, 5); // seconds a Map camera's zoom takes to settle, before spectvsmooth
+    FVAR(IDF_PERSIST, spectvzoomopponent, 0, 1.6f, 4); // how many times wider than the gap between the Subject and opponent a Map camera keeps its view, 0 = frame the Subject alone
+    FVAR(IDF_PERSIST, spectvshotmapcambias, 0.1f, 0.8f, 2); // a Generated shot's score is multiplied by this when weighed against Map cameras; below 1 favours Map cameras
+    VAR(IDF_PERSIST, spectvshotfloor, 0, 1000, 30000); // no Shot is cut sooner than this, and only then when the Subject is out of frame
+    VAR(IDF_PERSIST, spectvshotlost, 0, 800, 30000); // SpecTV cuts once the Subject has been out of frame this long, longer when spectvsmooth is above 1
+    VAR(IDF_PERSIST, spectvshothidden, 0, 1500, 30000); // SpecTV cuts once the Subject has been in frame but behind something this long, once the Shot is past spectvshotmin
+
+    // how the director weighs who to watch and which Shot to cut to, working together
+    FVAR(IDF_PERSIST, spectvinterestdecay, 0.1f, 3, 60); // seconds for a player's heat, built from the damage and kills below, to fall to about a third
+    FVAR(IDF_PERSIST, spectvinterestdealt, 0, 1, 100); // heat a player gains for each 100 damage they deal
+    FVAR(IDF_PERSIST, spectvinteresttaken, 0, 0.6f, 100); // heat a player gains for each 100 damage they take
+    FVAR(IDF_PERSIST, spectvinterestkill, 0, 2.5f, 100); // heat a player gains for a kill
+    FVAR(IDF_PERSIST, spectvinterestmultikill, 0, 1.5f, 100); // more heat for each further kill soon after the last
+    FVAR(IDF_PERSIST, spectvinterestspree, 0, 0.2f, 100); // interest for each kill in a player's current spree
+    FVAR(IDF_PERSIST, spectvinterestengaged, 0, 0.8f, 100); // interest for a player with an enemy close and in sight
+    FVAR(IDF_PERSIST, spectvinterestcarrier, 0, 2, 100); // interest for a player carrying an Objective
+    FVAR(IDF_PERSIST, spectvinterestcontest, 0, 1, 100); // interest for a player on a point being fought over
+    FVAR(IDF_PERSIST, spectvinterestspeed, 0, 0.3f, 100); // interest for a player moving fast, in full at a fast run
+    FVAR(IDF_PERSIST, spectvinterestloose, 0, 2, 100); // interest for an Objective nobody carries, once dropped or thrown
+    FVAR(IDF_PERSIST, spectvinterestloosemoving, 0, 1, 100); // more interest for a loose Objective in flight
+    FVAR(IDF_PERSIST, spectvinterestconverge, 0, 0.5f, 100); // more interest for a loose Objective for each player near it, up to four
+    FVAR(IDF_PERSIST, spectvsubjectmargin, 1, 1.4f, 10); // a player or Objective must be this many times as interesting as the Subject, plus spectvsubjectlead, to take over
+    FVAR(IDF_PERSIST, spectvsubjectlead, 0, 0.5f, 100); // how much more interesting than spectvsubjectmargin times the Subject a challenger must be to take over
+    VAR(IDF_PERSIST, spectvsubjectsustain, 0, 1000, 30000); // how long a challenger must stay more interesting than the Subject to take over
+    FVAR(IDF_PERSIST, spectvsubjectkillerbonus, 0, 2, 100); // interest added to the killer of the Subject when choosing the next one
+    FVAR(IDF_PERSIST, spectvshotsize, 0, 0.6f, 10); // score for a Shot framing the Subject at spectvshotidealdist
+    FVAR(IDF_PERSIST, spectvshotopponent, 0, 0.8f, 10); // score for a Shot framing the opponent too
+    FVAR(IDF_PERSIST, spectvshotahead, 0, 0.5f, 10); // score for each of the Subject's next positions a Shot can see, taken off for each it can't
+    FVAR(IDF_PERSIST, spectvshotcover, 0, 1, 10); // score for a Shot seeing all of the open ground around the Subject, where they're likely to go next
+    FVAR(IDF_PERSIST, spectvshotcoverdist, 16, 96, 1024); // how far around the Subject spectvshotcover looks for open ground
+    FVAR(IDF_PERSIST, spectvshotclutter, 0, 48, 512); // geometry this close across a Shot's view, and well nearer than the Subject, is in the way
+    FVAR(IDF_PERSIST, spectvshotcluttercost, 0, 0.25f, 10); // score taken off a Shot for each of the eight parts of its view that geometry fills
+    VAR(IDF_PERSIST, spectvshotcluttermax, 1, 4, 9); // a Shot with geometry filling this many of the eight parts of its view is ruled out, and cut soon after, 9 = never
+    FVAR(IDF_PERSIST, spectvshotjumpangle, 0, 30, 180); // the next Shot must look from at least this many degrees away, or from at least spectvshotjumpdist away
+    FVAR(IDF_PERSIST, spectvshotjumpdist, 0, 256, 2048); // the next Shot must look from at least this far away, or from at least spectvshotjumpangle degrees away
+    FVAR(IDF_PERSIST, spectvshotsides, 0, 0.6f, 10); // score taken off a Shot that crosses the line between the Subject and their opponent
+    FVAR(IDF_PERSIST, spectvshotrecent, 0, 0.4f, 10); // score taken off a camera used in the last two Shots
+    FVAR(IDF_PERSIST, spectvshotrailsee, 0, 0.15f, 10); // score for each point along its rail a moving Map camera will see the Subject from
+    FVAR(IDF_PERSIST, spectvshotrailhide, 0, 0.3f, 10); // score taken off for each point along its rail a moving Map camera won't see the Subject from
 
     VAR(IDF_PERSIST, spectvpace, 1, 2, 3); // how quickly SpecTV cuts and changes Subject: 1 = calm, 2 = normal, 3 = busy
     FVAR(IDF_PERSIST, spectvsmooth, 0.25f, 1, 4); // how gently SpecTV turns, moves and zooms, as a multiple of its usual settling times
     VAR(IDF_PERSIST, spectvhud, 0, 1, 1); // SpecTV shows a broadcast HUD rather than the followed player's own
     VAR(IDF_PERSIST, spectvfollowself, 0, 1, 2); // while waiting to respawn, SpecTV shows your killer, then your team; 0 = off, 1 = not duel/survivor, 2 = always
 
-    static const int paceminshot[3] = { 4000, 3000, 2200 }, pacemaxshot[3] = { 15000, 11000, 8000 }, pacehold[3] = { 8000, 6000, 4500 };
-    static int pace() { return clamp(spectvpace, 1, 3) - 1; }
+    static int paced(int millis) { return spectvpace <= 1 ? int(millis*PACE_CALM) : (spectvpace >= 3 ? int(millis*PACE_BUSY) : millis); }
 
     // aiming
 
@@ -169,9 +175,9 @@ namespace spectv
         float dt = curtime/1000.f;
         if(dt <= 0) return;
 
-        aim.point.x = smoothdamp(aim.point.x, target.x, aim.pointvel.x, AIM_POINTTIME*spectvsmooth, 0, dt);
-        aim.point.y = smoothdamp(aim.point.y, target.y, aim.pointvel.y, AIM_POINTTIME*spectvsmooth, 0, dt);
-        aim.point.z = smoothdamp(aim.point.z, target.z, aim.pointvel.z, AIM_POINTTIME*spectvsmooth, 0, dt);
+        aim.point.x = smoothdamp(aim.point.x, target.x, aim.pointvel.x, spectvaimpointtime*spectvsmooth, 0, dt);
+        aim.point.y = smoothdamp(aim.point.y, target.y, aim.pointvel.y, spectvaimpointtime*spectvsmooth, 0, dt);
+        aim.point.z = smoothdamp(aim.point.z, target.z, aim.pointvel.z, spectvaimpointtime*spectvsmooth, 0, dt);
 
         vec dir = vec(aim.point).sub(from);
         if(dir.squaredlen() < 1e-4f) return;
@@ -179,11 +185,11 @@ namespace spectv
         vectoyawpitch(dir.normalize(), wantyaw, wantpitch);
 
         float offyaw = wrapangle(wantyaw - yaw), offpitch = wantpitch - pitch, off = sqrtf(offyaw*offyaw + offpitch*offpitch);
-        float scale = off > AIM_DEADZONE ? (off - AIM_DEADZONE)/off : 0.f; // only turn by as much as the point has left the dead zone
+        float scale = off > spectvaimdeadzone ? (off - spectvaimdeadzone)/off : 0.f; // only turn by as much as the point has left the dead zone
 
         float goalyaw = yaw + offyaw*scale, goalpitch = pitch + offpitch*scale;
-        yaw = smoothdamp(yaw, goalyaw, aim.yawvel, AIM_TURNTIME*spectvsmooth, AIM_TURNMAX, dt);
-        pitch = smoothdamp(pitch, goalpitch, aim.pitchvel, AIM_TURNTIME*spectvsmooth, AIM_TURNMAX, dt);
+        yaw = smoothdamp(yaw, goalyaw, aim.yawvel, spectvaimturntime*spectvsmooth, spectvaimturnmax, dt);
+        pitch = smoothdamp(pitch, goalpitch, aim.pitchvel, spectvaimturntime*spectvsmooth, spectvaimturnmax, dt);
         fixrange(yaw, pitch);
     }
 
@@ -192,8 +198,8 @@ namespace spectv
     {
         float dt = curtime/1000.f;
         if(dt <= 0) return;
-        yaw = smoothdamp(yaw, yaw + wrapangle(wantyaw - yaw), aim.yawvel, AIM_TURNTIME*spectvsmooth, AIM_TURNMAX, dt);
-        pitch = smoothdamp(pitch, wantpitch, aim.pitchvel, AIM_TURNTIME*spectvsmooth, AIM_TURNMAX, dt);
+        yaw = smoothdamp(yaw, yaw + wrapangle(wantyaw - yaw), aim.yawvel, spectvaimturntime*spectvsmooth, spectvaimturnmax, dt);
+        pitch = smoothdamp(pitch, wantpitch, aim.pitchvel, spectvaimturntime*spectvsmooth, spectvaimturnmax, dt);
         fixrange(yaw, pitch);
     }
 
@@ -224,7 +230,7 @@ namespace spectv
     static int clutter(const vec &from, float yaw, float pitch, float subjectdist, float fovx = -1)
     {
         if(fovx <= 0) fovx = curfov;
-        float reach = min(SHOT_CLUTTER, subjectdist*SHOT_CLUTTERNEAR);
+        float reach = min(spectvshotclutter, subjectdist*SHOT_CLUTTERNEAR);
         static const float spots[8][2] = { { -0.45f, 0 }, { 0.45f, 0 }, { 0, -0.45f }, { 0, 0.45f }, { -0.45f, -0.45f }, { 0.45f, -0.45f }, { -0.45f, 0.45f }, { 0.45f, 0.45f } }; // the middle of the view, as a wall at its edges is no matter
         vec fwd(yaw*RAD, pitch*RAD), right, up;
         right.cross(fwd, vec(0, 0, 1));
@@ -363,13 +369,13 @@ namespace spectv
         heatstate *hd = getheat(d->clientnum), *hv = getheat(v->clientnum);
         if(hv)
         {
-            hv->heat += INTEREST_DEALT*damage/100.f;
+            hv->heat += spectvinterestdealt*damage/100.f;
             hv->foe = d->clientnum;
             hv->foetime = lastmillis;
         }
         if(hd)
         {
-            hd->heat += INTEREST_TAKEN*damage/100.f;
+            hd->heat += spectvinteresttaken*damage/100.f;
             hd->foe = v->clientnum;
             hd->foetime = lastmillis;
         }
@@ -421,7 +427,7 @@ namespace spectv
         {
             if(!start || !game::tvmode()) return 0;
             int age = lastmillis - start;
-            return age < 0 || age >= FADE_TIME ? 0.f : 1.f - age/float(FADE_TIME);
+            return age < 0 || age >= spectvfadetime ? 0.f : 1.f - age/float(spectvfadetime);
         }
     } fade;
     ICOMMAND(0, spectvfade, "", (), floatret(fade.amount())); // how far the view is faded to black, 0 to 1
@@ -435,7 +441,7 @@ namespace spectv
             if(hv)
             {
                 hv->multikill = hv->lastkill && lastmillis - hv->lastkill <= INTEREST_MULTITIME ? hv->multikill + 1 : 0;
-                hv->heat += INTEREST_KILL + INTEREST_MULTIKILL*hv->multikill;
+                hv->heat += spectvinterestkill + spectvinterestmultikill*hv->multikill;
                 hv->lastkill = lastmillis;
             }
         }
@@ -443,7 +449,7 @@ namespace spectv
         {
             tv.dead = d->clientnum;
             tv.killer = v && v != d ? v->clientnum : -1;
-            tv.aftermath = lastmillis + SUBJECT_AFTERMATH;
+            tv.aftermath = lastmillis + spectvsubjectaftermath;
         }
     }
 
@@ -451,13 +457,13 @@ namespace spectv
     {
         heatstate *h = getheat(d->clientnum);
         if(!h) return 0;
-        float score = h->heat + d->spree*INTEREST_SPREE + min(d->vel.magnitude()/INTEREST_TOPSPEED, 1.f)*INTEREST_SPEED;
-        if(h->engaged) score += INTEREST_ENGAGED;
+        float score = h->heat + d->spree*spectvinterestspree + min(d->vel.magnitude()/INTEREST_TOPSPEED, 1.f)*spectvinterestspeed;
+        if(h->engaged) score += spectvinterestengaged;
         loopv(objs)
         {
             objective &o = objs[i];
-            if(o.owner == d) score += INTEREST_CARRIER;
-            else if(o.contested && o.radius > 0 && d->o.dist(o.o) <= o.radius) score += INTEREST_CONTEST;
+            if(o.owner == d) score += spectvinterestcarrier;
+            else if(o.contested && o.radius > 0 && d->o.dist(o.o) <= o.radius) score += spectvinterestcontest;
         }
         return score;
     }
@@ -472,8 +478,8 @@ namespace spectv
     static float objinterest(int n)
     {
         if(!objs.inrange(n) || !objs[n].loose) return 0;
-        float score = INTEREST_LOOSE + min(converging(objs[n]), INTEREST_CONVERGEMAX)*INTEREST_CONVERGE;
-        if(objspeed.inrange(n) && objspeed[n] > INTEREST_TOPSPEED*0.5f) score += INTEREST_LOOSEMOVING;
+        float score = spectvinterestloose + min(converging(objs[n]), INTEREST_CONVERGEMAX)*spectvinterestconverge;
+        if(objspeed.inrange(n) && objspeed[n] > INTEREST_TOPSPEED*0.5f) score += spectvinterestloosemoving;
         return score;
     }
 
@@ -551,7 +557,7 @@ namespace spectv
             gameent *d = game::players[i];
             if(!canwatch(d) || d->clientnum == exclude || (team && d->team != game::player1->team)) continue;
             float s = interest(d);
-            if(d->clientnum == bonuscn) s += SUBJECT_KILLERBONUS;
+            if(d->clientnum == bonuscn) s += spectvsubjectkillerbonus;
             if(s > score) { score = s; best = d->clientnum; }
         }
         if(!team) loopv(objs)
@@ -595,7 +601,7 @@ namespace spectv
             {
                 tv.dead = lock;
                 tv.killer = locked->lastattacker != lock ? locked->lastattacker : -1;
-                tv.aftermath = lastmillis + SUBJECT_AFTERMATH;
+                tv.aftermath = lastmillis + spectvsubjectaftermath;
             }
             return; // a followed player stays the Subject, dead or alive
         }
@@ -604,7 +610,7 @@ namespace spectv
         { // the winner, with cuts to each runner-up in turn
             static vector<gameent *> podium;
             podium.setsize(0);
-            hud::podium(podium, INTERM_PODIUM);
+            hud::podium(podium, spectvintermpodium);
             loopvrev(podium) if(!canwatch(podium[i])) podium.remove(i);
             if(podium.empty())
             {
@@ -615,7 +621,7 @@ namespace spectv
             int step = tv.intermnext ? tv.intermstep + 1 : 0, n = podium.length();
             gameent *d = step%2 && n > 1 ? podium[1 + (step/2)%(n - 1)] : podium[0];
             tv.intermstep = step;
-            tv.intermnext = lastmillis + (step%2 && n > 1 ? INTERM_RUNNERUP : INTERM_WINNER);
+            tv.intermnext = lastmillis + (step%2 && n > 1 ? spectvintermrunnerup : spectvintermwinner);
             if(tv.subject != d->clientnum)
             {
                 setsubject(d->clientnum, -1);
@@ -647,7 +653,7 @@ namespace spectv
         { // died without us hearing of it
             tv.dead = d->clientnum;
             tv.killer = d->lastattacker != d->clientnum ? d->lastattacker : -1;
-            tv.aftermath = lastmillis + SUBJECT_AFTERMATH;
+            tv.aftermath = lastmillis + spectvsubjectaftermath;
         }
         if(tv.aftermath)
         {
@@ -674,14 +680,14 @@ namespace spectv
 
         float cur = subjectscore(), score;
         int best = bestsubject(tv.subjectobj >= 0 ? -2 - tv.subjectobj : tv.subject, score);
-        if(best == -1 || score <= cur*SUBJECT_MARGIN + SUBJECT_LEAD) { tv.challenger = -1; return; }
+        if(best == -1 || score <= cur*spectvsubjectmargin + spectvsubjectlead) { tv.challenger = -1; return; }
         if(tv.challenger != best)
         {
             tv.challenger = best;
             tv.challengesince = lastmillis;
             return;
         }
-        if(lastmillis - tv.challengesince < SUBJECT_SUSTAIN || lastmillis - tv.subjectsince < pacehold[pace()]) return;
+        if(lastmillis - tv.challengesince < spectvsubjectsustain || lastmillis - tv.subjectsince < paced(spectvhold)) return;
         if(best >= 0) setsubject(best, -1);
         else setsubject(-1, -2 - best);
     }
@@ -748,11 +754,11 @@ namespace spectv
 
     static vec aimpoint(const vec &from, const vec &focus, bool hasopp, const vec &opp)
     {
-        if(hasopp && viewangle(from, focus, opp) <= min(curfov, fovy)*0.5f*SHOT_FRAME*0.8f) return vec(opp).sub(focus).mul(AIM_OPPONENT).add(focus);
+        if(hasopp && viewangle(from, focus, opp) <= min(curfov, fovy)*0.5f*SHOT_FRAME*0.8f) return vec(opp).sub(focus).mul(spectvaimopponent).add(focus);
         gameent *d = tv.dead < 0 && tv.subjectobj < 0 ? subjectplayer() : NULL;
         if(d)
         {
-            vec lead = vec(d->vel).mul(AIM_LEAD);
+            vec lead = vec(d->vel).mul(spectvaimlead);
             if(lead.magnitude() > AIM_LEADMAX) lead.normalize().mul(AIM_LEADMAX);
             return vec(focus).add(lead);
         }
@@ -851,7 +857,7 @@ namespace spectv
             case SHOT_WIDE:
             {
                 anchor = hasopp ? vec(focus).add(opp).mul(0.5f) : focus;
-                pos = vec(yaw*RAD, widepitches[clamp(int(side), 0, 2)]*RAD).mul(GEN_WIDEDIST).add(anchor);
+                pos = vec(yaw*RAD, widepitches[clamp(int(side), 0, 2)]*RAD).mul(spectvgenwidedist).add(anchor);
                 clearof(anchor, pos, GEN_TRIPODGAP);
                 pos = slidecam(focus, pos);
                 return pos.dist(anchor) >= GEN_WIDEMIN && cansee(pos, focus) && roomy(pos);
@@ -864,17 +870,17 @@ namespace spectv
                 back.z = 0;
                 if(back.iszero()) return false;
                 back.normalize();
-                vec across = vec(-back.y, back.x, 0).mul(GEN_SHOULDERSIDE*side);
-                vec want = vec(back).mul(GEN_SHOULDERBACK).add(across).add(anchor).addz(GEN_SHOULDERUP);
+                vec across = vec(-back.y, back.x, 0).mul(spectvgenshoulderside*side);
+                vec want = vec(back).mul(spectvgenshoulderback).add(across).add(anchor).addz(spectvgenshoulderup);
                 pos = slidecam(anchor, want);
-                return pos.dist(want) <= GEN_SHOULDERBACK*(1 - GEN_FULLREACH) && roomy(pos);
+                return pos.dist(want) <= spectvgenshoulderback*(1 - GEN_FULLREACH) && roomy(pos);
             }
             case SHOT_CHASE:
             {
                 if(!chase) return false;
                 anchor = chase->headpos();
-                pos = slidecam(anchor, vec(yaw*RAD, -SHOT_CHASEPITCH*RAD).mul(-SHOT_CHASEDIST).add(anchor));
-                return pos.dist(anchor) >= SHOT_CHASEDIST*GEN_FULLREACH && roomy(pos);
+                pos = slidecam(anchor, vec(yaw*RAD, -spectvshotchasepitch*RAD).mul(-spectvshotchasedist).add(anchor));
+                return pos.dist(anchor) >= spectvshotchasedist*GEN_FULLREACH && roomy(pos);
             }
             case SHOT_ORBIT:
             {
@@ -883,7 +889,7 @@ namespace spectv
                 pos = vec(yaw*RAD, orbitpitches[k]*RAD).mul(orbitdists[k]).add(anchor);
                 clearof(anchor, pos, GEN_ROOM);
                 pos = slidecam(anchor, pos);
-                return pos.dist(anchor) >= GEN_ORBITMIN && roomy(pos);
+                return pos.dist(anchor) >= spectvgenorbitmin && roomy(pos);
             }
             default: break;
         }
@@ -901,9 +907,9 @@ namespace spectv
     // how far a Map camera narrows its view so a distant Subject, and their opponent, fill it as they would at the ideal distance
     static float zoomfov(const vec &pos, const vec &focus, bool hasopp, const vec &opp, float widest)
     {
-        float width = 2*SHOT_IDEALDIST*tanf(game::specfov*0.5f*RAD), dist = max(pos.dist(focus), 1.f);
-        if(hasopp) width = max(width, focus.dist(opp)*ZOOM_OPPONENT);
-        return clamp(2*atanf(width*0.5f/dist)/RAD, min(ZOOM_MIN, widest), widest);
+        float width = 2*spectvshotidealdist*tanf(game::specfov*0.5f*RAD), dist = max(pos.dist(focus), 1.f);
+        if(hasopp) width = max(width, focus.dist(opp)*spectvzoomopponent);
+        return clamp(2*atanf(width*0.5f/dist)/RAD, min(spectvzoommin, widest), widest);
     }
 
     // how much of the open ground around the Subject a camera sees, so it keeps them in view as they move about
@@ -913,9 +919,9 @@ namespace spectv
         loopi(SHOT_COVERPOINTS)
         {
             vec dir(i*360.f/SHOT_COVERPOINTS*RAD, 0.f), p;
-            float hit = raycube(focus, dir, SHOT_COVERDIST, RAY_CLIPMAT|RAY_POLY);
-            p = vec(dir).mul(hit >= 0 && hit < SHOT_COVERDIST ? max(hit - GEN_WALLGAP, 0.f) : SHOT_COVERDIST).add(focus);
-            if(p.dist(focus) < SHOT_COVERDIST*0.5f) continue; // a wall, not ground to move into
+            float hit = raycube(focus, dir, spectvshotcoverdist, RAY_CLIPMAT|RAY_POLY);
+            p = vec(dir).mul(hit >= 0 && hit < spectvshotcoverdist ? max(hit - GEN_WALLGAP, 0.f) : spectvshotcoverdist).add(focus);
+            if(p.dist(focus) < spectvshotcoverdist*0.5f) continue; // a wall, not ground to move into
             open++;
             if(cansee(pos, p)) seen++;
         }
@@ -933,21 +939,21 @@ namespace spectv
         if(jumpcheck && tv.shot != SHOT_NONE)
         {
             float turned = acosf(clamp(vec(yaw*RAD, pitch*RAD).dot(vec(camera1->yaw*RAD, camera1->pitch*RAD)), -1.f, 1.f))/RAD;
-            if((turned < SHOT_JUMPANGLE && pos.dist(camera1->o) < SHOT_JUMPDIST) || pos.dist(camera1->o) < SHOT_JUMPNEAR) return -1;
+            if((turned < spectvshotjumpangle && pos.dist(camera1->o) < spectvshotjumpdist) || pos.dist(camera1->o) < SHOT_JUMPNEAR) return -1;
         }
         float dist = pos.dist(focus)*tanf(fov*0.5f*RAD)/tanf(game::specfov*0.5f*RAD), // as near as the zoom makes it look
-              size = 1 - clamp(fabs(logf(max(dist, 1.f)/SHOT_IDEALDIST))/logf(4.f), 0.f, 1.f), score = 1 + size*SHOT_SIZE;
-        if(hasopp && inframe(pos, yaw, pitch, opp, SHOT_FRAME, fov) && cansee(pos, opp)) score += SHOT_OPPONENT;
-        if(hasopp && tv.sides != 0 && tv.sidesopponent == tv.opponent && sideof(focus, opp, pos)*tv.sides < 0) score -= SHOT_SIDES;
-        if(id == tv.recent[0] || id == tv.recent[1]) score -= SHOT_RECENT;
+              size = 1 - clamp(fabs(logf(max(dist, 1.f)/spectvshotidealdist))/logf(4.f), 0.f, 1.f), score = 1 + size*spectvshotsize;
+        if(hasopp && inframe(pos, yaw, pitch, opp, SHOT_FRAME, fov) && cansee(pos, opp)) score += spectvshotopponent;
+        if(hasopp && tv.sides != 0 && tv.sidesopponent == tv.opponent && sideof(focus, opp, pos)*tv.sides < 0) score -= spectvshotsides;
+        if(id == tv.recent[0] || id == tv.recent[1]) score -= spectvshotrecent;
         loopi(2)
         { // will it still see them where they're heading?
             vec ahead = vec(vel).mul(0.75f*(i+1)).add(focus);
-            score += cansee(pos, ahead) && inframe(pos, yaw, pitch, ahead, 1, fov) ? SHOT_AHEAD : -SHOT_AHEAD;
+            score += cansee(pos, ahead) && inframe(pos, yaw, pitch, ahead, 1, fov) ? spectvshotahead : -spectvshotahead;
         }
         int cluttered = clutter(pos, yaw, pitch, pos.dist(focus), fov);
-        if(cluttered >= SHOT_CLUTTERMAX) return -1;
-        return score + coverage(pos, focus)*SHOT_COVER - cluttered*SHOT_CLUTTERCOST;
+        if(cluttered >= spectvshotcluttermax) return -1;
+        return score + coverage(pos, focus)*spectvshotcover - cluttered*spectvshotcluttercost;
     }
 
     // a Map camera or a wide shot zooms in on a distant Subject; the others are near enough already
@@ -977,7 +983,7 @@ namespace spectv
             if(dist < mindist || dist > maxdist) continue;
             shotcand &c = cands.add();
             c.id = i;
-            c.order = fabs(logf(max(dist, 1.f)/SHOT_IDEALDIST));
+            c.order = fabs(logf(max(dist, 1.f)/spectvshotidealdist));
         }
         cands.sort(candorder);
 
@@ -1002,7 +1008,7 @@ namespace spectv
                     if(!mapcamahead(c, (k+1)*SHOT_RAILSTEP, ahead, ayaw, apitch)) break;
                     float dist = ahead.dist(focus);
                     bool sees = dist >= mindist && dist <= maxdist && cansee(ahead, focus) && (!c.fixed || inframe(ahead, ayaw, apitch, focus, 1, fov));
-                    score += sees ? SHOT_RAILSEE : -SHOT_RAILHIDE;
+                    score += sees ? spectvshotrailsee : -spectvshotrailhide;
                 }
             }
             if(score > bestscore) { bestscore = score; best = cands[i].id; }
@@ -1014,7 +1020,7 @@ namespace spectv
             if(genwant(SHOT_CHASE, yaw, 0, focus, hasopp, opp, chase, anchor, pos))
             {
                 float score = scoreshot(pos, focus, hasopp, opp, SHOT_CHASE, false, 0, 0, jumpcheck, vel, game::specfov);
-                if(score > 0 && score*SHOT_MAPCAMBIAS > bestscore) { bestscore = score*SHOT_MAPCAMBIAS; best = SHOT_CHASE; pendinggen.shot = SHOT_CHASE; pendinggen.yaw = yaw; pendinggen.side = 0; }
+                if(score > 0 && score*spectvshotmapcambias > bestscore) { bestscore = score*spectvshotmapcambias; best = SHOT_CHASE; pendinggen.shot = SHOT_CHASE; pendinggen.yaw = yaw; pendinggen.side = 0; }
             }
         }
 
@@ -1028,15 +1034,15 @@ namespace spectv
             float yaw = baseyaw + wideyaws[i];
             if(!genwant(SHOT_WIDE, yaw, j, focus, hasopp, opp, chase, anchor, pos)) continue;
             float score = scoreshot(pos, focus, hasopp, opp, SHOT_WIDE, false, 0, 0, jumpcheck, vel, zoomfov(pos, focus, hasopp, opp, game::specfov));
-            if(score > 0 && score*SHOT_MAPCAMBIAS > bestscore) { bestscore = score*SHOT_MAPCAMBIAS; best = SHOT_WIDE; pendinggen.shot = SHOT_WIDE; pendinggen.yaw = yaw; pendinggen.side = j; }
+            if(score > 0 && score*spectvshotmapcambias > bestscore) { bestscore = score*spectvshotmapcambias; best = SHOT_WIDE; pendinggen.shot = SHOT_WIDE; pendinggen.yaw = yaw; pendinggen.side = j; }
         }
-        if(!interm && chase && hasopp && tv.dead < 0 && focus.dist(opp) <= GEN_SHOULDERRANGE) loopi(2)
+        if(!interm && chase && hasopp && tv.dead < 0 && focus.dist(opp) <= spectvgenshoulderrange) loopi(2)
         {
             vec anchor, pos;
             float side = i ? -1 : 1;
             if(!genwant(SHOT_SHOULDER, 0, side, focus, hasopp, opp, chase, anchor, pos)) continue;
             float score = scoreshot(pos, focus, hasopp, opp, SHOT_SHOULDER, false, 0, 0, jumpcheck, vel, game::specfov);
-            if(score > 0 && score*SHOT_MAPCAMBIAS > bestscore) { bestscore = score*SHOT_MAPCAMBIAS; best = SHOT_SHOULDER; pendinggen.shot = SHOT_SHOULDER; pendinggen.yaw = 0; pendinggen.side = side; }
+            if(score > 0 && score*spectvshotmapcambias > bestscore) { bestscore = score*spectvshotmapcambias; best = SHOT_SHOULDER; pendinggen.shot = SHOT_SHOULDER; pendinggen.yaw = 0; pendinggen.side = side; }
         }
         if(tv.dead >= 0 || !gs_playing(game::gamestate))
         {
@@ -1048,7 +1054,7 @@ namespace spectv
                 float oyaw = yaw + i*45;
                 if(!genwant(SHOT_ORBIT, oyaw, j, focus, hasopp, opp, chase, anchor, pos)) continue;
                 float score = scoreshot(pos, focus, hasopp, opp, SHOT_ORBIT, false, 0, 0, jumpcheck, vel, game::specfov);
-                if(score > 0 && score*SHOT_MAPCAMBIAS > bestscore) { bestscore = score*SHOT_MAPCAMBIAS; best = SHOT_ORBIT; pendinggen.shot = SHOT_ORBIT; pendinggen.yaw = oyaw; pendinggen.side = j; }
+                if(score > 0 && score*spectvshotmapcambias > bestscore) { bestscore = score*spectvshotmapcambias; best = SHOT_ORBIT; pendinggen.shot = SHOT_ORBIT; pendinggen.yaw = oyaw; pendinggen.side = j; }
             }
         }
         return best;
@@ -1083,14 +1089,14 @@ namespace spectv
             if(!d) return;
             anchor = d->headpos();
             float want = chaseheading(d, hasopp && d == chase, opp);
-            tv.genyaw = smoothdamp(tv.genyaw, tv.genyaw + wrapangle(want - tv.genyaw), tv.genside, SHOT_CHASETURN*spectvsmooth, AIM_TURNMAX, secs);
-            offset = vec(tv.genyaw*RAD, -SHOT_CHASEPITCH*RAD).mul(-SHOT_CHASEDIST);
+            tv.genyaw = smoothdamp(tv.genyaw, tv.genyaw + wrapangle(want - tv.genyaw), tv.genside, spectvshotchaseturn*spectvsmooth, spectvaimturnmax, secs);
+            offset = vec(tv.genyaw*RAD, -spectvshotchasepitch*RAD).mul(-spectvshotchasedist);
         }
         else if(tv.shot == SHOT_ORBIT)
         {
             float yaw, pitch;
             vectoyawpitch(vec(offset).normalize(), yaw, pitch);
-            offset = vec((yaw + GEN_ORBITSPEED*secs)*RAD, pitch*RAD).mul(offset.magnitude());
+            offset = vec((yaw + spectvgenorbitspeed*secs)*RAD, pitch*RAD).mul(offset.magnitude());
         }
         else if(tv.shot == SHOT_SHOULDER && hasopp)
         { // stays behind the Subject as they and their opponent move around each other
@@ -1102,9 +1108,9 @@ namespace spectv
         if(open && tv.shot == SHOT_ORBIT) tv.genoffset = offset; // an orbit that meets a wall waits there for the action to move
         if(!open) want = tv.genpos; // no room: stop and turn to follow, which is cut away from if they're lost
         vec next = tv.genpos, vel = tv.genvel;
-        next.x = smoothdamp(next.x, want.x, vel.x, GEN_TIME*spectvsmooth, 0, secs);
-        next.y = smoothdamp(next.y, want.y, vel.y, GEN_TIME*spectvsmooth, 0, secs);
-        next.z = smoothdamp(next.z, want.z, vel.z, GEN_TIME*spectvsmooth, 0, secs);
+        next.x = smoothdamp(next.x, want.x, vel.x, spectvgentime*spectvsmooth, 0, secs);
+        next.y = smoothdamp(next.y, want.y, vel.y, spectvgentime*spectvsmooth, 0, secs);
+        next.z = smoothdamp(next.z, want.z, vel.z, spectvgentime*spectvsmooth, 0, secs);
         if(!clearpath(tv.genpos, next) || (!roomy(next) && roomy(tv.genpos)))
         { // never brushes past anything on the way, and never moves into a tight spot, though one that started in one may move out
             tv.genvel = vec(0, 0, 0);
@@ -1161,7 +1167,7 @@ namespace spectv
         vec pos;
         bool hasshot = tv.shot != SHOT_NONE && shotpos(pos, camera1->yaw, camera1->pitch);
         bool toofar = hasshot && tv.shot == SHOT_WIDE && pos.dist(focus) > GEN_WIDEMAX; // it stays put, so the action can leave it behind
-        bool blocked = hasshot && clutter(pos, camera1->yaw, camera1->pitch, pos.dist(focus)) >= SHOT_CLUTTERMAX,
+        bool blocked = hasshot && clutter(pos, camera1->yaw, camera1->pitch, pos.dist(focus)) >= spectvshotcluttermax,
              steep = tv.shot == SHOT_WIDE && camera1->pitch < -GEN_STEEP,
              framed = hasshot && !blocked && !steep && !toofar && inframe(pos, camera1->yaw, camera1->pitch, focus, 1), seen = framed && cansee(pos, focus);
         if(seen && mapcams.inrange(tv.shot) && mapcams[tv.shot].railed)
@@ -1178,9 +1184,9 @@ namespace spectv
 
         int age = lastmillis - tv.shotstart;
         int lostfor = tv.lostsince ? lastmillis - tv.lostsince : 0;
-        bool lost = framed ? age >= paceminshot[pace()] && lostfor >= SHOT_HIDDEN : lostfor >= (blocked ? SHOT_CLUTTERLOST : SHOT_LOST*max(spectvsmooth, 1.f)), // a gentler camera is given longer to catch up
-             cut = !hasshot || (age >= SHOT_FLOOR && (lost || (tv.shot == SHOT_CHASE && tv.subject >= 0 && tv.chase != tv.subject && tv.dead < 0)));
-        bool timeup = hasshot && age >= pacemaxshot[pace()];
+        bool lost = framed ? age >= paced(spectvshotmin) && lostfor >= spectvshothidden : lostfor >= (blocked ? SHOT_CLUTTERLOST : spectvshotlost*max(spectvsmooth, 1.f)), // a gentler camera is given longer to catch up
+             cut = !hasshot || (age >= spectvshotfloor && (lost || (tv.shot == SHOT_CHASE && tv.subject >= 0 && tv.chase != tv.subject && tv.dead < 0)));
+        bool timeup = hasshot && age >= paced(spectvshotmax);
         if(!cut && !timeup) return;
         if(hasshot && lastmillis < tv.nextpick) return; // nothing better a moment ago: don't search every frame while holding
 
@@ -1297,7 +1303,7 @@ namespace spectv
         float secs = curtime/1000.f;
         if(secs > 0)
         {
-            float decay = expf(-secs/INTEREST_DECAY);
+            float decay = expf(-secs/spectvinterestdecay);
             loopv(heats) heats[i].heat *= decay;
         }
         if(!tv.lastthink || lastmillis - tv.lastthink >= SUBJECT_THINK || lastmillis < tv.lastthink)
@@ -1346,7 +1352,7 @@ namespace spectv
         bool hidden = tv.lostsince && lastmillis - tv.lostsince >= ZOOM_HIDDEN;
         if(hidden) want = mapcams.inrange(tv.shot) ? mapcamfov(mapcams[tv.shot]) : float(game::specfov);
         if(tv.fov <= 0) tv.fov = want;
-        else if(secs > 0) tv.fov = smoothdamp(tv.fov, want, tv.fovvel, (hidden ? ZOOM_TIME*0.5f : ZOOM_TIME)*spectvsmooth, 0, secs); // widening on a wall is quicker
+        else if(secs > 0) tv.fov = smoothdamp(tv.fov, want, tv.fovvel, (hidden ? spectvzoomtime*0.5f : spectvzoomtime)*spectvsmooth, 0, secs); // widening on a wall is quicker
         curfov = tv.fov;
         return true;
     }
