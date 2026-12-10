@@ -1527,7 +1527,11 @@ namespace game
             loopi(count) flashlighteffect(list[i]->owner);
             list.deletecontents();
         }
-        else hasspotlights = false;
+        else if(hasspotlights)
+        {
+            cleardeferredlightshaders(); // drops the spotlight rows the flashlights needed, as turning them on adds them
+            hasspotlights = false;
+        }
     }
 
     bool spotlights()
