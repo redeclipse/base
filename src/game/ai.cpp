@@ -2749,6 +2749,12 @@ namespace ai
         else if(A(d->actortype, abilities)&((1<<A_A_PRIMARY)|(1<<A_A_SECONDARY)|(1<<A_A_KAMIKAZE)))
         {
             gameent *e = game::getclient(d->ai->enemy);
+            if(e && !targetable(d, e))
+            { // dead or gone, so no longer the enemy, instead of being fought where it was last seen
+                d->ai->enemy = -1;
+                d->ai->enemyseen = d->ai->enemymillis = 0;
+                e = NULL;
+            }
             bool shootable = false;
 
             if(!wantitem)
