@@ -2249,7 +2249,7 @@ namespace ai
         if(!d->ai->strafedir || d->strafe) return;
         vec side;
         vecfromyawpitch(d->yaw, 0, 0, d->ai->strafedir, side);
-        if(closestwaypoint(vec(side).mul(d->radius*4).add(getbottom(d)), CLOSEDIST, true) < 0)
+        if(!safeway(d, side, d->radius*4, true))
         {
             d->ai->strafedir = -d->ai->strafedir;
             return;
@@ -2269,7 +2269,7 @@ namespace ai
         {
             vec dir;
             vecfromyawpitch(d->yaw, 0, move, 0, dir);
-            if(closestwaypoint(vec(dir).mul(d->radius*4).add(getbottom(d)), CLOSEDIST, true) < 0) move = 0;
+            if(!safeway(d, dir, d->radius*4, true)) move = 0;
         }
         d->move = move;
     }
