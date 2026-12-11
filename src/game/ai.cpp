@@ -20,6 +20,7 @@ namespace ai
     #define AILANDSTEP 16.f // how far apart the spots are along a dash, step or shortcut that an actor checks the floor under
     #define AILANDDROP 64.f // the furthest drop onto safe floor an actor will dash, jump or step off
     #define AISTEERDROP (JUMPMIN*3) // the furthest drop a shortcut an actor steers along may cross, so it never cuts through a pit
+    #define AIDRIFTANGLE 5.f // how far its keys may move an actor off its way before it checks the floor along where they take it
 
     VAR(0, aitimeout, 1000, 1000, VAR_MAX);
     static int playstart = 0;
@@ -1850,6 +1851,13 @@ namespace ai
         return safeway(d, dir.normalize(), AIDASHREACH, false);
     }
 
+    static bool safekeys(gameent *d, int move, int strafe)
+    { // whether a step with these keys keeps to the floor
+        vec dir;
+        vecfromyawpitch(d->yaw, 0, move, strafe, dir);
+        return safeway(d, dir.normalize(), d->radius*4, false);
+    }
+
     static bool blunders(gameent *d)
     { // whether a very unskilled or rattled actor dashes this time without judging where it lands, rolled once per dash it decides on
         if(d->skill > 100) return false;
@@ -2009,9 +2017,16 @@ namespace ai
             if(yaw < 0.0f) yaw = 360.0f - fmodf(-yaw, 360.0f);
             else if(yaw >= 360.0f) yaw = fmodf(yaw, 360.0f);
 
-            const aimdir &ad = aimdirs[clamp(((int)floor((yaw + 22.5f) / 45.0f))&7, 0, 7)];
-            d->move = ad.move;
-            d->strafe = ad.strafe;
+            int dir = clamp(((int)floor((yaw + 22.5f) / 45.0f))&7, 0, 7);
+            float drift = yaw - aimdirs[dir].offset;
+            if(drift > 180) drift -= 360;
+            if(fabs(drift) > AIDRIFTANGLE && d->physstate >= PHYS_SLOPE)
+            { // keys that walk it off its way, as when it aims elsewhere, take the other keys either side of the way if those keep to the floor, or none
+                int other = (dir + (drift > 0 ? 1 : 7))&7;
+                if(!safekeys(d, aimdirs[dir].move, aimdirs[dir].strafe)) dir = safekeys(d, aimdirs[other].move, aimdirs[other].strafe) ? other : -1;
+            }
+            d->move = dir >= 0 ? aimdirs[dir].move : 0;
+            d->strafe = dir >= 0 ? aimdirs[dir].strafe : 0;
         }
 
         return ret;
