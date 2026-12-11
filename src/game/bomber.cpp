@@ -327,7 +327,7 @@ namespace bomber
 
                 if(f.owner != game::focus || game::thirdpersonview(true))
                 {
-                    if(f.owner == game::focus)
+                    if(f.owner == game::focus && !game::tvmode()) // SpecTV's Subject is watched, not followed
                         trans *= game::focus != game::player1 ? game::affinityfollowblend : game::affinitythirdblend;
                     mdl.color.a *= trans;
 

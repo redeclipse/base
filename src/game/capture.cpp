@@ -288,7 +288,7 @@ namespace capture
                 vec flagpos = pos;
                 if(f.owner)
                 {
-                    if(f.owner == game::focus && game::thirdpersonview(true))
+                    if(f.owner == game::focus && game::thirdpersonview(true) && !game::tvmode()) // SpecTV's Subject is watched, not followed
                         blend *= f.owner != game::player1 ? game::affinityfollowblend : game::affinitythirdblend;
                     mdl.yaw = f.owner->yaw-45.f+(90/float(numflags[f.owner->clientnum]+1)*(iterflags[f.owner->clientnum]+1));
                 }
