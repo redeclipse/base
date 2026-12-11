@@ -22,7 +22,7 @@ namespace game
     vec *getplayersoundpos(physent *d)
     {
         static vec nullvec = vec(0);
-        if(d && gameent::is(d) && d == focus && playersoundpos >= (thirdpersonview(true) ? 2 : 1))
+        if(d && gameent::is(d) && d == focus && !tvmode() && playersoundpos >= (thirdpersonview(true) ? 2 : 1)) // a SpecTV shot can be anywhere, so the Subject is heard where they are
             return &camera1->o;
         return d ? &d->o : &nullvec;
     }
