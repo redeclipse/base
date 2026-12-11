@@ -207,7 +207,9 @@ namespace defend
             part_create(PART_HINT_SOFT, 1, b.o, colour, 6, blend);
 
             // where the point is secured and where it buffs, as the server tests them from the feet
-            int buffteam = buffsteam(b, game::viewer()->team) ? game::viewer()->team : 0; // only its own team sees a buff ring
+            int buffteam = 0, viewteam = game::viewer()->team; // only its own team sees a buff ring, and a spectator sees either team's
+            if(buffsteam(b, viewteam)) buffteam = viewteam;
+            else if(game::viewall()) buffteam = b.owner != T_NEUTRAL && buffsteam(b, b.owner) ? b.owner : (b.enemy != T_NEUTRAL && buffsteam(b, b.enemy) ? b.enemy : 0);
             game::addaffinityrings(b.owner, effect, b.o, defendarea, defendarea, buffteam, b.o, defendbuffarea, defendbuffarea);
         }
     }

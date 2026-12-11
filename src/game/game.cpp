@@ -4964,7 +4964,7 @@ namespace game
         if(!affinityrings || !focus) return;
         int viewteam = viewer()->team;
         float teamblend = m_team(gamemode, mutators) && team && team != viewteam ? affinityringenemyblend : 1.0f;
-        if(buffteam != viewteam) buffteam = 0;
+        if(buffteam != viewteam && !viewall()) buffteam = 0;
 
         bool buffing = false;
         if(buffteam)
