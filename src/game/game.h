@@ -3075,6 +3075,7 @@ namespace game
     extern bool camcheck(vec &pos, int csize);
     extern bool tvmode();
     extern gameent *viewer();
+    extern bool viewall();
     extern bool cuefocus(gameent *d);
     extern void resetcamera(bool cam = true, bool input = true);
     extern void resetsway();

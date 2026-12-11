@@ -1075,6 +1075,13 @@ namespace game
         return focus;
     }
 
+    // whether the viewer may see every player and item, as a spectator or editor may, not a player waiting to respawn
+    bool viewall()
+    {
+        gameent *v = viewer();
+        return v->isspectator() || v->isediting();
+    }
+
     // personal audio cues (damage tones, critical health, reload) are only for a view that's the viewer's own
     bool cuefocus(gameent *d)
     {
@@ -5045,7 +5052,7 @@ namespace game
         if(!(flags&MDL_NORENDER) && auraallow(camera1->o, d, third != 1))
         {
             gameent *v = viewer();
-            bool ontop = d == focus || d->ishighlight(v) || v->isobserver() || (m_team(gamemode, mutators) && v->team == d->team);
+            bool ontop = d == focus || d->ishighlight(v) || viewall() || (m_team(gamemode, mutators) && v->team == d->team);
             setaura(mdl, d->center(), damagecolour(d, vec::fromcolor(getcolour(d, playerauratone, playerauratonelevel, playerauratonemix)), playerauradamage, playerauradamagetime), ontop, client::radarfade(d));
         }
 

@@ -3638,7 +3638,7 @@ namespace entities
     {
         if(attr >= W_SUPER && attr < W_ALL) return 1;
         if(attr >= W_ITEM && attr < W_SUPER) return 2;
-        if(game::viewer()->isobserver()) return 4;
+        if(game::viewall()) return 4;
         if(!game::focus->canuse(game::gamemode, game::mutators, e.type, attr, e.attrs, sweap, lastmillis, W_S_ALL, !showentfull)) return 8;
         return lowammo(game::focus, attr) ? 4|16 : 4;
     }
@@ -3898,7 +3898,7 @@ namespace entities
                 {
                     colour = W(attr, colour);
 
-                    if(e.spawned() && (game::viewer()->isobserver() || game::focus->canuse(game::gamemode, game::mutators, e.type, attr, e.attrs, sweap, lastmillis, W_S_ALL, !showentfull)))
+                    if(e.spawned() && (game::viewall() || game::focus->canuse(game::gamemode, game::mutators, e.type, attr, e.attrs, sweap, lastmillis, W_S_ALL, !showentfull)))
                     {
                         if(attr >= W_SUPER && attr < W_ALL) ontop = true;
                         mdl.color.a *= showentavailable;
