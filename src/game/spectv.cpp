@@ -41,7 +41,7 @@ namespace spectv
     #define SHOT_RAILSTEPS 3         // a rail camera is judged where it will be this many times over the Shot...
     #define SHOT_RAILSTEP 1000       // ...this far apart
     #define SHOT_RAILAHEAD 500       // a rail camera about to lose the Subject this soon counts as losing them now
-    #define ZOOM_HIDDEN 300          // a Subject lost from view this long has the camera widen back out, rather than zoom in on a wall
+    #define ZOOM_HIDDEN 300          // a Subject in frame but behind something this long has the camera widen back out, rather than zoom in on a wall
     #define PACE_CALM (4/3.f)        // how much longer Shots and Subjects are held at a calm spectvpace...
     #define PACE_BUSY 0.75f          // ...and at a busy one
 
@@ -74,6 +74,7 @@ namespace spectv
     FVAR(IDF_PERSIST, spectvshotidealdist, 16, 200, 1024); // the distance that frames a player best
     FVAR(IDF_PERSIST, spectvzoommin, 5, 35, 150); // how many degrees a Map camera can narrow its view to, to frame a distant Subject
     FVAR(IDF_PERSIST, spectvzoomtime, 0.05f, 0.8f, 5); // seconds a Map camera's zoom takes to settle, before spectvsmooth
+    FVAR(IDF_PERSIST, spectvzoomlost, 0.05f, 1.5f, 5); // seconds a Map camera's zoom takes to widen back out from a Subject hidden behind something, before spectvsmooth
     FVAR(IDF_PERSIST, spectvzoomopponent, 0, 1.6f, 4); // how many times wider than the gap between the Subject and opponent a Map camera keeps its view, 0 = frame the Subject alone
     FVAR(IDF_PERSIST, spectvshotmapcambias, 0.1f, 0.8f, 2); // a Generated shot's score is multiplied by this when weighed against Map cameras; below 1 favours Map cameras
     VAR(IDF_PERSIST, spectvshotfloor, 0, 1000, 30000); // no Shot is cut sooner than this, and only then when the Subject is out of frame
@@ -387,6 +388,7 @@ namespace spectv
         int aftermath, killer, dead;
         int shot, chase, shotstart, lostsince, recent[2], opponent, sidesopponent, nextpick;
         int strap, rival;           // who's at each end of the broadcast HUD's bottom bar: the Subject's end, held while there's none, and the Rival
+        bool hidden;                // the Subject is in frame but behind something
         float sides, fov, fovvel, genyaw, genside;
         vec genpos, genvel, genoffset;
         vec campos, camvel;         // where the camera was last frame and how fast it moved since, for the listener's Doppler
@@ -406,7 +408,7 @@ namespace spectv
             recent[0] = recent[1] = SHOT_NONE;
             sides = fov = fovvel = genyaw = genside = 0;
             genpos = genvel = genoffset = campos = camvel = vec(0, 0, 0);
-            camvalid = active = intermission = false;
+            camvalid = active = intermission = hidden = false;
             waitdeath = intermstep = intermnext = 0;
             waitkiller = -1;
             viewframe = -1;
@@ -1216,6 +1218,7 @@ namespace spectv
             float ayaw, apitch;
             if(mapcamahead(mapcams[tv.shot], SHOT_RAILAHEAD, ahead, ayaw, apitch) && !cansee(ahead, focus)) seen = framed = false;
         }
+        tv.hidden = framed && !seen;
         if(seen) tv.lostsince = 0;
         else
         {
@@ -1402,10 +1405,10 @@ namespace spectv
         tv.camvalid = true;
 
         float want = shotfov(tv.shot, pos, focus, hasopp, opp);
-        bool hidden = tv.lostsince && lastmillis - tv.lostsince >= ZOOM_HIDDEN;
+        bool hidden = tv.hidden && tv.lostsince && lastmillis - tv.lostsince >= ZOOM_HIDDEN;
         if(hidden) want = mapcams.inrange(tv.shot) ? mapcamfov(mapcams[tv.shot]) : float(game::specfov);
         if(tv.fov <= 0) tv.fov = want;
-        else if(secs > 0) tv.fov = smoothdamp(tv.fov, want, tv.fovvel, (hidden ? spectvzoomtime*0.5f : spectvzoomtime)*spectvsmooth, 0, secs); // widening on a wall is quicker
+        else if(secs > 0) tv.fov = smoothdamp(tv.fov, want, tv.fovvel, (hidden ? spectvzoomlost : spectvzoomtime)*spectvsmooth, 0, secs);
         curfov = tv.fov;
         restfov = mapcams.inrange(tv.shot) ? mapcamfov(mapcams[tv.shot]) : float(game::specfov); // the shot's widest view, so its zoom leaves the lighting still
         return true;
