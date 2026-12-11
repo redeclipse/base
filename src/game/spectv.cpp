@@ -386,7 +386,7 @@ namespace spectv
         int subject, subjectobj, subjectsince, challenger, challengesince, lastthink;
         int aftermath, killer, dead;
         int shot, chase, shotstart, lostsince, recent[2], opponent, sidesopponent, nextpick;
-        int strap;                  // who's at the Subject's end of the broadcast HUD's bottom bar, held while there's none
+        int strap, rival;           // who's at each end of the broadcast HUD's bottom bar: the Subject's end, held while there's none, and the Rival
         float sides, fov, fovvel, genyaw, genside;
         vec genpos, genvel, genoffset;
         vec campos, camvel;         // where the camera was last frame and how fast it moved since, for the listener's Doppler
@@ -400,7 +400,7 @@ namespace spectv
 
         void reset()
         {
-            subject = subjectobj = challenger = killer = dead = opponent = sidesopponent = chase = strap = -1;
+            subject = subjectobj = challenger = killer = dead = opponent = sidesopponent = chase = strap = rival = -1;
             subjectsince = challengesince = lastthink = aftermath = shotstart = lostsince = nextpick = 0;
             shot = SHOT_NONE;
             recent[0] = recent[1] = SHOT_NONE;
@@ -413,12 +413,13 @@ namespace spectv
         }
     } tv;
 
-    // what the broadcast HUD shows: the player at the Subject's end, the Subject's opponent, and a loose Objective that's the Subject, its team and whether it's moving
+    // what the broadcast HUD shows: the player at the Subject's end, the Rival, and a loose Objective that's the Subject, its team and whether it's moving
     static bool directing() { return tv.active && game::tvmode(); }
 
     vec camvel() { return directing() ? tv.camvel : vec(0, 0, 0); }
     ICOMMANDV(0, spectvopponent, directing() ? tv.opponent : -1);
     ICOMMANDV(0, spectvstrap, directing() ? tv.strap : -1);
+    ICOMMANDV(0, spectvrival, directing() ? tv.rival : -1);
     ICOMMANDV(0, spectvsubjectobj, directing() ? tv.subjectobj : -1);
     ICOMMANDV(0, spectvsubjectobjteam, directing() && objs.inrange(tv.subjectobj) ? objs[tv.subjectobj].team : T_NEUTRAL);
     ICOMMANDV(0, spectvsubjectobjmoving, directing() && objspeed.inrange(tv.subjectobj) && objspeed[tv.subjectobj] > INTEREST_TOPSPEED*0.5f ? 1 : 0);
@@ -721,6 +722,38 @@ namespace spectv
         gameent *foe = h->foe >= 0 && lastmillis - h->foetime <= SUBJECT_FOETIME ? game::getclient(h->foe) : NULL;
         if(canwatch(foe) && isenemy(d, foe)) tv.opponent = foe->clientnum;
         else if(h->nearest >= 0 && canwatch(game::getclient(h->nearest))) tv.opponent = h->nearest;
+    }
+
+    // whether a player can be the Rival opposite d, the player at the Subject's end: an enemy of theirs, or of a loose Objective's team
+    static bool canrival(gameent *e, gameent *d)
+    {
+        if(!canwatch(e) || e == d) return false;
+        if(tv.subjectobj >= 0 && objs.inrange(tv.subjectobj))
+        {
+            int team = objs[tv.subjectobj].team;
+            return team == T_NEUTRAL || !m_team(game::gamemode, game::mutators) || e->team != team;
+        }
+        return !d || isenemy(d, e);
+    }
+
+    // the Rival, shown opposite the Subject on the broadcast HUD: the fallen Subject opposite their killer, the Opponent, the last Rival
+    // while they live, or the most interesting enemy
+    static void thinkrival()
+    {
+        if(gs_intermission(game::gamestate)) { tv.rival = -1; return; }
+        if(tv.dead >= 0 && tv.dead != tv.strap && game::getclient(tv.dead)) { tv.rival = tv.dead; return; }
+        gameent *d = tv.strap >= 0 ? game::getclient(tv.strap) : NULL, *o = tv.opponent >= 0 ? game::getclient(tv.opponent) : NULL;
+        if(canwatch(o) && o != d) { tv.rival = tv.opponent; return; }
+        if(tv.rival >= 0 && canrival(game::getclient(tv.rival), d)) return;
+        tv.rival = -1;
+        float best = -1;
+        loopv(game::players)
+        {
+            gameent *e = game::players[i];
+            if(!canrival(e, d)) continue;
+            float s = interest(e);
+            if(s > best) { best = s; tv.rival = e->clientnum; }
+        }
     }
 
     // what to frame: the Subject, or in the aftermath of their death the killer, or where they fell
@@ -1227,6 +1260,7 @@ namespace spectv
         if(tv.subject == d->clientnum) tv.subject = -1;
         if(tv.opponent == d->clientnum) tv.opponent = -1;
         if(tv.strap == d->clientnum) tv.strap = -1;
+        if(tv.rival == d->clientnum) tv.rival = -1;
         if(tv.killer == d->clientnum) tv.killer = -1;
         if(tv.dead == d->clientnum) { tv.dead = -1; tv.aftermath = 0; }
         if(tv.chase == d->clientnum && tv.shot == SHOT_CHASE) tv.shot = SHOT_NONE;
@@ -1345,6 +1379,7 @@ namespace spectv
         bool hasopp = opponentpoint(opp);
         thinkshot(focus, chase, hasopp, opp);
         setfocus(chase);
+        thinkrival();
 
         if(isgenerated(tv.shot)) genupdate(focus, hasopp, opp, chase, secs);
         vec pos;
