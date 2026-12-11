@@ -1075,10 +1075,10 @@ namespace game
         return focus;
     }
 
-    // personal audio cues (damage tones, critical health, reload) belong to the player, not SpecTV's subject
+    // personal audio cues (damage tones, critical health, reload) are only for a view that's the viewer's own
     bool cuefocus(gameent *d)
     {
-        return d == focus && !tvmode();
+        return d == focus && d == viewer();
     }
 
     #define MODESWITCH(name) \
