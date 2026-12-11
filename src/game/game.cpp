@@ -4955,8 +4955,9 @@ namespace game
     void addaffinityrings(int team, const vec &colour, const vec &o, float radius, float height, int buffteam, const vec &buffo, float buffradius, float buffheight)
     {
         if(!affinityrings || !focus) return;
-        float teamblend = m_team(gamemode, mutators) && team && team != focus->team ? affinityringenemyblend : 1.0f;
-        if(buffteam != focus->team) buffteam = 0;
+        int viewteam = viewer()->team;
+        float teamblend = m_team(gamemode, mutators) && team && team != viewteam ? affinityringenemyblend : 1.0f;
+        if(buffteam != viewteam) buffteam = 0;
 
         bool buffing = false;
         if(buffteam)
@@ -4996,7 +4997,7 @@ namespace game
         if(n > 1) colour.lerp(colours[(step+1)%n], (lastmillis%affinityringcarrycycle)/float(affinityringcarrycycle));
         vec o = d->feetpos();
         float radius = m_bomber(gamemode) ? bomberarea : capturearea;
-        float teamblend = m_team(gamemode, mutators) && d->team && d->team != focus->team ? affinityringenemyblend : 1.0f;
+        float teamblend = m_team(gamemode, mutators) && d->team && d->team != viewer()->team ? affinityringenemyblend : 1.0f;
         addaffinityring(o, radius, 0, colour, affinityringblend*teamblend*affinityringfade(o, radius, affinityringfadeat, affinityringfadecut));
     }
 

@@ -207,7 +207,7 @@ namespace defend
             part_create(PART_HINT_SOFT, 1, b.o, colour, 6, blend);
 
             // where the point is secured and where it buffs, as the server tests them from the feet
-            int buffteam = game::focus && buffsteam(b, game::focus->team) ? game::focus->team : 0; // only its own team sees a buff ring
+            int buffteam = buffsteam(b, game::viewer()->team) ? game::viewer()->team : 0; // only its own team sees a buff ring
             game::addaffinityrings(b.owner, effect, b.o, defendarea, defendarea, buffteam, b.o, defendbuffarea, defendbuffarea);
         }
     }
