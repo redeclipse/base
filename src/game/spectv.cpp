@@ -388,6 +388,8 @@ namespace spectv
         int shot, chase, shotstart, lostsince, recent[2], opponent, sidesopponent, nextpick;
         float sides, fov, fovvel, genyaw, genside;
         vec genpos, genvel, genoffset;
+        vec campos, camvel;         // where the camera was last frame and how fast it moved since, for the listener's Doppler
+        bool camvalid;              // campos is from the current shot, so a cut doesn't read as a leap
         bool active, intermission;
         int waitdeath, waitkiller;  // the viewer's death being shown while they wait to respawn, and who killed them
         int intermstep, intermnext;
@@ -402,8 +404,8 @@ namespace spectv
             shot = SHOT_NONE;
             recent[0] = recent[1] = SHOT_NONE;
             sides = fov = fovvel = genyaw = genside = 0;
-            genpos = genvel = genoffset = vec(0, 0, 0);
-            active = intermission = false;
+            genpos = genvel = genoffset = campos = camvel = vec(0, 0, 0);
+            camvalid = active = intermission = false;
             waitdeath = intermstep = intermnext = 0;
             waitkiller = -1;
             viewframe = -1;
@@ -412,6 +414,8 @@ namespace spectv
 
     // what the broadcast HUD shows: the Subject's opponent, and a loose Objective that's the Subject, its team and whether it's moving
     static bool directing() { return tv.active && game::tvmode(); }
+
+    vec camvel() { return directing() ? tv.camvel : vec(0, 0, 0); }
     ICOMMANDV(0, spectvopponent, directing() ? tv.opponent : -1);
     ICOMMANDV(0, spectvsubjectobj, directing() ? tv.subjectobj : -1);
     ICOMMANDV(0, spectvsubjectobjteam, directing() && objs.inrange(tv.subjectobj) ? objs[tv.subjectobj].team : T_NEUTRAL);
@@ -1129,6 +1133,7 @@ namespace spectv
         tv.shotstart = lastmillis;
         tv.lostsince = 0;
         tv.nextpick = 0;
+        tv.camvalid = false;
 
         float yaw = camera1->yaw, pitch = camera1->pitch;
         vec pos;
@@ -1349,6 +1354,9 @@ namespace spectv
         camera1->roll = 0;
         camera1->o = pos;
         camera1->resetinterp();
+        tv.camvel = tv.camvalid && secs > 0 ? vec(pos).sub(tv.campos).div(secs) : vec(0, 0, 0);
+        tv.campos = pos;
+        tv.camvalid = true;
 
         float want = shotfov(tv.shot, pos, focus, hasopp, opp);
         bool hidden = tv.lostsince && lastmillis - tv.lostsince >= ZOOM_HIDDEN;

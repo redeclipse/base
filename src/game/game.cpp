@@ -3136,6 +3136,11 @@ namespace game
         return focus;
     }
 
+    vec listenervel()
+    {
+        return tvmode() ? spectv::camvel() : focus->vel; // a SpecTV shot moves apart from the Subject
+    }
+
     bool duplicatename(const char *name, int clientnum)
     {
         if(!client::demoplayback && clientnum != player1->clientnum && !strcmp(name, player1->name)) return true;

@@ -2869,6 +2869,7 @@ namespace spectv
     extern void removeplayer(gameent *d);
     extern void reset();
     extern bool update();
+    extern vec camvel();
 }
 
 namespace client

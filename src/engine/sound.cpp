@@ -1475,9 +1475,9 @@ void updatesounds()
 
     game::updatemusic();
 
-    dynent *d = game::focusedent();
+    vec vel = game::listenervel();
     ALfloat orient[6] = { camdir.x, camdir.y, camdir.z, -camup.x, -camup.y, -camup.z },
-            position[3] = { camera1->o.x, camera1->o.y, camera1->o.z }, velocity[3] = { d->vel.x, d->vel.y, d->vel.z };
+            position[3] = { camera1->o.x, camera1->o.y, camera1->o.z }, velocity[3] = { vel.x, vel.y, vel.z };
     alListenerf(AL_GAIN, soundmastervol);
     alListenerfv(AL_ORIENTATION, (ALfloat *) &orient);
     alListenerfv(AL_POSITION, (ALfloat *) &position);
