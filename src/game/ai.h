@@ -259,7 +259,7 @@ namespace ai
             rollshot, rolls[AI_R_MAX], strafedir, strafemillis, lostmillis, lostnode, reactto, reactmillis, trackenemy,
             lookmillis, lookuntil, lookkind, glancemillis, dodgemillis, dodgeat, covernode, coverlast, covertry, fightenemy, fightstand, chaseenemy, chasing, steernode, steermillis, steered, steerlen, steerdest, throwweap, throwmillis, throwpress, throwstart, panicmillis, backupmillis, settlemillis, fidgetmillis, fidgetkind, fidgetuntil, alertmillis, alertlast, alerthurt, alertcheck, seenmillis, seenenemy;
         float targyaw, targpitch;
-        bool dontmove, tryreset;
+        bool dontmove, tryreset, dodgeblunder, fleeblunder;
         vector<ivec2> spots; // who this actor last spotted, and when
         vector<aiknown> known; // where this actor last saw, heard or felt each enemy, and when
         avoidset obstacles;
@@ -281,6 +281,7 @@ namespace ai
             lastaction = lastcheck = enemyseen = enemymillis = 0;
             blocktime = blockseq = blocklast = targtime = targseq = 0;
             lastmelee = lastturn = lastbottom = fleeseen = 0;
+            dodgeblunder = fleeblunder = false;
             rollshot = lostnode = -1;
             strafedir = strafemillis = lostmillis = reactmillis = 0;
             reactto = trackenemy = seenenemy = covernode = steernode = fightenemy = chaseenemy = -1;

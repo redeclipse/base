@@ -232,6 +232,9 @@ AIVAR(IDF_GAMEMOD, 0, aicovertime, 0, VAR_MAX,
 AIFVAR(IDF_GAMEMOD, 0, aidodgeangle, 0, 180,
                     10,             10,             10,             10,             10,             10,             10
 );
+AIFVAR(IDF_GAMEMOD, 0, aidodgeblunder, 0, 1,
+                    0.2f,           0.2f,           0.2f,           0.2f,           0.2f,           0.2f,           0.2f
+);
 AIVAR(IDF_GAMEMOD, 0, aidodgefast, 0, VAR_MAX,
                     800,            800,            800,            800,            800,            800,            800
 );
