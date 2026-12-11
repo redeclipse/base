@@ -16,9 +16,9 @@ namespace ai
     #define AISTATESPARE 8 // room kept in a bot's state list so pushing states mid-run never moves the one being run
     #define AISETTLETIME 1500 // how long an actor waits beside someone standing where it was headed before taking itself to have arrived
     #define AIITEMSTART 15000 // how long after play starts bots take every weapon to be waiting, as players know they all spawn then
-    #define AIDASHREACH 64.f // about how far a dash carries an actor before it's running again, as far ahead as it checks the floor before one
+    #define AIDASHREACH 64.f // about how far a dash or a running jump carries an actor before it's running again, as far ahead as it checks the floor before one
     #define AILANDSTEP 16.f // how far apart the spots are along a dash, step or shortcut that an actor checks the floor under
-    #define AILANDDROP 64.f // the furthest drop onto safe floor an actor will dash or step off
+    #define AILANDDROP 64.f // the furthest drop onto safe floor an actor will dash, jump or step off
     #define AISTEERDROP (JUMPMIN*3) // the furthest drop a shortcut an actor steers along may cross, so it never cuts through a pit
 
     VAR(0, aitimeout, 1000, 1000, VAR_MAX);
@@ -1843,6 +1843,13 @@ namespace ai
         return safeway(d, dir.normalize(), AIDASHREACH, false);
     }
 
+    static bool safecarry(gameent *d)
+    { // whether a running jump lands somewhere safe, along the way the actor is already moving
+        vec dir(d->vel.x, d->vel.y, 0);
+        if(dir.magnitude() < 1) return true; // up and down on the spot
+        return safeway(d, dir.normalize(), AIDASHREACH, false);
+    }
+
     static bool blunders(gameent *d)
     { // whether a very unskilled or rattled actor dashes this time without judging where it lands, rolled once per dash it decides on
         if(d->skill > 100) return false;
@@ -1861,6 +1868,7 @@ namespace ai
                 airtime > (b.acttype >= AI_A_LOCKON ? 100 : 250) && (b.acttype >= AI_A_LOCKON || (off.z >= JUMPMIN && vec(off.x, off.y, 0).magnitude() <= CLOSEDIST)),
              jumper = d->canimpulse(IM_T_JUMP) && !offground && (b.acttype == AI_A_LOCKON || sequenced || off.z >= JUMPMIN),
              jump = (impulse || jumper) && lastmillis >= d->ai->jumpseed, allowspecial = !sequenced && !physics::laddercheck(d) && airtime;
+        if(jump && jumper && !impulse && off.z < JUMPMIN && !safecarry(d)) jump = false; // a jump of its own rather than one up the route lands where it's safe
 
         if(jump)
         {
@@ -3064,7 +3072,7 @@ namespace ai
             if(foe && b.acttype != AI_A_LOCKON) dodge(d, b, foe, foealt);
             if(foe) retreat(d, b, foe);
             if(d->canimpulse(IM_T_JUMP) || d->canimpulse(IM_T_BOOST) || d->canimpulse(IM_T_KICK)) jumpto(d, b, d->ai->spot);
-            if(d->ai->panicmillis == lastmillis && !d->action[AC_JUMP])
+            if(d->ai->panicmillis == lastmillis && !d->action[AC_JUMP] && (d->ai->dodgeblunder || safecarry(d)))
             {
                 d->action[AC_JUMP] = true;
                 d->actiontime[AC_JUMP] = lastmillis;
