@@ -3074,6 +3074,7 @@ namespace game
     extern float mapreveal();
     extern bool camcheck(vec &pos, int csize);
     extern bool tvmode();
+    extern gameent *viewer();
     extern bool cuefocus(gameent *d);
     extern void resetcamera(bool cam = true, bool input = true);
     extern void resetsway();

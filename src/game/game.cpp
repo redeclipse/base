@@ -1068,6 +1068,13 @@ namespace game
         return false;
     }
 
+    // whose side and rights decide what the view reveals: the player themselves in SpecTV or as a spectator, otherwise whoever they're following
+    gameent *viewer()
+    {
+        if(tvmode() || player1->isspectator()) return player1;
+        return focus;
+    }
+
     // personal audio cues (damage tones, critical health, reload) belong to the player, not SpecTV's subject
     bool cuefocus(gameent *d)
     {
@@ -1482,7 +1489,7 @@ namespace game
                 adddynlight(d->center(), d->height*intensity*pc, pulsecolour(d, PULSE_SHOCK, -1).mul(pc), 0, 0, L_NOSHADOW|L_NODYNSHADOW);
             }
 
-            if((d != focus ? prizeeffects : prizeeffectsself)&2 && d->isprize(focus) > 0)
+            if((d != focus ? prizeeffects : prizeeffectsself)&2 && d->isprize(viewer()) > 0)
                 adddynlight(d->center(), d->height * 2, pulsecolour(d, PULSE_PRIZE), 0, 0, L_NOSHADOW|L_NODYNSHADOW);
             else if(d->lasthacker >= 0) adddynlight(d->center(), d->height * 2, pulsecolour(d, PULSE_PRIZE), 0, 0, L_NOSHADOW|L_NODYNSHADOW);
         }
@@ -1970,7 +1977,7 @@ namespace game
             }
         }
 
-        if((cuefocus(d) ? prizeeffectsself : prizeeffects)&1 && d->isprize(focus))
+        if((cuefocus(d) ? prizeeffectsself : prizeeffects)&1 && d->isprize(viewer()))
         {
             float gain = cuefocus(d) ? prizeloopself : (d->actortype == A_JANITOR ? prizeloopjanitor : prizeloopplayer);
             if(!issound(d->plchan[PLCHAN_ALERT]))
@@ -3184,7 +3191,7 @@ namespace game
 
     int findcolour(gameent *d, int comb, bool tone, float level, float mix)
     {
-        if(prizeeffects&4 && (d != focus || prizeeffects&8) && d != previewent && d->isprize(focus) && (tone || d->actortype == A_JANITOR))
+        if(prizeeffects&4 && (d != focus || prizeeffects&8) && d != previewent && d->isprize(viewer()) && (tone || d->actortype == A_JANITOR))
             return pulsehexcol(tone ? PULSE_READY : PULSE_PRIZE);
 
         if(d->lasthacker >= 0) return pulsehexcol(PULSE_ALERT);
@@ -5036,7 +5043,8 @@ namespace game
 
         if(!(flags&MDL_NORENDER) && auraallow(camera1->o, d, third != 1))
         {
-            bool ontop = d == focus || d->ishighlight(focus) || focus->isobserver() || (m_team(gamemode, mutators) && focus->team == d->team);
+            gameent *v = viewer();
+            bool ontop = d == focus || d->ishighlight(v) || v->isobserver() || (m_team(gamemode, mutators) && v->team == d->team);
             setaura(mdl, d->center(), damagecolour(d, vec::fromcolor(getcolour(d, playerauratone, playerauratonelevel, playerauratonemix)), playerauradamage, playerauradamagetime), ontop, client::radarfade(d));
         }
 

@@ -1046,6 +1046,7 @@ namespace client
     }
 
     ICOMMANDV(0, focusedplayer, game::focus ? game::focus->clientnum : game::player1->clientnum);
+    ICOMMANDV(0, viewerplayer, game::viewer()->clientnum);
 
     int getcn(physent *d)
     {
@@ -1148,10 +1149,10 @@ namespace client
             if(!d->lastdeath || lastmillis-d->lastdeath >= deathaidtime) return false;
         }
         else if(d->state != CS_ALIVE && d->state != CS_EDITING) return false;
-        if(d->actortype >= A_ENVIRONMENT && !d->ishighlight(game::focus)) return false;
+        if(d->actortype >= A_ENVIRONMENT && !d->ishighlight(game::viewer())) return false;
         dir = vec(d->center()).sub(o);
         dist = dir.magnitude();
-        return !limit || d->ishighlight(game::focus) || !hud::radarlimited(dist);
+        return !limit || d->ishighlight(game::viewer()) || !hud::radarlimited(dist);
     }
 
     // how much of a player's visibility aids still show, fading out over the last half of deathaidtime once they die

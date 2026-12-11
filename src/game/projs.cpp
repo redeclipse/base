@@ -2713,7 +2713,7 @@ namespace projs
                             colour = W(attr, colour);
                             if(enttype[e.type].usetype == EU_ITEM) entities::setitemstreak(mdl, proj.lifemillis - proj.lifetime, colour);
 
-                            if(game::focus->isobserver() || game::focus->canuse(game::gamemode, game::mutators, e.type, attr, e.attrs, sweap, lastmillis, W_S_ALL, !entities::showentfull))
+                            if(game::viewer()->isobserver() || game::focus->canuse(game::gamemode, game::mutators, e.type, attr, e.attrs, sweap, lastmillis, W_S_ALL, !entities::showentfull))
                             {
                                 if(attr >= W_SUPER && attr < W_ALL) auratop = true;
                                 mdl.color.a *= entities::showentavailable;
