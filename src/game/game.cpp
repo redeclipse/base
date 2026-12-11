@@ -1699,7 +1699,7 @@ namespace game
                 if(liquid && (!onfloor || rnd(4))) sound = S_SWIMSTEP;
                 else sound = curfoot ? S_FOOTSTEP_L : S_FOOTSTEP_R;
 
-                float amt = clamp(mag/n, 0.f, 1.f)*(d != focus ? footstepsoundlevel : footstepsoundfocus);
+                float amt = clamp(mag/n, 0.f, 1.f)*(cuefocus(d) ? footstepsoundfocus : footstepsoundlevel);
                 if(onfloor && !d->sprinting()) amt *= d->running() ? footstepsoundmedium : footstepsoundlight;
                 float gain = clamp(amt*footstepsoundmaxgain, footstepsoundmingain, footstepsoundmaxgain);
                 emitsound(sound, d->gettag(TAG_TOE+curfoot), d, &d->sschan[curfoot], d != focus ? 0 : SND_PRIORITY, gain, 1, footstepsoundrolloff > 0 ? footstepsoundrolloff : -1.f, footstepsoundrefdist > 0 ? footstepsoundrefdist : -1.f);;
@@ -1919,7 +1919,7 @@ namespace game
         if(gs_playing(gamestate) && d->isalive() && actors[d->actortype].steps)
         {
             int curfoot = d->curfoot();
-            bool hassound = footstepsounds&(d != focus ? 2 : 1);
+            bool hassound = footstepsounds&(cuefocus(d) ? 1 : 2);
             if(!hassound) loopi(2) if(d->sschan[i] >= 0)
             {
                 if(issound(d->sschan[i])) soundsources[d->sschan[i]].clear();
@@ -1970,9 +1970,9 @@ namespace game
             }
         }
 
-        if((d != focus ? prizeeffects : prizeeffectsself)&1 && d->isprize(focus))
+        if((cuefocus(d) ? prizeeffectsself : prizeeffects)&1 && d->isprize(focus))
         {
-            float gain = d != focus ? (d->actortype == A_JANITOR ? prizeloopjanitor : prizeloopplayer) : prizeloopself;
+            float gain = cuefocus(d) ? prizeloopself : (d->actortype == A_JANITOR ? prizeloopjanitor : prizeloopplayer);
             if(!issound(d->plchan[PLCHAN_ALERT]))
                 emitsound(S_PRIZELOOP, getplayersoundpos(d), d, &d->plchan[PLCHAN_ALERT], SND_LOOP|SND_PRIORITY, gain);
             else soundsources[d->plchan[PLCHAN_ALERT]].gain = gain;
