@@ -386,6 +386,7 @@ namespace spectv
         int subject, subjectobj, subjectsince, challenger, challengesince, lastthink;
         int aftermath, killer, dead;
         int shot, chase, shotstart, lostsince, recent[2], opponent, sidesopponent, nextpick;
+        int strap;                  // who's at the Subject's end of the broadcast HUD's bottom bar, held while there's none
         float sides, fov, fovvel, genyaw, genside;
         vec genpos, genvel, genoffset;
         vec campos, camvel;         // where the camera was last frame and how fast it moved since, for the listener's Doppler
@@ -399,7 +400,7 @@ namespace spectv
 
         void reset()
         {
-            subject = subjectobj = challenger = killer = dead = opponent = sidesopponent = chase = -1;
+            subject = subjectobj = challenger = killer = dead = opponent = sidesopponent = chase = strap = -1;
             subjectsince = challengesince = lastthink = aftermath = shotstart = lostsince = nextpick = 0;
             shot = SHOT_NONE;
             recent[0] = recent[1] = SHOT_NONE;
@@ -412,11 +413,12 @@ namespace spectv
         }
     } tv;
 
-    // what the broadcast HUD shows: the Subject's opponent, and a loose Objective that's the Subject, its team and whether it's moving
+    // what the broadcast HUD shows: the player at the Subject's end, the Subject's opponent, and a loose Objective that's the Subject, its team and whether it's moving
     static bool directing() { return tv.active && game::tvmode(); }
 
     vec camvel() { return directing() ? tv.camvel : vec(0, 0, 0); }
     ICOMMANDV(0, spectvopponent, directing() ? tv.opponent : -1);
+    ICOMMANDV(0, spectvstrap, directing() ? tv.strap : -1);
     ICOMMANDV(0, spectvsubjectobj, directing() ? tv.subjectobj : -1);
     ICOMMANDV(0, spectvsubjectobjteam, directing() && objs.inrange(tv.subjectobj) ? objs[tv.subjectobj].team : T_NEUTRAL);
     ICOMMANDV(0, spectvsubjectobjmoving, directing() && objspeed.inrange(tv.subjectobj) && objspeed[tv.subjectobj] > INTEREST_TOPSPEED*0.5f ? 1 : 0);
@@ -1224,6 +1226,7 @@ namespace spectv
         if(!d) return;
         if(tv.subject == d->clientnum) tv.subject = -1;
         if(tv.opponent == d->clientnum) tv.opponent = -1;
+        if(tv.strap == d->clientnum) tv.strap = -1;
         if(tv.killer == d->clientnum) tv.killer = -1;
         if(tv.dead == d->clientnum) { tv.dead = -1; tv.aftermath = 0; }
         if(tv.chase == d->clientnum && tv.shot == SHOT_CHASE) tv.shot = SHOT_NONE;
@@ -1237,7 +1240,12 @@ namespace spectv
         if(canwatch(d) || (d && tv.dead == d->clientnum && tv.killer < 0)) game::focus = d;
         else if(canwatch(chase)) game::focus = chase;
         else if(tv.subjectobj >= 0 && objs.inrange(tv.subjectobj) && objs[tv.subjectobj].lastowner && !objs[tv.subjectobj].lastowner->isspectator()) game::focus = objs[tv.subjectobj].lastowner;
-        else game::focus = game::player1;
+        else
+        {
+            game::focus = game::player1;
+            return; // nobody new for the Subject's end of the bottom bar, so it holds whoever was there
+        }
+        tv.strap = game::focus->clientnum;
     }
 
     static bool direct();
