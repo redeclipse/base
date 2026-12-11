@@ -18,7 +18,8 @@ namespace ai
     #define AIITEMSTART 15000 // how long after play starts bots take every weapon to be waiting, as players know they all spawn then
     #define AIDASHREACH 64.f // about how far a dash carries an actor before it's running again, as far ahead as it checks the floor before one
     #define AILANDSTEP 16.f // how far apart the spots are along a dash, step or shortcut that an actor checks the floor under
-    #define AILANDDROP (JUMPMIN*3) // the furthest drop below a spot an actor will dash or step off
+    #define AILANDDROP 64.f // the furthest drop onto safe floor an actor will dash or step off
+    #define AISTEERDROP (JUMPMIN*3) // the furthest drop a shortcut an actor steers along may cross, so it never cuts through a pit
 
     VAR(0, aitimeout, 1000, 1000, VAR_MAX);
     static int playstart = 0;
@@ -1812,6 +1813,43 @@ namespace ai
         return NULL;
     }
 
+    static bool safespot(const vec &pos, float drop)
+    { // floor within this drop below a spot at knee height, with nothing deadly at the floor or on the way down to it
+        if(clipped(pos, false)) return false;
+        float floor = raycube(pos, vec(0, 0, -1), drop + JUMPMIN, RAY_CLIPMAT);
+        if(floor >= drop + JUMPMIN) return false;
+        return !clipped(vec(pos).subz(max(floor - 1, 0.f)), false); // just above the floor, inside any lava or death covering it
+    }
+
+    static bool safealong(const vec &from, const vec &dir, float dist, float drop = AILANDDROP)
+    { // whether the floor holds at every spot along this far from a point at knee height
+        int probes = max(int(ceilf(dist/AILANDSTEP)), 1);
+        loopi(probes) if(!safespot(vec(dir).mul(dist*(i + 1)/probes).add(from), drop)) return false;
+        return true;
+    }
+
+    static bool safeway(gameent *d, const vec &dir, float dist, bool walls)
+    { // whether the floor holds all along a dash or step of this length in this direction, up to any wall that would stop it, or with walls, stepping into one
+        vec from = getbottom(d).addz(JUMPMIN); // from knee height, so a step up ahead counts as floor
+        float clear = raycube(from, dir, dist, RAY_CLIPMAT);
+        if(walls && clear < dist) return false;
+        return safealong(from, dir, clear);
+    }
+
+    static bool safedash(gameent *d, int move, int strafe)
+    { // whether a dash with these keys lands somewhere safe, along the way physics sends it
+        vec dir;
+        vecfromyawpitch(d->yaw, 0, move || strafe ? move : 1, strafe, dir);
+        return safeway(d, dir.normalize(), AIDASHREACH, false);
+    }
+
+    static bool blunders(gameent *d)
+    { // whether a very unskilled or rattled actor dashes this time without judging where it lands, rolled once per dash it decides on
+        if(d->skill > 100) return false;
+        float unskilled = 1 - clamp(d->skill, 0, 100)/100.f;
+        return rnd(10000) < int(A(d->actortype, aidodgeblunder)*unskilled*unskilled*stress(d)*10000);
+    }
+
     void jumpto(gameent *d, aistate &b, const vec &pos)
     {
         bool task = ontask(d, b), crowded = d->blocked && !d->blockedworld; // pressed on only by players, which is no reason to climb
@@ -2113,43 +2151,6 @@ namespace ai
 
         #undef CHECKTHREAT
         return best >= 0;
-    }
-
-    static bool safespot(const vec &pos)
-    { // floor within a safe drop below this spot, with nothing deadly at the floor or on the way down to it
-        if(clipped(pos, false)) return false;
-        float drop = raycube(pos, vec(0, 0, -1), AILANDDROP + JUMPMIN, RAY_CLIPMAT);
-        if(drop >= AILANDDROP + JUMPMIN) return false;
-        return !clipped(vec(pos).subz(max(drop - 1, 0.f)), false); // just above the floor, inside any lava or death covering it
-    }
-
-    static bool safealong(const vec &from, const vec &dir, float dist)
-    { // whether the floor holds at every spot along this far from a point at knee height
-        int probes = max(int(ceilf(dist/AILANDSTEP)), 1);
-        loopi(probes) if(!safespot(vec(dir).mul(dist*(i + 1)/probes).add(from))) return false;
-        return true;
-    }
-
-    static bool safeway(gameent *d, const vec &dir, float dist, bool walls)
-    { // whether the floor holds all along a dash or step of this length in this direction, up to any wall that would stop it, or with walls, stepping into one
-        vec from = getbottom(d).addz(JUMPMIN); // from knee height, so a step up ahead counts as floor
-        float clear = raycube(from, dir, dist, RAY_CLIPMAT);
-        if(walls && clear < dist) return false;
-        return safealong(from, dir, clear);
-    }
-
-    static bool safedash(gameent *d, int move, int strafe)
-    { // whether a dash with these keys lands somewhere safe, along the way physics sends it
-        vec dir;
-        vecfromyawpitch(d->yaw, 0, move || strafe ? move : 1, strafe, dir);
-        return safeway(d, dir.normalize(), AIDASHREACH, false);
-    }
-
-    static bool blunders(gameent *d)
-    { // whether a very unskilled or rattled actor dashes this time without judging where it lands, rolled once per dash it decides on
-        if(d->skill > 100) return false;
-        float unskilled = 1 - clamp(d->skill, 0, 100)/100.f;
-        return rnd(10000) < int(A(d->actortype, aidodgeblunder)*unskilled*unskilled*stress(d)*10000);
     }
 
     static bool flee(gameent *d)
@@ -2603,7 +2604,7 @@ namespace ai
                !raycubelos(vec(feet).add(waist), vec(o).add(waist), hit)) break;
             vec way = vec(o).sub(feet);
             float dist = way.magnitude();
-            if(!safealong(vec(feet).add(knee), way.div(dist), dist)) break; // no floor, or something deadly, along the way
+            if(!safealong(vec(feet).add(knee), way.div(dist), dist, AISTEERDROP)) break; // no floor, or something deadly, along the way
             d->ai->spot = d->ai->steerpos = o;
             d->ai->steered = 1;
         }
