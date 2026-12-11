@@ -2601,8 +2601,9 @@ namespace ai
             side = vec(-side.y, side.x, 0).normalize().mul(d->radius); // check along both sides of the actor's body, not only its middle
             if(!raycubelos(vec(feet).add(knee).add(side), vec(o).add(knee).add(side), hit) || !raycubelos(vec(feet).add(knee).sub(side), vec(o).add(knee).sub(side), hit) ||
                !raycubelos(vec(feet).add(waist), vec(o).add(waist), hit)) break;
-            vec mid = vec(feet).add(o).mul(0.5f).add(knee);
-            if(raycube(mid, vec(0, 0, -1), JUMPMIN*3) >= JUMPMIN*3) break; // no floor halfway
+            vec way = vec(o).sub(feet);
+            float dist = way.magnitude();
+            if(!safealong(vec(feet).add(knee), way.div(dist), dist)) break; // no floor, or something deadly, along the way
             d->ai->spot = d->ai->steerpos = o;
             d->ai->steered = 1;
         }
