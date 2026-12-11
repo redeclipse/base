@@ -36,6 +36,7 @@
 - Ability to destroy mapmodels (break/explode/etc)
     - Allow linking actor to mapmodel to control it?
     - Passive actor?
+- Bots don't know where a jump pad or launcher sends them. On atop some miss the landing a pad aims for and fall past the death plane, and on deathtrap the floor traps fire them up into death material, which accounts for most of the bot deaths to the world there. Bots need to judge a pusher's destination before stepping on it, or avoid the ones that end somewhere deadly
 
 ## Modes / Mutators
 
