@@ -123,14 +123,16 @@ struct httpresponse
     bool deferred, close;
     httpheaders headers;
     vector<char> body;
+    char pagenonce[32]; // what a page's own <script> tags carry for its Content-Security-Policy, made when a page first asks
 
-    httpresponse(int status = 200) : status(status), deferred(false), close(false) {}
+    httpresponse(int status = 200) : status(status), deferred(false), close(false) { pagenonce[0] = '\0'; }
 
     void settype(const char *type) { headers.set("Content-Type", type); }
     void text(const char *s, int len = -1) { settype("text/plain; charset=utf-8"); body.setsize(0); body.put(s, len >= 0 ? len : strlen(s)); }
     void json(const char *s, int len = -1) { settype("application/json"); body.setsize(0); body.put(s, len >= 0 ? len : strlen(s)); }
     void error(int code, const char *msg = NULL);
     void defer() { deferred = true; }
+    const char *nonce();
 };
 
 // an email sent over SMTP; it rides an httpfetch so its answer comes back the same way, status being the server's last reply code
@@ -274,7 +276,7 @@ struct scripttemplate
 };
 
 // page templates, engine/htmlpage.cpp: htmlpagedef in CubeScript, rendered as UTF-8 HTML or NULL when the type isn't defined
-extern char *renderhtmlpage(const char *type, const tagval *args = NULL, int numargs = 0);
+extern char *renderhtmlpage(const char *type, const tagval *args = NULL, int numargs = 0, httpresponse *res = NULL);
 extern void resethtmlpages(); // back to what config/version.cfg defined, before servinit.cfg runs again on rehash
 extern void cleanuphtmlpages();
 

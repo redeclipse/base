@@ -169,6 +169,19 @@ bool httpurl::parse(const char *url)
     return true;
 }
 
+const char *httpresponse::nonce()
+{
+    if(!pagenonce[0])
+    {
+        uchar bytes[16];
+        http::randombytes(bytes, sizeof(bytes));
+        vector<char> b;
+        http::base64(b, bytes, sizeof(bytes));
+        copystring(pagenonce, b.getbuf(), min(b.length() + 1, int(sizeof(pagenonce))));
+    }
+    return pagenonce;
+}
+
 void httpresponse::error(int code, const char *msg)
 {
     status = code;
@@ -528,9 +541,27 @@ namespace http
     // the master's relay sets this to carry replies back over a game server's link
     void (*relayreply)(void *relay, httpresponse &res) = NULL;
 
+    // a page runs only the scripts it wrote itself, so a missed escape in a page template can't run anything; anything else runs nothing,
+    // and an httproute that set its own policy keeps it
+    static void securityheaders(httpresponse &res)
+    {
+        if(res.status == 101) return;
+        res.headers.set("X-Content-Type-Options", "nosniff");
+        if(res.headers.find("Content-Security-Policy")) return;
+        const char *type = res.headers.get("Content-Type", "");
+        if(!strncasecmp(type, "text/html", 9))
+        {
+            defformatstring(policy, "default-src 'none'; script-src %s%s%s; style-src 'unsafe-inline'; img-src 'self' data: https:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+                res.pagenonce[0] ? "'nonce-" : "'none'", res.pagenonce, res.pagenonce[0] ? "'" : "");
+            res.headers.set("Content-Security-Policy", policy);
+        }
+        else res.headers.set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
+    }
+
     static void sendreply(int conn, int method, bool keepalive, bool gzip, const char *origin, httpresponse &res, int flags = httpnet::SEND_DONE, int maxmessage = 0, bool cred = false)
     {
         corsheaders(res, origin, cred);
+        securityheaders(res);
         if(gzip && res.body.length() > 1024 && !res.headers.find("Content-Encoding") && compressible(res) && gzipbody(res.body))
         {
             res.headers.set("Content-Encoding", "gzip");

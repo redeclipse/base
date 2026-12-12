@@ -415,7 +415,7 @@ namespace master
         {
             res.status = 404;
             args[0].setcstr(versionname);
-            page = renderhtmlpage("joinmissing", args, numargs);
+            page = renderhtmlpage("joinmissing", args, numargs, &res);
         }
         else
         {
@@ -428,7 +428,7 @@ namespace master
             args[3].setcstr(found->name);
             args[4].setint(found->port);
             numargs = 5;
-            page = renderhtmlpage("join", args, numargs);
+            page = renderhtmlpage("join", args, numargs, &res);
         }
         loopi(numargs) args[i].cleanup();
         res.body.setsize(0);
@@ -462,7 +462,9 @@ namespace master
         htmltext(buf, versionurl, false);
         htmlput(buf, "/download\">Get ");
         htmltext(buf, versionname, true);
-        htmlput(buf, "</a></p><script>location.href=");
+        htmlput(buf, "</a></p><script nonce=\"");
+        htmlput(buf, res.nonce());
+        htmlput(buf, "\">location.href=");
         // the link is only digits, dots and a host name the master checked, but it is written as a JSON string all the same
         json::writestring(buf, link);
         htmlput(buf, ";</script></body></html>\n");

@@ -164,9 +164,14 @@ static char *runhtmlpage(const char *type, const tagval *args, int numargs)
     return out;
 }
 
-char *renderhtmlpage(const char *type, const tagval *args, int numargs)
+static httpresponse *pageres = NULL; // the reply renderhtmlpage is making, for htmlnonce
+
+char *renderhtmlpage(const char *type, const tagval *args, int numargs, httpresponse *res)
 {
+    httpresponse *oldres = pageres;
+    pageres = res;
     char *out = runhtmlpage(type, args, numargs);
+    pageres = oldres;
     if(!out) return NULL;
     vector<char> buf;
     http::utf8string(buf, out);
@@ -174,6 +179,13 @@ char *renderhtmlpage(const char *type, const tagval *args, int numargs)
     buf.add('\0');
     return newstring(buf.getbuf());
 }
+
+// the nonce a page's <script> tags need, nothing outside a reply such as in mail
+ICOMMAND(IDF_SAFE, htmlnonce, "", (),
+{
+    httpresponse *res = pageres ? pageres : http::scriptresponse();
+    result(res ? res->nonce() : "");
+});
 
 // an undefined page warns once for each name, so a public route can't fill the log
 static void htmlpagemissing(const char *type)
