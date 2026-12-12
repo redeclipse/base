@@ -1188,7 +1188,7 @@ namespace master
                         string said;
                         filterstring(said, w[2], true, true, true, true, false, 64);
                         masteroutf(c, "echo %s\n", escapestring(tempformatstring("server IP '%s' does not match origin '%s', server will not be listed", said, c.name)));
-                        foldnoticef("listing", NOTICE_WARNING, tempformatstring("mismatch %s:%d", c.name, c.port), "Server %s:%d (%s) wasn't listed, as it said its address is '%s'", c.name, c.port, serverdetails(c), said);
+                        foldnoticef("listing", NOTICE_WARNING, tempformatstring("mismatch %s", c.name), "Server %s:%d (%s) wasn't listed, as it said its address is '%s'", c.name, c.port, serverdetails(c), said);
                     }
                     else if(masterminver && c.version < masterminver)
                     {
@@ -1196,7 +1196,7 @@ namespace master
                         c.listserver = c.shouldping = false;
                         if(waslisted) marksiblingschanged(c.address.host, c.authhandle);
                         masteroutf(c, "echo \"server version '%d' is no longer supported (need: %d), please update at %s\"\n", c.version, masterminver, versionurl);
-                        foldnoticef("listing", NOTICE_WARNING, tempformatstring("version %s:%d", c.name, c.port), "Server %s:%d (%s) wasn't listed, as version %d is older than the %d it needs", c.name, c.port, serverdetails(c), c.version, masterminver);
+                        foldnoticef("listing", NOTICE_WARNING, tempformatstring("version %s", c.name), "Server %s:%d (%s) wasn't listed, as version %d is older than the %d it needs", c.name, c.port, serverdetails(c), c.version, masterminver);
                     }
                     else
                     {
@@ -1273,8 +1273,9 @@ namespace master
                 string cmd;
                 filterstring(cmd, w[0], true, true, true, true, false, 64);
                 masteroutf(c, "error %s\n", escapestring(tempformatstring("unknown command %s", cmd)));
-                // from peers that aren't listing a server, such as scans, they share one, so many addresses can't flood the notices
-                foldnoticef("listing", NOTICE_WARNING, c.isserver ? tempformatstring("unknown %s:%d", c.name, c.port) : "unknown peer", "Master peer %s%s sent an unknown command: %s", c.name, c.isserver ? tempformatstring(":%d (%s)", c.port, serverdetails(c)) : "", cmd);
+                // from peers that aren't listing a server, such as scans, they share one, so many addresses can't flood the notices;
+                // a server's go by its address, as it picks its own port and could make a key for each
+                foldnoticef("listing", NOTICE_WARNING, c.isserver ? tempformatstring("unknown %s", c.name) : "unknown peer", "Master peer %s%s sent an unknown command: %s", c.name, c.isserver ? tempformatstring(":%d (%s)", c.port, serverdetails(c)) : "", cmd);
                 // junk before server or quick ends it, so commands can't be smuggled in after it
                 if(!c.isserver && !c.isquick && c.link < 0) c.shouldpurge = true;
             }

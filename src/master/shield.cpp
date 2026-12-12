@@ -4,6 +4,7 @@
 #define NOTICE_KEEP 100
 #define NOTICE_TEXTLEN 1500 // leaves room in a Discord post for the bot's own words
 #define NOTICE_MAXFOLDS 1024
+#define NOTICE_KINDFOLDS 512 // the most one kind may hold, so a flood of one can't crowd out the others
 #define SHIELD_HOUR 3600
 #define SHIELD_LAPSECHECK 60000
 #define SHIELD_CHURN_MAX 4096
@@ -14,7 +15,7 @@ namespace master
     // with the last few kept so one that was away can ask for those after the last id it saw. What can happen over and over, such as
     // failed sign-ins, is folded: the first is sent at once, and the rest within masternoticefold seconds go as one line after
     VAR(0, masternoticelock, 0, PRIV_ADMINISTRATOR, PRIV_DEVELOPER+1);
-    VAR(0, masternoticefold, 0, 3600, VAR_MAX); // seconds repeats of a notice are folded into one line, in the log too, 0 sends and logs every one
+    VAR(0, masternoticefold, 0, 3600, VAR_MAX); // seconds repeats of a notice are folded into one line, in the log too except sign-ins, 0 sends and logs every one
 
 
     static const char * const noticelevels[NOTICE_LEVELS] = { "info", "warning", "error" };
@@ -91,15 +92,23 @@ namespace master
             return;
         }
         // with too many at once, as from a scan by many addresses, the rest of that kind share one
+        int kindfolds = 0;
+        loopv(notices.folds) if(!strcmp(notices.folds[i]->kind, kind)) kindfolds++;
         string fullkey;
-        if(notices.folds.length() >= NOTICE_MAXFOLDS) formatstring(fullkey, "%s *", kind);
+        if(notices.folds.length() >= NOTICE_MAXFOLDS || kindfolds >= NOTICE_KINDFOLDS) formatstring(fullkey, "%s *", kind);
         else formatstring(fullkey, "%s %s", kind, key);
+        // sign-ins are what someone guessing at accounts makes, so every one goes in the log, and only the administrators get them folded
+        bool alwayslog = !strcmp(kind, "signin");
         loopv(notices.folds) if(!strcmp(notices.folds[i]->key, fullkey))
         {
             noticefold &f = *notices.folds[i];
             f.count++;
             f.level = max(f.level, level);
-            if(logged) f.logged = true;
+            if(logged)
+            {
+                if(alwayslog) noticeline(level, text);
+                else f.logged = true;
+            }
             DELETEA(f.last);
             f.last = newstring(text);
             return;
