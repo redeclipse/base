@@ -7,6 +7,7 @@
 #define OPENID_SELECT "http://specs.openid.net/auth/2.0/identifier_select"
 #define STEAM_CLAIMED "https://steamcommunity.com/openid/id/"
 #define STEAM_ENDPOINT "https://steamcommunity.com/openid/login"
+#define OPENID_MAXFIELDS 32 // Steam sends about a dozen, and signs fewer
 #define DISCORD_IDMAX 20
 
 namespace master
@@ -176,6 +177,14 @@ namespace master
         delete l;
     }
 
+    // how many openid. fields there are, as more than Steam ever sends is refused before they're compared
+    static int openidcount(jsonvalue *params)
+    {
+        int count = 0;
+        loopv(params->items) if(params->items[i]->key && !strncmp(params->items[i]->key, "openid.", 7)) count++;
+        return count;
+    }
+
     // whether any openid. field comes more than once, as only one copy of each is read
     static bool openidrepeats(jsonvalue *params)
     {
@@ -230,6 +239,9 @@ namespace master
             if(!values[i]) return "Steam's answer is missing a field";
         }
         const char *endpoint = values[1], *claimed = values[2], *identity = values[3], *list = values[7];
+        int signs = 1;
+        for(const char *s = list; *s; s++) if(*s == ',') signs++;
+        if(signs > OPENID_MAXFIELDS) return "Steam's answer signs too many fields";
         if(strcmp(endpoint, STEAM_ENDPOINT)) return "Steam's answer came from somewhere else";
         if(strcmp(claimed, identity)) return "Steam's answer names two different Steam IDs";
         if(!openidlisted(list, "claimed_id") || !openidlisted(list, "identity") || !openidlisted(list, "return_to")) return "Steam's answer doesn't sign its Steam ID";
@@ -267,7 +279,8 @@ namespace master
         if(!ownersignin(req, res, u)) return;
         jsonvalue *v = signinbody(req);
         jsonvalue *params = v ? v->get("openid") : NULL;
-        bool repeats = params && params->type == JSON_OBJECT && openidrepeats(params);
+        bool toomany = params && params->type == JSON_OBJECT && openidcount(params) > OPENID_MAXFIELDS;
+        bool repeats = params && params->type == JSON_OBJECT && !toomany && openidrepeats(params);
         const char *back = openidfield(params, "return_to"), *claimed = openidfield(params, "claimed_id");
         const char *mode = openidfield(params, "mode"), *state = NULL, *bad = NULL;
         vector<char> body;
@@ -281,7 +294,7 @@ namespace master
         linkpending *l = state ? findlinkpending(LINK_STEAM, *u, state) : NULL;
         if(l) linkreturn(expected, "steam", l->state);
         const char *id = claimed && !strncmp(claimed, STEAM_CLAIMED, strlen(STEAM_CLAIMED)) ? claimed + strlen(STEAM_CLAIMED) : NULL;
-        if(!params || params->type != JSON_OBJECT || !mode || strcmp(mode, "id_res")) res.error(400, "send the openid fields Steam sent back");
+        if(!params || params->type != JSON_OBJECT || toomany || !mode || strcmp(mode, "id_res")) res.error(400, "send the openid fields Steam sent back");
         else if(repeats) res.error(400, "Steam's answer repeats a field");
         else if(!l || strcmp(back, expected)) res.error(403, "that sign-in wasn't started here, or took too long, start again");
         else if(!validsteamid(id)) res.error(400, "Steam's answer has no Steam ID");
