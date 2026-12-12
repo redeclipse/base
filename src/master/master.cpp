@@ -1404,6 +1404,9 @@ namespace master
                     if(waslisted) marksiblingschanged(c.address.host, c.authhandle);
                     masteroutf(c, "error \"ping attempts failed (tried %d times on port %d), server will not be listed\"\n", c.numpings, c.port+1);
                     conoutf(colourorange, "Server %s:%d (%s) wasn't listed, as it didn't answer %d pings on port %d", c.name, c.port, serverdetails(c), c.numpings, c.port+1);
+                    // a server that can't be reached holds no place here, as anyone can register one; it connects again at its next registration
+                    if(c.link >= 0) { purgemasterclient(i--); continue; }
+                    c.shouldpurge = true;
                 }
             }
 
