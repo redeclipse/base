@@ -971,6 +971,41 @@ namespace master
         return true;
     }
 
+    static int controlversion = 0;
+
+    int getcontrolversion() { return controlversion; }
+
+    int nextcontrolversion()
+    {
+        ++controlversion;
+        if(controlversion < 0)
+        {
+            controlversion = 0;
+            loopv(masterclients) masterclients[i]->lastcontrol = -1;
+            loopv(control) if(control[i].type < ipinfo::SYNCTYPES && control[i].flag == ipinfo::LOCAL) control[i].version = controlversion;
+        }
+        return controlversion;
+    }
+
+    // sends the whole list in place of the server's last copy, so entries removed here go there too
+    static void sendcontrols(masterclient &c)
+    {
+        masteroutf(c, "clearcontrols\n");
+        // without the reasons, which are the moderators' own notes and stay on the master
+        loopv(control) if(control[i].type < ipinfo::SYNCTYPES && control[i].flag == ipinfo::LOCAL)
+            masteroutf(c, "%s %u %u\n", ipinfotypes[control[i].type], control[i].ip, control[i].mask);
+        c.lastcontrol = controlversion;
+        c.lastcontrolsent = totalmillis ? totalmillis : 1;
+    }
+
+    // only a listed server, as anyone can register one; a server clears its copy each time it registers, so it gets the list again then,
+    // though repeating the line can't make it come faster
+    static bool controlsdue(masterclient &c)
+    {
+        if(!c.listserver) return false;
+        return c.lastcontrol < controlversion || !c.lastcontrolsent || ENET_TIME_DIFFERENCE(totalmillis, c.lastcontrolsent) >= uint(CONTROL_RESEND);
+    }
+
     void checkmasterpongs()
     {
         ENetBuffer buf;
@@ -998,6 +1033,7 @@ namespace master
                         c.changed = true;
                         marksiblingschanged(c.address.host, c.authhandle);
                         masteroutf(c, "echo \"ping reply confirmed (on port %d), server is now listed\"\n", addr.port);
+                        if(controlsdue(c)) sendcontrols(c);
                         conoutf(colourwhite, "Master peer %s responded to ping request on port %d successfully", c.name, addr.port);
                         // an address that has never listed a server before, by the history every listed one gets
                         if(masterhistorydays && !knownhost(c.name))
@@ -1012,38 +1048,6 @@ namespace master
                 }
             }
         }
-    }
-
-    static int controlversion = 0;
-
-    int getcontrolversion() { return controlversion; }
-
-    int nextcontrolversion()
-    {
-        ++controlversion;
-        if(controlversion < 0)
-        {
-            controlversion = 0;
-            loopv(masterclients) masterclients[i]->lastcontrol = -1;
-            loopv(control) if(control[i].type < ipinfo::SYNCTYPES && control[i].flag == ipinfo::LOCAL) control[i].version = controlversion;
-        }
-        return controlversion;
-    }
-
-    // sends the whole list in place of the server's last copy, so entries removed here go there too
-    static void sendcontrols(masterclient &c)
-    {
-        masteroutf(c, "clearcontrols\n");
-        loopv(control) if(control[i].type < ipinfo::SYNCTYPES && control[i].flag == ipinfo::LOCAL)
-            masteroutf(c, "%s %u %u %s\n", ipinfotypes[control[i].type], control[i].ip, control[i].mask, escapestring(control[i].reason ? control[i].reason : ""));
-        c.lastcontrol = controlversion;
-        c.lastcontrolsent = totalmillis ? totalmillis : 1;
-    }
-
-    // a server clears its copy each time it registers, so it gets the list again then, though repeating the line can't make it come faster
-    static bool controlsdue(masterclient &c)
-    {
-        return c.lastcontrol < controlversion || !c.lastcontrolsent || ENET_TIME_DIFFERENCE(totalmillis, c.lastcontrolsent) >= uint(CONTROL_RESEND);
     }
 
     template<size_t N> static inline void statfilterstring(uchar (&dst)[N], const char *src, size_t len = 0)
@@ -1414,7 +1418,7 @@ namespace master
                 sendquery(c);
             }
 
-            if(c.isserver && c.lastcontrol < controlversion) sendcontrols(c);
+            if(c.listserver && c.lastcontrol < controlversion) sendcontrols(c);
             if(c.outputfull || c.replaced) { purgemasterclient(i--); continue; }
             if(c.link >= 0) continue;
 
