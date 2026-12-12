@@ -740,6 +740,17 @@ namespace master
     // what a game server answers is shown on the master's origin, so it gets only these headers and its pages run in a sandbox of their own
     static const char * const relaykeep[] = { "Content-Type", "ETag", "Cache-Control", "Allow", "WWW-Authenticate", "Retry-After", NULL };
 
+    // the Web API answers only in these, so a server's own pages, scripts or anything else never show on the master's origin
+    static bool relaytype(const char *type, int bodylen)
+    {
+        if(!bodylen) return true;
+        if(!type) return false;
+        static const char * const types[] = { "application/json", "text/plain", "image/png", NULL };
+        int len = strcspn(type, "; \t");
+        for(int i = 0; types[i]; i++) if(len == int(strlen(types[i])) && !strncasecmp(type, types[i], len)) return true;
+        return false;
+    }
+
     static void relayheaders(httpresponse &res)
     {
         res.headers.set("X-Content-Type-Options", "nosniff");
@@ -759,7 +770,10 @@ namespace master
         if(!c) { res.error(404, "no such server on the relay"); return; }
         if(c->relay < 1) { res.error(403, "this server doesn't allow relaying"); return; }
         const char *rest = req.param("*");
-        if(rest && strlen(rest) >= MAXSTRLEN - 1) { res.error(414, "that path is too long to relay"); return; } // rather than cut short, asking for another path
+        // only the Web API crosses, a server's own pages are for its own address
+        static const int apilen = strlen(HTTP_API) - 1;
+        if(!rest || strncmp(rest, HTTP_API + 1, apilen) || (rest[apilen] && rest[apilen] != '/')) { res.error(404, "the relay carries only " HTTP_API); return; }
+        if(strlen(rest) >= MAXSTRLEN - 1) { res.error(414, "that path is too long to relay"); return; } // rather than cut short, asking for another path
         defformatstring(path, "/%s", rest ? rest : "");
         // a token that came over plain http from somewhere else has been seen on the way, or would be on a link in the clear, so it doesn't cross,
         // and nor does one of the master's own, which is for the master and not the server
@@ -982,7 +996,6 @@ namespace master
                     if(val && !strcmp(relaykeep[k], "WWW-Authenticate") && (strncasecmp(val, "Bearer", 6) || (val[6] && val[6] != ' '))) continue;
                     if(val) res.headers.set(relaykeep[k], val);
                 }
-                relayheaders(res);
                 if(body) res.body.put(body, bodylen);
                 else
                 {
@@ -990,6 +1003,12 @@ namespace master
                     if(text && text->str) res.body.put(text->str, strlen(text->str));
                 }
                 relayallowed(c, res.body.length());
+                if(!relaytype(res.headers.get("Content-Type"), res.body.length()))
+                {
+                    res.headers.clear();
+                    res.error(502, "that server answered with a type the relay doesn't carry");
+                }
+                relayheaders(res);
                 if(p.cachekey && res.status == 200)
                 {
                     // two misses for the same key can both be answered, only the newest is kept
