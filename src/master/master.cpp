@@ -1032,7 +1032,8 @@ namespace master
                 if(c.address.host == addr.host && c.port+1 == addr.port)
                 {
                     if(!c.shouldping && !c.shouldpoll()) continue; // not waiting on a reply, a later entry for the same address may be
-                    if(c.shouldping)
+                    // listed only on a reply to the query, which starts with its random token, not on any datagram from that port
+                    if(c.shouldping && c.pollreqlen && len >= c.pollreqlen && !memcmp(pong, c.pollreq, c.pollreqlen))
                     {
                         c.lastpong = totalmillis ? totalmillis : 1;
                         c.listserver = true;
