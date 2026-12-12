@@ -333,10 +333,11 @@ namespace master
     }
 
     // challenges cost the master two curve multiplications each, so they are counted by address over a minute; a listed game server
-    // asks for each of its players and gets far more room, for each listed server at its address up to AUTHRATE_SERVERS, as counting
-    // each port alone let one host answer pings on many and take the whole budget; one signed in with a server account has no limit
+    // asks for each of its players and gets far more room, for each listed server at its address up to masterduplimit, the most it may
+    // connect without a trust, as counting each port alone let one host answer pings on many and take the whole budget; one signed in
+    // with a server account has no limit
     VAR(0, masterauthrate, 0, 10, VAR_MAX); // challenges an address may get in a minute through quick or unlisted peers, 0 = unlimited
-    VAR(0, masterauthserverrate, 0, 120, VAR_MAX); // the same for each listed game server without a server account, up to 8 at one address, 0 = unlimited
+    VAR(0, masterauthserverrate, 0, 120, VAR_MAX); // the same for each listed game server without a server account, up to masterduplimit at one address, 0 = unlimited
     VAR(0, masterauthtotal, 0, 2400, VAR_MAX); // challenges all of those may get in a minute between them, 0 = unlimited
     VAR(0, masterauthfails, 0, 5, VAR_MAX); // wrong answers a quick or unlisted peer's address may give in a minute before it is blocked, 0 = never
     VAR(0, masterauthblock, 1, 3600, VAR_MAX); // seconds such an address gets no challenges once blocked
@@ -413,8 +414,9 @@ namespace master
         {
             int servers = 0;
             loopv(masterclients) if(masterclients[i]->address.host == c.address.host && masterclients[i]->priority() == 0) servers++;
-            // a trusted address may run as many as it likes
-            rate = masterauthserverrate * clamp(servers, 1, checkipinfo(control, ipinfo::TRUST, c.address.host) ? max(servers, 1) : AUTHRATE_SERVERS);
+            // as many as it may connect, which is any number with a trust
+            int most = masterduplimit && !checkipinfo(control, ipinfo::TRUST, c.address.host) ? masterduplimit : max(servers, 1);
+            rate = masterauthserverrate * clamp(servers, 1, most);
         }
         const char *why = NULL;
         if(r.blocking) why = "BLOCKED";
