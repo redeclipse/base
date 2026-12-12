@@ -1037,6 +1037,13 @@ namespace master
         loopv(control) if(control[i].type < ipinfo::SYNCTYPES && control[i].flag == ipinfo::LOCAL)
             masteroutf(c, "%s %u %u %s\n", ipinfotypes[control[i].type], control[i].ip, control[i].mask, escapestring(control[i].reason ? control[i].reason : ""));
         c.lastcontrol = controlversion;
+        c.lastcontrolsent = totalmillis ? totalmillis : 1;
+    }
+
+    // a server clears its copy each time it registers, so it gets the list again then, though repeating the line can't make it come faster
+    static bool controlsdue(masterclient &c)
+    {
+        return c.lastcontrol < controlversion || !c.lastcontrolsent || ENET_TIME_DIFFERENCE(totalmillis, c.lastcontrolsent) >= uint(CONTROL_RESEND);
     }
 
     template<size_t N> static inline void statfilterstring(uchar (&dst)[N], const char *src, size_t len = 0)
@@ -1193,7 +1200,7 @@ namespace master
                         // but a round still under way keeps its count so repeating the line can't hold off the unlisting
                         if(!pending) c.numpings = c.lastping = 0;
                         c.shouldping = true;
-                        if(c.lastcontrol < controlversion) sendcontrols(c); // once per connection, then only when it changes
+                        if(controlsdue(c)) sendcontrols(c);
                         if(c.isserver)
                         {
                             masteroutf(c, "echo \"server updated (port %d), sending ping request (on port %d)\"\n", c.port, c.port+1);

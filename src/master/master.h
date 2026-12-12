@@ -15,6 +15,7 @@
 #define MASTER_VOUCHED 64 // Sessions a server made from the master's vouches, kept by hash so the relay passes them back to it
 #define DISPLAY_HOURLY 3600 // seconds between an owner's display name changes
 #define LISTPORT_MAX 65534 // the highest port a server may list on, as it is pinged on the next one
+#define CONTROL_RESEND (60*1000) // a server clears the global controls each time it registers, so they go again, but no more often than this
 
 #define SHIELD_NAMELEN 64
 #define SHIELD_BODYLEN 16384
@@ -102,7 +103,7 @@ namespace master
         int statusmax, statusmode, statusver, gamever, statusbuild[3]; // from its reported status or registration: room, master mode, protocol and version
         int statusslots, statusplaying, statusreserved, statusconnections; // the same: player slots (0 from servers too old to say), those playing, slots it keeps for pops, and how many more can connect (-1 unknown)
         vector<char *> queuehandles; // the Accounts on it, by its status, that the master signed in there
-        enet_uint32 lastping, lastpong, lastactivity, lastpoll;
+        enet_uint32 lastping, lastpong, lastactivity, lastpoll, lastcontrolsent;
         vector<authreq> authreqs;
         authreq serverauthreq;
         vector<char *> verified; // handles the master told it were real, the only ones whose names it believes
@@ -141,7 +142,7 @@ namespace master
             bridge = -1;
             linksecure = vouch = false;
             fingerprint[0] = '\0';
-            lastping = lastpong = lastactivity = lastpoll = 0;
+            lastping = lastpong = lastactivity = lastpoll = lastcontrolsent = 0;
             pollreqlen = pollmisses = polledends = polledstateends = polledstate = 0;
             numplayers = -1;
             statusmax = statusmode = statusver = gamever = 0;
