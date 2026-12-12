@@ -692,7 +692,8 @@ namespace master
         loopv(masterclients)
         {
             masterclient &c = *masterclients[i];
-            if(c.link < 0 || !c.isserver || c.port != p) continue;
+            // listed only, as a server answers its ping before the master does anything on its behalf
+            if(c.link < 0 || !c.isserver || !c.listserver || c.port != p) continue;
             if(!strcmp(c.name, address)) return showserver(c, req.ip, reaped(c) ? max(req.privilege, requestpriv(req)) : HTTP_PUBLIC) ? &c : NULL;
         }
         return NULL;
@@ -977,6 +978,8 @@ namespace master
                 for(int k = 0; headers && relaykeep[k]; k++)
                 {
                     const char *val = headers->getstr(relaykeep[k]);
+                    // game servers only ever ask for a Session, any other scheme would have a browser ask for a password on our name
+                    if(val && !strcmp(relaykeep[k], "WWW-Authenticate") && (strncasecmp(val, "Bearer", 6) || (val[6] && val[6] != ' '))) continue;
                     if(val) res.headers.set(relaykeep[k], val);
                 }
                 relayheaders(res);
