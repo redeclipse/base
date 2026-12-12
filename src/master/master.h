@@ -9,6 +9,7 @@
 #define AUTH_TIME (30*1000)
 #define AUTHRATE_TIME (60*1000) // the window challenges and wrong answers are counted over
 #define AUTHRATE_MAX 4096 // addresses counted at once, the oldest going first
+#define AUTHRATE_SERVERS 8 // listed servers at one address that each add to its challenges, unless it has a trust; more want server accounts or a trust
 #define STATUS_LIMIT 65536
 #define LINK_MAXVALUES 65536 // values one JSON message on a link may hold, many times what a full server's status has
 #define OUTPUT_LIMIT (1024*1024) // the most a peer may have queued to it before it is dropped

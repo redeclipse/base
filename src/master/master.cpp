@@ -333,9 +333,10 @@ namespace master
     }
 
     // challenges cost the master two curve multiplications each, so they are counted by address over a minute; a listed game server
-    // asks for each of its players and gets far more room, counted for each of its ports, and one signed in with a server account none
+    // asks for each of its players and gets far more room, for each listed server at its address up to AUTHRATE_SERVERS, as counting
+    // each port alone let one host answer pings on many and take the whole budget; one signed in with a server account has no limit
     VAR(0, masterauthrate, 0, 10, VAR_MAX); // challenges an address may get in a minute through quick or unlisted peers, 0 = unlimited
-    VAR(0, masterauthserverrate, 0, 120, VAR_MAX); // the same for each listed game server without a server account, 0 = unlimited
+    VAR(0, masterauthserverrate, 0, 120, VAR_MAX); // the same for each listed game server without a server account, up to 8 at one address, 0 = unlimited
     VAR(0, masterauthtotal, 0, 2400, VAR_MAX); // challenges all of those may get in a minute between them, 0 = unlimited
     VAR(0, masterauthfails, 0, 5, VAR_MAX); // wrong answers a quick or unlisted peer's address may give in a minute before it is blocked, 0 = never
     VAR(0, masterauthblock, 1, 3600, VAR_MAX); // seconds such an address gets no challenges once blocked
@@ -358,7 +359,7 @@ namespace master
     struct authrate
     {
         enet_uint32 host;
-        int port; // 0 for quick and unlisted peers, which share their address's count
+        int port; // 0 for quick and unlisted peers, -1 for listed servers without a server account, each sharing their address's count
         int start, count, fails, blockstart;
         bool blocking, noted; // noted: a refusal was logged in this window
     };
@@ -383,7 +384,7 @@ namespace master
 
     static authrate &findauthrate(masterclient &c)
     {
-        int port = c.priority() == 0 ? c.port : 0;
+        int port = c.priority() == 0 ? -1 : 0;
         loopv(authrates.addrs) if(authrates.addrs[i].host == c.address.host && authrates.addrs[i].port == port)
         {
             authrate &r = authrates.addrs[i];
@@ -407,7 +408,14 @@ namespace master
         int priority = c.priority();
         if(priority > 0) return true;
         authrate &r = findauthrate(c);
-        int rate = priority == 0 ? masterauthserverrate : masterauthrate;
+        int rate = masterauthrate;
+        if(priority == 0)
+        {
+            int servers = 0;
+            loopv(masterclients) if(masterclients[i]->address.host == c.address.host && masterclients[i]->priority() == 0) servers++;
+            // a trusted address may run as many as it likes
+            rate = masterauthserverrate * clamp(servers, 1, checkipinfo(control, ipinfo::TRUST, c.address.host) ? max(servers, 1) : AUTHRATE_SERVERS);
+        }
         const char *why = NULL;
         if(r.blocking) why = "BLOCKED";
         else if(rate && r.count >= rate) why = "RATE";
@@ -436,7 +444,7 @@ namespace master
         {
             r.noted = true;
             string peer;
-            if(priority == 0) formatstring(peer, "server %s:%d", ip, c.port);
+            if(priority == 0) formatstring(peer, "servers at %s", ip);
             else formatstring(peer, "peer %s", ip);
             foldnoticef("signin", NOTICE_WARNING, tempformatstring("refused %s", peer), "Refusing challenges to %s for now (%s)", peer, why);
         }
