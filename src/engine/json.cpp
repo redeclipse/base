@@ -37,9 +37,9 @@ namespace json
     struct parser
     {
         const char *p, *end, *error;
-        int depth;
+        int depth, values, maxvalues;
 
-        parser(const char *s, int len) : p(s), end(s + len), error(NULL), depth(0) {}
+        parser(const char *s, int len, int maxvalues = 0) : p(s), end(s + len), error(NULL), depth(0), values(0), maxvalues(maxvalues) {}
 
         void skip()
         {
@@ -159,6 +159,7 @@ namespace json
         {
             skip();
             if(p >= end) { fail("unexpected end"); return NULL; }
+            if(maxvalues && ++values > maxvalues) { fail("too many values"); return NULL; }
             switch(*p)
             {
                 case '{': case '[':
@@ -213,11 +214,11 @@ namespace json
         }
     };
 
-    jsonvalue *parse(const char *str, int len, char *err, int errlen)
+    jsonvalue *parse(const char *str, int len, char *err, int errlen, int maxvalues)
     {
         if(!str) return NULL;
         if(len < 0) len = strlen(str);
-        parser ps(str, len);
+        parser ps(str, len, maxvalues);
         jsonvalue *v = ps.value();
         if(v)
         {

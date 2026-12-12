@@ -56,7 +56,7 @@ struct jsonwriter
 
 namespace json
 {
-    extern jsonvalue *parse(const char *str, int len = -1, char *err = NULL, int errlen = 0);
+    extern jsonvalue *parse(const char *str, int len = -1, char *err = NULL, int errlen = 0, int maxvalues = 0); // maxvalues: the most values it makes, 0 for no limit
     extern void write(vector<char> &buf, jsonvalue *v);
     extern void writestring(vector<char> &buf, const char *s, int len = -1, bool cube = false);
     extern jsonvalue *find(jsonvalue *root, const char *path); // dot separated keys and indices, like "servers.3.name"

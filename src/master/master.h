@@ -10,6 +10,7 @@
 #define AUTHRATE_TIME (60*1000) // the window challenges and wrong answers are counted over
 #define AUTHRATE_MAX 4096 // addresses counted at once, the oldest going first
 #define STATUS_LIMIT 65536
+#define LINK_MAXVALUES 65536 // values one JSON message on a link may hold, many times what a full server's status has
 #define OUTPUT_LIMIT (1024*1024) // the most a peer may have queued to it before it is dropped
 #define MASTER_VERIFIED 256 // handles a server is believed about
 #define MASTER_VOUCHED 64 // Sessions a server made from the master's vouches, kept by hash so the relay passes them back to it
@@ -322,7 +323,7 @@ namespace master
     extern void relayresubscribe(masterclient &c);
     extern void relayroute(httprequest &req, httpresponse &res);
     extern void relayviewerevent(httpwsevent &e, void *ctx);
-    extern void relayjson(masterclient &c, const char *data, int len, const char *body = NULL, int bodylen = 0);
+    extern bool relayjson(masterclient &c, const char *data, int len, const char *body = NULL, int bodylen = 0);
     extern void relayclosed(masterclient &c);
     extern void checkmasterlinks();
 

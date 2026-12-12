@@ -1340,18 +1340,24 @@ namespace master
                 masterclient *c = findlink(e.id);
                 if(!c) break;
                 c->lastactivity = totalmillis ? totalmillis : 1;
+                // JSON is only worth parsing from a listed server, so until then it is kept as small as a status, which is all it may send
+                bool dropped = false;
                 if(e.opcode == WS_BINARY)
                 {
                     const char *end = e.len && e.data[0] == '{' ? (const char *)memchr(e.data, '\0', e.len) : NULL;
-                    if(end) relayjson(*c, e.data, int(end - e.data), end + 1, e.len - int(end - e.data) - 1);
+                    if(end) dropped = (!c->listserver && end - e.data >= STATUS_LIMIT) || !relayjson(*c, e.data, int(end - e.data), end + 1, e.len - int(end - e.data) - 1);
+                }
+                else if(e.len && e.data[0] == '{') dropped = (!c->listserver && e.len >= STATUS_LIMIT) || !relayjson(*c, e.data, e.len);
+                else
+                {
+                    if(c->inputpos + e.len >= int(sizeof(c->input)) - 1) { loopv(masterclients) if(masterclients[i] == c) { purgemasterclient(i); break; } break; }
+                    memcpy(&c->input[c->inputpos], e.data, e.len);
+                    c->inputpos += e.len;
+                    c->input[c->inputpos] = '\0';
+                    if(!checkmasterclientinput(*c)) loopv(masterclients) if(masterclients[i] == c) { purgemasterclient(i); break; }
                     break;
                 }
-                if(e.len && e.data[0] == '{') { relayjson(*c, e.data, e.len); break; }
-                if(c->inputpos + e.len >= int(sizeof(c->input)) - 1) { loopv(masterclients) if(masterclients[i] == c) { purgemasterclient(i); break; } break; }
-                memcpy(&c->input[c->inputpos], e.data, e.len);
-                c->inputpos += e.len;
-                c->input[c->inputpos] = '\0';
-                if(!checkmasterclientinput(*c)) loopv(masterclients) if(masterclients[i] == c) { purgemasterclient(i); break; }
+                if(dropped) loopv(masterclients) if(masterclients[i] == c) { purgemasterclient(i); break; }
                 break;
             }
             case WSEV_CLOSE:

@@ -901,11 +901,11 @@ namespace master
         }
     }
 
-    // a binary answer comes as its JSON head, a NUL, then the body as it is
-    void relayjson(masterclient &c, const char *data, int len, const char *body, int bodylen)
+    // a binary answer comes as its JSON head, a NUL, then the body as it is; false when it isn't JSON a server would send
+    bool relayjson(masterclient &c, const char *data, int len, const char *body, int bodylen)
     {
-        jsonvalue *v = json::parse(data, len);
-        if(!v) return;
+        jsonvalue *v = json::parse(data, len, NULL, 0, LINK_MAXVALUES);
+        if(!v) return false;
         jsonvalue *status = v->get("status");
         if(status && status->type == JSON_OBJECT)
         {
@@ -963,7 +963,7 @@ namespace master
                 c.pollmisses = 0;
             }
             delete v;
-            return;
+            return true;
         }
         const char *type = v->getstr("relay", "");
         if(!strcmp(type, "response"))
@@ -1059,6 +1059,7 @@ namespace master
             loopv(relayviewers) if(relayviewers[i].id == id && relayviewers[i].link == c.link) { http::wsclose(id, 1008); relayviewers.remove(i); break; }
         }
         delete v;
+        return true;
     }
 
     void relayclosed(masterclient &c)
