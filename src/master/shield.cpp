@@ -591,9 +591,15 @@ namespace master
         shieldcur = &c;
         shieldjson = raw ? json::parse(raw) : NULL;
         char *ret = NULL;
-        WITHMAP(ret = executestr(body));
+        bool spent;
+        {
+            sandboxscope budget(SHIELD_STEPS);
+            WITHMAP(ret = executestr(body));
+            spent = budget.spent();
+        }
         shieldcur = NULL;
         DELETEP(shieldjson);
+        if(spent) { DELETEA(ret); return SHIELD_SPENT; }
         vector<char *> words;
         explodelist(ret ? ret : "", words);
         int action = SHIELD_NONE;
@@ -715,6 +721,13 @@ namespace master
                 string text;
                 int action = shieldrun(body, c, text);
                 delete[] body;
+                if(action == SHIELD_SPENT)
+                {
+                    m->enabled = false;
+                    dirtymasterfile(MFILE_SHIELD);
+                    noticef("shield", NOTICE_ERROR, "Master shield modulator '%s' ran more than %d steps on %s:%d and was turned off", m->name, SHIELD_STEPS, c.name, c.port);
+                    continue;
+                }
                 if(shieldact(c, *m, action, text)) break;
             }
         }

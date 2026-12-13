@@ -496,6 +496,14 @@ namespace master
             tested++;
             string text;
             int action = shieldrun(code, c, text);
+            if(action == SHIELD_SPENT)
+            {
+                delete[] code;
+                clearsandboxdenials();
+                defformatstring(msg, "its body ran more than %d steps on %s:%d", SHIELD_STEPS, c.name, c.port);
+                res.error(400, msg);
+                return;
+            }
             if(action == SHIELD_NONE) continue;
             w.beginobject();
             w.str("host", c.name);

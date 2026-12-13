@@ -21,6 +21,7 @@
 #define SHIELD_NAMELEN 64
 #define SHIELD_BODYLEN 16384
 #define SHIELD_MODULATORS 64
+#define SHIELD_STEPS 800000 // how many instructions one modulator may run on one server before it is stopped and turned off
 
 #define SIGNIN_PATH HTTP_API "/signin"
 #define SIGNIN_DAY 86400
@@ -34,7 +35,7 @@ namespace master
 {
     enum { NOTICE_INFO = 0, NOTICE_WARNING, NOTICE_ERROR, NOTICE_LEVELS };
     enum { MFILE_USER = 0, MFILE_SERV, MFILE_CTRL, MFILE_SHIELD, MFILE_MAX };
-    enum { SHIELD_NONE = 0, SHIELD_BAN, SHIELD_FLAG, SHIELD_BAD, SHIELD_REAP };
+    enum { SHIELD_NONE = 0, SHIELD_BAN, SHIELD_FLAG, SHIELD_BAD, SHIELD_REAP, SHIELD_SPENT };
     enum { TICKET_REGISTER = 0, TICKET_RESET, TICKET_EMAIL, TICKET_SERVER, TICKET_MAX };
 
     enum
