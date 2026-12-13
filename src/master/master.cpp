@@ -1391,7 +1391,8 @@ namespace master
     // banned everywhere or blocked from the master, either of which shuts it out here
     bool barred(uint host)
     {
-        return checkipinfo(control, ipinfo::BAN, host) || checkipinfo(control, ipinfo::BLOCK, host);
+        loopv(control) if((control[i].type == ipinfo::BAN || control[i].type == ipinfo::BLOCK) && (host & control[i].mask) == control[i].ip) return true;
+        return false;
     }
 
     static bool allowpeer(uint host)
