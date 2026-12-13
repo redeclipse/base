@@ -47,7 +47,7 @@ namespace master
         k(RELAYMISS, "relaymiss") k(RELAYREFUSED, "relayrefused") k(TCPHTTP, "tcphttp") k(TCPUNKNOWN, "tcpunknown") \
         k(CLAIMMISMATCH, "claimmismatch") k(PINGFAILED, "pingfailed") k(REGISTER, "register") k(OLDVERSION, "oldversion") \
         k(LINKREFUSED, "linkrefused") k(SIGNINFAIL, "signinfail") k(WEBSIGNINFAIL, "websigninfail") \
-        k(REQUEST, "request") k(LINE, "line")
+        k(REQUEST, "request") k(LINE, "line") k(DECOY, "decoy")
     #define PEERKIND(name, word) PEER_##name,
     enum { PEERKINDS(PEERKIND) PEER_MAX };
     #undef PEERKIND

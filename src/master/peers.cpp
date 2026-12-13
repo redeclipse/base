@@ -699,6 +699,51 @@ namespace master
         conoutf(colourwhite, "Peer %s: %s", c.name, e.what[0] ? tempformatstring("%s %s", e.what, e.path) : "");
     }
 
+    // decoys: paths only a peer looking for something to exploit would ask for, such as /.env, which answer as a missing route does
+    // whatever the method, so they can't be told apart, and note a decoy Peer event; they belong in the master host's secrets.cfg
+    struct peerdecoy
+    {
+        char *path;
+        string detail;
+    };
+    static vector<peerdecoy> decoys;
+
+    static void decoypeer(httprequest &req, const char *detail)
+    {
+        peerevent e(PEER_DECOY, req.ip);
+        notepeer(e.setwhat(http::methodnames[clamp(req.method, 0, HTTP_MAXMETHODS-1)]).setpath(req.path).setname(req.headers.get("User-Agent", "")).setdetail("%s", detail));
+    }
+
+    static void decoyroute(httprequest &req, httpresponse &res)
+    {
+        loopv(decoys) if(req.route && !strcmp(decoys[i].path, req.route)) { decoypeer(req, decoys[i].detail); break; }
+        http::notroute(req, res);
+    }
+
+    // shielddecoy <path> [detail]: every method on the path is a decoy
+    static void addshielddecoy(char *path, char *detail)
+    {
+        if(path[0] != '/' || !strncmp(path, "/api", 4) || !strncmp(path, HTTP_RELAY, strlen(HTTP_RELAY))) { conoutf(colourred, "shielddecoy: needs a path starting with /, outside /api and %s", HTTP_RELAY); intret(0); return; }
+        loopv(decoys) if(!strcmp(decoys[i].path, path)) { copystring(decoys[i].detail, detail); intret(1); return; }
+        peerdecoy &d = decoys.add();
+        d.path = newstring(path);
+        copystring(d.detail, detail);
+        bool added = false;
+        for(int m = HTTP_GET; m < HTTP_MAXMETHODS; m++) if(m != HTTP_HEAD && m != HTTP_OPTIONS && http::addroute(m, d.path, HTTP_PUBLIC, decoyroute)) added = true;
+        if(!added) { conoutf(colourred, "shielddecoy: %s is already a route", path); DELETEA(d.path); decoys.pop(); intret(0); return; }
+        intret(1);
+    }
+    COMMANDN(0, shielddecoy, addshielddecoy, "ss");
+
+    // shieldtrip [detail]: in an httproute's body, notes a decoy Peer event for the request it is answering
+    ICOMMAND(0, shieldtrip, "s", (char *detail),
+    {
+        httprequest *req = http::routerequest();
+        if(!req) { intret(0); return; }
+        decoypeer(*req, detail);
+        intret(1);
+    });
+
     void setuppeers()
     {
         http::peerhook = httppeer;
