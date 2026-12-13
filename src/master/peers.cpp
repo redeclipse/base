@@ -961,7 +961,19 @@ namespace master
         int now = int(time(NULL));
         vector<peersort> list;
         hashtable<peerkey, int> index(1<<14); // where each address is in the list
-        enumeratekt(peers.live.records, peerkey, key, peerrecord, r, { index[key] = list.length(); peersort &p = list.add(); p.ip = key.ip; p.offences = 0; p.last = r.lastseen; });
+        // an address is listed for its offences, a bucket that isn't empty or its flood, not for having been seen at all
+        enumeratekt(peers.live.records, peerkey, key, peerrecord, r,
+        {
+            leakflood(r, now);
+            bool full = r.flood > 0;
+            loopvj(r.buckets) { leakbucket(r.buckets[j], now); if(r.buckets[j].level > 0) { full = true; break; } }
+            if(!full) continue;
+            index[key] = list.length();
+            peersort &p = list.add();
+            p.ip = key.ip;
+            p.offences = 0;
+            p.last = r.lastseen;
+        });
         enumeratekt(peers.offences[0], peerkey, key, peeroffence, o,
         {
             if(now - o.last >= shieldrecall * 86400) continue;
