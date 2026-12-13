@@ -608,15 +608,15 @@ namespace master
         res.json(buf.getbuf(), buf.length());
     }
 
-    // DELETE /signin/admin/shield/peers/<ip>: forgets its buckets and offences, though not its entries
+    // DELETE /signin/admin/shield/peers/<ip>: forgets its buckets and offences, or a /24 or /16's offences, such as 1.2.3, though not its entries
     static void routeadminshieldforget(httprequest &req, httpresponse &res)
     {
         signin *s = shieldsignin(req, res);
         if(!s) return;
         const char *ip = req.param("ip", "");
         enet_uint32 host = 0, mask = 0;
-        if(!parsecontroladdr(ip, host, mask) || mask != 0xFFFFFFFF) { res.error(400, "the address is four numbers with dots, such as 1.2.3.4"); return; }
-        if(!forgetpeer(host)) { res.error(404, "Master shield knows nothing of that address"); return; }
+        if(!parsecontroladdr(ip, host, mask) || mask == 0 || (mask & 0xFF) != 0xFF || (mask & 0xFF00) != 0xFF00) { res.error(400, "the address is four numbers with dots, such as 1.2.3.4, or three or two for a range"); return; }
+        if(!forgetpeer(host, mask)) { res.error(404, "Master shield knows nothing of that address"); return; }
         noticef("shield", NOTICE_INFO, "Master shield forgot what %s did, asked by '%s'", ip, s->name);
         res.status = 204;
     }

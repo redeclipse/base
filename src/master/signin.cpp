@@ -67,6 +67,18 @@ namespace master
         return false;
     }
 
+    // whether a remembered sign-in at minpriv or above was last used from within a range
+    bool signedinwithin(uint net, uint mask, int minpriv)
+    {
+        loopv(signins)
+        {
+            ENetAddress a;
+            if(accountpriv(signins[i]->flags) < minpriv || enet_address_set_host_ip(&a, signins[i]->lastaddr) < 0) continue;
+            if((a.host & mask) == net) return true;
+        }
+        return false;
+    }
+
     // unlike a game server's, the master only turns an address away for the minute, as a ban would shut it out of the relay and the list for everyone on it
     void signinfailed(uint ip)
     {

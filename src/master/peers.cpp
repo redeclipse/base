@@ -8,6 +8,8 @@ namespace master
     VAR(0, shieldevents, 0, 1, 1); // whether Peer events are noted at all
     VAR(0, shieldeventrate, 1, 20, 1000); // Peer events from one address in a second that run modulators, past which they only fill its flood bucket
     VAR(0, shieldlocalhold, 0, 1, 1); // hold what modulators say about loopback, which test harnesses lift as they run there
+    VAR(0, shieldrangeauto, 0, 0, 1); // 1 for a modulator's /24 actions to be carried out, 0 for those to be only suggested; /16 ones always are
+    VAR(0, shieldrangelimit, 0, 1, VAR_MAX); // range actions in any day by all modulators together, 0 for no limit
     SVAR(0, mastershieldrecord, "mastershield.dat"); // each address's offences, kept across restarts so a ban grows each time it comes back
 
     #define PEER_BUCKETS 16 // named buckets an address keeps
@@ -119,7 +121,8 @@ namespace master
         vector<peerevent> ring;
         int next, lastid;
         peertable live;
-        hashtable<uint, peeroffence> offences;
+        hashtable<uint, peeroffence> offences[3]; // of each address, /24 and /16, keyed by the address or the range's own
+        vector<int> ranges; // when any range action was taken, within the last day
         bool offencesdirty;
         peerevent *cur; // the event modulators are running on, its address's buckets and the modulator running
         peerrecord *currecord;
@@ -131,36 +134,56 @@ namespace master
 
     uint shieldpeerip() { return peers.cur ? peers.cur->ip : 0; }
 
-    // an address's offences still counting, and when the last was
-    static int offencesof(uint ip, int now, int *last = NULL)
+    // the mask of an address's /24 or /16, in network order as the addresses are
+    static uint netmask(int bits)
     {
-        peeroffence *o = peers.offences.access(ip);
+        union { uchar b[4]; uint i; } m;
+        loopi(4) m.b[i] = i < bits/8 ? 0xFF : 0;
+        return m.i;
+    }
+    static int nettable(int bits) { return bits >= 32 ? 0 : (bits >= 24 ? 1 : 2); }
+
+    // an address's or range's offences still counting, and when the last was
+    static int offencesof(uint ip, int now, int *last = NULL, int bits = 32)
+    {
+        peeroffence *o = peers.offences[nettable(bits)].access(ip & netmask(bits));
         if(last) *last = o ? o->last : 0;
         if(!o || now - o->last >= shieldrecall * 86400) return 0;
         return o->count;
     }
 
-    void shieldoffence(uint ip)
+    void shieldoffence(uint ip, int bits)
     {
-        int now = int(time(NULL)), count = offencesof(ip, now);
-        if(!peers.offences.access(ip) && peers.offences.numelems >= SHIELD_RECORDS)
+        hashtable<uint, peeroffence> &table = peers.offences[nettable(bits)];
+        uint key = ip & netmask(bits);
+        int now = int(time(NULL)), count = offencesof(ip, now, NULL, bits);
+        if(!table.access(key) && table.numelems >= SHIELD_RECORDS)
         {
             uint oldest = 0;
             int last = INT_MAX;
-            enumeratekt(peers.offences, uint, k, peeroffence, v, if(v.last < last) { last = v.last; oldest = k; });
-            peers.offences.remove(oldest);
+            enumeratekt(table, uint, k, peeroffence, v, if(v.last < last) { last = v.last; oldest = k; });
+            table.remove(oldest);
         }
-        peeroffence &o = peers.offences[ip];
+        peeroffence &o = table[key];
         o.count = count + 1;
         o.last = now;
         peers.offencesdirty = true;
     }
 
-    // how long an action on an address lasts: its own or shieldbantime, grown by shieldbangrow for each offence still counting unless fixed,
-    // with up to shieldbanjitter percent more at random, and never past shieldbanmax
-    int shieldescalate(uint ip, int duration, bool fixed, int &offences)
+    // how many addresses in an address's /24 have offences still counting
+    static int net24offenders(uint ip, int now)
     {
-        offences = offencesof(ip, int(time(NULL)));
+        uint mask = netmask(24), net = ip & mask;
+        int n = 0;
+        enumeratekt(peers.offences[0], uint, k, peeroffence, o, if((k & mask) == net && now - o.last < shieldrecall * 86400) n++);
+        return n;
+    }
+
+    // how long an action on an address lasts: its own or shieldbantime, grown by shieldbangrow for each offence still counting unless fixed,
+    // with up to shieldbanjitter percent more at random, and never past shieldbanmax; a range's grows with the range's own offences
+    int shieldescalate(uint ip, int duration, bool fixed, int &offences, int bits)
+    {
+        offences = offencesof(ip, int(time(NULL)), NULL, bits);
         double secs = duration ? duration : shieldbantime * 86400.0, most = shieldbanmax * 86400.0;
         if(!fixed) loopi(offences) { secs *= shieldbangrow; if(secs >= most) break; }
         secs = min(secs, most);
@@ -290,7 +313,7 @@ namespace master
         else if(!strcmp(field, "signin")) intret(signedinfrom(peerip(e->ip), PRIV_MODERATOR) ? 1 : 0);
         else if(!strcmp(field, "offences")) intret(offencesof(e->ip, int(time(NULL))));
         else if(!strcmp(field, "lastaction")) { int last = 0; offencesof(e->ip, int(time(NULL)), &last); intret(last); }
-        else if(!strcmp(field, "net24offences")) intret(0);
+        else if(!strcmp(field, "net24offences")) intret(net24offenders(e->ip, int(time(NULL))));
         else result("");
     });
 
@@ -314,8 +337,16 @@ namespace master
         return NULL;
     }
 
+    // what a modulator said to do with an event's address
+    struct peersaid
+    {
+        int action, duration, bits;
+        bool fixed;
+        string text;
+    };
+
     // runs a modulator's compiled body on the current event; SHIELD_SPENT when it ran out of steps
-    static int peerrun(const uint *code, char *text, int &duration, bool *fixed)
+    static void peerrun(const uint *code, peersaid &said)
     {
         char *ret = NULL;
         bool spent;
@@ -324,17 +355,127 @@ namespace master
             WITHMAP(ret = executestr(code));
             spent = budget.spent();
         }
-        if(spent) { DELETEA(ret); text[0] = '\0'; duration = 0; return SHIELD_SPENT; }
-        int action = shieldresult(ret, text, duration, fixed);
+        said.action = spent ? SHIELD_SPENT : shieldresult(ret, said.text, said.duration, &said.fixed, &said.bits);
+        if(spent) { said.text[0] = '\0'; said.duration = 0; said.fixed = false; said.bits = 32; }
         DELETEA(ret);
-        return action;
+    }
+
+    // a range as the controls write it, 1.2.3 for a /24, or as people read it, 1.2.3.*
+    static const char *netname(uint ip, int bits, bool star)
+    {
+        static string s;
+        union { uchar b[4]; uint i; } a;
+        a.i = ip;
+        s[0] = '\0';
+        loopi(bits/8) concformatstring(s, "%s%d", i ? "." : "", a.b[i]);
+        if(star) loopi(4 - bits/8) concatstring(s, ".*");
+        return s;
+    }
+
+    // why a range action can't be taken, if it can't: it would cover someone it mustn't
+    static const char *rangeheld(uint net, uint mask, int action)
+    {
+        loopv(control)
+        {
+            ipinfo &c = control[i];
+            if((c.type == ipinfo::EXCEPT || c.type == ipinfo::TRUST) && ((c.ip & mask) == net || (net & c.mask) == c.ip)) return "it would cover an excepted or trusted address";
+        }
+        loopv(masterclients)
+        {
+            masterclient &c = *masterclients[i];
+            if((c.address.host & mask) != net) continue;
+            if(c.priority() > 0) return "it would cover a server account";
+            if(action == SHIELD_BLOCK && c.listserver) return "it would cover a listed server";
+        }
+        bool account = false;
+        enumerate(serverauthusers, authuser, u,
+        {
+            if(account || !u.addrs) continue;
+            vector<knownaddr> addrs;
+            readknownaddrs(u.addrs, addrs);
+            loopv(addrs)
+            {
+                ENetAddress a;
+                if(enet_address_set_host_ip(&a, addrs[i].host) >= 0 && (a.host & mask) == net) { account = true; break; }
+            }
+        });
+        if(account) return "it would cover a server account's known address";
+        if(signedinwithin(net, mask, PRIV_MODERATOR)) return "it would cover where a moderator or above signs in from";
+        union { uchar b[4]; uint i; } n;
+        n.i = net;
+        if(n.b[0] == 127 && shieldlocalhold) return "it would cover loopback";
+        ENetAddress own;
+        if(*masterip && enet_address_set_host_ip(&own, masterip) >= 0 && (own.host & mask) == net) return "it would cover the master's own address";
+        return NULL;
     }
 
     static int peertype(int action) { return action == SHIELD_BLOCK ? ipinfo::BLOCK : (action == SHIELD_REAP ? ipinfo::REAP : ipinfo::BAN); }
 
-    static void peeract(shieldmodulator &m, peerevent &e, int action, const char *text, int duration, bool fixed)
+    // why the master won't take a range action now, if it won't: what holds any action, then that only a /24 with shieldrangeauto is automatic,
+    // and the daily range limit; suggest is set when it is only to be suggested
+    static const char *rangeheldnow(shieldmodulator &m, uint ip, int action, int bits, bool &suggest)
     {
-        const char *ip = peerip(e.ip), *kind = peerkinds[clamp(e.kind, 0, PEER_MAX-1)];
+        uint mask = netmask(bits);
+        suggest = false;
+        const char *held = rangeheld(ip & mask, mask, action);
+        if(held) return held;
+        if(bits < 24 || !shieldrangeauto) { suggest = true; return NULL; }
+        int now = int(time(NULL));
+        while(peers.ranges.length() && now - peers.ranges[0] >= 86400) peers.ranges.remove(0);
+        if(shieldrangelimit && peers.ranges.length() >= shieldrangelimit) return "the daily range limit was reached";
+        prunebans(shield.bans, now);
+        prunebans(shield.blocks, now);
+        prunebans(m.bans, now);
+        if(action == SHIELD_BLOCK ? shieldblocklimit && shield.blocks.length() >= shieldblocklimit : shieldbanlimit && shield.bans.length() >= shieldbanlimit) return action == SHIELD_BLOCK ? "the hourly block limit was reached" : "the hourly ban limit was reached";
+        if(shieldmodulatorlimit && m.bans.length() >= shieldmodulatorlimit) return "the modulator's hourly limit was reached";
+        if(shielddryrun) return "dry run";
+        return NULL;
+    }
+
+    // a ban, block or reap of an address's /24 or /16, from a modulator on a Peer event or a listed server, where says which
+    void shieldrange(shieldmodulator &m, uint ip, int action, int bits, int duration, bool fixed, const char *text, const char *where)
+    {
+        int type = peertype(action);
+        uint mask = netmask(bits), net = ip & mask;
+        loopv(control) if(control[i].type == type && control[i].ip == net && control[i].mask == mask) return; // done already
+        int offences = 0;
+        duration = shieldescalate(ip, duration, fixed, offences, bits);
+        const char *reason = *text ? text : (type == ipinfo::BLOCK ? "Blocked by the master server" : (type == ipinfo::REAP ? "Reaped by the master server" : "Banned by the master server"));
+        bool suggest = false;
+        const char *held = rangeheldnow(m, ip, action, bits, suggest);
+        string range, from;
+        copystring(range, netname(net, bits, true));
+        copystring(from, peerip(ip));
+        if(suggest)
+        {
+            foldnoticef("shield", NOTICE_WARNING, tempformatstring("range %s %s %s", m.name, shieldactionname(action), range), "Master shield modulator '%s' suggests a %s of %s for %s%s, from %s on %s: %s",
+                m.name, shieldactionname(action), range, durationname(duration), shieldoffencesaid(offences), from, where, reason);
+            return;
+        }
+        if(held)
+        {
+            foldnoticef("shield", NOTICE_WARNING, tempformatstring("range %s %s %s", m.name, shieldactionname(action), range), "Master shield modulator '%s' would %s %s for %s%s, from %s on %s, but didn't because %s: %s",
+                m.name, shieldactionname(action), range, durationname(duration), shieldoffencesaid(offences), from, where, held, reason);
+            return;
+        }
+        int now = int(time(NULL));
+        addipinfo(control, type, netname(net, bits, false), reason);
+        ipinfo &c = control.last();
+        c.source = ipinfo::SRC_AUTO;
+        c.expires = now + duration;
+        (type == ipinfo::BLOCK ? shield.blocks : shield.bans).add(now);
+        m.bans.add(now);
+        peers.ranges.add(now);
+        shieldoffence(ip, bits);
+        noticef("shield", NOTICE_WARNING, "Master shield modulator '%s' %s %s for %s%s, from %s on %s: %s", m.name, type == ipinfo::BLOCK ? "blocked" : (type == ipinfo::REAP ? "reaped" : "banned"),
+            range, durationname(duration), shieldoffencesaid(offences), from, where, reason);
+    }
+
+    static void peeract(shieldmodulator &m, peerevent &e, peersaid &said)
+    {
+        int action = said.action, duration = said.duration;
+        bool fixed = said.fixed;
+        const char *text = said.text, *ip = peerip(e.ip), *kind = peerkinds[clamp(e.kind, 0, PEER_MAX-1)];
         if(action == SHIELD_FLAG)
         {
             foldnoticef("shield", NOTICE_WARNING, tempformatstring("peer %s flag %s", m.name, ip), "Master shield modulator '%s' flagged %s on %s: %s", m.name, ip, kind, text);
@@ -346,6 +487,7 @@ namespace master
             return;
         }
         if(action != SHIELD_BAN && action != SHIELD_BLOCK && action != SHIELD_REAP) return;
+        if(said.bits < 32) { shieldrange(m, e.ip, action, said.bits, duration, fixed, text, kind); return; }
         int type = peertype(action);
         if(checkipinfo(control, type, e.ip) || (type == ipinfo::BLOCK && checkipinfo(control, ipinfo::BAN, e.ip))) return; // done already
         int offences = 0;
@@ -376,7 +518,7 @@ namespace master
     }
 
     // the rate guard, then each modulator subscribed to the event's kind
-    static void peermodulators(peerevent &e, peertable &table, vector<shieldmodulator *> &mods, void (*act)(shieldmodulator &, peerevent &, int, const char *, int, bool, void *), void *ctx)
+    static void peermodulators(peerevent &e, peertable &table, vector<shieldmodulator *> &mods, void (*act)(shieldmodulator &, peerevent &, peersaid &, void *), void *ctx)
     {
         peerrecord &r = table.get(e.ip, e.time);
         if(r.second != e.time) { r.second = e.time; r.secondcount = 0; }
@@ -392,29 +534,27 @@ namespace master
         {
             shieldmodulator &m = *mods[i];
             if(!(m.events&(1<<e.kind)) || !peercompile(m)) continue;
-            string text;
-            int duration;
-            bool fixed;
+            peersaid said;
             peers.curmod = &m;
-            int action = peerrun(m.code, text, duration, &fixed);
+            peerrun(m.code, said);
             peers.curmod = NULL;
-            act(m, e, action, text, duration, fixed, ctx);
-            if(action == SHIELD_SPENT) break;
+            act(m, e, said, ctx);
+            if(said.action == SHIELD_SPENT) break;
         }
         peers.cur = NULL;
         peers.currecord = NULL;
     }
 
-    static void liveact(shieldmodulator &m, peerevent &e, int action, const char *text, int duration, bool fixed, void *ctx)
+    static void liveact(shieldmodulator &m, peerevent &e, peersaid &said, void *ctx)
     {
-        if(action == SHIELD_SPENT)
+        if(said.action == SHIELD_SPENT)
         {
             m.enabled = false;
             dirtymasterfile(MFILE_SHIELD);
             noticef("shield", NOTICE_ERROR, "Master shield modulator '%s' ran more than %d steps on a Peer event and was turned off", m.name, SHIELD_EVENTSTEPS);
             return;
         }
-        peeract(m, e, action, text, duration, fixed);
+        peeract(m, e, said);
     }
 
     void notepeer(peerevent &e)
@@ -442,8 +582,9 @@ namespace master
         char *spent;
     };
 
-    static void replayact(shieldmodulator &m, peerevent &e, int action, const char *text, int duration, bool fixed, void *ctx)
+    static void replayact(shieldmodulator &m, peerevent &e, peersaid &said, void *ctx)
     {
+        int action = said.action;
         peerreplay &r = *(peerreplay *)ctx;
         if(action == SHIELD_SPENT) { nformatstring(r.spent, MAXSTRLEN, "its body ran more than %d steps on Peer event %d", SHIELD_EVENTSTEPS, e.id); return; }
         if(action == SHIELD_NONE) return;
@@ -454,13 +595,21 @@ namespace master
         w.str("ip", peerip(e.ip));
         w.num("time", e.time);
         w.str("action", shieldactionname(action));
-        w.str("text", text);
+        w.str("text", said.text);
         if(action == SHIELD_BAN || action == SHIELD_BLOCK || action == SHIELD_REAP)
         {
             int offences = 0;
-            w.num("duration", shieldescalate(e.ip, duration, fixed, offences));
+            w.num("duration", shieldescalate(e.ip, said.duration, said.fixed, offences, said.bits));
             if(offences) w.num("offences", offences);
-            const char *held = peerheld(e.ip, action, m);
+            const char *held = NULL;
+            if(said.bits < 32)
+            {
+                bool suggest = false;
+                w.str("range", netname(e.ip & netmask(said.bits), said.bits, false));
+                held = rangeheldnow(m, e.ip, action, said.bits, suggest);
+                if(suggest) held = "it would only be suggested";
+            }
+            else held = peerheld(e.ip, action, m);
             if(held) w.str("held", held);
         }
         w.endobject();
@@ -552,12 +701,12 @@ namespace master
         w.endobject();
     }
 
-    #define PEERRECORD_VERSION 1
+    #define PEERRECORD_VERSION 2
     static masterfileguard recordguard;
 
     static int readpeerrecord(const char *name, int)
     {
-        peers.offences.clear();
+        loopi(3) peers.offences[i].clear();
         stream *f = opengzfile(name, "rb");
         if(!f) return masterfilemissing(name);
         char magic[4];
@@ -565,25 +714,27 @@ namespace master
         int version = ok ? f->getlil<int>() : 0;
         if(ok && version != PEERRECORD_VERSION) return masterfileolder(f, name);
         int count = ok ? f->getlil<int>() : 0, now = int(time(NULL));
-        if(count < 0 || count > SHIELD_RECORDS) ok = false;
+        if(count < 0 || count > SHIELD_RECORDS*3) ok = false;
         for(int i = 0; ok && i < count; i++)
         {
             uint ip = f->getlil<uint>();
-            int n = f->getlil<int>(), last = int(f->getlil<int64_t>());
+            int bits = f->getlil<int>(), n = f->getlil<int>(), last = int(f->getlil<int64_t>());
+            if(bits != 32 && bits != 24 && bits != 16) { ok = false; break; }
             if(n <= 0 || now - last >= shieldrecall * 86400) continue; // forgotten while the master was away
-            peeroffence &o = peers.offences[ip];
+            peeroffence &o = peers.offences[nettable(bits)][ip & netmask(bits)];
             o.count = n;
             o.last = last;
         }
         delete f;
-        if(!ok) { peers.offences.clear(); return 1; }
-        if(peers.offences.numelems) conoutf(colourwhite, "Loaded the offences of %d addresses from %s", peers.offences.numelems, name);
+        if(!ok) { loopi(3) peers.offences[i].clear(); return 1; }
+        if(peers.offences[0].numelems || peers.offences[1].numelems || peers.offences[2].numelems)
+            conoutf(colourwhite, "Loaded the offences of %d addresses and %d ranges from %s", peers.offences[0].numelems, peers.offences[1].numelems + peers.offences[2].numelems, name);
         return 0;
     }
 
     void loadpeerrecord()
     {
-        peers.offences.clear();
+        loopi(3) peers.offences[i].clear();
         if(!*mastershieldrecord) return;
         if(loadguarded(mastershieldrecord, readpeerrecord, 0, recordguard, "the master restarts")) peers.offencesdirty = true;
     }
@@ -596,15 +747,17 @@ namespace master
         defformatstring(newname, "%s.new", mastershieldrecord);
         stream *f = openmasterfile(newname, true);
         if(!f) { foldnoticef("master", NOTICE_ERROR, tempformatstring("file %s save", newname), "Failed to save Master shield's offences to %s", newname); return; }
+        static const int tablebits[3] = { 32, 24, 16 };
         int now = int(time(NULL)), count = 0;
-        enumerate(peers.offences, peeroffence, o, if(now - o.last < shieldrecall * 86400) count++);
+        loopk(3) enumerate(peers.offences[k], peeroffence, o, if(now - o.last < shieldrecall * 86400) count++);
         f->write("REMS", 4);
         f->putlil<int>(PEERRECORD_VERSION);
         f->putlil<int>(count);
-        enumeratekt(peers.offences, uint, ip, peeroffence, o,
+        loopk(3) enumeratekt(peers.offences[k], uint, ip, peeroffence, o,
         {
             if(now - o.last >= shieldrecall * 86400) continue;
             f->putlil<uint>(ip);
+            f->putlil<int>(tablebits[k]);
             f->putlil<int>(o.count);
             f->putlil<int64_t>(int64_t(o.last));
         });
@@ -630,7 +783,7 @@ namespace master
         int now = int(time(NULL));
         vector<peersort> list;
         enumeratekt(peers.live.records, uint, ip, peerrecord, r, { peersort &p = list.add(); p.ip = ip; p.offences = 0; p.last = r.lastseen; });
-        enumeratekt(peers.offences, uint, ip, peeroffence, o,
+        enumeratekt(peers.offences[0], uint, ip, peeroffence, o,
         {
             if(now - o.last >= shieldrecall * 86400) continue;
             peersort *p = NULL;
@@ -686,14 +839,32 @@ namespace master
             w.endobject();
         }
         w.endarray();
+        w.beginarray("ranges");
+        loopk(2)
+        {
+            int bits = k ? 16 : 24;
+            enumeratekt(peers.offences[k+1], uint, net, peeroffence, o,
+            {
+                if(now - o.last >= shieldrecall * 86400) continue;
+                w.beginobject();
+                w.str("address", netname(net, bits, false));
+                w.num("bits", bits);
+                w.num("offences", o.count);
+                w.num("lastaction", o.last);
+                w.endobject();
+            });
+        }
+        w.endarray();
         w.endobject();
     }
 
-    // forgets an address's buckets and offences, but not its entries, which go through the controls
-    bool forgetpeer(uint ip)
+    // forgets an address's buckets and offences, or a range's offences, but not their entries, which go through the controls
+    bool forgetpeer(uint ip, uint mask)
     {
-        bool found = peers.live.records.remove(ip);
-        if(peers.offences.remove(ip)) { found = true; peers.offencesdirty = true; }
+        int bits = mask == 0xFFFFFFFF ? 32 : (mask == netmask(24) ? 24 : (mask == netmask(16) ? 16 : 0));
+        if(!bits) return false;
+        bool found = bits == 32 && peers.live.records.remove(ip);
+        if(peers.offences[nettable(bits)].remove(ip & mask)) { found = true; peers.offencesdirty = true; }
         return found;
     }
 }
