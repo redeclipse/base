@@ -711,11 +711,24 @@ namespace master
     }
 
     // a request the master refused, from HTTP dispatch
+    static bool watching(uint ip)
+    {
+        static int seen = -1;
+        static bool any = false;
+        if(getcontrolchanges() != seen)
+        {
+            seen = getcontrolchanges();
+            any = false;
+            loopv(control) if(control[i].type == ipinfo::WATCH) { any = true; break; }
+        }
+        return any && checkipinfo(control, ipinfo::WATCH, ip);
+    }
+
     static void httppeer(httprequest &req, int status)
     {
         if(status < 0)
         {
-            if(!checkipinfo(control, ipinfo::WATCH, req.ip)) return;
+            if(!watching(req.ip)) return;
             peerevent e(PEER_REQUEST, req.ip);
             e.setwhat(http::methodnames[clamp(req.method, 0, HTTP_MAXMETHODS-1)]).setpath(req.path).setname(req.headers.get("User-Agent", ""));
             e.setdetail("%s%s%s%s", req.query ? req.query : "", req.origin ? " origin " : "", req.origin ? req.origin : "", req.token ? " token" : "");
@@ -732,7 +745,7 @@ namespace master
 
     void notepeerline(masterclient &c, const char *line)
     {
-        if(!checkipinfo(control, ipinfo::WATCH, c.address.host)) return;
+        if(!watching(c.address.host)) return;
         const char *rest = line + strcspn(line, " \t");
         string word;
         copystring(word, line, min(int(rest - line) + 1, MAXSTRLEN));
