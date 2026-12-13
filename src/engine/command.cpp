@@ -1563,6 +1563,15 @@ sandboxbudget sandboxsteps = { SANDBOX_STEPS, 0, 0, false };
 
 bool sandboxspent() { return sandboxsteps.spent && (identflags&(IDF_MAP|IDF_LIFTED)) == IDF_MAP; }
 
+// as on_update runs every frame, one that never ends would use up its steps every frame, so it is emptied until the map loads again
+void sandboxstop(ident *id)
+{
+    if(!id || id->type != ID_ALIAS || !(id->flags&IDF_MAP)) return;
+    defformatbigstring(msg, "Sandbox: Map script %s used up its steps and won't run again until the map loads", id->name);
+    conoutf(colourorange, "%s", msg);
+    WITHMAP(alias(id->name, "", true, true));
+}
+
 static void sandboxspend()
 {
     sandboxsteps.used = sandboxsteps.limit;

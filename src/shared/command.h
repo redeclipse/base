@@ -570,6 +570,7 @@ extern void sandboxdeny(const char *name, const char *what);
 struct sandboxbudget { int limit, used, scoped; bool spent; };
 extern sandboxbudget sandboxsteps;
 extern bool sandboxspent(); // the Map script running used up its steps, so loops it runs stop too
+extern void sandboxstop(ident *id); // empties a Map script alias the engine runs by itself that used up its steps, so it doesn't each time
 // a budget of steps for the Map script run inside it, in place of the one each run from the top gets
 struct sandboxscope
 {
@@ -709,7 +710,7 @@ extern int colourblack, colourwhite,
 #define WITHMAP(body) { int _oldflags = identflags; identflags = (identflags|IDF_MAP)&~IDF_LIFTED; body; identflags = _oldflags; }
 // shipped config the engine runs for a map: what it makes still belongs to the map, but the Sandbox is lifted
 #define LIFTMAP(body) { int _oldflags = identflags; if(identflags&IDF_MAP) { identflags |= IDF_LIFTED; } body; identflags = _oldflags; }
-#define RUNMAP(n) { ident *wid = idents.access(n); if(wid && wid->type==ID_ALIAS && wid->flags&IDF_MAP) { scriptscope _scope(SCRIPT_MAP, wid->name); WITHMAP(execute(wid->getstr())); } }
+#define RUNMAP(n) { ident *wid = idents.access(n); if(wid && wid->type==ID_ALIAS && wid->flags&IDF_MAP) { scriptscope _scope(SCRIPT_MAP, wid->name); WITHMAP(execute(wid->getstr())); if(sandboxsteps.spent) sandboxstop(wid); } }
 
 #if defined(CPP_GAME_MAIN)
 #define IDF_GAME (IDF_CLIENT|IDF_REWRITE)
