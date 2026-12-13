@@ -361,6 +361,7 @@ namespace master
         w.beginarray("modulators");
         loopv(shield.modulators) writeshieldmodulator(w, *shield.modulators[i]);
         w.endarray();
+        writedecoysjson(w);
         w.endobject();
         res.json(buf.getbuf(), buf.length());
     }
@@ -595,6 +596,39 @@ namespace master
         vector<char> buf;
         writepeerevents(buf, since ? max(atoi(since), 0) : 0, kind, ip, limit && *limit ? clamp(atoi(limit), 1, SHIELD_EVENTKEEP) : 100);
         res.json(buf.getbuf(), buf.length());
+    }
+
+    // POST /signin/admin/shield/decoys with a path and what it is a decoy of
+    static void routeadmindecoyadd(httprequest &req, httpresponse &res)
+    {
+        signin *s = shieldsignin(req, res);
+        if(!s) return;
+        jsonvalue *v = signinbody(req);
+        const char *path = v ? v->getstr("path") : NULL, *detail = v ? v->getstr("detail", "") : "";
+        const char *why = path ? adddecoy(path, detail) : "send the decoy's path";
+        if(why) { DELETEP(v); res.error(400, why); return; }
+        noticef("shield", NOTICE_INFO, "Shield decoy %s was set by '%s'", path, s->name);
+        dirtymasterfile(MFILE_SHIELD);
+        DELETEP(v);
+        res.status = 201;
+        vector<char> buf;
+        jsonwriter w(buf);
+        w.beginobject();
+        writedecoysjson(w);
+        w.endobject();
+        res.json(buf.getbuf(), buf.length());
+    }
+
+    // DELETE /signin/admin/shield/decoys?path=
+    static void routeadmindecoydel(httprequest &req, httpresponse &res)
+    {
+        signin *s = shieldsignin(req, res);
+        if(!s) return;
+        const char *path = req.var("path", "");
+        if(!removedecoy(path)) { res.error(404, "no such decoy"); return; }
+        noticef("shield", NOTICE_INFO, "Shield decoy %s was removed by '%s'", path, s->name);
+        dirtymasterfile(MFILE_SHIELD);
+        res.status = 204;
     }
 
     // GET /signin/admin/shield/peers?sort=offences|recent&limit=: each address with buckets or offences
@@ -857,6 +891,8 @@ namespace master
         http::addroute(HTTP_PATCH, ADMIN_PATH "/shield", HTTP_PUBLIC, routeadminshieldsettings);
         http::addroute(HTTP_GET, ADMIN_PATH "/shield/events", HTTP_PUBLIC, routeadminshieldevents);
         http::addroute(HTTP_GET, ADMIN_PATH "/shield/peers", HTTP_PUBLIC, routeadminshieldpeers);
+        http::addroute(HTTP_POST, ADMIN_PATH "/shield/decoys", HTTP_PUBLIC, routeadmindecoyadd);
+        http::addroute(HTTP_DELETE, ADMIN_PATH "/shield/decoys", HTTP_PUBLIC, routeadmindecoydel);
         http::addroute(HTTP_DELETE, ADMIN_PATH "/shield/peers/:ip", HTTP_PUBLIC, routeadminshieldforget);
         http::addroute(HTTP_POST, ADMIN_PATH "/shield/test", HTTP_PUBLIC, routeadminshieldtest);
         http::addroute(HTTP_POST, ADMIN_PATH "/shield/modulators", HTTP_PUBLIC, routeadminshieldadd);

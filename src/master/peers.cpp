@@ -700,11 +700,12 @@ namespace master
     }
 
     // decoys: paths only a peer looking for something to exploit would ask for, such as /.env, which answer as a missing route does
-    // whatever the method, so they can't be told apart, and note a decoy Peer event; they belong in the master host's secrets.cfg
+    // whatever the method, so they can't be told apart, and note a decoy Peer event; administrators keep them in mastershieldfile
     struct peerdecoy
     {
         char *path;
         string detail;
+        int methods; // the routes it added, one bit for each method, so taking it away leaves any other route on the path alone
     };
     static vector<peerdecoy> decoys;
 
@@ -720,20 +721,58 @@ namespace master
         http::notroute(req, res);
     }
 
-    // shielddecoy <path> [detail]: every method on the path is a decoy
-    static void addshielddecoy(char *path, char *detail)
+    // adds a decoy, or gives its detail anew; NULL when it was, otherwise why not
+    const char *adddecoy(const char *path, const char *detail)
     {
-        if(path[0] != '/' || !strncmp(path, "/api", 4) || !strncmp(path, HTTP_RELAY, strlen(HTTP_RELAY))) { conoutf(colourred, "shielddecoy: needs a path starting with /, outside /api and %s", HTTP_RELAY); intret(0); return; }
-        loopv(decoys) if(!strcmp(decoys[i].path, path)) { copystring(decoys[i].detail, detail); intret(1); return; }
+        int len = strlen(path);
+        if(path[0] != '/' || len > SHIELD_DECOYLEN || path[strcspn(path, ":*?# \t\r\n")]) return "a decoy is a path starting with /, up to 120 characters, without : * ? # or spaces";
+        loopi(len) if(uchar(path[i]) < 0x21 || uchar(path[i]) >= 0x7F) return "a decoy is a path starting with /, up to 120 characters, without : * ? # or spaces";
+        if(!strncmp(path, "/api", 4) || !strncmp(path, HTTP_RELAY, strlen(HTTP_RELAY))) return "/api and " HTTP_RELAY " are kept for the Web API and the relay";
+        loopv(decoys) if(!strcmp(decoys[i].path, path)) { filterstring(decoys[i].detail, detail, true, true, true, true, false, SHIELD_NAMELEN); return NULL; }
+        if(decoys.length() >= SHIELD_DECOYS) return "there are as many decoys as there can be";
         peerdecoy &d = decoys.add();
         d.path = newstring(path);
-        copystring(d.detail, detail);
-        bool added = false;
-        for(int m = HTTP_GET; m < HTTP_MAXMETHODS; m++) if(m != HTTP_HEAD && m != HTTP_OPTIONS && http::addroute(m, d.path, HTTP_PUBLIC, decoyroute)) added = true;
-        if(!added) { conoutf(colourred, "shielddecoy: %s is already a route", path); DELETEA(d.path); decoys.pop(); intret(0); return; }
-        intret(1);
+        filterstring(d.detail, detail, true, true, true, true, false, SHIELD_NAMELEN);
+        d.methods = 0;
+        for(int m = HTTP_GET; m < HTTP_MAXMETHODS; m++) if(m != HTTP_HEAD && m != HTTP_OPTIONS && http::addroute(m, d.path, HTTP_PUBLIC, decoyroute)) d.methods |= 1<<m;
+        if(!d.methods) { DELETEA(d.path); decoys.pop(); return "that path is already a route"; }
+        return NULL;
     }
-    COMMANDN(0, shielddecoy, addshielddecoy, "ss");
+
+    bool removedecoy(const char *path)
+    {
+        loopv(decoys) if(!strcmp(decoys[i].path, path))
+        {
+            for(int m = HTTP_GET; m < HTTP_MAXMETHODS; m++) if(decoys[i].methods&(1<<m)) http::removeroute(m, decoys[i].path);
+            DELETEA(decoys[i].path);
+            decoys.remove(i);
+            return true;
+        }
+        return false;
+    }
+
+    void cleardecoys()
+    {
+        while(decoys.length()) removedecoy(decoys.last().path);
+    }
+
+    void writedecoys(stream *f)
+    {
+        loopv(decoys) f->printf("shielddecoy %s %s\n", escapestring(decoys[i].path), escapestring(decoys[i].detail));
+    }
+
+    void writedecoysjson(jsonwriter &w)
+    {
+        w.beginarray("decoys");
+        loopv(decoys)
+        {
+            w.beginobject();
+            w.str("path", decoys[i].path);
+            w.str("detail", decoys[i].detail);
+            w.endobject();
+        }
+        w.endarray();
+    }
 
     // shieldtrip [detail]: in an httproute's body, notes a decoy Peer event for the request it is answering
     ICOMMAND(0, shieldtrip, "s", (char *detail),

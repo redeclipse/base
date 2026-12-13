@@ -21,6 +21,8 @@
 #define SHIELD_NAMELEN 64
 #define SHIELD_BODYLEN 16384
 #define SHIELD_MODULATORS 64
+#define SHIELD_DECOYS 64
+#define SHIELD_DECOYLEN 120
 #define CONTROL_MINDURATION 60 // seconds, as entries that expire are only looked for once a minute
 #define CONTROL_MAXDURATION (3650*86400) // seconds, ten years
 #define SHIELD_EVENTKEEP 2048 // Peer events kept for administrators to look back over
@@ -427,6 +429,11 @@ namespace master
     extern bool signedinwithin(uint net, uint mask, int minpriv);
     extern bool barred(uint host);
     extern void notepeerline(masterclient &c, const char *line);
+    extern const char *adddecoy(const char *path, const char *detail);
+    extern bool removedecoy(const char *path);
+    extern void cleardecoys();
+    extern void writedecoys(stream *f);
+    extern void writedecoysjson(jsonwriter &w);
     extern bool replaypeerevents(const char *body, int mask, jsonwriter &w, int &tested, char *spent);
     extern void setuppeers();
     extern void writepeerevents(vector<char> &buf, int since, int kind, uint ip, int limit);

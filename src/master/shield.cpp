@@ -382,6 +382,16 @@ namespace master
             if(apply) setvar(cmd, atoi(args[1]), true, false, true);
             return true;
         }
+        if(!strcmp(cmd, "shielddecoy")) // a path and what it is a decoy of
+        {
+            if(args.length() < 2) return false;
+            if(apply)
+            {
+                const char *why = adddecoy(args[1], args.length() > 2 ? args[2] : "");
+                if(why) conoutf(colourred, "Shield decoy %s wasn't added: %s", args[1], why);
+            }
+            return true;
+        }
         if(!strcmp(cmd, "shieldbanlapse")) // from before each entry had its own expiry: the days its bans lasted, 0 for always
         {
             if(args.length() < 2) return false;
@@ -408,11 +418,13 @@ namespace master
             }
             f->printf("\n");
         }
+        writedecoys(f);
     }
 
     // a rehash replaces every modulator with what the file says now
     void shieldloading()
     {
+        cleardecoys();
         shield.old.deletecontents();
         shield.old.move(shield.modulators);
     }
