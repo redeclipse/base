@@ -1559,6 +1559,19 @@ void clearsandboxdenials()
     sandboxdenials.deletearrays();
 }
 
+sandboxbudget sandboxsteps = { SANDBOX_STEPS, 0, 0, false };
+
+bool sandboxspent() { return sandboxsteps.spent && (identflags&(IDF_MAP|IDF_LIFTED)) == IDF_MAP; }
+
+static void sandboxspend()
+{
+    sandboxsteps.used = sandboxsteps.limit;
+    if(sandboxsteps.spent) return;
+    sandboxsteps.spent = true;
+    defformatbigstring(msg, "Sandbox: Map script ran more than %d steps and was stopped", sandboxsteps.limit);
+    scripterror(msg, false, colourorange);
+}
+
 #ifndef STANDALONE
 #define CHECKVAR(argstr) \
     if(!versioning) \
@@ -3365,6 +3378,11 @@ template<bool LINES> static const uint *runcodeas(const uint *code, tagval &resu
     int numargs = 0;
 
     if(debugruncodestack && !rundepth) runcodestack_max = (uintptr_t)&numargs;
+    if(!rundepth && !sandboxsteps.scoped)
+    {
+        sandboxsteps.used = 0;
+        sandboxsteps.spent = false;
+    }
 
 #ifdef CSPERF
     Uint64 starttime = rundepth ? 0 : SDL_GetPerformanceCounter();
@@ -3377,6 +3395,7 @@ template<bool LINES> static const uint *runcodeas(const uint *code, tagval &resu
     for(;;)
     {
         uint op = *code++;
+        if((identflags&(IDF_MAP|IDF_LIFTED)) == IDF_MAP && ++sandboxsteps.used > sandboxsteps.limit) goto spent;
 #ifdef CSPERF
         csperf.ops++;
         csperf.ophist[op&0xFF]++;
@@ -4029,6 +4048,12 @@ template<bool LINES> static const uint *runcodeas(const uint *code, tagval &resu
             #undef SKIPARGS
         }
     }
+spent: // the Sandbox stops Map script that ran out of steps, leaving the rest of its code unrun
+    sandboxspend();
+    loopk(numargs) freearg(args[k]);
+    freearg(result);
+    result.setnull();
+    code = skipcode(code - 1);
 exit:
     if(LINES) curframe = frame.prev;
     commandret = prevret;
@@ -4532,6 +4557,7 @@ static inline void doloop(ident &id, int offset, int n, int step, bool rev, uint
         {
             setiter(id, offset + i*step, stack);
             execute(body);
+            if(sandboxspent()) break;
         }
     }
     else
@@ -4540,6 +4566,7 @@ static inline void doloop(ident &id, int offset, int n, int step, bool rev, uint
         {
             setiter(id, offset + i*step, stack);
             execute(body);
+            if(sandboxspent()) break;
         }
     }
     poparg(id);
@@ -4563,8 +4590,9 @@ static inline void loopwhile(ident &id, int offset, int n, int step, bool rev, u
         loopirev(n)
         {
             setiter(id, offset + i*step, stack);
-            if(!executebool(cond)) break;
+            if(!executebool(cond) || sandboxspent()) break;
             execute(body);
+            if(sandboxspent()) break;
         }
     }
     else
@@ -4572,8 +4600,9 @@ static inline void loopwhile(ident &id, int offset, int n, int step, bool rev, u
         loopi(n)
         {
             setiter(id, offset + i*step, stack);
-            if(!executebool(cond)) break;
+            if(!executebool(cond) || sandboxspent()) break;
             execute(body);
+            if(sandboxspent()) break;
         }
     }
     poparg(id);
@@ -4587,7 +4616,7 @@ ICOMMAND(IDF_SAFE, loopwhilerev+, "riiee", (ident *id, int *offset, int *n, uint
 ICOMMAND(IDF_SAFE, loopwhilerev*, "riiee", (ident *id, int *step, int *n, uint *cond, uint *body), loopwhile(*id, 0, *n, *step, true, cond, body));
 ICOMMAND(IDF_SAFE, loopwhilerev+*, "riiiee", (ident *id, int *offset, int *step, int *n, uint *cond, uint *body), loopwhile(*id, *offset, *n, *step, true, cond, body));
 
-ICOMMAND(IDF_SAFE, while, "ee", (uint *cond, uint *body), while(executebool(cond)) { execute(body); });
+ICOMMAND(IDF_SAFE, while, "ee", (uint *cond, uint *body), while(executebool(cond) && !sandboxspent()) { execute(body); });
 
 static inline void loopconc(ident &id, int offset, int n, int step, bool rev, uint *body, bool space)
 {
@@ -4606,6 +4635,7 @@ static inline void loopconc(ident &id, int offset, int n, int step, bool rev, ui
             if(space && i) s.add(' ');
             s.put(vstr, len);
             freearg(v);
+            if(sandboxspent()) break;
         }
     }
     else
@@ -4620,6 +4650,7 @@ static inline void loopconc(ident &id, int offset, int n, int step, bool rev, ui
             if(space && i) s.add(' ');
             s.put(vstr, len);
             freearg(v);
+            if(sandboxspent()) break;
         }
     }
     if(n > 0) poparg(id);
@@ -4908,6 +4939,7 @@ void listfind(ident *id, const char *list, const uint *body)
         ++n;
         setiter(*id, newstring(start, end-start), stack);
         if(executebool(body)) { intret(n); goto found; }
+        if(sandboxspent()) break;
     }
     intret(-1);
 found:
@@ -4926,7 +4958,7 @@ void listassoc(ident *id, const char *list, const uint *body)
         ++n;
         setiter(*id, newstring(start, end-start), stack);
         if(executebool(body)) { if(parselist(s, start, end, qstart)) stringret(listelem(start, end, qstart)); break; }
-        if(!parselist(s)) break;
+        if(!parselist(s) || sandboxspent()) break;
     }
     if(n >= 0) poparg(*id);
 }
@@ -4973,6 +5005,7 @@ void looplist(ident *id, const char *list, const uint *body)
     {
         setiter(*id, listelem(start, end, qstart), stack);
         execute(body);
+        if(sandboxspent()) break;
     }
     if(n) poparg(*id);
 }
@@ -4988,6 +5021,7 @@ void loopsublist(ident *id, const char *list, int *skip, int *count, const uint 
     {
         setiter(*id, listelem(start, end, qstart), stack);
         execute(body);
+        if(sandboxspent()) break;
     }
     if(n) poparg(*id);
 }
@@ -5004,6 +5038,7 @@ void looplist2(ident *id, ident *id2, const char *list, const uint *body)
         setiter(*id, listelem(start, end, qstart), stack);
         setiter(*id2, parselist(s, start, end, qstart) ? listelem(start, end, qstart) : newstring(""), stack2);
         execute(body);
+        if(sandboxspent()) break;
     }
     if(n) { poparg(*id); poparg(*id2); }
 }
@@ -5021,6 +5056,7 @@ void looplist3(ident *id, ident *id2, ident *id3, const char *list, const uint *
         setiter(*id2, parselist(s, start, end, qstart) ? listelem(start, end, qstart) : newstring(""), stack2);
         setiter(*id3, parselist(s, start, end, qstart) ? listelem(start, end, qstart) : newstring(""), stack3);
         execute(body);
+        if(sandboxspent()) break;
     }
     if(n) { poparg(*id); poparg(*id2); poparg(*id3); }
 }
@@ -5039,6 +5075,7 @@ void looplist4(ident *id, ident *id2, ident *id3, ident *id4, const char *list, 
         setiter(*id3, parselist(s, start, end, qstart) ? listelem(start, end, qstart) : newstring(""), stack3);
         setiter(*id4, parselist(s, start, end, qstart) ? listelem(start, end, qstart) : newstring(""), stack4);
         execute(body);
+        if(sandboxspent()) break;
     }
     if(n) { poparg(*id); poparg(*id2); poparg(*id3); poparg(*id4); }
 }
@@ -5055,6 +5092,7 @@ void looplistn(ident *id, ident *id2, const char *list, const uint *body)
         setiter(*id, listelem(start, end, qstart), stack);
         setiter(*id2, n, stack2);
         execute(body);
+        if(sandboxspent()) break;
     }
     if(n) { poparg(*id); poparg(*id2); }
 }
@@ -5081,6 +5119,7 @@ void looplistconc(ident *id, ident *id2, const char *list, const uint *body, boo
         int len = strlen(vstr);
         r.put(vstr, len);
         freearg(v);
+        if(sandboxspent()) break;
     }
     if(n)
     {
@@ -5112,6 +5151,7 @@ void listfilter(ident *id, const char *list, const uint *body)
             if(r.length()) r.add(' ');
             r.put(qstart, qend-qstart);
         }
+        if(sandboxspent()) break;
     }
     if(n) poparg(*id);
     r.add('\0');
@@ -5130,6 +5170,7 @@ void listcount(ident *id, const char *list, const uint *body)
         char *val = newstring(start, end-start);
         setiter(*id, val, stack);
         if(executebool(body)) r++;
+        if(sandboxspent()) break;
     }
     if(n) poparg(*id);
     intret(r);
@@ -5282,6 +5323,7 @@ ICOMMAND(0, loopfiles, "rssei", (ident *id, char *dir, char *ext, uint *body, in
     {
         setiter(*id, files[i], stack);
         execute(body);
+        if(sandboxspent()) break;
     }
     if(files.length()) poparg(*id);
 });

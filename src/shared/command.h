@@ -565,6 +565,26 @@ extern void clearmapcallbacks();
 extern bool sandboxpath(const char *name);
 extern void clearsandboxdenials();
 extern void sandboxdeny(const char *name, const char *what);
+// how many instructions Map script may run each time script starts running, so a script that never ends can't hang the game
+#define SANDBOX_STEPS 4000000
+struct sandboxbudget { int limit, used, scoped; bool spent; };
+extern sandboxbudget sandboxsteps;
+extern bool sandboxspent(); // the Map script running used up its steps, so loops it runs stop too
+// a budget of steps for the Map script run inside it, in place of the one each run from the top gets
+struct sandboxscope
+{
+    sandboxbudget prev;
+
+    sandboxscope(int limit) : prev(sandboxsteps)
+    {
+        sandboxsteps.limit = limit;
+        sandboxsteps.used = 0;
+        sandboxsteps.scoped++;
+        sandboxsteps.spent = false;
+    }
+    ~sandboxscope() { sandboxsteps = prev; }
+    bool spent() const { return sandboxsteps.spent; }
+};
 
 extern void checksleep();
 extern void clearsleep(bool clearmapdefs = true);
