@@ -471,6 +471,25 @@ namespace master
             range, durationname(duration), shieldoffencesaid(offences), from, where, reason);
     }
 
+    void shieldwatch(shieldmodulator &m, uint ip, int duration, const char *text, const char *where)
+    {
+        if(checkipinfo(control, ipinfo::WATCH, ip)) return;
+        string addr;
+        copystring(addr, peerip(ip));
+        duration = min(duration ? duration : shieldbantime * 86400, shieldbanmax * 86400);
+        const char *reason = *text ? text : "Watched by the master server";
+        if(shielddryrun)
+        {
+            foldnoticef("shield", NOTICE_WARNING, tempformatstring("peer %s watch %s", m.name, addr), "Master shield modulator '%s' would watch %s for %s on %s, but didn't because dry run: %s", m.name, addr, durationname(duration), where, reason);
+            return;
+        }
+        addipinfo(control, ipinfo::WATCH, addr, reason);
+        ipinfo &c = control.last();
+        c.source = ipinfo::SRC_AUTO;
+        c.expires = int(time(NULL)) + duration;
+        noticef("shield", NOTICE_WARNING, "Master shield modulator '%s' watched %s for %s on %s: %s", m.name, addr, durationname(duration), where, reason);
+    }
+
     static void peeract(shieldmodulator &m, peerevent &e, peersaid &said)
     {
         int action = said.action, duration = said.duration;
@@ -486,6 +505,7 @@ namespace master
             foldnoticef("shield", NOTICE_WARNING, tempformatstring("peer %s bad", m.name), "Master shield modulator '%s' gave %s on %s a result that isn't ban, block, reap or flag: %s", m.name, ip, kind, text);
             return;
         }
+        if(action == SHIELD_WATCH) { shieldwatch(m, e.ip, duration, text, kind); return; }
         if(action != SHIELD_BAN && action != SHIELD_BLOCK && action != SHIELD_REAP) return;
         if(said.bits < 32) { shieldrange(m, e.ip, action, said.bits, duration, fixed, text, kind); return; }
         int type = peertype(action);
@@ -596,6 +616,11 @@ namespace master
         w.num("time", e.time);
         w.str("action", shieldactionname(action));
         w.str("text", said.text);
+        if(action == SHIELD_WATCH)
+        {
+            w.num("duration", min(said.duration ? said.duration : shieldbantime * 86400, shieldbanmax * 86400));
+            if(shielddryrun) w.str("held", "dry run");
+        }
         if(action == SHIELD_BAN || action == SHIELD_BLOCK || action == SHIELD_REAP)
         {
             int offences = 0;
@@ -645,12 +670,33 @@ namespace master
     // a request the master refused, from HTTP dispatch
     static void httppeer(httprequest &req, int status)
     {
+        if(status < 0)
+        {
+            if(!checkipinfo(control, ipinfo::WATCH, req.ip)) return;
+            peerevent e(PEER_REQUEST, req.ip);
+            e.setwhat(http::methodnames[clamp(req.method, 0, HTTP_MAXMETHODS-1)]).setpath(req.path).setname(req.headers.get("User-Agent", ""));
+            e.setdetail("%s%s%s%s", req.query ? req.query : "", req.origin ? " origin " : "", req.origin ? req.origin : "", req.token ? " token" : "");
+            conoutf(colourwhite, "Peer %s: %s %s%s%s", req.addr, e.what, req.path ? req.path : "", req.query ? "?" : "", req.query ? req.query : "");
+            notepeer(e);
+            return;
+        }
         int kind = !status ? PEER_TOKENFAIL : (status == 404 ? PEER_HTTPMISSING : (status == 405 ? PEER_HTTPMETHOD : PEER_HTTPDENIED));
         peerevent e(kind, req.ip);
         e.status = status;
         e.setwhat(http::methodnames[clamp(req.method, 0, HTTP_MAXMETHODS-1)]).setpath(req.path);
         if(kind == PEER_HTTPMISSING && req.token) e.setdetail("token");
         notepeer(e);
+    }
+
+    void notepeerline(masterclient &c, const char *line)
+    {
+        if(!checkipinfo(control, ipinfo::WATCH, c.address.host)) return;
+        const char *rest = line + strcspn(line, " \t");
+        string word;
+        copystring(word, line, min(int(rest - line) + 1, MAXSTRLEN));
+        peerevent e(PEER_LINE, c.address.host, c.isserver ? c.port : 0);
+        notepeer(e.setwhat(word).setpath(rest + strspn(rest, " \t")).setdetail("%s", c.link >= 0 ? "link" : ""));
+        conoutf(colourwhite, "Peer %s: %s", c.name, e.what[0] ? tempformatstring("%s %s", e.what, e.path) : "");
     }
 
     void setuppeers()

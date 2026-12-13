@@ -1149,6 +1149,7 @@ namespace master
             if(!end) break;
             for(char *nul = (char *)memchr(p, '\0', end - p); nul; nul = (char *)memchr(nul + 1, '\0', end - (nul + 1))) *nul = ' ';
             *end++ = '\0';
+            notepeerline(c, p);
             if(c.ishttp || c.shouldpurge) continue; // eat up the rest of the bytes, we've done our bit, a list ends the connection
 
             //conoutf(colourwhite, "{%s} %s", c.name, p);

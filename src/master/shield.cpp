@@ -681,7 +681,7 @@ namespace master
         return action;
     }
 
-    static const char * const shieldactions[] = { "", "ban", "flag", "bad", "reap", "spent", "block" };
+    static const char * const shieldactions[] = { "", "ban", "flag", "bad", "reap", "spent", "block", "watch" };
     const char *shieldactionname(int action) { return shieldactions[clamp(action, 0, int(sizeof(shieldactions)/sizeof(shieldactions[0]))-1)]; }
 
     // what a modulator said: the action, then for a ban, block or reap any duration, and the reason or note into text
@@ -699,10 +699,11 @@ namespace master
             if(!strcmp(words[0], "ban")) action = SHIELD_BAN;
             else if(!strcmp(words[0], "block")) action = SHIELD_BLOCK;
             else if(!strcmp(words[0], "reap")) action = SHIELD_REAP;
+            else if(!strcmp(words[0], "watch")) action = SHIELD_WATCH;
             else if(!strcmp(words[0], "flag")) action = SHIELD_FLAG;
             else action = SHIELD_BAD;
             int first = action == SHIELD_BAD ? 0 : 1;
-            if((action == SHIELD_BAN || action == SHIELD_REAP || action == SHIELD_BLOCK) && words.inrange(1))
+            if((action == SHIELD_BAN || action == SHIELD_REAP || action == SHIELD_BLOCK || action == SHIELD_WATCH) && words.inrange(1))
             {
                 // a ! after it, as in 2h!, is that long whatever the address did before
                 int len = strlen(words[1]);
@@ -750,6 +751,11 @@ namespace master
         if(action == SHIELD_BAD || action == SHIELD_BLOCK) // a block is for Peer events
         {
             if(shieldnew(c, tempformatstring("%s bad %s", m.name, text))) noticef("shield", NOTICE_WARNING, "Master shield modulator '%s' gave %s:%d (%s) a result that isn't ban or flag: %s", m.name, c.name, c.port, serverdetails(c), text);
+            return false;
+        }
+        if(action == SHIELD_WATCH)
+        {
+            shieldwatch(m, c.address.host, duration, text, tempformatstring("server %s:%d (%s) on map '%s'", c.name, c.port, serverdetails(c), c.lastmap));
             return false;
         }
         if(action != SHIELD_BAN && action != SHIELD_REAP) return false;

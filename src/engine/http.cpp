@@ -704,6 +704,7 @@ namespace http
             respond(req, res);
             return;
         }
+        if(peerhook && req.reply == HTTP_REPLY_NET) peerhook(req, -1);
         req.credentialed = req.reply == HTTP_REPLY_NET && credentialed(req.path, req.origin);
         if(req.method == HTTP_OPTIONS)
         {

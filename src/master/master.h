@@ -40,13 +40,14 @@ namespace master
 {
     enum { NOTICE_INFO = 0, NOTICE_WARNING, NOTICE_ERROR, NOTICE_LEVELS };
     enum { MFILE_USER = 0, MFILE_SERV, MFILE_CTRL, MFILE_SHIELD, MFILE_MAX };
-    enum { SHIELD_NONE = 0, SHIELD_BAN, SHIELD_FLAG, SHIELD_BAD, SHIELD_REAP, SHIELD_SPENT, SHIELD_BLOCK };
+    enum { SHIELD_NONE = 0, SHIELD_BAN, SHIELD_FLAG, SHIELD_BAD, SHIELD_REAP, SHIELD_SPENT, SHIELD_BLOCK, SHIELD_WATCH };
     // Peer events: what a peer did at the master that Master shield may weigh, saying what happened and never how bad it is
     #define PEERKINDS(k) \
         k(HTTPMISSING, "httpmissing") k(HTTPMETHOD, "httpmethod") k(HTTPDENIED, "httpdenied") k(TOKENFAIL, "tokenfail") \
         k(RELAYMISS, "relaymiss") k(RELAYREFUSED, "relayrefused") k(TCPHTTP, "tcphttp") k(TCPUNKNOWN, "tcpunknown") \
         k(CLAIMMISMATCH, "claimmismatch") k(PINGFAILED, "pingfailed") k(REGISTER, "register") k(OLDVERSION, "oldversion") \
-        k(LINKREFUSED, "linkrefused") k(SIGNINFAIL, "signinfail") k(WEBSIGNINFAIL, "websigninfail")
+        k(LINKREFUSED, "linkrefused") k(SIGNINFAIL, "signinfail") k(WEBSIGNINFAIL, "websigninfail") \
+        k(REQUEST, "request") k(LINE, "line")
     #define PEERKIND(name, word) PEER_##name,
     enum { PEERKINDS(PEERKIND) PEER_MAX };
     #undef PEERKIND
@@ -388,6 +389,7 @@ namespace master
     extern int shieldescalate(uint ip, int duration, bool fixed, int &offences, int bits = 32);
     extern void shieldoffence(uint ip, int bits = 32);
     extern void shieldrange(shieldmodulator &m, uint ip, int action, int bits, int duration, bool fixed, const char *text, const char *where);
+    extern void shieldwatch(shieldmodulator &m, uint ip, int duration, const char *text, const char *where);
     extern void prunebans(vector<int> &bans, int now);
     extern void loadpeerrecord();
     extern void savepeerrecord();
@@ -424,6 +426,7 @@ namespace master
     extern bool signedinfrom(const char *addr, int minpriv);
     extern bool signedinwithin(uint net, uint mask, int minpriv);
     extern bool barred(uint host);
+    extern void notepeerline(masterclient &c, const char *line);
     extern bool replaypeerevents(const char *body, int mask, jsonwriter &w, int &tested, char *spent);
     extern void setuppeers();
     extern void writepeerevents(vector<char> &buf, int since, int kind, uint ip, int limit);
