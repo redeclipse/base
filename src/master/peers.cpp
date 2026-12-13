@@ -471,10 +471,11 @@ namespace master
             range, durationname(duration), shieldoffencesaid(offences), from, where, reason);
     }
 
-    void shieldwatch(shieldmodulator &m, uint ip, int duration, const char *text, const char *where)
+    void shieldwatch(shieldmodulator &m, uint ip, int duration, const char *text, const char *from)
     {
         if(checkipinfo(control, ipinfo::WATCH, ip)) return;
-        string addr;
+        string addr, where;
+        copystring(where, from);
         copystring(addr, peerip(ip));
         duration = min(duration ? duration : shieldbantime * 86400, shieldbanmax * 86400);
         const char *reason = *text ? text : "Watched by the master server";
