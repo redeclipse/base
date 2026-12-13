@@ -428,6 +428,7 @@ namespace master
     extern bool signedinfrom(const char *addr, int minpriv);
     extern bool signedinwithin(uint net, uint mask, int minpriv);
     extern bool barred(uint host);
+    extern bool shieldownaddress(uint ip);
     extern void notepeerline(masterclient &c, const char *line);
     extern const char *adddecoy(const char *path, const char *detail);
     extern bool removedecoy(const char *path);

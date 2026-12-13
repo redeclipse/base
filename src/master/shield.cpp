@@ -792,6 +792,7 @@ namespace master
         if(reap && checkipinfo(control, ipinfo::REAP, c.address.host)) return false;
         if(checkipinfo(control, ipinfo::EXCEPT, c.address.host) || checkipinfo(control, ipinfo::TRUST, c.address.host)) held = "its address is excepted or trusted";
         else if(c.priority() > 0) held = "it has a server account";
+        else if(shieldownaddress(c.address.host)) held = "it is the master's own address";
         else if(shieldbanlimit && shield.bans.length() >= shieldbanlimit) held = "the hourly ban limit was reached";
         else if(shieldmodulatorlimit && m.bans.length() >= shieldmodulatorlimit) held = "the modulator's hourly ban limit was reached";
         else if(shieldbanshare && shield.passbans >= max(listed * shieldbanshare / 100, 1)) held = "too much of the list was banned at once";

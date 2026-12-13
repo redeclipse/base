@@ -1,6 +1,8 @@
 #include "engine.h"
 #include "master.h"
 
+extern char *serverip;
+
 namespace master
 {
     // Peer events: fixed points in the master note what a peer did there, such as asking the relay for a server that isn't listed, and
@@ -317,6 +319,18 @@ namespace master
         else result("");
     });
 
+    // whether an address is the one the master or its game server is set to, which a modulator must never shut out
+    bool shieldownaddress(uint ip)
+    {
+        const char *own[2] = { masterip, serverip };
+        loopi(2) if(*own[i])
+        {
+            ENetAddress a;
+            if(enet_address_set_host_ip(&a, own[i]) >= 0 && a.host == ip) return true;
+        }
+        return false;
+    }
+
     // why the master won't act on what a modulator said about an address, if it won't
     static const char *peerheld(uint ip, int action, shieldmodulator &m)
     {
@@ -326,6 +340,7 @@ namespace master
         if(serveraccountat(ip)) return "it has a server account";
         if(signedinfrom(peerip(ip), PRIV_MODERATOR)) return "a moderator or above signs in from it";
         if(shieldlocalhold && a.b[0] == 127) return "it is loopback";
+        if(shieldownaddress(ip)) return "it is the master's own address";
         if(action == SHIELD_BLOCK) loopv(masterclients) if(masterclients[i]->address.host == ip && masterclients[i]->listserver) return "it has a listed server";
         int now = int(time(NULL));
         prunebans(shield.bans, now);
@@ -404,8 +419,12 @@ namespace master
         union { uchar b[4]; uint i; } n;
         n.i = net;
         if(n.b[0] == 127 && shieldlocalhold) return "it would cover loopback";
-        ENetAddress own;
-        if(*masterip && enet_address_set_host_ip(&own, masterip) >= 0 && (own.host & mask) == net) return "it would cover the master's own address";
+        const char *own[2] = { masterip, serverip };
+        loopi(2) if(*own[i])
+        {
+            ENetAddress a;
+            if(enet_address_set_host_ip(&a, own[i]) >= 0 && (a.host & mask) == net) return "it would cover the master's own address";
+        }
         return NULL;
     }
 
