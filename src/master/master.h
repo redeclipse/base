@@ -423,7 +423,7 @@ namespace master
     extern const char * const peerkinds[PEER_MAX];
     extern const char * const peertargets[PEERTARGET_MAX];
     extern int peertarget(const char *addr, uint from);
-    extern void notepeer(peerevent &e);
+    extern bool notepeer(peerevent &e);
     extern uint shieldpeerip();
     extern bool signedinfrom(const char *addr, int minpriv);
     extern bool signedinwithin(uint net, uint mask, int minpriv);

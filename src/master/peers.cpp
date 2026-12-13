@@ -557,17 +557,19 @@ namespace master
         return m.code != NULL;
     }
 
-    // the rate guard, then each modulator subscribed to the event's kind
-    static void peermodulators(peerevent &e, peertable &table, vector<shieldmodulator *> &mods, void (*act)(shieldmodulator &, peerevent &, peersaid &, void *), void *ctx)
+    // false when an address is past shieldeventrate events in this second, which then only fill its flood bucket
+    static bool peerrate(peerrecord &r, int now)
     {
-        peerrecord &r = table.get(e.ip, e.time);
-        if(r.second != e.time) { r.second = e.time; r.secondcount = 0; }
-        if(++r.secondcount > shieldeventrate)
-        {
-            leakflood(r, e.time);
-            r.flood += 1;
-            return;
-        }
+        if(r.second != now) { r.second = now; r.secondcount = 0; }
+        if(++r.secondcount <= shieldeventrate) return true;
+        leakflood(r, now);
+        r.flood += 1;
+        return false;
+    }
+
+    // each modulator subscribed to the event's kind, with its address's buckets
+    static void peermodulators(peerevent &e, peerrecord &r, vector<shieldmodulator *> &mods, void (*act)(shieldmodulator &, peerevent &, peersaid &, void *), void *ctx)
+    {
         peers.cur = &e;
         peers.currecord = &r;
         loopv(mods)
@@ -597,11 +599,18 @@ namespace master
         peeract(m, e, said);
     }
 
-    void notepeer(peerevent &e)
+    // keeps an event and runs the modulators on it; false when it wasn't kept, as one address can't push every other's out of the ring
+    bool notepeer(peerevent &e)
     {
-        if(!masterserver || !shieldevents) return;
-        e.id = ++peers.lastid;
+        if(!masterserver || !shieldevents) return false;
         e.time = int(time(NULL));
+        peerrecord *r = NULL;
+        if(!peers.cur) // one noted while a modulator runs leaves the buckets alone, which runs none in turn
+        {
+            r = &peers.live.get(e.ip, e.time);
+            if(!peerrate(*r, e.time)) return false;
+        }
+        e.id = ++peers.lastid;
         loopv(masterclients) if(masterclients[i]->listserver && masterclients[i]->address.host == e.ip) { e.listed = true; break; }
         if(peers.ring.length() < SHIELD_EVENTKEEP) peers.ring.add(e);
         else
@@ -609,11 +618,12 @@ namespace master
             peers.ring[peers.next] = e;
             peers.next = (peers.next + 1)%SHIELD_EVENTKEEP;
         }
-        if(peers.cur) return; // noted while a modulator ran, which runs none in turn
+        if(!r) return true;
         static vector<shieldmodulator *> mods;
         mods.setsize(0);
         loopv(shield.modulators) if(shield.modulators[i]->enabled && shield.modulators[i]->events&(1<<e.kind)) mods.add(shield.modulators[i]);
-        if(mods.length()) peermodulators(e, peers.live, mods, liveact, NULL);
+        if(mods.length()) peermodulators(e, *r, mods, liveact, NULL);
+        return true;
     }
 
     struct peerreplay
@@ -680,7 +690,8 @@ namespace master
             peerevent e = peers.ring[(start + i)%n];
             if(!(mask&(1<<e.kind))) continue;
             tested++;
-            peermodulators(e, *table, mods, replayact, &r);
+            peerrecord &rec = table->get(e.ip, e.time);
+            if(peerrate(rec, e.time)) peermodulators(e, rec, mods, replayact, &r);
             if(spent[0]) break;
         }
         delete table;
