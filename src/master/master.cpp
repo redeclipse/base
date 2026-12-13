@@ -1662,14 +1662,14 @@ namespace master
 
     void cleanup()
     {
-        if(masterserver) { savehistory(); savequeue(); savepeerrecord(); if(signindirty) savesignins(); savemasterfiles(); cleanupmail(); cleanupaccounts(); cleanuplinks(); }
+        if(masterserver) { savehistory(); savequeue(); savepeerrecord(); if(signindirty) savesignins(); savemasterfiles(true); cleanupmail(); cleanupaccounts(); cleanuplinks(); }
         loopvrev(masterclients) purgemasterclient(i);
         if(mastersocket != ENET_SOCKET_NULL) enet_socket_destroy(mastersocket);
     }
 
     void reload()
     {
-        savemasterfiles(); // anything changed since the last frame, before the files are read again
+        savemasterfiles(true); // anything changed since the last frame, before the files are read again
         setmasterfilesloading(true);
         clearauth();
         signincheck = true; // the accounts are loaded again before the next check, which drops sign-ins whose account changed

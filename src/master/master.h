@@ -22,6 +22,7 @@
 #define SHIELD_BODYLEN 16384
 #define SHIELD_MODULATORS 64
 #define SHIELD_DECOYS 64
+#define MASTERFILE_SAVEDELAY 1000
 #define SHIELD_DECOYLEN 120
 #define CONTROL_MINDURATION 60 // seconds, as entries that expire are only looked for once a minute
 #define CONTROL_MAXDURATION (3650*86400) // seconds, ten years
@@ -330,7 +331,7 @@ namespace master
     extern bool loadguarded(const char *name, int (*load)(const char *, int), int arg, masterfileguard &g, const char *what);
     extern bool saveblocked(masterfileguard &g, const char *name);
     extern void commitmasterfile(const char *name, masterfileguard &g, bool dated);
-    extern void savemasterfiles();
+    extern void savemasterfiles(bool now = false);
 
     // relay.cpp
     extern int masterhistorydays;

@@ -399,10 +399,13 @@ namespace master
         commitmasterfile(name, mfiles.guard[type], true);
     }
 
-    void savemasterfiles()
+    // at most once a second unless now, as a fleet Master shield blocks changes the control file many times a second
+    void savemasterfiles(bool now)
     {
         if(mfiles.loading || !masterserver) return;
-        int version = getcontrolversion();
+        if(!now && mfiles.lastsave && totalmillis - mfiles.lastsave < MASTERFILE_SAVEDELAY) return;
+        mfiles.lastsave = totalmillis ? totalmillis : 1;
+        int version = getcontrolchanges();
         if(version != mfiles.controlsaved) { mfiles.controlsaved = version; mfiles.dirty[MFILE_CTRL] = true; }
         loopi(MFILE_MAX) if(mfiles.dirty[i]) savemasterfile(i);
     }
