@@ -985,7 +985,7 @@ namespace UI
     {
         char *name, *dyn;
         Code *contents, *onshow, *onhide, *vistest, *forcetest;
-        bool exclusive, mapdef, saved, menu, passthrough, persist, ontop, attached, visible, shown, discarded, culled, drawcalc;
+        bool exclusive, mapdef, spent, saved, menu, passthrough, persist, ontop, attached, visible, shown, discarded, culled, drawcalc;
         int allowinput, proxinput, winstyle, lasthit, lastshow, lasthide, lastpoke, lastvistest, zindex, numargs, initargs, hint;
         float px, py, pw, ph,
               maxdist, yaw, pitch, curyaw, curpitch, detentyaw, detentpitch,
@@ -997,7 +997,7 @@ namespace UI
         Window(const char *name_, Code *contents_, Code *onshow_, Code *onhide_, Code *vistest_, Code *forcetest_, bool mapdef_, const char *dyn_ = NULL, tagval *args_ = NULL, int numargs_ = 0) :
             name(newstring(name_)), dyn(dyn_ && *dyn_ ? newstring(dyn_) : NULL),
             contents(Code::share(contents_)), onshow(Code::share(onshow_)), onhide(Code::share(onhide_)), vistest(Code::share(vistest_)), forcetest(Code::share(forcetest_)),
-            exclusive(false), mapdef(mapdef_),
+            exclusive(false), mapdef(mapdef_), spent(false),
             menu(false), passthrough(false), persist(false), ontop(false), attached(false), visible(false), shown(false), discarded(false), culled(false), drawcalc(false),
             allowinput(0), proxinput(0), winstyle(WINSTYLE_NORMAL), lasthit(0), lastshow(0), lasthide(0), lastpoke(0), lastvistest(0), zindex(0), numargs(0), initargs(0), hint(0),
             px(0), py(0), pw(0), ph(0),
@@ -1103,14 +1103,29 @@ namespace UI
             }
         }
 
+        // a map window that used up its steps is shut until the map loads again, as it would use them up every frame
+        void spend()
+        {
+            if(spent) return;
+            spent = true;
+            conoutf(colourorange, "Sandbox: map UI %s used up its steps and won't show again until the map loads", name);
+        }
+
         bool runtest(Code *test)
         {   // map windows run their tests as map scripts, and the tests can ask about their own window
+            if(spent) return false;
             Window *oldwindow = window;
             window = this;
             setargs();
             bool ret = false;
             scriptscope scope(SCRIPT_UI, name, test == forcetest ? "force test" : "visible test");
-            DOMAP(mapdef, ret = executebool(test->code));
+            if(mapdef)
+            {
+                sandboxscope budget(SANDBOX_STEPS);
+                DOMAP(mapdef, ret = executebool(test->code));
+                if(budget.spent()) { spend(); ret = false; }
+            }
+            else DOMAP(mapdef, ret = executebool(test->code));
             window = oldwindow;
             return ret;
         }
@@ -2015,7 +2030,7 @@ namespace UI
                 if(children[i] != w) i--;
             });
 
-            loopwindowsrev(w, if(!w->visible && !w->persist && !w->culled) hide(w, i));
+            loopwindowsrev(w, if((!w->visible && !w->persist && !w->culled) || w->spent) hide(w, i));
             evictdynuis();
             discards.deletecontents();
 
@@ -2341,7 +2356,13 @@ namespace UI
         scriptscope scope(SCRIPT_UI, name);
         setargs();
         buildlevel = taglevel = -1;
-        if(contents) buildchildren(contents->code);
+        if(contents && mapdef)
+        {
+            sandboxscope budget(SANDBOX_STEPS);
+            buildchildren(contents->code);
+            if(budget.spent()) spend();
+        }
+        else if(contents) buildchildren(contents->code);
         allowinput = max(allowinput, proxinput); // map UIs take input while the player is close enough
         window = oldwindow;
     }
@@ -2605,6 +2626,7 @@ namespace UI
 
     bool windowvisible(Window *w)
     {   // run before opening, so a window that fails it is never opened and closed again
+        if(w->spent) return false;
         if(!w->vistest) return true;
         if(!w->runtest(w->vistest)) return false;
         w->lastvistest = uitotalmillis;
