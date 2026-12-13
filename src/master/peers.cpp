@@ -707,8 +707,7 @@ namespace master
             peerevent e(PEER_REQUEST, req.ip);
             e.setwhat(http::methodnames[clamp(req.method, 0, HTTP_MAXMETHODS-1)]).setpath(req.path).setname(req.headers.get("User-Agent", ""));
             e.setdetail("%s%s%s%s", req.query ? req.query : "", req.origin ? " origin " : "", req.origin ? req.origin : "", req.token ? " token" : "");
-            conoutf(colourwhite, "Peer %s: %s %s%s%s", req.addr, e.what, req.path ? req.path : "", req.query ? "?" : "", req.query ? req.query : "");
-            notepeer(e);
+            if(notepeer(e)) conoutf(colourwhite, "Peer %s: %s %s %s", req.addr, e.what, e.path, e.detail);
             return;
         }
         int kind = !status ? PEER_TOKENFAIL : (status == 404 ? PEER_HTTPMISSING : (status == 405 ? PEER_HTTPMETHOD : PEER_HTTPDENIED));
@@ -726,8 +725,7 @@ namespace master
         string word;
         copystring(word, line, min(int(rest - line) + 1, MAXSTRLEN));
         peerevent e(PEER_LINE, c.address.host, c.isserver ? c.port : 0);
-        notepeer(e.setwhat(word).setpath(rest + strspn(rest, " \t")).setdetail("%s", c.link >= 0 ? "link" : ""));
-        conoutf(colourwhite, "Peer %s: %s", c.name, e.what[0] ? tempformatstring("%s %s", e.what, e.path) : "");
+        if(notepeer(e.setwhat(word).setpath(rest + strspn(rest, " \t")).setdetail("%s", c.link >= 0 ? "link" : ""))) conoutf(colourwhite, "Peer %s: %s %s", c.name, e.what, e.path);
     }
 
     // decoys: paths only a peer looking for something to exploit would ask for, such as /.env, which answer as a missing route does
