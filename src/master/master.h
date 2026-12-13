@@ -421,6 +421,7 @@ namespace master
     extern void hashtoken(char *dst, const char *token);
     extern bool signinready(httprequest &req, httpresponse &res);
     extern signin *findsignin(httprequest &req, bool &tried);
+    extern bool barred(uint host);
     extern bool signinrefused(httprequest &req, httpresponse &res, signin *s, bool tried);
     extern int requestpriv(httprequest &req);
     extern bool signinknown(const char *token);

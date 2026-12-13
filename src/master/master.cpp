@@ -1379,10 +1379,16 @@ namespace master
         return !reaped(c) || c.address.host == host || priv >= mastershieldlock;
     }
 
+    // banned everywhere or blocked from the master, either of which shuts it out here
+    bool barred(uint host)
+    {
+        return checkipinfo(control, ipinfo::BAN, host) || checkipinfo(control, ipinfo::BLOCK, host);
+    }
+
     static bool allowpeer(uint host)
     {
         if(checkipinfo(control, ipinfo::EXCEPT, host) || checkipinfo(control, ipinfo::TRUST, host)) return true;
-        if(checkipinfo(control, ipinfo::BAN, host)) return false;
+        if(barred(host)) return false;
         if(masterduplimit)
         {
             int dups = 0;
@@ -1402,7 +1408,7 @@ namespace master
                 if(masterclients.length() >= MASTER_LIMIT || !e.req || e.req->origin || !allowpeer(e.req->ip))
                 {
                     // one already banned says nothing new
-                    if(e.req && !checkipinfo(control, ipinfo::BAN, e.req->ip))
+                    if(e.req && !barred(e.req->ip))
                     {
                         peerevent p(PEER_LINKREFUSED, e.req->ip);
                         notepeer(p.setdetail("%s", masterclients.length() >= MASTER_LIMIT ? "full" : (e.req->origin ? "origin" : "duplicates")));
@@ -1543,7 +1549,7 @@ namespace master
 
             if(!checkipinfo(control, ipinfo::EXCEPT, address.host) && !checkipinfo(control, ipinfo::TRUST, address.host))
             {
-                if(checkipinfo(control, ipinfo::BAN, address.host))
+                if(barred(address.host))
                 {
                     enet_socket_destroy(masterclientsocket);
                     break;
@@ -1624,7 +1630,7 @@ namespace master
                 continue;
             }
 
-            if(checkipinfo(control, ipinfo::BAN, c.address.host) && c.priority() <= 0 && !checkipinfo(control, ipinfo::EXCEPT, c.address.host) && !checkipinfo(control, ipinfo::TRUST, c.address.host))
+            if(barred(c.address.host) && c.priority() <= 0 && !checkipinfo(control, ipinfo::EXCEPT, c.address.host) && !checkipinfo(control, ipinfo::TRUST, c.address.host))
             {
                 purgemasterclient(i--);
                 continue;

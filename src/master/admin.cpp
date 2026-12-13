@@ -265,7 +265,7 @@ namespace master
         int ctype = -1, duration = dur && dur->type == JSON_NUMBER ? int(clamp(dur->num, 0.0, double(CONTROL_MAXDURATION))) : 0;
         if(type) loopi(ipinfo::MAXTYPES) if(!strcmp(type, ipinfotypes[i])) { ctype = i; break; }
         enet_uint32 ip = 0, mask = 0;
-        if(ctype < 0) res.error(400, "the type is one of allow, ban, mute, limit, except or trust");
+        if(ctype < 0) res.error(400, "the type is one of allow, ban, mute, limit, except, trust or block");
         else if(!addr || !*addr || !parsecontroladdr(addr, ip, mask)) res.error(400, "the address is up to four numbers with dots, such as 1.2.3.4 or 1.2 for a range");
         else if(dur && (dur->type != JSON_NUMBER || (duration && duration < CONTROL_MINDURATION))) res.error(400, tempformatstring("the duration is in seconds, at least %d, or 0 for always", CONTROL_MINDURATION));
         else
