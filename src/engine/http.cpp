@@ -1497,7 +1497,6 @@ namespace http
     ICOMMAND(0, httpresstatus, "i", (int *code), { if(scriptres && *code >= 200 && *code <= 599) scriptres->status = *code; });
     ICOMMAND(0, httpresheader, "ss", (char *name, char *value), { if(scriptres) scriptres->headers.set(name, value); });
     httpresponse *scriptresponse() { return scriptres; }
-    httprequest *routerequest() { return scriptreq; }
     void scriptpage(const char *html) { if(!scriptres) return; DELETEA(scripthtml); scripthtml = newstring(html); }
 }
 

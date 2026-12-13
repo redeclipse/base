@@ -774,15 +774,6 @@ namespace master
         w.endarray();
     }
 
-    // shieldtrip [detail]: in an httproute's body, notes a decoy Peer event for the request it is answering
-    ICOMMAND(0, shieldtrip, "s", (char *detail),
-    {
-        httprequest *req = http::routerequest();
-        if(!req) { intret(0); return; }
-        decoypeer(*req, detail);
-        intret(1);
-    });
-
     void setuppeers()
     {
         http::peerhook = httppeer;
