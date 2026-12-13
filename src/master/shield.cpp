@@ -221,7 +221,7 @@ namespace master
     VAR(0, shieldbantime, 1, 90, 3650); // days a ban lasts when its modulator gives no duration
     VAR(0, shieldbanmax, 1, 90, 3650); // days the longest ban it makes lasts
 
-    const char * const shieldsettings[] = { "shielddryrun", "shieldbanlimit", "shieldmodulatorlimit", "shieldbanshare", "shieldbantime", "shieldbanmax" };
+    const char * const shieldsettings[] = { "shielddryrun", "shieldbanlimit", "shieldmodulatorlimit", "shieldbanshare", "shieldbantime", "shieldbanmax", "shieldevents" };
 
     struct ipchurn
     {

@@ -163,6 +163,7 @@ namespace master
         http::addsocket(HTTP_API "/live", HTTP_PUBLIC, viewerevent, NULL, 4096);
         http::addsocket(HTTP_API "/servers/live", HTTP_PUBLIC, viewerevent, NULL, 4096); // its old path, which released games use
         http::addsocket(HTTP_API "/link", HTTP_PUBLIC, linkevent);
+        setuppeers();
         
         // the feed first, as routes match in the order they were added
         http::addsocket(HTTP_RELAY "/:address/:port" HTTP_API "/events", HTTP_PUBLIC, relayviewerevent, NULL, 4096);
@@ -495,6 +496,13 @@ namespace master
         foldnoticef("signin", NOTICE_WARNING, tempformatstring("blocked %s", ip), "Blocking challenges to peer %s for %d seconds after %d wrong answers (BADKEY)", ip, masterauthblock, r.fails);
     }
 
+    // a sign-in that failed through a server, which may be its players' as much as its own
+    static void signinpeer(masterclient &c, const char *why, const char *name, bool server)
+    {
+        peerevent e(PEER_SIGNINFAIL, c.address.host, c.port);
+        notepeer(e.setwhat(why).setname(name).setdetail("%s", server ? "server" : ""));
+    }
+
     void reqauth(masterclient &c, uint id, char *name, char *hostname)
     {
         purgeauths(c);
@@ -509,6 +517,7 @@ namespace master
         {
             masteroutf(c, "failauth %u\n", id);
             noteauthfail(c);
+            signinpeer(c, "RATE", shown, false);
             return;
         }
 
@@ -517,6 +526,7 @@ namespace master
             masteroutf(c, "failauth %u\n", id);
             noteauthfail(c);
             foldnoticef("signin", NOTICE_WARNING, tempformatstring("limit %s", ip), "Failed '%s' (%u) from %s on server %s:%d (LIMIT)", shown, id, host, ip, c.port);
+            signinpeer(c, "LIMIT", shown, false);
             return;
         }
 
@@ -526,6 +536,7 @@ namespace master
             masteroutf(c, "failauth %u\n", id);
             noteauthfail(c);
             foldnoticef("signin", NOTICE_WARNING, tempformatstring("notfound %s", ip), "Failed '%s' (%u) from %s on server %s:%d (NOTFOUND)", shown, id, host, ip, c.port);
+            signinpeer(c, "NOTFOUND", shown, false);
             return;
         }
 
@@ -558,6 +569,7 @@ namespace master
         {
             masteroutf(c, "failserverauth\n");
             noteauthfail(c);
+            signinpeer(c, "RATE", name, true);
             return;
         }
 
@@ -569,6 +581,7 @@ namespace master
             string shown;
             filterstring(shown, name);
             foldnoticef("signin", NOTICE_WARNING, tempformatstring("server notfound %s", ip), "Failed server '%s' from %s:%d (NOTFOUND)", shown, ip, c.port);
+            signinpeer(c, "NOTFOUND", shown, true);
             return;
         }
 
@@ -601,6 +614,7 @@ namespace master
             {
                 masteroutf(c, "failauth %u\n", id);
                 foldnoticef("signin", NOTICE_WARNING, tempformatstring("changed %s %s %s", c.authreqs[i].name, c.authreqs[i].hostname, ip), "Failed '%s' (%u) from %s on server %s:%d (CHANGED)", c.authreqs[i].name, id, c.authreqs[i].hostname, ip, c.port);
+                signinpeer(c, "CHANGED", c.authreqs[i].name, false);
             }
             else if(checkgamechallenge(val, c.authreqs[i].answer, u->name, ip, c.port) || (legacy = checklegacyauth(c, val, c.authreqs[i].answer)) == LEGACY_ALLOW)
             {
@@ -614,6 +628,7 @@ namespace master
             {
                 masteroutf(c, "failauth %u\n", id);
                 foldnoticef("signin", NOTICE_WARNING, tempformatstring("legacy %s %s %s", u->name, c.authreqs[i].hostname, ip), "Failed '%s' (%u) from %s on server %s:%d (LEGACY)", u->name, id, c.authreqs[i].hostname, ip, c.port);
+                signinpeer(c, "LEGACY", u->name, false);
             }
             else
             {
@@ -621,6 +636,7 @@ namespace master
                 noteauthfail(c);
                 authbadkey(c, ip);
                 foldnoticef("signin", NOTICE_WARNING, tempformatstring("badkey %s %s %s", u->name, c.authreqs[i].hostname, ip), "Failed '%s' (%u) from %s on server %s:%d (BADKEY)", u->name, id, c.authreqs[i].hostname, ip, c.port);
+                signinpeer(c, "BADKEY", u->name, false);
             }
             if(c.authreqs[i].answer) freechallenge(c.authreqs[i].answer);
             c.authreqs.remove(i--);
@@ -746,6 +762,7 @@ namespace master
         {
             masteroutf(c, "failserverauth\n");
             foldnoticef("signin", NOTICE_WARNING, tempformatstring("server changed %s %s", c.serverauthreq.name, ip), "Failed server '%s' from %s:%d (CHANGED)", c.serverauthreq.name, ip, c.port);
+            signinpeer(c, "CHANGED", c.serverauthreq.name, true);
         }
         else if(checkserverchallenge(val, c.serverauthreq.answer, u->name) || (legacy = checklegacyauth(c, val, c.serverauthreq.answer)) == LEGACY_ALLOW)
         {
@@ -762,6 +779,7 @@ namespace master
         {
             masteroutf(c, "failserverauth\n");
             foldnoticef("signin", NOTICE_WARNING, tempformatstring("server legacy %s %s", u->name, ip), "Failed server '%s' from %s:%d (LEGACY)", u->name, ip, c.port);
+            signinpeer(c, "LEGACY", u->name, true);
         }
         else
         {
@@ -769,6 +787,7 @@ namespace master
             noteauthfail(c);
             authbadkey(c, ip);
             foldnoticef("signin", NOTICE_WARNING, tempformatstring("server badkey %s %s", u->name, ip), "Failed server '%s' from %s:%d (BADKEY)", u->name, ip, c.port);
+            signinpeer(c, "BADKEY", u->name, true);
         }
 
         if(c.serverauthreq.answer) freechallenge(c.serverauthreq.answer);
@@ -1137,6 +1156,8 @@ namespace master
 
             if(!strcmp(w[0], "GET") && w[1] && *w[1] == '/') // cheap server-to-http hack
             {
+                peerevent e(PEER_TCPHTTP, c.address.host);
+                notepeer(e.setwhat(w[0]).setpath(w[1]));
                 loopi(numargs)
                 {
                     if(i)
@@ -1159,6 +1180,8 @@ namespace master
             {
                 // a web page can POST to this port from a visitor's address, so the body never runs as commands
                 c.ishttp = c.shouldpurge = true;
+                peerevent e(PEER_TCPHTTP, c.address.host);
+                notepeer(e.setwhat(w[0]).setpath(numargs > 1 ? w[1] : ""));
                 loopi(numargs) DELETEA(w[i]);
                 continue;
             }
@@ -1229,6 +1252,9 @@ namespace master
                         string said;
                         filterstring(said, w[2], true, true, true, true, false, 64);
                         masteroutf(c, "echo %s\n", escapestring(tempformatstring("server IP '%s' does not match origin '%s', server will not be listed", said, c.name)));
+                        peerevent e(PEER_CLAIMMISMATCH, c.address.host, c.port);
+                        e.target = peertarget(w[2], c.address.host);
+                        notepeer(e.setname(w[2]));
                         foldnoticef("listing", NOTICE_WARNING, tempformatstring("mismatch %s", c.name), "Server %s:%d (%s) wasn't listed, as it said its address is '%s'", c.name, c.port, serverdetails(c), said);
                     }
                     else if(masterminver && c.version < masterminver)
@@ -1237,6 +1263,8 @@ namespace master
                         c.listserver = c.shouldping = false;
                         if(waslisted) marksiblingschanged(c.address.host, c.authhandle);
                         masteroutf(c, "echo \"server version '%d' is no longer supported (need: %d), please update at %s\"\n", c.version, masterminver, versionurl);
+                        peerevent e(PEER_OLDVERSION, c.address.host, c.port);
+                        notepeer(e.setdetail("version %d", c.version));
                         foldnoticef("listing", NOTICE_WARNING, tempformatstring("version %s", c.name), "Server %s:%d (%s) wasn't listed, as version %d is older than the %d it needs", c.name, c.port, serverdetails(c), c.version, masterminver);
                     }
                     else
@@ -1258,6 +1286,8 @@ namespace master
                             conoutf(colourwhite, "Master peer %s registered as a server (%d)", c.name, c.port);
                             c.connected = int(time(NULL));
                             notereconnect(c.address.host);
+                            peerevent e(PEER_REGISTER, c.address.host, c.port);
+                            notepeer(e.setdetail("version %d %s", c.version, c.branch));
                         }
                         c.isserver = true;
                         c.changed = true;
@@ -1314,6 +1344,11 @@ namespace master
                 string cmd;
                 filterstring(cmd, w[0], true, true, true, true, false, 64);
                 masteroutf(c, "error %s\n", escapestring(tempformatstring("unknown command %s", cmd)));
+                if(!c.ishttp) // HTTP on this port was noted as such
+                {
+                    peerevent e(PEER_TCPUNKNOWN, c.address.host, c.isserver ? c.port : 0);
+                    notepeer(e.setwhat(cmd).setdetail("%s", c.isserver ? "server" : (c.link >= 0 ? "link" : "")));
+                }
                 // from peers that aren't listing a server, such as scans, they share one, so many addresses can't flood the notices;
                 // a server's go by its address, as it picks its own port and could make a key for each
                 foldnoticef("listing", NOTICE_WARNING, c.isserver ? tempformatstring("unknown %s", c.name) : "unknown peer", "Master peer %s%s sent an unknown command: %s", c.name, c.isserver ? tempformatstring(":%d (%s)", c.port, serverdetails(c)) : "", cmd);
@@ -1364,7 +1399,17 @@ namespace master
             case WSEV_OPEN:
             {
                 // game servers send no Origin, so one that does is a web page using its visitor's address
-                if(masterclients.length() >= MASTER_LIMIT || !e.req || e.req->origin || !allowpeer(e.req->ip)) { http::wsclose(e.id, 1008); break; }
+                if(masterclients.length() >= MASTER_LIMIT || !e.req || e.req->origin || !allowpeer(e.req->ip))
+                {
+                    // one already banned says nothing new
+                    if(e.req && !checkipinfo(control, ipinfo::BAN, e.req->ip))
+                    {
+                        peerevent p(PEER_LINKREFUSED, e.req->ip);
+                        notepeer(p.setdetail("%s", masterclients.length() >= MASTER_LIMIT ? "full" : (e.req->origin ? "origin" : "duplicates")));
+                    }
+                    http::wsclose(e.id, 1008);
+                    break;
+                }
                 masterclient *c = new masterclient;
                 c->link = e.id;
                 c->linksecure = e.req->secure || e.req->local;
@@ -1446,6 +1491,8 @@ namespace master
                     if(waslisted) marksiblingschanged(c.address.host, c.authhandle);
                     masteroutf(c, "error \"ping attempts failed (tried %d times on port %d), server will not be listed\"\n", c.numpings, c.port+1);
                     conoutf(colourorange, "Server %s:%d (%s) wasn't listed, as it didn't answer %d pings on port %d", c.name, c.port, serverdetails(c), c.numpings, c.port+1);
+                    peerevent e(PEER_PINGFAILED, c.address.host, c.port);
+                    notepeer(e.setname(c.desc).setdetail("version %d %s", c.version, c.branch));
                     // a server that can't be reached holds no place here, as anyone can register one; it connects again at its next registration
                     if(c.link >= 0) { purgemasterclient(i--); continue; }
                     c.shouldpurge = true;

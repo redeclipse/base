@@ -766,16 +766,33 @@ namespace master
         return req.throttled || ((req.handle || signinknown(token)) && !signinvouchedby(c, token));
     }
 
+    // a request for a server the relay doesn't carry, with the address and port as the requester typed them
+    static void relaymiss(httprequest &req, const char *what)
+    {
+        const char *address = req.param("address", ""), *port = req.param("port", "");
+        peerevent e(PEER_RELAYMISS, req.ip);
+        e.target = peertarget(address, req.ip);
+        notepeer(e.setwhat(what).setpath(req.path).setname(tempformatstring("%s:%s", address, port)));
+    }
+
+    static void relayrefused(httprequest &req, httpresponse &res, int status, const char *msg)
+    {
+        res.error(status, msg);
+        peerevent e(PEER_RELAYREFUSED, req.ip);
+        e.status = status;
+        notepeer(e.setwhat(http::methodnames[clamp(req.method, 0, HTTP_MAXMETHODS-1)]).setpath(req.path));
+    }
+
     void relayroute(httprequest &req, httpresponse &res)
     {
         masterclient *c = findrelay(req);
-        if(!c) { res.error(404, "no such server on the relay"); return; }
-        if(c->relay < 1) { res.error(403, "this server doesn't allow relaying"); return; }
+        if(!c) { res.error(404, "no such server on the relay"); relaymiss(req, http::methodnames[clamp(req.method, 0, HTTP_MAXMETHODS-1)]); return; }
+        if(c->relay < 1) { relayrefused(req, res, 403, "this server doesn't allow relaying"); return; }
         const char *rest = req.param("*");
         // only the Web API crosses, a server's own pages are for its own address
         static const int apilen = strlen(HTTP_API) - 1;
-        if(!rest || strncmp(rest, HTTP_API + 1, apilen) || (rest[apilen] && rest[apilen] != '/')) { res.error(404, "the relay carries only " HTTP_API); return; }
-        if(strlen(rest) >= MAXSTRLEN - 1) { res.error(414, "that path is too long to relay"); return; } // rather than cut short, asking for another path
+        if(!rest || strncmp(rest, HTTP_API + 1, apilen) || (rest[apilen] && rest[apilen] != '/')) { relayrefused(req, res, 404, "the relay carries only " HTTP_API); return; }
+        if(strlen(rest) >= MAXSTRLEN - 1) { relayrefused(req, res, 414, "that path is too long to relay"); return; } // rather than cut short, asking for another path
         defformatstring(path, "/%s", rest ? rest : "");
         // a token that came over plain http from somewhere else has been seen on the way, or would be on a link in the clear, so it doesn't cross,
         // and nor does one of the master's own, which is for the master and not the server
@@ -856,7 +873,12 @@ namespace master
             case WSEV_OPEN:
             {
                 masterclient *c = e.req ? findrelay(*e.req) : NULL;
-                if(!c || c->relay < 1) { http::wsclose(e.id, 1008); break; }
+                if(!c || c->relay < 1)
+                {
+                    if(e.req && !c) relaymiss(*e.req, "feed");
+                    http::wsclose(e.id, 1008);
+                    break;
+                }
                 relayviewer &v = relayviewers.add();
                 v.id = e.id;
                 v.link = c->link;

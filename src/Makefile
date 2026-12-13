@@ -369,6 +369,7 @@ CLIENT_OBJS = \
     master/link.o \
     master/mail.o \
     master/master.o \
+    master/peers.o \
     master/queue.o \
     master/relay.o \
     master/shield.o \
@@ -450,6 +451,7 @@ SERVER_OBJS = \
     master/link-standalone.o \
     master/mail-standalone.o \
     master/master-standalone.o \
+    master/peers-standalone.o \
     master/queue-standalone.o \
     master/relay-standalone.o \
     master/shield-standalone.o \
@@ -842,6 +844,13 @@ master/relay.o: shared/glexts.h shared/glemu.h shared/iengine.h
 master/relay.o: shared/igame.h engine/json.h engine/http.h engine/irc.h engine/world.h
 master/relay.o: engine/octa.h engine/light.h engine/texture.h engine/bih.h
 master/relay.o: engine/model.h engine/sound.h engine/soundenvprop.h master/master.h
+master/peers.o: engine/engine.h engine/version.h shared/cube.h
+master/peers.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
+master/peers.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
+master/peers.o: shared/glexts.h shared/glemu.h shared/iengine.h
+master/peers.o: shared/igame.h engine/json.h engine/http.h engine/irc.h engine/world.h
+master/peers.o: engine/octa.h engine/light.h engine/texture.h engine/bih.h
+master/peers.o: engine/model.h engine/sound.h engine/soundenvprop.h master/master.h
 master/shield.o: engine/engine.h engine/version.h shared/cube.h
 master/shield.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 master/shield.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -1355,6 +1364,12 @@ master/relay-standalone.o: shared/geom.h shared/prop.h shared/ents.h
 master/relay-standalone.o: engine/wind.h engine/fx.h shared/iengine.h
 master/relay-standalone.o: shared/igame.h engine/json.h engine/http.h engine/irc.h
 master/relay-standalone.o: engine/sound.h engine/soundenvprop.h master/master.h
+master/peers-standalone.o: engine/engine.h engine/version.h shared/cube.h
+master/peers-standalone.o: shared/tools.h shared/command.h shared/enum.h
+master/peers-standalone.o: shared/geom.h shared/prop.h shared/ents.h
+master/peers-standalone.o: engine/wind.h engine/fx.h shared/iengine.h
+master/peers-standalone.o: shared/igame.h engine/json.h engine/http.h engine/irc.h
+master/peers-standalone.o: engine/sound.h engine/soundenvprop.h master/master.h
 master/shield-standalone.o: engine/engine.h engine/version.h shared/cube.h
 master/shield-standalone.o: shared/tools.h shared/command.h shared/enum.h
 master/shield-standalone.o: shared/geom.h shared/prop.h shared/ents.h

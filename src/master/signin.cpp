@@ -328,6 +328,8 @@ namespace master
         if(tried)
         {
             signinfailed(req.ip);
+            peerevent e(PEER_WEBSIGNINFAIL, req.ip);
+            notepeer(e.setwhat("TOKEN").setpath(req.path));
             res.error(401, "unknown or expired token");
             res.headers.set("WWW-Authenticate", "Bearer error=\"invalid_token\"");
             if(req.credentialed) setsignincookie(res, NULL, -1);
@@ -464,6 +466,8 @@ namespace master
                 {
                     signinfailed(req.ip);
                     foldnoticef("signin", NOTICE_WARNING, tempformatstring("web %s %s", c.name, req.addr), "Failed remembered sign-in for '%s' from %s (%s)", c.name, req.addr, u ? "BADKEY" : "CHANGED");
+                    peerevent e(PEER_WEBSIGNINFAIL, req.ip);
+                    notepeer(e.setwhat(u ? "BADKEY" : "CHANGED").setname(c.name));
                     res.error(403, "identity verification failed");
                 }
                 else
@@ -482,6 +486,8 @@ namespace master
             else if(!u || !u->pubkey)
             {
                 signinfailed(req.ip);
+                peerevent e(PEER_WEBSIGNINFAIL, req.ip);
+                notepeer(e.setwhat("NOTFOUND").setname(name));
                 res.error(403, "identity verification failed");
             }
             else

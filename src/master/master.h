@@ -23,6 +23,7 @@
 #define SHIELD_MODULATORS 64
 #define CONTROL_MINDURATION 60 // seconds, as entries that expire are only looked for once a minute
 #define CONTROL_MAXDURATION (3650*86400) // seconds, ten years
+#define SHIELD_EVENTKEEP 2048 // Peer events kept for administrators to look back over
 #define SHIELD_STEPS 800000 // how many instructions one modulator may run on one server before it is stopped and turned off
 
 #define SIGNIN_PATH HTTP_API "/signin"
@@ -38,6 +39,17 @@ namespace master
     enum { NOTICE_INFO = 0, NOTICE_WARNING, NOTICE_ERROR, NOTICE_LEVELS };
     enum { MFILE_USER = 0, MFILE_SERV, MFILE_CTRL, MFILE_SHIELD, MFILE_MAX };
     enum { SHIELD_NONE = 0, SHIELD_BAN, SHIELD_FLAG, SHIELD_BAD, SHIELD_REAP, SHIELD_SPENT };
+    // Peer events: what a peer did at the master that Master shield may weigh, saying what happened and never how bad it is
+    #define PEERKINDS(k) \
+        k(HTTPMISSING, "httpmissing") k(HTTPMETHOD, "httpmethod") k(HTTPDENIED, "httpdenied") k(TOKENFAIL, "tokenfail") \
+        k(RELAYMISS, "relaymiss") k(RELAYREFUSED, "relayrefused") k(TCPHTTP, "tcphttp") k(TCPUNKNOWN, "tcpunknown") \
+        k(CLAIMMISMATCH, "claimmismatch") k(PINGFAILED, "pingfailed") k(REGISTER, "register") k(OLDVERSION, "oldversion") \
+        k(LINKREFUSED, "linkrefused") k(SIGNINFAIL, "signinfail") k(WEBSIGNINFAIL, "websigninfail")
+    #define PEERKIND(name, word) PEER_##name,
+    enum { PEERKINDS(PEERKIND) PEER_MAX };
+    #undef PEERKIND
+    enum { PEERTARGET_NONE = 0, PEERTARGET_PUBLIC, PEERTARGET_SPECIAL, PEERTARGET_NAME, PEERTARGET_SELF, PEERTARGET_MAX }; // what a relay or claimed address names
+
     enum { TICKET_REGISTER = 0, TICKET_RESET, TICKET_EMAIL, TICKET_SERVER, TICKET_MAX };
 
     enum
@@ -367,6 +379,30 @@ namespace master
     extern void shieldloading();
     extern bool shieldloaded();
     extern int shieldrun(const char *code, masterclient &c, char *out, int &duration);
+
+    struct peerevent
+    {
+        int id, kind, port, status, target; // status: an HTTP status, 0 when none; target: PEERTARGET_*
+        uint ip;
+        int time;
+        bool listed; // the address had a listed server then
+        string what, path, name, detail; // what: the method, command or failure; path: what was asked for; name: an account or address tried
+
+        peerevent(int kind, uint ip, int port = 0) : id(0), kind(kind), port(port), status(0), target(PEERTARGET_NONE), ip(ip), time(0), listed(false)
+        {
+            what[0] = path[0] = name[0] = detail[0] = '\0';
+        }
+        peerevent &setwhat(const char *s);
+        peerevent &setpath(const char *s);
+        peerevent &setname(const char *s);
+        peerevent &setdetail(const char *fmt, ...) PRINTFARGS(2, 3);
+    };
+    extern const char * const peerkinds[PEER_MAX];
+    extern const char * const peertargets[PEERTARGET_MAX];
+    extern int peertarget(const char *addr, uint from);
+    extern void notepeer(peerevent &e);
+    extern void setuppeers();
+    extern void writepeerevents(vector<char> &buf, int since, int kind, uint ip, int limit);
 
     // signin.cpp
     extern bool signindirty, signincheck;

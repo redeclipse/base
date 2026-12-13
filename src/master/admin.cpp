@@ -532,6 +532,25 @@ namespace master
         res.json(buf.getbuf(), buf.length());
     }
 
+    // GET /signin/admin/shield/events?since=&kind=&ip=&limit=: the Peer events kept, newest first
+    static void routeadminshieldevents(httprequest &req, httpresponse &res)
+    {
+        if(!shieldsignin(req, res)) return;
+        const char *kindname = req.var("kind"), *ipname = req.var("ip");
+        int kind = -1;
+        if(kindname && *kindname)
+        {
+            loopi(PEER_MAX) if(!strcmp(kindname, peerkinds[i])) { kind = i; break; }
+            if(kind < 0) { res.error(400, "no such kind of Peer event"); return; }
+        }
+        enet_uint32 ip = 0, mask = 0;
+        if(ipname && *ipname && (!parsecontroladdr(ipname, ip, mask) || mask != 0xFFFFFFFF)) { res.error(400, "the address is four numbers with dots, such as 1.2.3.4"); return; }
+        const char *since = req.var("since"), *limit = req.var("limit");
+        vector<char> buf;
+        writepeerevents(buf, since ? max(atoi(since), 0) : 0, kind, ip, limit && *limit ? clamp(atoi(limit), 1, SHIELD_EVENTKEEP) : 100);
+        res.json(buf.getbuf(), buf.length());
+    }
+
     // POST /signin/admin/mail with an address, to check the master can send mail
     static void routeadminmail(httprequest &req, httpresponse &res)
     {
@@ -766,6 +785,7 @@ namespace master
         http::addroute(HTTP_DELETE, ADMIN_PATH "/controls/:id", HTTP_PUBLIC, routeadmincontroldel);
         http::addroute(HTTP_GET, ADMIN_PATH "/shield", HTTP_PUBLIC, routeadminshield);
         http::addroute(HTTP_PATCH, ADMIN_PATH "/shield", HTTP_PUBLIC, routeadminshieldsettings);
+        http::addroute(HTTP_GET, ADMIN_PATH "/shield/events", HTTP_PUBLIC, routeadminshieldevents);
         http::addroute(HTTP_POST, ADMIN_PATH "/shield/test", HTTP_PUBLIC, routeadminshieldtest);
         http::addroute(HTTP_POST, ADMIN_PATH "/shield/modulators", HTTP_PUBLIC, routeadminshieldadd);
         http::addroute(HTTP_PATCH, ADMIN_PATH "/shield/modulators/:id", HTTP_PUBLIC, routeadminshieldset);
