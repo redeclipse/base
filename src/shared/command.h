@@ -710,7 +710,7 @@ extern int colourblack, colourwhite,
 #define WITHMAP(body) { int _oldflags = identflags; identflags = (identflags|IDF_MAP)&~IDF_LIFTED; body; identflags = _oldflags; }
 // shipped config the engine runs for a map: what it makes still belongs to the map, but the Sandbox is lifted
 #define LIFTMAP(body) { int _oldflags = identflags; if(identflags&IDF_MAP) { identflags |= IDF_LIFTED; } body; identflags = _oldflags; }
-#define RUNMAP(n) { ident *wid = idents.access(n); if(wid && wid->type==ID_ALIAS && wid->flags&IDF_MAP) { scriptscope _scope(SCRIPT_MAP, wid->name); WITHMAP(execute(wid->getstr())); if(sandboxsteps.spent) sandboxstop(wid); } }
+#define RUNMAP(n) { ident *wid = idents.access(n); if(wid && wid->type==ID_ALIAS && wid->flags&IDF_MAP) { scriptscope _scope(SCRIPT_MAP, wid->name); sandboxscope _budget(SANDBOX_STEPS); WITHMAP(execute(wid->getstr())); if(_budget.spent()) sandboxstop(wid); } }
 
 #if defined(CPP_GAME_MAIN)
 #define IDF_GAME (IDF_CLIENT|IDF_REWRITE)
