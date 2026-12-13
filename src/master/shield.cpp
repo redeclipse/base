@@ -220,8 +220,12 @@ namespace master
     VAR(0, shieldbanshare, 0, 10, 100); // the most of the list one pass may ban, as a percentage, though one ban is always allowed; 0 for no limit
     VAR(0, shieldbantime, 1, 90, 3650); // days a ban lasts when its modulator gives no duration
     VAR(0, shieldbanmax, 1, 90, 3650); // days the longest ban it makes lasts
+    VAR(0, shieldblocklimit, 0, 30, VAR_MAX); // blocks in any hour by all modulators together, 0 for no limit
+    VAR(0, shieldbangrow, 1, 2, 100); // what each earlier offence of an address multiplies the next ban's length by
+    VAR(0, shieldbanjitter, 0, 10, 100); // up to this share of a ban's length, as a percentage, added at random so its end can't be worked out
+    VAR(0, shieldrecall, 1, 30, 3650); // days an address's offences count towards the next
 
-    const char * const shieldsettings[] = { "shielddryrun", "shieldbanlimit", "shieldmodulatorlimit", "shieldbanshare", "shieldbantime", "shieldbanmax", "shieldevents", "shieldeventrate" };
+    const char * const shieldsettings[] = { "shielddryrun", "shieldbanlimit", "shieldmodulatorlimit", "shieldbanshare", "shieldbantime", "shieldbanmax", "shieldevents", "shieldeventrate", "shieldblocklimit", "shieldbangrow", "shieldbanjitter", "shieldrecall" };
 
     struct ipchurn
     {
@@ -655,7 +659,7 @@ namespace master
     });
 
     // runs a body on one server in the Sandbox, giving what it said to do and the reason or note with it
-    int shieldrun(const char *body, masterclient &c, char *text, int &duration)
+    int shieldrun(const char *body, masterclient &c, char *text, int &duration, bool *fixed)
     {
         text[0] = '\0';
         duration = 0;
@@ -672,7 +676,7 @@ namespace master
         shieldcur = NULL;
         DELETEP(shieldjson);
         if(spent) { DELETEA(ret); return SHIELD_SPENT; }
-        int action = shieldresult(ret, text, duration);
+        int action = shieldresult(ret, text, duration, fixed);
         DELETEA(ret);
         return action;
     }
@@ -681,10 +685,11 @@ namespace master
     const char *shieldactionname(int action) { return shieldactions[clamp(action, 0, int(sizeof(shieldactions)/sizeof(shieldactions[0]))-1)]; }
 
     // what a modulator said: the action, then for a ban, block or reap any duration, and the reason or note into text
-    int shieldresult(const char *ret, char *text, int &duration)
+    int shieldresult(const char *ret, char *text, int &duration, bool *fixed)
     {
         text[0] = '\0';
         duration = 0;
+        if(fixed) *fixed = false;
         vector<char *> words;
         explodelist(ret ? ret : "", words);
         int action = SHIELD_NONE;
@@ -698,8 +703,13 @@ namespace master
             int first = action == SHIELD_BAD ? 0 : 1;
             if((action == SHIELD_BAN || action == SHIELD_REAP || action == SHIELD_BLOCK) && words.inrange(1))
             {
+                // a ! after it, as in 2h!, is that long whatever the address did before
+                int len = strlen(words[1]);
+                bool bang = len > 1 && words[1][len-1] == '!';
+                if(bang) words[1][len-1] = '\0';
                 int secs = parseduration(words[1]);
-                if(secs >= 0) { duration = max(secs, int(CONTROL_MINDURATION)); first++; }
+                if(secs >= 0) { duration = max(secs, int(CONTROL_MINDURATION)); first++; if(fixed) *fixed = bang; }
+                else if(bang) words[1][len-1] = '!';
             }
             string said = "";
             for(int i = first; i < words.length(); i++) concformatstring(said, "%s%s", said[0] ? " " : "", words[i]);
@@ -717,13 +727,13 @@ namespace master
         return true;
     }
 
-    static void prunebans(vector<int> &bans, int now)
+    void prunebans(vector<int> &bans, int now)
     {
         while(bans.length() && now - bans[0] >= SHIELD_HOUR) bans.remove(0);
     }
 
     // what a modulator said to do with a server; true when it was banned, so no more modulators run on it
-    static bool shieldact(masterclient &c, shieldmodulator &m, int action, const char *text, int duration)
+    static bool shieldact(masterclient &c, shieldmodulator &m, int action, const char *text, int duration, bool fixed)
     {
         if(action == SHIELD_FLAG)
         {
@@ -737,7 +747,8 @@ namespace master
         }
         if(action != SHIELD_BAN && action != SHIELD_REAP) return false;
         bool reap = action == SHIELD_REAP;
-        duration = min(duration ? duration : shieldbantime * 86400, shieldbanmax * 86400);
+        int offences = 0;
+        duration = shieldescalate(c.address.host, duration, fixed, offences);
         string reason;
         copystring(reason, *text ? text : (reap ? "Reaped by the master server" : "Banned by the master server"));
         const char *held = NULL;
@@ -767,7 +778,8 @@ namespace master
         shield.bans.add(now);
         m.bans.add(now);
         shield.passbans++;
-        noticef("shield", NOTICE_WARNING, "Master shield modulator '%s' %s %s:%d (%s) on map '%s' for %s: %s", m.name, reap ? "reaped" : "banned", c.name, c.port, serverdetails(c), c.lastmap, durationname(duration), reason);
+        shieldoffence(c.address.host);
+        noticef("shield", NOTICE_WARNING, "Master shield modulator '%s' %s %s:%d (%s) on map '%s' for %s%s: %s", m.name, reap ? "reaped" : "banned", c.name, c.port, serverdetails(c), c.lastmap, durationname(duration), shieldoffencesaid(offences), reason);
         return !reap;
     }
 
@@ -814,7 +826,8 @@ namespace master
                 char *body = newstring(m->body);
                 string text;
                 int duration;
-                int action = shieldrun(body, c, text, duration);
+                bool fixed;
+                int action = shieldrun(body, c, text, duration, &fixed);
                 delete[] body;
                 if(action == SHIELD_SPENT)
                 {
@@ -823,7 +836,7 @@ namespace master
                     noticef("shield", NOTICE_ERROR, "Master shield modulator '%s' ran more than %d steps on %s:%d and was turned off", m->name, SHIELD_STEPS, c.name, c.port);
                     continue;
                 }
-                if(shieldact(c, *m, action, text, duration)) break;
+                if(shieldact(c, *m, action, text, duration, fixed)) break;
             }
         }
     }

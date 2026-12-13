@@ -25,6 +25,7 @@
 #define CONTROL_MAXDURATION (3650*86400) // seconds, ten years
 #define SHIELD_EVENTKEEP 2048 // Peer events kept for administrators to look back over
 #define SHIELD_PEERS 16384 // addresses Master shield keeps Peer event buckets for
+#define SHIELD_RECORDS 16384 // addresses Master shield keeps offences for
 #define SHIELD_STEPS 800000 // how many instructions one modulator may run on one server before it is stopped and turned off
 
 #define SIGNIN_PATH HTTP_API "/signin"
@@ -233,7 +234,7 @@ namespace master
     struct shieldstate
     {
         vector<shieldmodulator *> modulators, old; // old: those before a load, whose recent bans carry over to the same names
-        vector<int> bans; // when any modulator banned, within the last hour
+        vector<int> bans, blocks; // when any modulator banned or reaped, or blocked, within the last hour
         vector<char *> loaded; // the names after the last load, so a change can be told
         bool rescan;
         int passbans, lastlapse, lastid, legacylapse; // legacylapse: shieldbanlapse from a file saved before entries had their own expiry, -1 when none
@@ -361,7 +362,7 @@ namespace master
     extern void broadcastnotice(int minpriv, const char *buf, int len);
 
     // shield.cpp
-    extern int mastershieldlock, shielddryrun, shieldbantime, shieldbanmax;
+    extern int mastershieldlock, shielddryrun, shieldbantime, shieldbanmax, shieldbanlimit, shieldmodulatorlimit, shieldblocklimit, shieldbangrow, shieldbanjitter, shieldrecall;
     extern const char * const shieldsettings[];
     extern const int numshieldsettings;
     extern shieldstate shield;
@@ -382,8 +383,17 @@ namespace master
     extern void writeshield(stream *f);
     extern void shieldloading();
     extern bool shieldloaded();
-    extern int shieldrun(const char *code, masterclient &c, char *out, int &duration);
-    extern int shieldresult(const char *ret, char *text, int &duration);
+    extern int shieldrun(const char *code, masterclient &c, char *out, int &duration, bool *fixed = NULL);
+    extern int shieldresult(const char *ret, char *text, int &duration, bool *fixed = NULL);
+    extern int shieldescalate(uint ip, int duration, bool fixed, int &offences);
+    extern void shieldoffence(uint ip);
+    extern void prunebans(vector<int> &bans, int now);
+    extern void loadpeerrecord();
+    extern void savepeerrecord();
+    extern void checkpeers();
+    extern void writepeers(vector<char> &buf, bool byoffences, int limit);
+    extern bool forgetpeer(uint ip);
+    extern const char *shieldoffencesaid(int offences);
     extern const char *shieldactionname(int action);
     extern bool shieldparseevents(const char *words, int &mask);
     extern void shieldeventwords(int mask, char *buf);
@@ -411,6 +421,7 @@ namespace master
     extern void notepeer(peerevent &e);
     extern uint shieldpeerip();
     extern bool signedinfrom(const char *addr, int minpriv);
+    extern bool barred(uint host);
     extern bool replaypeerevents(const char *body, int mask, jsonwriter &w, int &tested, char *spent);
     extern void setuppeers();
     extern void writepeerevents(vector<char> &buf, int since, int kind, uint ip, int limit);
@@ -421,7 +432,6 @@ namespace master
     extern void hashtoken(char *dst, const char *token);
     extern bool signinready(httprequest &req, httpresponse &res);
     extern signin *findsignin(httprequest &req, bool &tried);
-    extern bool barred(uint host);
     extern bool signinrefused(httprequest &req, httpresponse &res, signin *s, bool tried);
     extern int requestpriv(httprequest &req);
     extern bool signinknown(const char *token);

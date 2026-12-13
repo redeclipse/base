@@ -89,15 +89,22 @@ namespace master
         return int(min(num, (long long)CONTROL_MAXDURATION));
     }
 
-    // seconds as the largest unit they fill, such as 2h or 90d
+    // seconds as the two largest units they fill, such as 2h, 90d or 1h 3m
     const char *durationname(int secs)
     {
         static string s;
-        if(secs > 0 && !(secs%604800)) formatstring(s, "%dw", secs/604800);
-        else if(secs > 0 && !(secs%86400)) formatstring(s, "%dd", secs/86400);
-        else if(secs > 0 && !(secs%3600)) formatstring(s, "%dh", secs/3600);
-        else if(secs > 0 && !(secs%60)) formatstring(s, "%dm", secs/60);
-        else formatstring(s, "%ds", max(secs, 0));
+        static const int units[] = { 86400, 3600, 60, 1 };
+        static const char names[] = "dhms";
+        s[0] = '\0';
+        secs = max(secs, 0);
+        int parts = 0;
+        loopi(4) if(parts < 2 && (secs >= units[i] || (i == 3 && !parts)))
+        {
+            concformatstring(s, "%s%d%c", parts ? " " : "", secs/units[i], names[i]);
+            secs %= units[i];
+            parts++;
+            if(!secs) break;
+        }
         return s;
     }
 
@@ -175,6 +182,7 @@ namespace master
 
         loadhistory();
         loadqueue();
+        loadpeerrecord();
         setupsignin();
         starttime = clocktime;
         
@@ -1642,7 +1650,7 @@ namespace master
 
     void cleanup()
     {
-        if(masterserver) { savehistory(); savequeue(); if(signindirty) savesignins(); savemasterfiles(); cleanupmail(); cleanupaccounts(); cleanuplinks(); }
+        if(masterserver) { savehistory(); savequeue(); savepeerrecord(); if(signindirty) savesignins(); savemasterfiles(); cleanupmail(); cleanupaccounts(); cleanuplinks(); }
         loopvrev(masterclients) purgemasterclient(i);
         if(mastersocket != ENET_SOCKET_NULL) enet_socket_destroy(mastersocket);
     }

@@ -540,6 +540,7 @@ namespace master
         if(totalmillis - lastlistcheck < 1000) return;
         lastlistcheck = totalmillis;
         checkshield();
+        checkpeers();
         checknotices();
         checkhistory();
         checkqueue();

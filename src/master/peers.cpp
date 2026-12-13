@@ -8,6 +8,7 @@ namespace master
     VAR(0, shieldevents, 0, 1, 1); // whether Peer events are noted at all
     VAR(0, shieldeventrate, 1, 20, 1000); // Peer events from one address in a second that run modulators, past which they only fill its flood bucket
     VAR(0, shieldlocalhold, 0, 1, 1); // hold what modulators say about loopback, which test harnesses lift as they run there
+    SVAR(0, mastershieldrecord, "mastershield.dat"); // each address's offences, kept across restarts so a ban grows each time it comes back
 
     #define PEER_BUCKETS 16 // named buckets an address keeps
     #define PEER_DISTINCT 16 // values a bucket remembers so each counts once
@@ -67,6 +68,7 @@ namespace master
     struct peerbucket
     {
         uint name;
+        char label[24]; // the name, for administrators
         float level, leak;
         int last, numdistinct, nextdistinct;
         uint distinct[PEER_DISTINCT];
@@ -105,19 +107,74 @@ namespace master
         }
     };
 
+    // what an address did that Master shield acted on: automatic bans, blocks and reaps from any modulator, as fail2ban counts
+    // across every jail, forgotten shieldrecall days after the last
+    struct peeroffence
+    {
+        int count, last;
+    };
+
     struct peerstate
     {
         vector<peerevent> ring;
         int next, lastid;
         peertable live;
+        hashtable<uint, peeroffence> offences;
+        bool offencesdirty;
         peerevent *cur; // the event modulators are running on, and its address's buckets
         peerrecord *currecord;
 
-        peerstate() : next(0), lastid(0), cur(NULL), currecord(NULL) {}
+        peerstate() : next(0), lastid(0), offencesdirty(false), cur(NULL), currecord(NULL) {}
     };
     static peerstate peers;
 
     uint shieldpeerip() { return peers.cur ? peers.cur->ip : 0; }
+
+    // an address's offences still counting, and when the last was
+    static int offencesof(uint ip, int now, int *last = NULL)
+    {
+        peeroffence *o = peers.offences.access(ip);
+        if(last) *last = o ? o->last : 0;
+        if(!o || now - o->last >= shieldrecall * 86400) return 0;
+        return o->count;
+    }
+
+    void shieldoffence(uint ip)
+    {
+        int now = int(time(NULL)), count = offencesof(ip, now);
+        if(!peers.offences.access(ip) && peers.offences.numelems >= SHIELD_RECORDS)
+        {
+            uint oldest = 0;
+            int last = INT_MAX;
+            enumeratekt(peers.offences, uint, k, peeroffence, v, if(v.last < last) { last = v.last; oldest = k; });
+            peers.offences.remove(oldest);
+        }
+        peeroffence &o = peers.offences[ip];
+        o.count = count + 1;
+        o.last = now;
+        peers.offencesdirty = true;
+    }
+
+    // how long an action on an address lasts: its own or shieldbantime, grown by shieldbangrow for each offence still counting unless fixed,
+    // with up to shieldbanjitter percent more at random, and never past shieldbanmax
+    int shieldescalate(uint ip, int duration, bool fixed, int &offences)
+    {
+        offences = offencesof(ip, int(time(NULL)));
+        double secs = duration ? duration : shieldbantime * 86400.0, most = shieldbanmax * 86400.0;
+        if(!fixed) loopi(offences) { secs *= shieldbangrow; if(secs >= most) break; }
+        secs = min(secs, most);
+        if(shieldbanjitter > 0) secs += secs * shieldbanjitter / 100.0 * (rnd(10001) / 10000.0);
+        return int(min(secs, most));
+    }
+
+    // ", offence 3 in 30 days" for one that offended twice before
+    const char *shieldoffencesaid(int offences)
+    {
+        static string s;
+        if(offences <= 0) s[0] = '\0';
+        else formatstring(s, ", offence %d in %d days", offences + 1, shieldrecall);
+        return s;
+    }
 
     static void leakbucket(peerbucket &b, int now)
     {
@@ -135,6 +192,7 @@ namespace master
         if(r.buckets.length() < PEER_BUCKETS) b = &r.buckets.add();
         else loopv(r.buckets) if(!b || r.buckets[i].last < b->last) b = &r.buckets[i];
         b->name = h;
+        copystring(b->label, name, sizeof(b->label));
         b->level = b->leak = 0;
         b->last = now;
         b->numdistinct = b->nextdistinct = 0;
@@ -227,12 +285,14 @@ namespace master
         }
         else if(!strcmp(field, "account")) intret(serveraccountat(e->ip) ? 1 : 0);
         else if(!strcmp(field, "signin")) intret(signedinfrom(peerip(e->ip), PRIV_MODERATOR) ? 1 : 0);
-        else if(!strcmp(field, "offences") || !strcmp(field, "lastaction") || !strcmp(field, "net24offences")) intret(0);
+        else if(!strcmp(field, "offences")) intret(offencesof(e->ip, int(time(NULL))));
+        else if(!strcmp(field, "lastaction")) { int last = 0; offencesof(e->ip, int(time(NULL)), &last); intret(last); }
+        else if(!strcmp(field, "net24offences")) intret(0);
         else result("");
     });
 
     // why the master won't act on what a modulator said about an address, if it won't
-    static const char *peerheld(uint ip, int action)
+    static const char *peerheld(uint ip, int action, shieldmodulator &m)
     {
         union { uchar b[4]; uint i; } a;
         a.i = ip;
@@ -241,12 +301,18 @@ namespace master
         if(signedinfrom(peerip(ip), PRIV_MODERATOR)) return "a moderator or above signs in from it";
         if(shieldlocalhold && a.b[0] == 127) return "it is loopback";
         if(action == SHIELD_BLOCK) loopv(masterclients) if(masterclients[i]->address.host == ip && masterclients[i]->listserver) return "it has a listed server";
+        int now = int(time(NULL));
+        prunebans(shield.bans, now);
+        prunebans(shield.blocks, now);
+        prunebans(m.bans, now);
+        if(action == SHIELD_BLOCK ? shieldblocklimit && shield.blocks.length() >= shieldblocklimit : shieldbanlimit && shield.bans.length() >= shieldbanlimit) return action == SHIELD_BLOCK ? "the hourly block limit was reached" : "the hourly ban limit was reached";
+        if(shieldmodulatorlimit && m.bans.length() >= shieldmodulatorlimit) return "the modulator's hourly limit was reached";
         if(shielddryrun) return "dry run";
-        return "Peer event modulators only report for now";
+        return NULL;
     }
 
     // runs a modulator's compiled body on the current event; SHIELD_SPENT when it ran out of steps
-    static int peerrun(const uint *code, char *text, int &duration)
+    static int peerrun(const uint *code, char *text, int &duration, bool *fixed)
     {
         char *ret = NULL;
         bool spent;
@@ -256,12 +322,14 @@ namespace master
             spent = budget.spent();
         }
         if(spent) { DELETEA(ret); text[0] = '\0'; duration = 0; return SHIELD_SPENT; }
-        int action = shieldresult(ret, text, duration);
+        int action = shieldresult(ret, text, duration, fixed);
         DELETEA(ret);
         return action;
     }
 
-    static void peeract(shieldmodulator &m, peerevent &e, int action, const char *text, int duration)
+    static int peertype(int action) { return action == SHIELD_BLOCK ? ipinfo::BLOCK : (action == SHIELD_REAP ? ipinfo::REAP : ipinfo::BAN); }
+
+    static void peeract(shieldmodulator &m, peerevent &e, int action, const char *text, int duration, bool fixed)
     {
         const char *ip = peerip(e.ip), *kind = peerkinds[clamp(e.kind, 0, PEER_MAX-1)];
         if(action == SHIELD_FLAG)
@@ -275,10 +343,27 @@ namespace master
             return;
         }
         if(action != SHIELD_BAN && action != SHIELD_BLOCK && action != SHIELD_REAP) return;
-        duration = min(duration ? duration : shieldbantime * 86400, shieldbanmax * 86400);
-        const char *held = peerheld(e.ip, action);
-        foldnoticef("shield", NOTICE_WARNING, tempformatstring("peer %s %s %s", m.name, shieldactionname(action), ip), "Master shield modulator '%s' would %s %s for %s on %s, but didn't because %s: %s",
-            m.name, shieldactionname(action), ip, durationname(duration), kind, held, *text ? text : "no reason given");
+        int type = peertype(action);
+        if(checkipinfo(control, type, e.ip) || (type == ipinfo::BLOCK && checkipinfo(control, ipinfo::BAN, e.ip))) return; // done already
+        int offences = 0;
+        duration = shieldescalate(e.ip, duration, fixed, offences);
+        const char *held = peerheld(e.ip, action, m), *reason = *text ? text : (type == ipinfo::BLOCK ? "Blocked by the master server" : (type == ipinfo::REAP ? "Reaped by the master server" : "Banned by the master server"));
+        if(held)
+        {
+            foldnoticef("shield", NOTICE_WARNING, tempformatstring("peer %s %s %s", m.name, shieldactionname(action), ip), "Master shield modulator '%s' would %s %s for %s%s on %s, but didn't because %s: %s",
+                m.name, shieldactionname(action), ip, durationname(duration), shieldoffencesaid(offences), kind, held, reason);
+            return;
+        }
+        int now = int(time(NULL));
+        addipinfo(control, type, ip, reason);
+        ipinfo &c = control.last();
+        c.source = ipinfo::SRC_AUTO;
+        c.expires = now + duration;
+        (type == ipinfo::BLOCK ? shield.blocks : shield.bans).add(now);
+        m.bans.add(now);
+        shieldoffence(e.ip);
+        noticef("shield", NOTICE_WARNING, "Master shield modulator '%s' %s %s for %s%s on %s: %s", m.name, type == ipinfo::BLOCK ? "blocked" : (type == ipinfo::REAP ? "reaped" : "banned"),
+            ip, durationname(duration), shieldoffencesaid(offences), kind, reason);
     }
 
     static bool peercompile(shieldmodulator &m)
@@ -288,7 +373,7 @@ namespace master
     }
 
     // the rate guard, then each modulator subscribed to the event's kind
-    static void peermodulators(peerevent &e, peertable &table, vector<shieldmodulator *> &mods, void (*act)(shieldmodulator &, peerevent &, int, const char *, int, void *), void *ctx)
+    static void peermodulators(peerevent &e, peertable &table, vector<shieldmodulator *> &mods, void (*act)(shieldmodulator &, peerevent &, int, const char *, int, bool, void *), void *ctx)
     {
         peerrecord &r = table.get(e.ip, e.time);
         if(r.second != e.time) { r.second = e.time; r.secondcount = 0; }
@@ -306,15 +391,16 @@ namespace master
             if(!(m.events&(1<<e.kind)) || !peercompile(m)) continue;
             string text;
             int duration;
-            int action = peerrun(m.code, text, duration);
-            act(m, e, action, text, duration, ctx);
+            bool fixed;
+            int action = peerrun(m.code, text, duration, &fixed);
+            act(m, e, action, text, duration, fixed, ctx);
             if(action == SHIELD_SPENT) break;
         }
         peers.cur = NULL;
         peers.currecord = NULL;
     }
 
-    static void liveact(shieldmodulator &m, peerevent &e, int action, const char *text, int duration, void *ctx)
+    static void liveact(shieldmodulator &m, peerevent &e, int action, const char *text, int duration, bool fixed, void *ctx)
     {
         if(action == SHIELD_SPENT)
         {
@@ -323,7 +409,7 @@ namespace master
             noticef("shield", NOTICE_ERROR, "Master shield modulator '%s' ran more than %d steps on a Peer event and was turned off", m.name, SHIELD_EVENTSTEPS);
             return;
         }
-        peeract(m, e, action, text, duration);
+        peeract(m, e, action, text, duration, fixed);
     }
 
     void notepeer(peerevent &e)
@@ -351,7 +437,7 @@ namespace master
         char *spent;
     };
 
-    static void replayact(shieldmodulator &m, peerevent &e, int action, const char *text, int duration, void *ctx)
+    static void replayact(shieldmodulator &m, peerevent &e, int action, const char *text, int duration, bool fixed, void *ctx)
     {
         peerreplay &r = *(peerreplay *)ctx;
         if(action == SHIELD_SPENT) { nformatstring(r.spent, MAXSTRLEN, "its body ran more than %d steps on Peer event %d", SHIELD_EVENTSTEPS, e.id); return; }
@@ -366,8 +452,11 @@ namespace master
         w.str("text", text);
         if(action == SHIELD_BAN || action == SHIELD_BLOCK || action == SHIELD_REAP)
         {
-            w.num("duration", min(duration ? duration : shieldbantime * 86400, shieldbanmax * 86400));
-            w.str("held", peerheld(e.ip, action));
+            int offences = 0;
+            w.num("duration", shieldescalate(e.ip, duration, fixed, offences));
+            if(offences) w.num("offences", offences);
+            const char *held = peerheld(e.ip, action, m);
+            if(held) w.str("held", held);
         }
         w.endobject();
     }
@@ -456,5 +545,150 @@ namespace master
         w.endarray();
         w.num("last", peers.lastid);
         w.endobject();
+    }
+
+    #define PEERRECORD_VERSION 1
+    static masterfileguard recordguard;
+
+    static int readpeerrecord(const char *name, int)
+    {
+        peers.offences.clear();
+        stream *f = opengzfile(name, "rb");
+        if(!f) return masterfilemissing(name);
+        char magic[4];
+        bool ok = f->read(magic, 4) == 4 && !memcmp(magic, "REMS", 4);
+        int version = ok ? f->getlil<int>() : 0;
+        if(ok && version != PEERRECORD_VERSION) return masterfileolder(f, name);
+        int count = ok ? f->getlil<int>() : 0, now = int(time(NULL));
+        if(count < 0 || count > SHIELD_RECORDS) ok = false;
+        for(int i = 0; ok && i < count; i++)
+        {
+            uint ip = f->getlil<uint>();
+            int n = f->getlil<int>(), last = int(f->getlil<int64_t>());
+            if(n <= 0 || now - last >= shieldrecall * 86400) continue; // forgotten while the master was away
+            peeroffence &o = peers.offences[ip];
+            o.count = n;
+            o.last = last;
+        }
+        delete f;
+        if(!ok) { peers.offences.clear(); return 1; }
+        if(peers.offences.numelems) conoutf(colourwhite, "Loaded the offences of %d addresses from %s", peers.offences.numelems, name);
+        return 0;
+    }
+
+    void loadpeerrecord()
+    {
+        peers.offences.clear();
+        if(!*mastershieldrecord) return;
+        if(loadguarded(mastershieldrecord, readpeerrecord, 0, recordguard, "the master restarts")) peers.offencesdirty = true;
+    }
+
+    // written beside the old one then moved over it, as the history is, leaving out offences shieldrecall days old
+    void savepeerrecord()
+    {
+        peers.offencesdirty = false;
+        if(!*mastershieldrecord || saveblocked(recordguard, mastershieldrecord)) return;
+        defformatstring(newname, "%s.new", mastershieldrecord);
+        stream *f = openmasterfile(newname, true);
+        if(!f) { foldnoticef("master", NOTICE_ERROR, tempformatstring("file %s save", newname), "Failed to save Master shield's offences to %s", newname); return; }
+        int now = int(time(NULL)), count = 0;
+        enumerate(peers.offences, peeroffence, o, if(now - o.last < shieldrecall * 86400) count++);
+        f->write("REMS", 4);
+        f->putlil<int>(PEERRECORD_VERSION);
+        f->putlil<int>(count);
+        enumeratekt(peers.offences, uint, ip, peeroffence, o,
+        {
+            if(now - o.last >= shieldrecall * 86400) continue;
+            f->putlil<uint>(ip);
+            f->putlil<int>(o.count);
+            f->putlil<int64_t>(int64_t(o.last));
+        });
+        delete f;
+        commitmasterfile(mastershieldrecord, recordguard, false);
+    }
+
+    // once a second: the offences are saved when they changed
+    void checkpeers()
+    {
+        if(peers.offencesdirty) savepeerrecord();
+    }
+
+    struct peersort
+    {
+        uint ip;
+        int offences, last;
+    };
+
+    // each address with buckets or offences, the most offences or the latest first, with its live entries
+    void writepeers(vector<char> &buf, bool byoffences, int limit)
+    {
+        int now = int(time(NULL));
+        vector<peersort> list;
+        enumeratekt(peers.live.records, uint, ip, peerrecord, r, { peersort &p = list.add(); p.ip = ip; p.offences = 0; p.last = r.lastseen; });
+        enumeratekt(peers.offences, uint, ip, peeroffence, o,
+        {
+            if(now - o.last >= shieldrecall * 86400) continue;
+            peersort *p = NULL;
+            loopv(list) if(list[i].ip == ip) { p = &list[i]; break; }
+            if(!p) { p = &list.add(); p->ip = ip; p->last = 0; }
+            p->offences = o.count;
+            p->last = max(p->last, o.last);
+        });
+        list.sort([byoffences](const peersort &a, const peersort &b) { return byoffences && a.offences != b.offences ? a.offences > b.offences : a.last > b.last; });
+        jsonwriter w(buf);
+        w.beginobject();
+        w.beginarray("peers");
+        loopv(list)
+        {
+            if(i >= limit) break;
+            peersort &p = list[i];
+            w.beginobject();
+            w.str("ip", peerip(p.ip));
+            int last = 0;
+            w.num("offences", offencesof(p.ip, now, &last));
+            if(last) w.num("lastaction", last);
+            peerrecord *r = peers.live.records.access(p.ip);
+            if(r)
+            {
+                w.num("lastseen", r->lastseen);
+                leakflood(*r, now);
+                if(r->flood > 0) w.num("flood", double(r->flood));
+                w.beginarray("buckets");
+                loopvj(r->buckets)
+                {
+                    peerbucket &b = r->buckets[j];
+                    leakbucket(b, now);
+                    if(b.level <= 0) continue;
+                    w.beginobject();
+                    w.str("name", b.label);
+                    w.num("level", double(b.level));
+                    w.endobject();
+                }
+                w.endarray();
+            }
+            w.beginarray("entries");
+            loopvj(control)
+            {
+                ipinfo &c = control[j];
+                if(c.flag != ipinfo::LOCAL || c.mask != 0xFFFFFFFF || c.ip != p.ip) continue;
+                w.beginobject();
+                w.num("id", c.id);
+                w.str("type", ipinfotypes[clamp(c.type, 0, int(ipinfo::MAXTYPES)-1)]);
+                if(c.expires > 0) w.num("left", max(c.expires - now, 0));
+                w.endobject();
+            }
+            w.endarray();
+            w.endobject();
+        }
+        w.endarray();
+        w.endobject();
+    }
+
+    // forgets an address's buckets and offences, but not its entries, which go through the controls
+    bool forgetpeer(uint ip)
+    {
+        bool found = peers.live.records.remove(ip);
+        if(peers.offences.remove(ip)) { found = true; peers.offencesdirty = true; }
+        return found;
     }
 }

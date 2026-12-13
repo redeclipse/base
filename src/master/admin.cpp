@@ -597,6 +597,30 @@ namespace master
         res.json(buf.getbuf(), buf.length());
     }
 
+    // GET /signin/admin/shield/peers?sort=offences|recent&limit=: each address with buckets or offences
+    static void routeadminshieldpeers(httprequest &req, httpresponse &res)
+    {
+        if(!shieldsignin(req, res)) return;
+        const char *sort = req.var("sort", "recent"), *limit = req.var("limit");
+        if(strcmp(sort, "recent") && strcmp(sort, "offences")) { res.error(400, "sort is offences or recent"); return; }
+        vector<char> buf;
+        writepeers(buf, !strcmp(sort, "offences"), limit && *limit ? clamp(atoi(limit), 1, SHIELD_PEERS) : 100);
+        res.json(buf.getbuf(), buf.length());
+    }
+
+    // DELETE /signin/admin/shield/peers/<ip>: forgets its buckets and offences, though not its entries
+    static void routeadminshieldforget(httprequest &req, httpresponse &res)
+    {
+        signin *s = shieldsignin(req, res);
+        if(!s) return;
+        const char *ip = req.param("ip", "");
+        enet_uint32 host = 0, mask = 0;
+        if(!parsecontroladdr(ip, host, mask) || mask != 0xFFFFFFFF) { res.error(400, "the address is four numbers with dots, such as 1.2.3.4"); return; }
+        if(!forgetpeer(host)) { res.error(404, "Master shield knows nothing of that address"); return; }
+        noticef("shield", NOTICE_INFO, "Master shield forgot what %s did, asked by '%s'", ip, s->name);
+        res.status = 204;
+    }
+
     // POST /signin/admin/mail with an address, to check the master can send mail
     static void routeadminmail(httprequest &req, httpresponse &res)
     {
@@ -832,6 +856,8 @@ namespace master
         http::addroute(HTTP_GET, ADMIN_PATH "/shield", HTTP_PUBLIC, routeadminshield);
         http::addroute(HTTP_PATCH, ADMIN_PATH "/shield", HTTP_PUBLIC, routeadminshieldsettings);
         http::addroute(HTTP_GET, ADMIN_PATH "/shield/events", HTTP_PUBLIC, routeadminshieldevents);
+        http::addroute(HTTP_GET, ADMIN_PATH "/shield/peers", HTTP_PUBLIC, routeadminshieldpeers);
+        http::addroute(HTTP_DELETE, ADMIN_PATH "/shield/peers/:ip", HTTP_PUBLIC, routeadminshieldforget);
         http::addroute(HTTP_POST, ADMIN_PATH "/shield/test", HTTP_PUBLIC, routeadminshieldtest);
         http::addroute(HTTP_POST, ADMIN_PATH "/shield/modulators", HTTP_PUBLIC, routeadminshieldadd);
         http::addroute(HTTP_PATCH, ADMIN_PATH "/shield/modulators/:id", HTTP_PUBLIC, routeadminshieldset);
