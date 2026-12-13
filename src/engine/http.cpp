@@ -694,8 +694,8 @@ namespace http
         return name;
     }
 
-    // what a path with no route answers, which a decoy answers too so it can't be told apart
-    void notroute(httprequest &req, httpresponse &res)
+    // what a path with no route answers
+    static void notroute(httprequest &req, httpresponse &res)
     {
         defformatstring(msg, "%s isn't a route", requestname(req));
         res.error(404, msg);

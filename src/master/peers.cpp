@@ -711,6 +711,77 @@ namespace master
     }
 
     // a request the master refused, from HTTP dispatch
+    // decoys: paths only a peer looking for something to exploit would ask for, such as /.env, kept by administrators in mastershieldfile.
+    // A decoy is a path with no route, so it answers exactly as any missing path does whatever the method, and can't take a route's place;
+    // asking for one notes a decoy Peer event in place of httpmissing
+    struct peerdecoy
+    {
+        char *path;
+        string detail;
+    };
+    static vector<peerdecoy> decoys;
+
+    static peerdecoy *finddecoy(const char *path)
+    {
+        if(path) loopv(decoys) if(!strcmp(decoys[i].path, path)) return &decoys[i];
+        return NULL;
+    }
+
+    // adds a decoy, or gives its detail anew; NULL when it was, otherwise why not
+    const char *adddecoy(const char *path, const char *detail)
+    {
+        int len = strlen(path);
+        if(path[0] != '/' || len > SHIELD_DECOYLEN || path[strcspn(path, ":*?# \t\r\n")]) return "a decoy is a path starting with /, up to 120 characters, without : * ? # or spaces";
+        loopi(len) if(uchar(path[i]) < 0x21 || uchar(path[i]) >= 0x7F) return "a decoy is a path starting with /, up to 120 characters, without : * ? # or spaces";
+        if(!strncmp(path, "/api", 4) || !strncmp(path, HTTP_RELAY, strlen(HTTP_RELAY))) return "/api and " HTTP_RELAY " are kept for the Web API and the relay";
+        const vector<httproute> &routes = http::routelist();
+        loopv(routes) if(!strcmp(routes[i].pattern, path)) return "that path is a route, so it never goes unanswered";
+        peerdecoy *d = finddecoy(path);
+        if(!d)
+        {
+            if(decoys.length() >= SHIELD_DECOYS) return "there are as many decoys as there can be";
+            d = &decoys.add();
+            d->path = newstring(path);
+        }
+        filterstring(d->detail, detail, true, true, true, true, false, SHIELD_NAMELEN);
+        return NULL;
+    }
+
+    bool removedecoy(const char *path)
+    {
+        loopv(decoys) if(!strcmp(decoys[i].path, path))
+        {
+            DELETEA(decoys[i].path);
+            decoys.remove(i);
+            return true;
+        }
+        return false;
+    }
+
+    void cleardecoys()
+    {
+        loopv(decoys) DELETEA(decoys[i].path);
+        decoys.setsize(0);
+    }
+
+    void writedecoys(stream *f)
+    {
+        loopv(decoys) f->printf("shielddecoy %s %s\n", escapestring(decoys[i].path), escapestring(decoys[i].detail));
+    }
+
+    void writedecoysjson(jsonwriter &w)
+    {
+        w.beginarray("decoys");
+        loopv(decoys)
+        {
+            w.beginobject();
+            w.str("path", decoys[i].path);
+            w.str("detail", decoys[i].detail);
+            w.endobject();
+        }
+        w.endarray();
+    }
+
     static bool watching(uint ip)
     {
         static int seen = -1;
@@ -735,6 +806,13 @@ namespace master
             if(notepeer(e)) conoutf(colourwhite, "Peer %s: %s %s %s", req.addr, e.what, e.path, e.detail);
             return;
         }
+        peerdecoy *d = status == 404 ? finddecoy(req.path) : NULL;
+        if(d)
+        {
+            peerevent e(PEER_DECOY, req.ip);
+            notepeer(e.setwhat(http::methodnames[clamp(req.method, 0, HTTP_MAXMETHODS-1)]).setpath(req.path).setname(req.headers.get("User-Agent", "")).setdetail("%s", d->detail));
+            return;
+        }
         int kind = !status ? PEER_TOKENFAIL : (status == 404 ? PEER_HTTPMISSING : (status == 405 ? PEER_HTTPMETHOD : PEER_HTTPDENIED));
         peerevent e(kind, req.ip);
         e.status = status;
@@ -751,81 +829,6 @@ namespace master
         copystring(word, line, min(int(rest - line) + 1, MAXSTRLEN));
         peerevent e(PEER_LINE, c.address.host, c.isserver ? c.port : 0);
         if(notepeer(e.setwhat(word).setpath(rest + strspn(rest, " \t")).setdetail("%s", c.link >= 0 ? "link" : ""))) conoutf(colourwhite, "Peer %s: %s %s", c.name, e.what, e.path);
-    }
-
-    // decoys: paths only a peer looking for something to exploit would ask for, such as /.env, which answer as a missing route does
-    // whatever the method, so they can't be told apart, and note a decoy Peer event; administrators keep them in mastershieldfile
-    struct peerdecoy
-    {
-        char *path;
-        string detail;
-        int methods; // the routes it added, one bit for each method, so taking it away leaves any other route on the path alone
-    };
-    static vector<peerdecoy> decoys;
-
-    static void decoypeer(httprequest &req, const char *detail)
-    {
-        peerevent e(PEER_DECOY, req.ip);
-        notepeer(e.setwhat(http::methodnames[clamp(req.method, 0, HTTP_MAXMETHODS-1)]).setpath(req.path).setname(req.headers.get("User-Agent", "")).setdetail("%s", detail));
-    }
-
-    static void decoyroute(httprequest &req, httpresponse &res)
-    {
-        loopv(decoys) if(req.route && !strcmp(decoys[i].path, req.route)) { decoypeer(req, decoys[i].detail); break; }
-        http::notroute(req, res);
-    }
-
-    // adds a decoy, or gives its detail anew; NULL when it was, otherwise why not
-    const char *adddecoy(const char *path, const char *detail)
-    {
-        int len = strlen(path);
-        if(path[0] != '/' || len > SHIELD_DECOYLEN || path[strcspn(path, ":*?# \t\r\n")]) return "a decoy is a path starting with /, up to 120 characters, without : * ? # or spaces";
-        loopi(len) if(uchar(path[i]) < 0x21 || uchar(path[i]) >= 0x7F) return "a decoy is a path starting with /, up to 120 characters, without : * ? # or spaces";
-        if(!strncmp(path, "/api", 4) || !strncmp(path, HTTP_RELAY, strlen(HTTP_RELAY))) return "/api and " HTTP_RELAY " are kept for the Web API and the relay";
-        loopv(decoys) if(!strcmp(decoys[i].path, path)) { filterstring(decoys[i].detail, detail, true, true, true, true, false, SHIELD_NAMELEN); return NULL; }
-        if(decoys.length() >= SHIELD_DECOYS) return "there are as many decoys as there can be";
-        peerdecoy &d = decoys.add();
-        d.path = newstring(path);
-        filterstring(d.detail, detail, true, true, true, true, false, SHIELD_NAMELEN);
-        d.methods = 0;
-        for(int m = HTTP_GET; m < HTTP_MAXMETHODS; m++) if(m != HTTP_HEAD && m != HTTP_OPTIONS && http::addroute(m, d.path, HTTP_PUBLIC, decoyroute)) d.methods |= 1<<m;
-        if(!d.methods) { DELETEA(d.path); decoys.pop(); return "that path is already a route"; }
-        return NULL;
-    }
-
-    bool removedecoy(const char *path)
-    {
-        loopv(decoys) if(!strcmp(decoys[i].path, path))
-        {
-            for(int m = HTTP_GET; m < HTTP_MAXMETHODS; m++) if(decoys[i].methods&(1<<m)) http::removeroute(m, decoys[i].path);
-            DELETEA(decoys[i].path);
-            decoys.remove(i);
-            return true;
-        }
-        return false;
-    }
-
-    void cleardecoys()
-    {
-        while(decoys.length()) removedecoy(decoys.last().path);
-    }
-
-    void writedecoys(stream *f)
-    {
-        loopv(decoys) f->printf("shielddecoy %s %s\n", escapestring(decoys[i].path), escapestring(decoys[i].detail));
-    }
-
-    void writedecoysjson(jsonwriter &w)
-    {
-        w.beginarray("decoys");
-        loopv(decoys)
-        {
-            w.beginobject();
-            w.str("path", decoys[i].path);
-            w.str("detail", decoys[i].detail);
-            w.endobject();
-        }
-        w.endarray();
     }
 
     void setuppeers()
