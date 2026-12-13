@@ -24,6 +24,7 @@
 #define CONTROL_MINDURATION 60 // seconds, as entries that expire are only looked for once a minute
 #define CONTROL_MAXDURATION (3650*86400) // seconds, ten years
 #define SHIELD_EVENTKEEP 2048 // Peer events kept for administrators to look back over
+#define SHIELD_PEERS 16384 // addresses Master shield keeps Peer event buckets for
 #define SHIELD_STEPS 800000 // how many instructions one modulator may run on one server before it is stopped and turned off
 
 #define SIGNIN_PATH HTTP_API "/signin"
@@ -38,7 +39,7 @@ namespace master
 {
     enum { NOTICE_INFO = 0, NOTICE_WARNING, NOTICE_ERROR, NOTICE_LEVELS };
     enum { MFILE_USER = 0, MFILE_SERV, MFILE_CTRL, MFILE_SHIELD, MFILE_MAX };
-    enum { SHIELD_NONE = 0, SHIELD_BAN, SHIELD_FLAG, SHIELD_BAD, SHIELD_REAP, SHIELD_SPENT };
+    enum { SHIELD_NONE = 0, SHIELD_BAN, SHIELD_FLAG, SHIELD_BAD, SHIELD_REAP, SHIELD_SPENT, SHIELD_BLOCK };
     // Peer events: what a peer did at the master that Master shield may weigh, saying what happened and never how bad it is
     #define PEERKINDS(k) \
         k(HTTPMISSING, "httpmissing") k(HTTPMETHOD, "httpmethod") k(HTTPDENIED, "httpdenied") k(TOKENFAIL, "tokenfail") \
@@ -219,11 +220,14 @@ namespace master
         int id; // for the website's routes, not kept, as the name can change
         string name, link; // link: the GitHub issue or security advisory it answers, if any
         char *body;
+        uint *code; // its body compiled in the Sandbox, for one that runs on each Peer event it subscribes to
+        int events; // the kinds of Peer event it subscribes to, one bit each; 0 for one that tests listed servers
         bool enabled;
         vector<int> bans; // when it banned, within the last hour
 
-        shieldmodulator() : id(0), body(NULL), enabled(true) { name[0] = link[0] = '\0'; }
-        ~shieldmodulator() { DELETEA(body); }
+        shieldmodulator() : id(0), body(NULL), code(NULL), events(0), enabled(true) { name[0] = link[0] = '\0'; }
+        ~shieldmodulator() { DELETEA(body); clearcode(); }
+        void clearcode();
     };
 
     struct shieldstate
@@ -357,7 +361,7 @@ namespace master
     extern void broadcastnotice(int minpriv, const char *buf, int len);
 
     // shield.cpp
-    extern int mastershieldlock;
+    extern int mastershieldlock, shielddryrun, shieldbantime, shieldbanmax;
     extern const char * const shieldsettings[];
     extern const int numshieldsettings;
     extern shieldstate shield;
@@ -373,12 +377,16 @@ namespace master
     extern void marksiblingschanged(enet_uint32 host, const char *handle);
     extern bool shieldname(char *dst, const char *name);
     extern bool shieldlink(const char *s);
-    extern shieldmodulator *addshieldmodulator(const char *name, const char *link, bool enabled, const char *body);
+    extern shieldmodulator *addshieldmodulator(const char *name, const char *link, bool enabled, const char *body, int events = 0);
     extern bool shieldfileline(vector<char *> &args, bool apply);
     extern void writeshield(stream *f);
     extern void shieldloading();
     extern bool shieldloaded();
     extern int shieldrun(const char *code, masterclient &c, char *out, int &duration);
+    extern int shieldresult(const char *ret, char *text, int &duration);
+    extern const char *shieldactionname(int action);
+    extern bool shieldparseevents(const char *words, int &mask);
+    extern void shieldeventwords(int mask, char *buf);
 
     struct peerevent
     {
@@ -401,6 +409,9 @@ namespace master
     extern const char * const peertargets[PEERTARGET_MAX];
     extern int peertarget(const char *addr, uint from);
     extern void notepeer(peerevent &e);
+    extern uint shieldpeerip();
+    extern bool signedinfrom(const char *addr, int minpriv);
+    extern bool replaypeerevents(const char *body, int mask, jsonwriter &w, int &tested, char *spent);
     extern void setuppeers();
     extern void writepeerevents(vector<char> &buf, int since, int kind, uint ip, int limit);
 

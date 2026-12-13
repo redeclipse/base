@@ -60,6 +60,13 @@ namespace master
         return false;
     }
 
+    // whether a remembered sign-in at minpriv or above was last used from the address
+    bool signedinfrom(const char *addr, int minpriv)
+    {
+        loopv(signins) if(!strcmp(signins[i]->lastaddr, addr) && accountpriv(signins[i]->flags) >= minpriv) return true;
+        return false;
+    }
+
     // unlike a game server's, the master only turns an address away for the minute, as a ban would shut it out of the relay and the list for everyone on it
     void signinfailed(uint ip)
     {

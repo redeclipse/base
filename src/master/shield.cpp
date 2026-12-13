@@ -221,7 +221,7 @@ namespace master
     VAR(0, shieldbantime, 1, 90, 3650); // days a ban lasts when its modulator gives no duration
     VAR(0, shieldbanmax, 1, 90, 3650); // days the longest ban it makes lasts
 
-    const char * const shieldsettings[] = { "shielddryrun", "shieldbanlimit", "shieldmodulatorlimit", "shieldbanshare", "shieldbantime", "shieldbanmax", "shieldevents" };
+    const char * const shieldsettings[] = { "shielddryrun", "shieldbanlimit", "shieldmodulatorlimit", "shieldbanshare", "shieldbantime", "shieldbanmax", "shieldevents", "shieldeventrate" };
 
     struct ipchurn
     {
@@ -316,12 +316,43 @@ namespace master
         return false;
     }
 
-    shieldmodulator *addshieldmodulator(const char *name, const char *link, bool enabled, const char *body)
+    void shieldmodulator::clearcode()
+    {
+        if(code) { freecode(code); code = NULL; }
+    }
+
+    // Peer event kinds as words, such as "relaymiss tcphttp", into one bit each; false when one isn't a kind
+    bool shieldparseevents(const char *words, int &mask)
+    {
+        mask = 0;
+        vector<char *> list;
+        explodelist(words, list);
+        bool good = true;
+        loopv(list)
+        {
+            int kind = -1;
+            loopj(PEER_MAX) if(!strcmp(list[i], peerkinds[j])) { kind = j; break; }
+            if(kind < 0) { good = false; break; }
+            mask |= 1<<kind;
+        }
+        list.deletearrays();
+        return good;
+    }
+
+    void shieldeventwords(int mask, char *buf)
+    {
+        string words = "";
+        loopi(PEER_MAX) if(mask&(1<<i)) concformatstring(words, "%s%s", words[0] ? " " : "", peerkinds[i]);
+        copystring(buf, words, MAXSTRLEN);
+    }
+
+    shieldmodulator *addshieldmodulator(const char *name, const char *link, bool enabled, const char *body, int events)
     {
         shieldmodulator *m = shield.modulators.add(new shieldmodulator);
         copystring(m->name, name);
         copystring(m->link, link);
         m->enabled = enabled;
+        m->events = events;
         m->body = newstring(body);
         // one a rehash loaded again keeps its id, so a page open on the website still reaches it, and its recent bans
         loopv(shield.old) if(!strcmp(shield.old[i]->name, name)) { m->id = shield.old[i]->id; m->bans = shield.old[i]->bans; break; }
@@ -332,11 +363,13 @@ namespace master
     bool shieldfileline(vector<char *> &args, bool apply)
     {
         const char *cmd = args[0];
-        if(!strcmp(cmd, "shieldmodulator")) // name, on or off, link and body
+        if(!strcmp(cmd, "shieldmodulator")) // name, on or off, link, body and the Peer events it subscribes to, if any
         {
             string name;
+            int events = 0;
             if(args.length() < 5 || !shieldname(name, args[1]) || !shieldlink(args[3]) || strlen(args[4]) > SHIELD_BODYLEN) return false;
-            if(apply && !shield.find(name)) addshieldmodulator(name, args[3], atoi(args[2]) != 0, args[4]);
+            if(args.length() > 5 && !shieldparseevents(args[5], events)) return false;
+            if(apply && !shield.find(name)) addshieldmodulator(name, args[3], atoi(args[2]) != 0, args[4], events);
             return true;
         }
         loopi(sizeof(shieldsettings)/sizeof(shieldsettings[0])) if(!strcmp(cmd, shieldsettings[i]))
@@ -362,7 +395,14 @@ namespace master
             shieldmodulator &m = *shield.modulators[i];
             f->printf("shieldmodulator %s %d", escapestring(m.name), m.enabled ? 1 : 0);
             f->printf(" %s", escapestring(m.link));
-            f->printf(" %s\n", escapestring(m.body ? m.body : ""));
+            f->printf(" %s", escapestring(m.body ? m.body : ""));
+            if(m.events)
+            {
+                string words;
+                shieldeventwords(m.events, words);
+                f->printf(" %s", escapestring(words));
+            }
+            f->printf("\n");
         }
     }
 
@@ -598,11 +638,11 @@ namespace master
 
     ICOMMAND(IDF_SAFE, shieldcontrol, "ss", (const char *type, const char *ip),
     {
-        if(!shieldcur || !type || !*type) { intret(0); return; }
+        if((!shieldcur && !shieldpeerip()) || !type || !*type) { intret(0); return; }
         int ctype = -1;
         loopi(ipinfo::MAXTYPES) if(!strcmp(type, ipinfotypes[i])) { ctype = i; break; }
         if(ctype < 0) { intret(0); return; }
-        enet_uint32 host = shieldcur->address.host;
+        enet_uint32 host = shieldcur ? shieldcur->address.host : shieldpeerip();
         if(ip && *ip)
         {
             ENetAddress addr;
@@ -632,17 +672,31 @@ namespace master
         shieldcur = NULL;
         DELETEP(shieldjson);
         if(spent) { DELETEA(ret); return SHIELD_SPENT; }
+        int action = shieldresult(ret, text, duration);
+        DELETEA(ret);
+        return action;
+    }
+
+    static const char * const shieldactions[] = { "", "ban", "flag", "bad", "reap", "spent", "block" };
+    const char *shieldactionname(int action) { return shieldactions[clamp(action, 0, int(sizeof(shieldactions)/sizeof(shieldactions[0]))-1)]; }
+
+    // what a modulator said: the action, then for a ban, block or reap any duration, and the reason or note into text
+    int shieldresult(const char *ret, char *text, int &duration)
+    {
+        text[0] = '\0';
+        duration = 0;
         vector<char *> words;
         explodelist(ret ? ret : "", words);
         int action = SHIELD_NONE;
         if(words.length())
         {
             if(!strcmp(words[0], "ban")) action = SHIELD_BAN;
+            else if(!strcmp(words[0], "block")) action = SHIELD_BLOCK;
             else if(!strcmp(words[0], "reap")) action = SHIELD_REAP;
             else if(!strcmp(words[0], "flag")) action = SHIELD_FLAG;
             else action = SHIELD_BAD;
             int first = action == SHIELD_BAD ? 0 : 1;
-            if((action == SHIELD_BAN || action == SHIELD_REAP) && words.inrange(1))
+            if((action == SHIELD_BAN || action == SHIELD_REAP || action == SHIELD_BLOCK) && words.inrange(1))
             {
                 int secs = parseduration(words[1]);
                 if(secs >= 0) { duration = max(secs, int(CONTROL_MINDURATION)); first++; }
@@ -652,7 +706,6 @@ namespace master
             filterstring(text, said, true, true, true, true, false, MAXSTRLEN-1);
         }
         words.deletearrays();
-        DELETEA(ret);
         return action;
     }
 
@@ -677,7 +730,7 @@ namespace master
             if(shieldnew(c, tempformatstring("%s flag %s", m.name, text))) noticef("shield", NOTICE_WARNING, "Master shield modulator '%s' flagged %s:%d (%s) on map '%s': %s", m.name, c.name, c.port, serverdetails(c), c.lastmap, text);
             return false;
         }
-        if(action == SHIELD_BAD)
+        if(action == SHIELD_BAD || action == SHIELD_BLOCK) // a block is for Peer events
         {
             if(shieldnew(c, tempformatstring("%s bad %s", m.name, text))) noticef("shield", NOTICE_WARNING, "Master shield modulator '%s' gave %s:%d (%s) a result that isn't ban or flag: %s", m.name, c.name, c.port, serverdetails(c), text);
             return false;
@@ -757,7 +810,7 @@ namespace master
             loopvj(shield.modulators)
             {
                 shieldmodulator *m = shield.modulators[j];
-                if(!m->enabled || !m->body || !*m->body) continue;
+                if(!m->enabled || m->events || !m->body || !*m->body) continue;
                 char *body = newstring(m->body);
                 string text;
                 int duration;

@@ -336,6 +336,9 @@ namespace master
         w.str("link", m.link);
         w.boolean("enabled", m.enabled);
         w.str("body", m.body ? m.body : "");
+        w.beginarray("events");
+        loopi(PEER_MAX) if(m.events&(1<<i)) w.str(NULL, peerkinds[i]);
+        w.endarray();
         w.endobject();
     }
 
@@ -389,9 +392,28 @@ namespace master
         routeadminshield(req, res);
     }
 
-    // what a modulator's fields from the website say, checked; NULL when they're good, otherwise why not
-    static const char *shieldcheckfields(jsonvalue *v, shieldmodulator *m, char *name, const char *&link, const char *&body)
+    // the Peer event kinds a list names, such as ["relaymiss", "tcphttp"], into one bit each; false when it isn't a list of kinds
+    static bool shieldeventlist(jsonvalue *list, int &mask)
     {
+        mask = 0;
+        if(!list || list->type != JSON_ARRAY) return false;
+        loopv(list->items)
+        {
+            jsonvalue *k = list->items[i];
+            int kind = -1;
+            if(k && k->type == JSON_STRING && k->str) loopj(PEER_MAX) if(!strcmp(k->str, peerkinds[j])) { kind = j; break; }
+            if(kind < 0) return false;
+            mask |= 1<<kind;
+        }
+        return true;
+    }
+
+    // what a modulator's fields from the website say, checked; NULL when they're good, otherwise why not
+    static const char *shieldcheckfields(jsonvalue *v, shieldmodulator *m, char *name, const char *&link, const char *&body, int &events)
+    {
+        jsonvalue *ev = v->get("events");
+        events = m ? m->events : 0;
+        if(ev && !shieldeventlist(ev, events)) return "events is a list of Peer event kinds, empty for a modulator that tests listed servers";
         const char *n = v->getstr("name");
         link = v->getstr("link");
         body = v->getstr("body");
@@ -423,13 +445,14 @@ namespace master
         if(!s) return;
         jsonvalue *v = signinbody(req);
         string name;
-        const char *link = NULL, *body = NULL, *why = v && v->type == JSON_OBJECT ? shieldcheckfields(v, NULL, name, link, body) : "send the modulator as JSON";
+        int events = 0;
+        const char *link = NULL, *body = NULL, *why = v && v->type == JSON_OBJECT ? shieldcheckfields(v, NULL, name, link, body, events) : "send the modulator as JSON";
         if(why) res.error(400, why);
         else if(shield.modulators.length() >= SHIELD_MODULATORS) res.error(409, "there are as many modulators as there can be");
         else
         {
             bool enabled = signinflag(req, v, "enabled", true);
-            shieldmodulator *m = addshieldmodulator(name, link ? link : "", enabled, body);
+            shieldmodulator *m = addshieldmodulator(name, link ? link : "", enabled, body, events);
             noticef("shield", NOTICE_INFO, "Shield modulator '%s' was added%s by '%s'", m->name, enabled ? "" : ", turned off,", s->name);
             shieldchanged();
             shieldmodulatorjson(res, *m, 201);
@@ -446,13 +469,15 @@ namespace master
         if(!m) { res.error(404, "no such modulator"); return; }
         jsonvalue *v = signinbody(req);
         string name;
-        const char *link = NULL, *body = NULL, *why = v && v->type == JSON_OBJECT ? shieldcheckfields(v, m, name, link, body) : "send the changes as JSON";
+        int events = 0;
+        const char *link = NULL, *body = NULL, *why = v && v->type == JSON_OBJECT ? shieldcheckfields(v, m, name, link, body, events) : "send the changes as JSON";
         if(why) { DELETEP(v); res.error(400, why); return; }
         jsonvalue *on = v->get("enabled");
         string changes = "";
         if(strcmp(name, m->name)) { concformatstring(changes, "renamed from '%s'", m->name); copystring(m->name, name); }
         if(link && strcmp(link, m->link)) { concatstring(changes, changes[0] ? ", link changed" : "link changed"); copystring(m->link, link); }
-        if(body && strcmp(body, m->body ? m->body : "")) { concatstring(changes, changes[0] ? ", changed" : "changed"); DELETEA(m->body); m->body = newstring(body); }
+        if(body && strcmp(body, m->body ? m->body : "")) { concatstring(changes, changes[0] ? ", changed" : "changed"); DELETEA(m->body); m->body = newstring(body); m->clearcode(); }
+        if(events != m->events) { concatstring(changes, changes[0] ? ", Peer events changed" : "Peer events changed"); m->events = events; }
         if(on && on->istrue() != m->enabled) { m->enabled = on->istrue(); concatstring(changes, m->enabled ? (changes[0] ? ", turned on" : "turned on") : (changes[0] ? ", turned off" : "turned off")); }
         DELETEP(v);
         if(changes[0])
@@ -488,10 +513,31 @@ namespace master
         const char *body = v ? v->getstr("body") : NULL;
         if(!body) { DELETEP(v); res.error(400, "send the body to test"); return; }
         if(strlen(body) > SHIELD_BODYLEN) { DELETEP(v); res.error(400, "its body is too long"); return; }
+        jsonvalue *ev = v->get("events");
+        int mask = 0;
+        if(ev && (!shieldeventlist(ev, mask) || !mask)) { DELETEP(v); res.error(400, "events is a list of Peer event kinds to replay"); return; }
         char *code = newstring(body);
         DELETEP(v);
-        static const char * const actions[] = { "", "ban", "flag", "bad", "reap" };
         clearsandboxdenials();
+        if(mask)
+        {
+            // what it would have done with the Peer events kept, as a modulator subscribed to those kinds
+            vector<char> buf;
+            jsonwriter w(buf);
+            w.beginobject();
+            w.beginarray("results");
+            int tested = 0;
+            string spent;
+            bool done = replaypeerevents(code, mask, w, tested, spent);
+            w.endarray();
+            w.num("tested", tested);
+            w.endobject();
+            delete[] code;
+            clearsandboxdenials();
+            if(!done) res.error(400, spent);
+            else res.json(buf.getbuf(), buf.length());
+            return;
+        }
         vector<char> buf;
         jsonwriter w(buf);
         w.beginobject();
@@ -519,7 +565,7 @@ namespace master
             w.num("port", c.port);
             w.str("desc", c.desc);
             w.str("map", c.lastmap);
-            w.str("action", actions[clamp(action, 0, 4)]);
+            w.str("action", action == SHIELD_BLOCK ? "bad" : shieldactionname(action));
             w.str("text", text);
             if(duration) w.num("duration", duration);
             w.endobject();
