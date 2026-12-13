@@ -21,9 +21,9 @@ namespace master
     {
         bool loading, dirty[MFILE_MAX];
         masterfileguard guard[MFILE_MAX];
-        int controlsaved; // the control version the file last matched
+        int controlsaved, lastsave; // controlsaved: the control changes the file last matched
 
-        masterfilestate() : loading(true), controlsaved(0) { loopi(MFILE_MAX) dirty[i] = false; }
+        masterfilestate() : loading(true), controlsaved(0), lastsave(0) { loopi(MFILE_MAX) dirty[i] = false; }
     } mfiles;
 
     bool masterfileblocked(int type) { return type >= 0 && type < MFILE_MAX && mfiles.guard[type].blocked; }
@@ -291,7 +291,7 @@ namespace master
             checkserverauth(); // servers whose account a rehash removed or changed
         }
         mfiles.loading = false;
-        mfiles.controlsaved = getcontrolversion();
+        mfiles.controlsaved = getcontrolchanges();
     }
 
     static void writeauths(stream *f, hashnameset<authuser> &users, bool server)

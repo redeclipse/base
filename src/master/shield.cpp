@@ -821,8 +821,7 @@ namespace master
     {
         if(shield.lastlapse && totalmillis - shield.lastlapse < SHIELD_LAPSECHECK) return;
         shield.lastlapse = totalmillis ? totalmillis : 1;
-        int now = int(time(NULL));
-        bool changed = false;
+        int now = int(time(NULL)), changed = -1; // the lowest type that lapsed, so linked servers only get the list again for one of theirs
         loopvrev(control)
         {
             ipinfo &e = control[i];
@@ -832,10 +831,10 @@ namespace master
             const char *type = ipinfotypes[clamp(e.type, 0, int(ipinfo::MAXTYPES)-1)], *lasted = e.added > 0 ? durationname(e.expires - e.added) : "its time";
             if(e.source == ipinfo::SRC_AUTO) noticef("shield", NOTICE_INFO, "Master shield's %s of %s lapsed after %s: %s", type, addr, lasted, e.reason ? e.reason : "");
             else noticef("control", NOTICE_INFO, "Control entry %s %s lapsed after %s%s%s: %s", type, addr, lasted, e.addhandle[0] ? ", added by " : "", e.addhandle, e.reason && *e.reason ? e.reason : "no reason given");
+            changed = changed < 0 ? e.type : min(changed, e.type);
             control.remove(i);
-            changed = true;
         }
-        if(changed) nextcontrolversion(); // linked servers get the list again, and the file is saved
+        if(changed >= 0) controlchanged(changed); // linked servers get the list again if they held one, and the file is saved
     }
 
     void checkshield()

@@ -192,7 +192,7 @@ void addipinfo(vector<ipinfo> &info, int type, const char *name, const char *rea
     p.time = totalmillis ? totalmillis : 1;
     p.added = int(::time(NULL));
 #ifdef STANDALONE
-    p.version = master::nextcontrolversion();
+    p.version = master::controlchanged(p.type);
 #endif
     if(reason && *reason) p.reason = newstring(reason);
     server::updatecontrols = true;

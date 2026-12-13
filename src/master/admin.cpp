@@ -309,8 +309,9 @@ namespace master
             else if(c.source >= 0 && c.source < ipinfo::SRC_MAX) formatstring(origin, ", added by the %s", controlsources[c.source]);
             if(c.added > 0) concformatstring(origin, " on %s", noticedate(c.added));
             noticef("control", NOTICE_INFO, "Control entry %s %s was removed by '%s'%s: %s", ipinfotypes[clamp(c.type, 0, int(ipinfo::MAXTYPES)-1)], addr, s->name, origin, c.reason && *c.reason ? c.reason : "no reason given");
+            int type = c.type;
             control.remove(i);
-            nextcontrolversion(); // linked servers get the list again, and the file is saved
+            controlchanged(type); // linked servers get the list again if they held it, and the file is saved
             res.status = 204;
             return;
         }

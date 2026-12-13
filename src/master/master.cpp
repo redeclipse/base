@@ -1038,12 +1038,22 @@ namespace master
         return true;
     }
 
-    static int controlversion = 0;
+    static int controlversion = 0, controlchanges = 0; // controlchanges: any change to the master's entries, which saves the file
 
     int getcontrolversion() { return controlversion; }
+    int getcontrolchanges() { return controlchanges; }
+
+    // an entry of this type was added or removed: one linked servers hold sends them the list again, and any is saved
+    int controlchanged(int type)
+    {
+        if(type >= 0 && type < ipinfo::SYNCTYPES) return nextcontrolversion();
+        ++controlchanges;
+        return controlversion;
+    }
 
     int nextcontrolversion()
     {
+        ++controlchanges;
         ++controlversion;
         if(controlversion < 0)
         {

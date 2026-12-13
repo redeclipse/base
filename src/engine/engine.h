@@ -97,6 +97,8 @@ namespace master
     extern void loadfiles();
     extern int nextcontrolversion();
     extern int getcontrolversion();
+    extern int getcontrolchanges();
+    extern int controlchanged(int type);
     extern int masterserver, masterport;
     extern char *masterip;
 }
