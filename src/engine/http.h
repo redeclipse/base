@@ -226,6 +226,8 @@ namespace http
     extern int deferred(httprequest &req);
     extern bool reply(int id, httpresponse &res);
     extern void (*relayreply)(void *relay, httpresponse &res); // set by a game server to answer requests the master relayed
+    extern void notroute(httprequest &req, httpresponse &res);
+    extern httprequest *routerequest(); // the request an httproute's body is answering, if one is
     extern void (*peerhook)(httprequest &req, int status); // set by the master to hear of each request, with -1, each it refused, with the status, and 0 for a token that didn't check out
 
     // outgoing requests

@@ -694,6 +694,13 @@ namespace http
         return name;
     }
 
+    // what a path with no route answers, which a decoy answers too so it can't be told apart
+    void notroute(httprequest &req, httpresponse &res)
+    {
+        defformatstring(msg, "%s isn't a route", requestname(req));
+        res.error(404, msg);
+    }
+
     void dispatch(httprequest &req)
     {
         httpresponse res;
@@ -750,11 +757,7 @@ namespace http
                 res.error(405, msg);
                 res.headers.set("Allow", allow);
             }
-            else
-            {
-                defformatstring(msg, "%s isn't a route", requestname(req));
-                res.error(404, msg);
-            }
+            else notroute(req, res);
             refused(req, res);
             return;
         }
@@ -1494,6 +1497,7 @@ namespace http
     ICOMMAND(0, httpresstatus, "i", (int *code), { if(scriptres && *code >= 200 && *code <= 599) scriptres->status = *code; });
     ICOMMAND(0, httpresheader, "ss", (char *name, char *value), { if(scriptres) scriptres->headers.set(name, value); });
     httpresponse *scriptresponse() { return scriptres; }
+    httprequest *routerequest() { return scriptreq; }
     void scriptpage(const char *html) { if(!scriptres) return; DELETEA(scripthtml); scripthtml = newstring(html); }
 }
 
