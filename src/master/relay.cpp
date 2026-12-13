@@ -1125,6 +1125,9 @@ namespace master
     {
         loopvrev(relaypendings) if(totalmillis - relaypendings[i].time > 60000) { DELETEA(relaypendings[i].cachekey); relaypendings.remove(i); }
         checklisted();
+        static int barchecked = -1, barcheckmillis = 0; // the links are checked against the bans and blocks again only once the entries change, or a minute on
+        bool recheck = getcontrolchanges() != barchecked || totalmillis - barcheckmillis >= 60000;
+        if(recheck) { barchecked = getcontrolchanges(); barcheckmillis = totalmillis; }
         loopv(masterclients)
         {
             masterclient &c = *masterclients[i];
@@ -1137,7 +1140,7 @@ namespace master
                 if(c.shouldpurge) { purgemasterclient(i--); continue; }
             }
             if(ENET_TIME_DIFFERENCE(totalmillis, c.lastactivity) >= (c.isserver ? SERVER_TIME : CLIENT_TIME) ||
-               (barred(c.address.host) && c.priority() <= 0 && !checkipinfo(control, ipinfo::EXCEPT, c.address.host) && !checkipinfo(control, ipinfo::TRUST, c.address.host)))
+               (recheck && barred(c.address.host) && c.priority() <= 0 && !checkipinfo(control, ipinfo::EXCEPT, c.address.host) && !checkipinfo(control, ipinfo::TRUST, c.address.host)))
             {
                 purgemasterclient(i--);
                 continue;

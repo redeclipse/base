@@ -1604,6 +1604,11 @@ namespace master
             break;
         }
 
+        // peers are checked against the bans and blocks as they connect, so those already here only again once the entries change,
+        // or a minute on, for one a server account no longer spares
+        static int barchecked = -1, barcheckmillis = 0;
+        bool recheck = getcontrolchanges() != barchecked || totalmillis - barcheckmillis >= 60000;
+        if(recheck) { barchecked = getcontrolchanges(); barcheckmillis = totalmillis; }
         loopv(masterclients)
         {
             masterclient &c = *masterclients[i];
@@ -1650,7 +1655,7 @@ namespace master
                 continue;
             }
 
-            if(barred(c.address.host) && c.priority() <= 0 && !checkipinfo(control, ipinfo::EXCEPT, c.address.host) && !checkipinfo(control, ipinfo::TRUST, c.address.host))
+            if(recheck && barred(c.address.host) && c.priority() <= 0 && !checkipinfo(control, ipinfo::EXCEPT, c.address.host) && !checkipinfo(control, ipinfo::TRUST, c.address.host))
             {
                 purgemasterclient(i--);
                 continue;
