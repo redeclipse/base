@@ -503,7 +503,8 @@ namespace master
             if(!c.listserver) continue;
             tested++;
             string text;
-            int action = shieldrun(code, c, text);
+            int duration;
+            int action = shieldrun(code, c, text, duration);
             if(action == SHIELD_SPENT)
             {
                 delete[] code;
@@ -520,6 +521,7 @@ namespace master
             w.str("map", c.lastmap);
             w.str("action", actions[clamp(action, 0, 4)]);
             w.str("text", text);
+            if(duration) w.num("duration", duration);
             w.endobject();
         }
         w.endarray();

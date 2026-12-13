@@ -274,6 +274,7 @@ namespace master
 
     extern void masteroutf(masterclient &c, const char *fmt, ...) PRINTFARGS(2, 3);
     extern const char *noticedate(time_t t);
+    extern int parseduration(const char *s);
     extern const char *durationname(int secs);
     extern const char *accountlinks(authuser &u);
     extern const char *serverdetails(masterclient &c);
@@ -365,7 +366,7 @@ namespace master
     extern void writeshield(stream *f);
     extern void shieldloading();
     extern bool shieldloaded();
-    extern int shieldrun(const char *code, masterclient &c, char *out);
+    extern int shieldrun(const char *code, masterclient &c, char *out, int &duration);
 
     // signin.cpp
     extern bool signindirty, signincheck;

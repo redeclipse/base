@@ -211,15 +211,17 @@ namespace master
 
     // Master shield: named Shield modulators test each listed server, and ban or flag it. The master keeps them and these settings in
     // mastershieldfile, which administrators change on the website. A modulator's body runs in the Sandbox using shieldinfo,
-    // shieldplayer, shieldvar and shieldcontrol, and its result is what to do: nothing, "ban <reason>" or "flag <note>"
+    // shieldplayer, shieldvar and shieldcontrol, and its result is what to do: nothing, "ban [duration] <reason>" or "flag <note>",
+    // a duration being one number and a unit, such as 2h (parseduration)
     VAR(0, mastershieldlock, 0, PRIV_ADMINISTRATOR, PRIV_MAX); // Privilege that may see and change Master shield, PRIV_MAX for nobody
     VAR(0, shielddryrun, 0, 1, 1); // only say what would be banned
     VAR(0, shieldbanlimit, 0, 3, VAR_MAX); // bans in any hour by all modulators together, 0 for no limit
     VAR(0, shieldmodulatorlimit, 0, 0, VAR_MAX); // bans in any hour by one modulator, 0 for no limit
     VAR(0, shieldbanshare, 0, 10, 100); // the most of the list one pass may ban, as a percentage, though one ban is always allowed; 0 for no limit
     VAR(0, shieldbantime, 1, 90, 3650); // days a ban lasts when its modulator gives no duration
+    VAR(0, shieldbanmax, 1, 90, 3650); // days the longest ban it makes lasts
 
-    const char * const shieldsettings[] = { "shielddryrun", "shieldbanlimit", "shieldmodulatorlimit", "shieldbanshare", "shieldbantime" };
+    const char * const shieldsettings[] = { "shielddryrun", "shieldbanlimit", "shieldmodulatorlimit", "shieldbanshare", "shieldbantime", "shieldbanmax" };
 
     struct ipchurn
     {
@@ -400,7 +402,11 @@ namespace master
                 e.expires = e.added + min(shield.legacylapse, 3650) * 86400;
                 moved++;
             }
-            if(shield.legacylapse > 0) setvar("shieldbantime", min(shield.legacylapse, 3650), true, false, true);
+            if(shield.legacylapse > 0)
+            {
+                setvar("shieldbantime", min(shield.legacylapse, 3650), true, false, true);
+                if(shieldbanmax < shieldbantime) setvar("shieldbanmax", shieldbantime, true, false, true);
+            }
             noticef("shield", NOTICE_INFO, "Master shield's bans now each have their own expiry: %d made before lapse %s", moved, shield.legacylapse > 0 ? tempformatstring("%d day(s) after they were added", shield.legacylapse) : "never, as shieldbanlapse was 0");
             shield.legacylapse = -1;
             shield.rescan = true;
@@ -609,9 +615,10 @@ namespace master
     });
 
     // runs a body on one server in the Sandbox, giving what it said to do and the reason or note with it
-    int shieldrun(const char *body, masterclient &c, char *text)
+    int shieldrun(const char *body, masterclient &c, char *text, int &duration)
     {
         text[0] = '\0';
+        duration = 0;
         const char *raw = c.fullstatus ? c.fullstatus : (c.status ? c.status : c.polled);
         shieldcur = &c;
         shieldjson = raw ? json::parse(raw) : NULL;
@@ -634,8 +641,14 @@ namespace master
             else if(!strcmp(words[0], "reap")) action = SHIELD_REAP;
             else if(!strcmp(words[0], "flag")) action = SHIELD_FLAG;
             else action = SHIELD_BAD;
+            int first = action == SHIELD_BAD ? 0 : 1;
+            if((action == SHIELD_BAN || action == SHIELD_REAP) && words.inrange(1))
+            {
+                int secs = parseduration(words[1]);
+                if(secs >= 0) { duration = max(secs, int(CONTROL_MINDURATION)); first++; }
+            }
             string said = "";
-            for(int i = action == SHIELD_BAD ? 0 : 1; i < words.length(); i++) concformatstring(said, "%s%s", said[0] ? " " : "", words[i]);
+            for(int i = first; i < words.length(); i++) concformatstring(said, "%s%s", said[0] ? " " : "", words[i]);
             filterstring(text, said, true, true, true, true, false, MAXSTRLEN-1);
         }
         words.deletearrays();
@@ -657,7 +670,7 @@ namespace master
     }
 
     // what a modulator said to do with a server; true when it was banned, so no more modulators run on it
-    static bool shieldact(masterclient &c, shieldmodulator &m, int action, const char *text)
+    static bool shieldact(masterclient &c, shieldmodulator &m, int action, const char *text, int duration)
     {
         if(action == SHIELD_FLAG)
         {
@@ -671,7 +684,7 @@ namespace master
         }
         if(action != SHIELD_BAN && action != SHIELD_REAP) return false;
         bool reap = action == SHIELD_REAP;
-        int duration = shieldbantime * 86400;
+        duration = min(duration ? duration : shieldbantime * 86400, shieldbanmax * 86400);
         string reason;
         copystring(reason, *text ? text : (reap ? "Reaped by the master server" : "Banned by the master server"));
         const char *held = NULL;
@@ -747,7 +760,8 @@ namespace master
                 if(!m->enabled || !m->body || !*m->body) continue;
                 char *body = newstring(m->body);
                 string text;
-                int action = shieldrun(body, c, text);
+                int duration;
+                int action = shieldrun(body, c, text, duration);
                 delete[] body;
                 if(action == SHIELD_SPENT)
                 {
@@ -756,7 +770,7 @@ namespace master
                     noticef("shield", NOTICE_ERROR, "Master shield modulator '%s' ran more than %d steps on %s:%d and was turned off", m->name, SHIELD_STEPS, c.name, c.port);
                     continue;
                 }
-                if(shieldact(c, *m, action, text)) break;
+                if(shieldact(c, *m, action, text, duration)) break;
             }
         }
     }

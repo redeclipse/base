@@ -71,6 +71,24 @@ namespace master
         return s;
     }
 
+    // a length of time as one number and a unit, s, m, h, d or w, such as 2h: its seconds up to CONTROL_MAXDURATION, or -1 when it isn't one
+    int parseduration(const char *s)
+    {
+        int n = strspn(s, "0123456789");
+        if(!n || n > 9 || !s[n] || s[n+1]) return -1;
+        long long num = atoi(s);
+        switch(s[n])
+        {
+            case 's': break;
+            case 'm': num *= 60; break;
+            case 'h': num *= 3600; break;
+            case 'd': num *= 86400; break;
+            case 'w': num *= 604800; break;
+            default: return -1;
+        }
+        return int(min(num, (long long)CONTROL_MAXDURATION));
+    }
+
     // seconds as the largest unit they fill, such as 2h or 90d
     const char *durationname(int secs)
     {
