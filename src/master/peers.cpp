@@ -502,6 +502,17 @@ namespace master
             range, durationname(duration), shieldoffencesaid(offences), from, where, reason);
     }
 
+    static const char *watchheld(shieldmodulator &m)
+    {
+        int now = int(time(NULL));
+        prunebans(shield.blocks, now);
+        prunebans(m.bans, now);
+        if(shieldblocklimit && shield.blocks.length() >= shieldblocklimit) return "the hourly block limit was reached";
+        if(shieldmodulatorlimit && m.bans.length() >= shieldmodulatorlimit) return "the modulator's hourly limit was reached";
+        if(shielddryrun) return "dry run";
+        return NULL;
+    }
+
     void shieldwatch(shieldmodulator &m, uint ip, int duration, const char *text, const char *from)
     {
         if(checkipinfo(control, ipinfo::WATCH, ip)) return;
@@ -509,16 +520,19 @@ namespace master
         copystring(where, from);
         copystring(addr, peerip(ip));
         duration = min(duration ? duration : shieldbantime * 86400, shieldbanmax * 86400);
-        const char *reason = *text ? text : "Watched by the master server";
-        if(shielddryrun)
+        const char *reason = *text ? text : "Watched by the master server", *held = watchheld(m);
+        if(held)
         {
-            foldnoticef("shield", NOTICE_WARNING, tempformatstring("peer %s watch %s", m.name, addr), "Master shield modulator '%s' would watch %s for %s on %s, but didn't because dry run: %s", m.name, addr, durationname(duration), where, reason);
+            foldnoticef("shield", NOTICE_WARNING, tempformatstring("peer %s watch held %s", m.name, held), "Master shield modulator '%s' would watch %s for %s on %s, but didn't because %s: %s", m.name, addr, durationname(duration), where, held, reason);
             return;
         }
+        int now = int(time(NULL));
         addipinfo(control, ipinfo::WATCH, addr, reason);
         ipinfo &c = control.last();
         c.source = ipinfo::SRC_AUTO;
-        c.expires = int(time(NULL)) + duration;
+        c.expires = now + duration;
+        shield.blocks.add(now);
+        m.bans.add(now);
         noticef("shield", NOTICE_WARNING, "Master shield modulator '%s' watched %s for %s on %s: %s", m.name, addr, durationname(duration), where, reason);
     }
 
@@ -661,7 +675,8 @@ namespace master
         if(action == SHIELD_WATCH)
         {
             w.num("duration", min(said.duration ? said.duration : shieldbantime * 86400, shieldbanmax * 86400));
-            if(shielddryrun) w.str("held", "dry run");
+            const char *held = watchheld(m);
+            if(held) w.str("held", held);
         }
         if(action == SHIELD_BAN || action == SHIELD_BLOCK || action == SHIELD_REAP)
         {
