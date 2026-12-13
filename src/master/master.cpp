@@ -71,6 +71,18 @@ namespace master
         return s;
     }
 
+    // seconds as the largest unit they fill, such as 2h or 90d
+    const char *durationname(int secs)
+    {
+        static string s;
+        if(secs > 0 && !(secs%604800)) formatstring(s, "%dw", secs/604800);
+        else if(secs > 0 && !(secs%86400)) formatstring(s, "%dd", secs/86400);
+        else if(secs > 0 && !(secs%3600)) formatstring(s, "%dh", secs/3600);
+        else if(secs > 0 && !(secs%60)) formatstring(s, "%dm", secs/60);
+        else formatstring(s, "%ds", max(secs, 0));
+        return s;
+    }
+
     // the Steam and Discord accounts an Admin notice names an account by, so it can be found there
     const char *accountlinks(authuser &u)
     {

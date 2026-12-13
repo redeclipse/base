@@ -232,6 +232,11 @@ namespace master
         if(c.source >= 0 && c.source < ipinfo::SRC_MAX) w.str("source", controlsources[c.source]);
         if(c.addhandle[0]) w.str("by", c.addhandle);
         if(c.added > 0) w.num("added", c.added);
+        if(c.expires > 0)
+        {
+            w.num("expires", c.expires);
+            w.num("left", max(c.expires - int(time(NULL)), 0));
+        }
         w.endobject();
     }
 
@@ -249,18 +254,20 @@ namespace master
         res.json(buf.getbuf(), buf.length());
     }
 
-    // POST /signin/admin/controls with a type, address and reason
+    // POST /signin/admin/controls with a type, address, reason and optional duration in seconds
     static void routeadmincontroladd(httprequest &req, httpresponse &res)
     {
         signin *s = adminsignin(req, res);
         if(!s) return;
         jsonvalue *v = signinbody(req);
         const char *type = signinfield(req, v, "type"), *addr = signinfield(req, v, "address"), *reason = signinfield(req, v, "reason");
-        int ctype = -1;
+        jsonvalue *dur = v ? v->get("duration") : NULL;
+        int ctype = -1, duration = dur && dur->type == JSON_NUMBER ? int(clamp(dur->num, 0.0, double(CONTROL_MAXDURATION))) : 0;
         if(type) loopi(ipinfo::MAXTYPES) if(!strcmp(type, ipinfotypes[i])) { ctype = i; break; }
         enet_uint32 ip = 0, mask = 0;
         if(ctype < 0) res.error(400, "the type is one of allow, ban, mute, limit, except or trust");
         else if(!addr || !*addr || !parsecontroladdr(addr, ip, mask)) res.error(400, "the address is up to four numbers with dots, such as 1.2.3.4 or 1.2 for a range");
+        else if(dur && (dur->type != JSON_NUMBER || (duration && duration < CONTROL_MINDURATION))) res.error(400, tempformatstring("the duration is in seconds, at least %d, or 0 for always", CONTROL_MINDURATION));
         else
         {
             int found = -1;
@@ -274,7 +281,8 @@ namespace master
                 ipinfo &c = control.last();
                 c.source = ipinfo::SRC_PLAYER;
                 copystring(c.addhandle, s->name);
-                noticef("control", NOTICE_INFO, "Control entry %s %s was added by '%s': %s", ipinfotypes[ctype], addr, s->name, why[0] ? why : "no reason given");
+                if(duration) c.expires = c.added + duration;
+                noticef("control", NOTICE_INFO, "Control entry %s %s was added by '%s'%s%s: %s", ipinfotypes[ctype], addr, s->name, duration ? " for " : "", duration ? durationname(duration) : "", why[0] ? why : "no reason given");
                 vector<char> buf;
                 jsonwriter w(buf);
                 writecontrol(w, c);

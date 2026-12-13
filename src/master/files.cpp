@@ -129,6 +129,7 @@ namespace master
                     c.source = controlsource(ARG(3));
                     copystring(c.addhandle, ARG(4));
                     c.added = c.source >= 0 ? max(atoi(ARG(5)), 0) : 0;
+                    c.expires = c.source >= 0 ? max(atoi(ARG(6)), 0) : 0;
                 }
                 return true;
             }
@@ -279,7 +280,7 @@ namespace master
         if(!*name) return;
         if(type == MFILE_SHIELD) shieldloading();
         if(loadguarded(name, loadmasterfilearg, type, mfiles.guard[type], "a rehash loads it")) mfiles.dirty[type] = true; // puts a good copy back in its place
-        if(type == MFILE_SHIELD) shieldloaded();
+        if(type == MFILE_SHIELD && shieldloaded()) mfiles.dirty[MFILE_CTRL] = mfiles.dirty[MFILE_SHIELD] = true; // what it moved to its new form is saved so
     }
 
     void loadfiles()
@@ -330,7 +331,7 @@ namespace master
             controladdr(c, addr);
             f->printf("add%s %s", ipinfotypes[clamp(c.type, 0, int(ipinfo::MAXTYPES)-1)], escapestring(addr));
             f->printf(" %s", escapestring(c.reason ? c.reason : ""));
-            if(c.source >= 0 && c.source < ipinfo::SRC_MAX) f->printf(" %s %s %d", controlsources[c.source], escapestring(c.addhandle), c.added);
+            if(c.source >= 0 && c.source < ipinfo::SRC_MAX) f->printf(" %s %s %d %d", controlsources[c.source], escapestring(c.addhandle), c.added, c.expires);
             f->printf("\n");
         }
     }

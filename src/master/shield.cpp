@@ -217,9 +217,9 @@ namespace master
     VAR(0, shieldbanlimit, 0, 3, VAR_MAX); // bans in any hour by all modulators together, 0 for no limit
     VAR(0, shieldmodulatorlimit, 0, 0, VAR_MAX); // bans in any hour by one modulator, 0 for no limit
     VAR(0, shieldbanshare, 0, 10, 100); // the most of the list one pass may ban, as a percentage, though one ban is always allowed; 0 for no limit
-    VAR(0, shieldbanlapse, 0, 90, VAR_MAX); // days before a ban it made lapses, 0 to keep them
+    VAR(0, shieldbantime, 1, 90, 3650); // days a ban lasts when its modulator gives no duration
 
-    const char * const shieldsettings[] = { "shielddryrun", "shieldbanlimit", "shieldmodulatorlimit", "shieldbanshare", "shieldbanlapse" };
+    const char * const shieldsettings[] = { "shielddryrun", "shieldbanlimit", "shieldmodulatorlimit", "shieldbanshare", "shieldbantime" };
 
     struct ipchurn
     {
@@ -343,6 +343,12 @@ namespace master
             if(apply) setvar(cmd, atoi(args[1]), true, false, true);
             return true;
         }
+        if(!strcmp(cmd, "shieldbanlapse")) // from before each entry had its own expiry: the days its bans lasted, 0 for always
+        {
+            if(args.length() < 2) return false;
+            if(apply) shield.legacylapse = max(atoi(args[1]), 0);
+            return true;
+        }
         return false;
     }
 
@@ -365,7 +371,8 @@ namespace master
         shield.old.move(shield.modulators);
     }
 
-    void shieldloaded()
+    // true when the files are to be saved again, as what was loaded had to change
+    bool shieldloaded()
     {
         shield.old.deletecontents();
         bool same = shield.loaded.length() == shield.modulators.length();
@@ -382,7 +389,25 @@ namespace master
             if(shield.modulators.empty()) noticef("shield", NOTICE_INFO, "Master shield has no modulators");
             else noticef("shield", NOTICE_INFO, "Master shield has %d modulator(s): %s", shield.modulators.length(), names);
         }
+        if(shield.legacylapse >= 0)
+        {
+            // bans made before entries had their own expiry lapse when shieldbanlapse said, and the files are saved without it
+            int moved = 0;
+            if(shield.legacylapse > 0) loopv(control)
+            {
+                ipinfo &e = control[i];
+                if(e.flag != ipinfo::LOCAL || (e.type != ipinfo::BAN && e.type != ipinfo::REAP) || e.source != ipinfo::SRC_AUTO || e.added <= 0 || e.expires) continue;
+                e.expires = e.added + min(shield.legacylapse, 3650) * 86400;
+                moved++;
+            }
+            if(shield.legacylapse > 0) setvar("shieldbantime", min(shield.legacylapse, 3650), true, false, true);
+            noticef("shield", NOTICE_INFO, "Master shield's bans now each have their own expiry: %d made before lapse %s", moved, shield.legacylapse > 0 ? tempformatstring("%d day(s) after they were added", shield.legacylapse) : "never, as shieldbanlapse was 0");
+            shield.legacylapse = -1;
+            shield.rescan = true;
+            return true;
+        }
         shield.rescan = true;
+        return false;
     }
 
     static masterclient *shieldcur = NULL;
@@ -646,6 +671,7 @@ namespace master
         }
         if(action != SHIELD_BAN && action != SHIELD_REAP) return false;
         bool reap = action == SHIELD_REAP;
+        int duration = shieldbantime * 86400;
         string reason;
         copystring(reason, *text ? text : (reap ? "Reaped by the master server" : "Banned by the master server"));
         const char *held = NULL;
@@ -664,35 +690,37 @@ namespace master
         if(held)
         {
             if(!shieldnew(c, tempformatstring("%s held %s %s", m.name, held, reason))) return false;
-            noticef("shield", NOTICE_WARNING, "Master shield modulator '%s' would %s %s:%d (%s) on map '%s', but didn't because %s: %s", m.name, reap ? "reap" : "ban", c.name, c.port, serverdetails(c), c.lastmap, held, reason);
+            noticef("shield", NOTICE_WARNING, "Master shield modulator '%s' would %s %s:%d (%s) on map '%s' for %s, but didn't because %s: %s", m.name, reap ? "reap" : "ban", c.name, c.port, serverdetails(c), c.lastmap, durationname(duration), held, reason);
             if(strcmp(held, "dry run")) conoutf(colourred, "Warning: Master shield held back a %s of %s:%d (%s)", reap ? "reap" : "ban", c.name, c.port, held);
             return false;
         }
         addipinfo(control, reap ? ipinfo::REAP : ipinfo::BAN, c.name, reason);
         ipinfo &e = control.last();
         e.source = ipinfo::SRC_AUTO;
+        e.expires = now + duration;
         shield.bans.add(now);
         m.bans.add(now);
         shield.passbans++;
-        noticef("shield", NOTICE_WARNING, "Master shield modulator '%s' %s %s:%d (%s) on map '%s': %s", m.name, reap ? "reaped" : "banned", c.name, c.port, serverdetails(c), c.lastmap, reason);
+        noticef("shield", NOTICE_WARNING, "Master shield modulator '%s' %s %s:%d (%s) on map '%s' for %s: %s", m.name, reap ? "reaped" : "banned", c.name, c.port, serverdetails(c), c.lastmap, durationname(duration), reason);
         return !reap;
     }
 
-    // a ban that Master shield made goes after shieldbanlapse days
-    static void lapseshieldbans()
+    // the master's own entries go once they expire, whoever added them
+    static void lapsecontrols()
     {
         if(shield.lastlapse && totalmillis - shield.lastlapse < SHIELD_LAPSECHECK) return;
         shield.lastlapse = totalmillis ? totalmillis : 1;
-        if(!shieldbanlapse) return;
         int now = int(time(NULL));
         bool changed = false;
         loopvrev(control)
         {
             ipinfo &e = control[i];
-            if(e.flag != ipinfo::LOCAL || (e.type != ipinfo::BAN && e.type != ipinfo::REAP) || e.source != ipinfo::SRC_AUTO || e.added <= 0 || now - e.added < shieldbanlapse * 86400) continue;
+            if(e.flag != ipinfo::LOCAL || e.expires <= 0 || now < e.expires) continue;
             string addr;
             controladdr(e, addr);
-            noticef("shield", NOTICE_INFO, "Master shield's %s of %s lapsed after %d day(s): %s", e.type == ipinfo::REAP ? "reap" : "ban", addr, shieldbanlapse, e.reason ? e.reason : "");
+            const char *type = ipinfotypes[clamp(e.type, 0, int(ipinfo::MAXTYPES)-1)], *lasted = e.added > 0 ? durationname(e.expires - e.added) : "its time";
+            if(e.source == ipinfo::SRC_AUTO) noticef("shield", NOTICE_INFO, "Master shield's %s of %s lapsed after %s: %s", type, addr, lasted, e.reason ? e.reason : "");
+            else noticef("control", NOTICE_INFO, "Control entry %s %s lapsed after %s%s%s: %s", type, addr, lasted, e.addhandle[0] ? ", added by " : "", e.addhandle, e.reason && *e.reason ? e.reason : "no reason given");
             control.remove(i);
             changed = true;
         }
@@ -702,7 +730,7 @@ namespace master
     void checkshield()
     {
         if(!masterserver) return;
-        lapseshieldbans();
+        lapsecontrols();
         shield.passbans = 0;
         bool rescan = shield.rescan;
         shield.rescan = false;

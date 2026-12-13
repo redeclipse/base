@@ -21,6 +21,8 @@
 #define SHIELD_NAMELEN 64
 #define SHIELD_BODYLEN 16384
 #define SHIELD_MODULATORS 64
+#define CONTROL_MINDURATION 60 // seconds, as entries that expire are only looked for once a minute
+#define CONTROL_MAXDURATION (3650*86400) // seconds, ten years
 #define SHIELD_STEPS 800000 // how many instructions one modulator may run on one server before it is stopped and turned off
 
 #define SIGNIN_PATH HTTP_API "/signin"
@@ -218,9 +220,9 @@ namespace master
         vector<int> bans; // when any modulator banned, within the last hour
         vector<char *> loaded; // the names after the last load, so a change can be told
         bool rescan;
-        int passbans, lastlapse, lastid;
+        int passbans, lastlapse, lastid, legacylapse; // legacylapse: shieldbanlapse from a file saved before entries had their own expiry, -1 when none
 
-        shieldstate() : rescan(false), passbans(0), lastlapse(0), lastid(0) {}
+        shieldstate() : rescan(false), passbans(0), lastlapse(0), lastid(0), legacylapse(-1) {}
 
         shieldmodulator *find(const char *name, shieldmodulator *other = NULL)
         {
@@ -272,6 +274,7 @@ namespace master
 
     extern void masteroutf(masterclient &c, const char *fmt, ...) PRINTFARGS(2, 3);
     extern const char *noticedate(time_t t);
+    extern const char *durationname(int secs);
     extern const char *accountlinks(authuser &u);
     extern const char *serverdetails(masterclient &c);
     extern bool validpubkey(const char *key);
@@ -361,7 +364,7 @@ namespace master
     extern bool shieldfileline(vector<char *> &args, bool apply);
     extern void writeshield(stream *f);
     extern void shieldloading();
-    extern void shieldloaded();
+    extern bool shieldloaded();
     extern int shieldrun(const char *code, masterclient &c, char *out);
 
     // signin.cpp
