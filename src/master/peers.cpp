@@ -87,24 +87,36 @@ namespace master
         peerrecord() : flood(0), lastseen(0), second(0), secondcount(0), floodlast(0) {}
     };
 
+    // an address as a table key: an address is in network order, so its own low bits are its first number, which a fleet shares,
+    // and the engine hashes an int as itself, which would put a whole fleet in a few chains
+    struct peerkey
+    {
+        uint ip;
+        peerkey(uint ip = 0) : ip(ip) {}
+    };
+    static inline uint hthash(const peerkey &k) { uint h = k.ip * 0x9E3779B1u; return h ^ (h >> 15); }
+    static inline bool htcmp(const peerkey &x, const peerkey &y) { return x.ip == y.ip; }
+
     // the buckets of each address, kept for at most SHIELD_PEERS, forgetting the one seen longest ago
     struct peertable
     {
-        hashtable<uint, peerrecord> records;
+        hashtable<peerkey, peerrecord> records;
+
+        peertable() : records(1<<14) {}
 
         peerrecord &get(uint ip, int now)
         {
-            peerrecord *r = records.access(ip);
+            peerrecord *r = records.access(peerkey(ip));
             if(!r)
             {
                 if(records.numelems >= SHIELD_PEERS)
                 {
                     uint oldest = 0;
                     int seen = INT_MAX;
-                    enumeratekt(records, uint, k, peerrecord, v, if(v.lastseen < seen) { seen = v.lastseen; oldest = k; });
-                    records.remove(oldest);
+                    enumeratekt(records, peerkey, k, peerrecord, v, if(v.lastseen < seen) { seen = v.lastseen; oldest = k.ip; });
+                    records.remove(peerkey(oldest));
                 }
-                r = &records[ip];
+                r = &records[peerkey(ip)];
             }
             r->lastseen = now;
             return *r;
@@ -123,7 +135,7 @@ namespace master
         vector<peerevent> ring;
         int next, lastid;
         peertable live;
-        hashtable<uint, peeroffence> offences[3]; // of each address, /24 and /16, keyed by the address or the range's own
+        hashtable<peerkey, peeroffence> offences[3]; // of each address, /24 and /16, keyed by the address or the range's own
         vector<int> ranges; // when any range action was taken, within the last day
         bool offencesdirty;
         peerevent *cur; // the event modulators are running on, its address's buckets and the modulator running
@@ -148,7 +160,7 @@ namespace master
     // an address's or range's offences still counting, and when the last was
     static int offencesof(uint ip, int now, int *last = NULL, int bits = 32)
     {
-        peeroffence *o = peers.offences[nettable(bits)].access(ip & netmask(bits));
+        peeroffence *o = peers.offences[nettable(bits)].access(peerkey(ip & netmask(bits)));
         if(last) *last = o ? o->last : 0;
         if(!o || now - o->last >= shieldrecall * 86400) return 0;
         return o->count;
@@ -156,15 +168,15 @@ namespace master
 
     void shieldoffence(uint ip, int bits)
     {
-        hashtable<uint, peeroffence> &table = peers.offences[nettable(bits)];
-        uint key = ip & netmask(bits);
+        hashtable<peerkey, peeroffence> &table = peers.offences[nettable(bits)];
+        peerkey key(ip & netmask(bits));
         int now = int(time(NULL)), count = offencesof(ip, now, NULL, bits);
         if(!table.access(key) && table.numelems >= SHIELD_RECORDS)
         {
             uint oldest = 0;
             int last = INT_MAX;
-            enumeratekt(table, uint, k, peeroffence, v, if(v.last < last) { last = v.last; oldest = k; });
-            table.remove(oldest);
+            enumeratekt(table, peerkey, k, peeroffence, v, if(v.last < last) { last = v.last; oldest = k.ip; });
+            table.remove(peerkey(oldest));
         }
         peeroffence &o = table[key];
         o.count = count + 1;
@@ -177,7 +189,7 @@ namespace master
     {
         uint mask = netmask(24), net = ip & mask;
         int n = 0;
-        enumeratekt(peers.offences[0], uint, k, peeroffence, o, if((k & mask) == net && now - o.last < shieldrecall * 86400) n++);
+        enumeratekt(peers.offences[0], peerkey, k, peeroffence, o, if((k.ip & mask) == net && now - o.last < shieldrecall * 86400) n++);
         return n;
     }
 
@@ -213,7 +225,7 @@ namespace master
     static peerbucket *findbucket(peerrecord &r, const char *name, int now, bool make)
     {
         defformatstring(label, "%s: %s", peers.curmod ? peers.curmod->name : "", name);
-        uint h = hthash(label);
+        uint h = ::hthash(label);
         loopv(r.buckets) if(r.buckets[i].name == h) { leakbucket(r.buckets[i], now); return &r.buckets[i]; }
         if(!make) return NULL;
         peerbucket *b = NULL;
@@ -241,7 +253,7 @@ namespace master
         b->leak = max(*leak, 0.0f);
         if(distinct && *distinct)
         {
-            uint h = hthash(distinct);
+            uint h = ::hthash(distinct);
             loopi(b->numdistinct) if(b->distinct[i] == h) { intret(0); return; }
             b->distinct[b->nextdistinct] = h;
             b->nextdistinct = (b->nextdistinct + 1)%PEER_DISTINCT;
@@ -871,7 +883,7 @@ namespace master
             int bits = f->getlil<int>(), n = f->getlil<int>(), last = int(f->getlil<int64_t>());
             if(bits != 32 && bits != 24 && bits != 16) { ok = false; break; }
             if(n <= 0 || now - last >= shieldrecall * 86400) continue; // forgotten while the master was away
-            peeroffence &o = peers.offences[nettable(bits)][ip & netmask(bits)];
+            peeroffence &o = peers.offences[nettable(bits)][peerkey(ip & netmask(bits))];
             o.count = n;
             o.last = last;
         }
@@ -903,10 +915,10 @@ namespace master
         f->write("REMS", 4);
         f->putlil<int>(PEERRECORD_VERSION);
         f->putlil<int>(count);
-        loopk(3) enumeratekt(peers.offences[k], uint, ip, peeroffence, o,
+        loopk(3) enumeratekt(peers.offences[k], peerkey, key, peeroffence, o,
         {
             if(now - o.last >= shieldrecall * 86400) continue;
-            f->putlil<uint>(ip);
+            f->putlil<uint>(key.ip);
             f->putlil<int>(tablebits[k]);
             f->putlil<int>(o.count);
             f->putlil<int64_t>(int64_t(o.last));
@@ -932,13 +944,14 @@ namespace master
     {
         int now = int(time(NULL));
         vector<peersort> list;
-        enumeratekt(peers.live.records, uint, ip, peerrecord, r, { peersort &p = list.add(); p.ip = ip; p.offences = 0; p.last = r.lastseen; });
-        enumeratekt(peers.offences[0], uint, ip, peeroffence, o,
+        hashtable<peerkey, int> index(1<<14); // where each address is in the list
+        enumeratekt(peers.live.records, peerkey, key, peerrecord, r, { index[key] = list.length(); peersort &p = list.add(); p.ip = key.ip; p.offences = 0; p.last = r.lastseen; });
+        enumeratekt(peers.offences[0], peerkey, key, peeroffence, o,
         {
             if(now - o.last >= shieldrecall * 86400) continue;
-            peersort *p = NULL;
-            loopv(list) if(list[i].ip == ip) { p = &list[i]; break; }
-            if(!p) { p = &list.add(); p->ip = ip; p->last = 0; }
+            int *at = index.access(key);
+            peersort *p = at ? &list[*at] : NULL;
+            if(!p) { p = &list.add(); p->ip = key.ip; p->last = 0; }
             p->offences = o.count;
             p->last = max(p->last, o.last);
         });
@@ -955,7 +968,7 @@ namespace master
             int last = 0;
             w.num("offences", offencesof(p.ip, now, &last));
             if(last) w.num("lastaction", last);
-            peerrecord *r = peers.live.records.access(p.ip);
+            peerrecord *r = peers.live.records.access(peerkey(p.ip));
             if(r)
             {
                 w.num("lastseen", r->lastseen);
@@ -993,11 +1006,11 @@ namespace master
         loopk(2)
         {
             int bits = k ? 16 : 24;
-            enumeratekt(peers.offences[k+1], uint, net, peeroffence, o,
+            enumeratekt(peers.offences[k+1], peerkey, net, peeroffence, o,
             {
                 if(now - o.last >= shieldrecall * 86400) continue;
                 w.beginobject();
-                w.str("address", netname(net, bits, false));
+                w.str("address", netname(net.ip, bits, false));
                 w.num("bits", bits);
                 w.num("offences", o.count);
                 w.num("lastaction", o.last);
@@ -1013,8 +1026,8 @@ namespace master
     {
         int bits = mask == 0xFFFFFFFF ? 32 : (mask == netmask(24) ? 24 : (mask == netmask(16) ? 16 : 0));
         if(!bits) return false;
-        bool found = bits == 32 && peers.live.records.remove(ip);
-        if(peers.offences[nettable(bits)].remove(ip & mask)) { found = true; peers.offencesdirty = true; }
+        bool found = bits == 32 && peers.live.records.remove(peerkey(ip));
+        if(peers.offences[nettable(bits)].remove(peerkey(ip & mask))) { found = true; peers.offencesdirty = true; }
         return found;
     }
 }
