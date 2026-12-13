@@ -241,15 +241,36 @@ namespace master
     }
 
     // GET /signin/admin/controls: the master's own entries, which it sends to every linked server
+    // ?type=, ?source= and ?q= (part of the address) narrow it, ?limit= caps it, newest first, as Master shield can add thousands
     static void routeadmincontrols(httprequest &req, httpresponse &res)
     {
         if(!adminsignin(req, res)) return;
+        const char *type = req.var("type", ""), *source = req.var("source", ""), *q = req.var("q", ""), *limit = req.var("limit", "");
+        int ctype = -1, csource = -1, most = *limit ? max(atoi(limit), 1) : INT_MAX;
+        if(*type) { loopi(ipinfo::MAXTYPES) if(!strcmp(type, ipinfotypes[i])) { ctype = i; break; } if(ctype < 0) { res.error(400, "no such type"); return; } }
+        if(*source) { loopi(ipinfo::SRC_MAX) if(!strcmp(source, controlsources[i])) { csource = i; break; } if(csource < 0) { res.error(400, "no such source"); return; } }
         vector<char> buf;
         jsonwriter w(buf);
         w.beginobject();
         w.beginarray("controls");
-        loopv(control) if(control[i].flag == ipinfo::LOCAL) writecontrol(w, control[i]);
+        int total = 0, matched = 0;
+        loopvrev(control)
+        {
+            ipinfo &c = control[i];
+            if(c.flag != ipinfo::LOCAL) continue;
+            total++;
+            if((ctype >= 0 && c.type != ctype) || (csource >= 0 && c.source != csource)) continue;
+            if(*q)
+            {
+                string addr;
+                controladdr(c, addr);
+                if(!strstr(addr, q)) continue;
+            }
+            if(matched++ < most) writecontrol(w, c);
+        }
         w.endarray();
+        w.num("total", total);
+        w.num("matched", matched);
         w.endobject();
         res.json(buf.getbuf(), buf.length());
     }
