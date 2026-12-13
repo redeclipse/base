@@ -68,7 +68,7 @@ namespace master
     struct peerbucket
     {
         uint name;
-        char label[24]; // the name, for administrators
+        char label[48]; // the modulator's name and its own, for administrators
         float level, leak;
         int last, numdistinct, nextdistinct;
         uint distinct[PEER_DISTINCT];
@@ -121,10 +121,11 @@ namespace master
         peertable live;
         hashtable<uint, peeroffence> offences;
         bool offencesdirty;
-        peerevent *cur; // the event modulators are running on, and its address's buckets
+        peerevent *cur; // the event modulators are running on, its address's buckets and the modulator running
         peerrecord *currecord;
+        shieldmodulator *curmod;
 
-        peerstate() : next(0), lastid(0), offencesdirty(false), cur(NULL), currecord(NULL) {}
+        peerstate() : next(0), lastid(0), offencesdirty(false), cur(NULL), currecord(NULL), curmod(NULL) {}
     };
     static peerstate peers;
 
@@ -183,16 +184,18 @@ namespace master
         if(b.level <= 0) b.numdistinct = b.nextdistinct = 0;
     }
 
+    // each modulator's buckets are its own, as a scenario's are in CrowdSec, so two can use the same name
     static peerbucket *findbucket(peerrecord &r, const char *name, int now, bool make)
     {
-        uint h = hthash(name);
+        defformatstring(label, "%s: %s", peers.curmod ? peers.curmod->name : "", name);
+        uint h = hthash(label);
         loopv(r.buckets) if(r.buckets[i].name == h) { leakbucket(r.buckets[i], now); return &r.buckets[i]; }
         if(!make) return NULL;
         peerbucket *b = NULL;
         if(r.buckets.length() < PEER_BUCKETS) b = &r.buckets.add();
         else loopv(r.buckets) if(!b || r.buckets[i].last < b->last) b = &r.buckets[i];
         b->name = h;
-        copystring(b->label, name, sizeof(b->label));
+        copystring(b->label, label, sizeof(b->label));
         b->level = b->leak = 0;
         b->last = now;
         b->numdistinct = b->nextdistinct = 0;
@@ -392,7 +395,9 @@ namespace master
             string text;
             int duration;
             bool fixed;
+            peers.curmod = &m;
             int action = peerrun(m.code, text, duration, &fixed);
+            peers.curmod = NULL;
             act(m, e, action, text, duration, fixed, ctx);
             if(action == SHIELD_SPENT) break;
         }
