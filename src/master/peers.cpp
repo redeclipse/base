@@ -479,13 +479,13 @@ namespace master
         copystring(from, peerip(ip));
         if(suggest)
         {
-            foldnoticef("shield", NOTICE_WARNING, tempformatstring("range %s %s %s", m.name, shieldactionname(action), range), "Master shield modulator '%s' suggests a %s of %s for %s%s, from %s on %s: %s",
+            foldnoticef("shield", NOTICE_WARNING, tempformatstring("range %s %s suggested", m.name, shieldactionname(action)), "Master shield modulator '%s' suggests a %s of %s for %s%s, from %s on %s: %s",
                 m.name, shieldactionname(action), range, durationname(duration), shieldoffencesaid(offences), from, where, reason);
             return;
         }
         if(held)
         {
-            foldnoticef("shield", NOTICE_WARNING, tempformatstring("range %s %s %s", m.name, shieldactionname(action), range), "Master shield modulator '%s' would %s %s for %s%s, from %s on %s, but didn't because %s: %s",
+            foldnoticef("shield", NOTICE_WARNING, tempformatstring("range %s %s held %s", m.name, shieldactionname(action), held), "Master shield modulator '%s' would %s %s for %s%s, from %s on %s, but didn't because %s: %s",
                 m.name, shieldactionname(action), range, durationname(duration), shieldoffencesaid(offences), from, where, held, reason);
             return;
         }
@@ -529,7 +529,7 @@ namespace master
         const char *text = said.text, *ip = peerip(e.ip), *kind = peerkinds[clamp(e.kind, 0, PEER_MAX-1)];
         if(action == SHIELD_FLAG)
         {
-            foldnoticef("shield", NOTICE_WARNING, tempformatstring("peer %s flag %s", m.name, ip), "Master shield modulator '%s' flagged %s on %s: %s", m.name, ip, kind, text);
+            foldnoticef("shield", NOTICE_WARNING, tempformatstring("peer %s flag", m.name), "Master shield modulator '%s' flagged %s on %s: %s", m.name, ip, kind, text);
             return;
         }
         if(action == SHIELD_BAD)
@@ -547,7 +547,7 @@ namespace master
         const char *held = peerheld(e.ip, action, m), *reason = *text ? text : (type == ipinfo::BLOCK ? "Blocked by the master server" : (type == ipinfo::REAP ? "Reaped by the master server" : "Banned by the master server"));
         if(held)
         {
-            foldnoticef("shield", NOTICE_WARNING, tempformatstring("peer %s %s %s", m.name, shieldactionname(action), ip), "Master shield modulator '%s' would %s %s for %s%s on %s, but didn't because %s: %s",
+            foldnoticef("shield", NOTICE_WARNING, tempformatstring("peer %s %s held %s", m.name, shieldactionname(action), held), "Master shield modulator '%s' would %s %s for %s%s on %s, but didn't because %s: %s",
                 m.name, shieldactionname(action), ip, durationname(duration), shieldoffencesaid(offences), kind, held, reason);
             return;
         }
