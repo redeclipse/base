@@ -184,10 +184,10 @@ namespace master
         peers.offencesdirty = true;
     }
 
-    // how many addresses in an address's /24 have offences still counting
-    static int net24offenders(uint ip, int now)
+    // how many addresses in an address's /24 or /16 have offences still counting
+    static int netoffenders(uint ip, int now, int bits)
     {
-        uint mask = netmask(24), net = ip & mask;
+        uint mask = netmask(bits), net = ip & mask;
         int n = 0;
         enumeratekt(peers.offences[0], peerkey, k, peeroffence, o, if((k.ip & mask) == net && now - o.last < shieldrecall * 86400) n++);
         return n;
@@ -327,7 +327,8 @@ namespace master
         else if(!strcmp(field, "signin")) intret(signedinfrom(peerip(e->ip), PRIV_MODERATOR) ? 1 : 0);
         else if(!strcmp(field, "offences")) intret(offencesof(e->ip, int(time(NULL))));
         else if(!strcmp(field, "lastaction")) { int last = 0; offencesof(e->ip, int(time(NULL)), &last); intret(last); }
-        else if(!strcmp(field, "net24offences")) intret(net24offenders(e->ip, int(time(NULL))));
+        else if(!strcmp(field, "net24offences")) intret(netoffenders(e->ip, int(time(NULL)), 24));
+        else if(!strcmp(field, "net16offences")) intret(netoffenders(e->ip, int(time(NULL)), 16));
         else result("");
     });
 
