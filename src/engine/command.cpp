@@ -6090,10 +6090,26 @@ void checksleep()
             scriptorigin from = s.from;
             int oldflags = identflags;
             identflags = s.flags;
-            scriptscope scope(SCRIPT_TIMER, NULL, NULL, from.type != SCRIPT_NONE ? &from : NULL);
-            execute(cmd);
+            bool spent = false;
+            {
+                scriptscope scope(SCRIPT_TIMER, NULL, NULL, from.type != SCRIPT_NONE ? &from : NULL);
+                // a map's timer has steps of its own, and one that uses them up stops all the map's timers, as one can start itself again each frame
+                if((identflags&(IDF_MAP|IDF_LIFTED)) == IDF_MAP)
+                {
+                    sandboxscope budget(SANDBOX_STEPS);
+                    execute(cmd);
+                    spent = budget.spent();
+                }
+                else execute(cmd);
+            }
             identflags = oldflags;
             delete[] cmd;
+            if(spent)
+            {
+                conoutf(colourorange, "Sandbox: a Map script timer used up its steps, so the map's timers are stopped until the map loads");
+                clearsleep(true);
+                return;
+            }
             if(sleepcmds.inrange(i) && !sleepcmds[i].command) sleepcmds.remove(i--);
         }
     }
