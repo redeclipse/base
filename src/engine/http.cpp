@@ -540,6 +540,13 @@ namespace http
 
     // the master's relay sets this to carry replies back over a game server's link
     void (*relayreply)(void *relay, httpresponse &res) = NULL;
+    void (*peerhook)(httprequest &req, int status) = NULL;
+
+    static void refused(httprequest &req, httpresponse &res)
+    {
+        if(peerhook && req.reply == HTTP_REPLY_NET) peerhook(req, res.status);
+        respond(req, res);
+    }
 
     // a page runs only the scripts it wrote itself, so a missed escape in a page template can't run anything; anything else runs nothing,
     // and an httproute that set its own policy keeps it
@@ -712,6 +719,7 @@ namespace http
         }
         req.privilege = HTTP_PUBLIC;
         if(req.reply != HTTP_REPLY_NET || !ownauth(req.path)) server::httpaccess(req); // the master's sign-in reads its own tokens, which aren't the server's
+        if(req.badtoken && peerhook && req.reply == HTTP_REPLY_NET) peerhook(req, 0);
         vector<httproute> &list = routes();
         httproute *found = NULL;
         bool pathmatched = false;
@@ -746,21 +754,21 @@ namespace http
                 defformatstring(msg, "%s isn't a route", requestname(req));
                 res.error(404, msg);
             }
-            respond(req, res);
+            refused(req, res);
             return;
         }
         // before privilege, as a token in the clear isn't looked at
         if(found->minpriv > HTTP_PUBLIC && !securereq(req))
         {
             res.error(403, "this route needs https, localhost or a trusted proxy");
-            respond(req, res);
+            refused(req, res);
             return;
         }
         if(req.privilege < found->minpriv && req.throttled)
         {
             res.error(429, "too many failed attempts, try again in a minute");
             res.headers.set("Retry-After", "60");
-            respond(req, res);
+            refused(req, res);
             return;
         }
         if(req.privilege < found->minpriv && req.badtoken)
@@ -768,14 +776,14 @@ namespace http
             // a session that ran out or ended with a restart, so the client knows to sign in again
             res.error(401, "unknown or expired token");
             res.headers.set("WWW-Authenticate", "Bearer error=\"invalid_token\"");
-            respond(req, res);
+            refused(req, res);
             return;
         }
         if(req.privilege < found->minpriv)
         {
             res.error(req.token ? 403 : 401, req.token ? "insufficient privilege" : "authentication required");
             if(!req.token) res.headers.set("WWW-Authenticate", "Bearer");
-            respond(req, res);
+            refused(req, res);
             return;
         }
         if(found->ws)
