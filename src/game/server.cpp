@@ -2323,7 +2323,7 @@ namespace server
         }
     }
 
-    void setuptriggers(bool update, int id)
+    void setuptriggers(bool update, int id = -1)
     {
         triggerid = id >= 0 ? id : 0;
         loopi(TRIGGERIDS+1) triggers[i].reset(i);
@@ -2595,7 +2595,7 @@ namespace server
 
     void setupgameinfo(bool update = false)
     {
-        setuptriggers(true);
+        setuptriggers(true, G(forcetriggerid));
         setupitems(true);
         setupspawns(true);
         if(!update)
@@ -2605,6 +2605,11 @@ namespace server
         }
 
         sendf(-1, 1, "ri2", N_GAMESERVINFO, triggerid);
+    }
+
+    void changelayout()
+    { // everything that follows the layout is set up again for the one forced
+        if(hasgameinfo) setupgameinfo(true);
     }
 
     void changemapvariant(int variant)

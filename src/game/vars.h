@@ -2,7 +2,7 @@ namespace server
 {
     extern void resetgamevars(bool all);
     extern void savegamevars();
-    extern void setuptriggers(bool update, int id = -1);
+    extern void changelayout();
 }
 
 GVAR(IDF_MAP, 0, numplayers, 0, 4, MAXCLIENTS); // 0 = determine from number of spawns
@@ -86,7 +86,7 @@ GFVAR(IDF_MAP, 0, slidecoast, FVAR_NONZERO, 50.f, 1000);
 GFVAR(IDF_GAMEMOD, 0, slidecoastscale, FVAR_NONZERO, 1, FVAR_MAX);
 
 GVARF(IDF_GAMEMOD, 0, forcemapvariant, 0, 0, MPV_MAX-1, if(sv_forcemapvariant) server::changemapvariant(sv_forcemapvariant), if(forcemapvariant) changemapvariant(forcemapvariant));
-GVARF(IDF_GAMEMOD, 0, forcetriggerid, -1, -1, TRIGGERIDS, server::setuptriggers(true, sv_forcetriggerid), );
+GVARF(IDF_GAMEMOD, 0, forcetriggerid, -1, -1, TRIGGERIDS, server::changelayout(), );
 
 GVAR(0, PRIV_ADMINISTRATOR, serverclients, 1, 16, MAXCLIENTS);
 GVAR(0, PRIV_ADMINISTRATOR, serverspectators, -1, 0, MAXCLIENTS); // -1 = copy serverclients, 0+ = spectator slots
