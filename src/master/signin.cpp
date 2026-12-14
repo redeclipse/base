@@ -19,6 +19,7 @@ namespace master
     VAR(0, mastersigninbrief, 1, 1, 3650); // days one that isn't remembered lasts unused, its cookie ending with the browser
     VAR(0, mastersigninmax, 1, 10, 100); // each account's, the least recently used goes first
     VAR(0, mastersigninfails, 1, 10, VAR_MAX); // failed sign-ins and unknown tokens an address may try in a minute
+    VAR(0, mastersigninsessions, 1, 60, VAR_MAX); // Sessions each sign-in may ask for in a minute, on the master and on servers
     SVAR(0, mastersigninorigin, ""); // origins whose pages may keep a sign-in as a cookie, such as https://redeclipse.net
     SVAR(0, mastersigninfile, "mastersignin.dat");
 
@@ -582,13 +583,22 @@ namespace master
         res.json(msg);
     }
 
+    // asking again only gives back the Session a sign-in holds, but each ask still costs a lookup, and on a server a round trip over its link
+    static bool signinasking(signin &s, httpresponse &res)
+    {
+        if(!s.askedat || totalmillis - s.askedat >= 60000) { s.askedat = max(totalmillis, 1); s.asked = 0; }
+        if(++s.asked <= mastersigninsessions) return false;
+        res.error(429, "too many sessions asked for, try again in a minute");
+        return true;
+    }
+
     // POST /signin/session/<address>/<port>: a Session on that server, which the master vouches for over its link
     static void routesigninsession(httprequest &req, httpresponse &res)
     {
         if(!signinready(req, res)) return;
         bool tried = false;
         signin *s = findsignin(req, tried);
-        if(signinrefused(req, res, s, tried)) return;
+        if(signinrefused(req, res, s, tried) || signinasking(*s, res)) return;
         masterclient *c = findrelay(req);
         if(!c) { res.error(404, "no such server linked to the master"); return; }
         if(!c->vouch) { res.error(501, "this server doesn't support sessions from the master"); return; }
@@ -615,7 +625,7 @@ namespace master
         if(!signinready(req, res)) return;
         bool tried = false;
         signin *s = findsignin(req, tried);
-        if(signinrefused(req, res, s, tried)) return;
+        if(signinrefused(req, res, s, tried) || signinasking(*s, res)) return;
         string token, priv;
         int expires = 0;
         res.headers.set("Cache-Control", "no-store");

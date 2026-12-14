@@ -262,6 +262,12 @@ namespace master
         string id, hash, name, key, flags, label, firstaddr, lastaddr; // hash: of the token, which is never kept
         time_t created, lastused, expires;
         bool remember;
+        int asked, askedat; // Sessions asked for in the minute from askedat, kept in memory only
+
+        signin() : created(0), lastused(0), expires(0), remember(false), asked(0), askedat(0)
+        {
+            id[0] = hash[0] = name[0] = key[0] = flags[0] = label[0] = firstaddr[0] = lastaddr[0] = '\0';
+        }
     };
 
     // the master's secrets, which only commands set so no script can read them back
