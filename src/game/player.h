@@ -241,6 +241,9 @@ AIVAR(IDF_GAMEMOD, 0, aidodgefast, 0, VAR_MAX,
 AIVAR(IDF_GAMEMOD, 0, aidodgeslow, 0, VAR_MAX,
                     3000,           3000,           3000,           3000,           3000,           3000,           3000
 );
+AIFVAR(IDF_GAMEMOD, 0, aidriftscale, 0, FVAR_MAX,
+                    1,              1,              1,              1,              1,              1,              1
+);
 AIVAR(IDF_GAMEMOD, 0, aifidgettime, 0, VAR_MAX,
                     15000,          15000,          15000,          15000,          15000,          15000,          15000
 );

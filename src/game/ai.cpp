@@ -320,6 +320,28 @@ namespace ai
         d->ai->seenvel.add(vec(e->vel).sub(d->ai->seenvel).mul(min((lastmillis - d->ai->lastrun)/window, 1.f)));
     }
 
+    static void trackdrift(gameent *d, gameent *e, int weap, bool alt, bool insight, float dist)
+    { // the aim slips behind a target crossing the view while the trigger stays held, building to a limit and settling once released
+        int elapsed = lastmillis - d->ai->driftmillis;
+        float limit = W2(weap, aidrift, alt)*A(d->actortype, aidriftscale)*humanerror(d), build = max(W2(weap, aidrifttime, alt), 1);
+        vec dir = vec(e->o).sub(d->o).safenormalize();
+        bool held = insight && d->lastshoot && lastmillis - d->lastshoot <= max(W2(weap, delayattack, alt), DRIFTHOLD);
+        if(limit <= 0) d->ai->drift = 0;
+        else if(held && d->ai->driftenemy == e->clientnum && elapsed > 0 && elapsed < DRIFTHOLD)
+        {
+            vec sweep = vec(dir).sub(d->ai->driftdir);
+            float rate = acosf(clamp(dir.dot(d->ai->driftdir), -1.f, 1.f))/RAD*1000.f/elapsed;
+            if(!sweep.iszero()) d->ai->drifttrail.add(sweep.normalize().sub(d->ai->drifttrail).mul(min(elapsed/float(DRIFTTRAIL), 1.f)));
+            d->ai->drift = min(d->ai->drift + limit*min(rate/DRIFTSWEEP, 1.f)*elapsed/build, limit);
+        }
+        else if(elapsed > 0) d->ai->drift = max(d->ai->drift - limit*elapsed/build, 0.f);
+        if(d->ai->driftenemy != e->clientnum) d->ai->drifttrail = vec(0, 0, 0);
+        d->ai->driftdir = dir;
+        d->ai->driftenemy = e->clientnum;
+        d->ai->driftmillis = lastmillis;
+        if(d->ai->drift > 0 && !d->ai->drifttrail.iszero()) d->ai->aimpos.sub(vec(d->ai->drifttrail).mul(tanf(d->ai->drift*RAD)*dist));
+    }
+
     vec &getaimpos(gameent *d, gameent *e, bool alt, bool insight)
     { // ahead of where the target is going and above it for shots that fall, drifting around it as far as the bot is unskilled, or where it should be when out of sight
         int weap = d->weapselect;
@@ -340,6 +362,7 @@ namespace ai
             }
         }
         if(insight) d->ai->aimpos.add(vec(d->ai->seenvel).mul(W2(weap, aileadvel, alt)*leadbias(d)).mul(clamp(dist / W2(weap, aileaddist, alt), 0.f, 1.f)));
+        if(!(A(d->actortype, abilities)&(1<<A_A_KAMIKAZE))) trackdrift(d, e, weap, alt, insight, dist);
 
         float speed = W2(weap, speed, alt), weight = WF(false, weap, weight, alt);
         if(speed > 0 && weight > 0)
