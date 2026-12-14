@@ -850,10 +850,22 @@ namespace entities
         return true;
     }
 
+    bool inlayout(const extentity &e)
+    { // whether it belongs to the layout the server picked for the match, or to every layout
+        if(m_edit(game::gamemode)) return true;
+        switch(e.type)
+        {
+            case PLAYERSTART: case WEAPON: case ACTOR: case AFFINITY: case CHECKPOINT: break;
+            default: return true;
+        }
+        int id = e.attrs[enttype[e.type].idattr];
+        return id <= 0 || id > TRIGGERIDS || id == client::triggerid;
+    }
+
     bool isallowed(const extentity &e)
     {
         if(m_dark(game::gamemode, game::mutators) && e.type == LIGHT) return false;
-        if(!isallowedmap(e)) return false;
+        if(!isallowedmap(e) || !inlayout(e)) return false;
         if(enttype[e.type].fxattr >= 0 && !checkmapeffects(e.attrs[enttype[e.type].fxattr])) return false;
         return true;
     }
@@ -2741,7 +2753,7 @@ namespace entities
                         }
                         break;
                     case 1: case 2:
-                        loopenti(PLAYERSTART) if(ents[i]->type == PLAYERSTART && (k == 2 || isallowed(i)))
+                        loopenti(PLAYERSTART) if(ents[i]->type == PLAYERSTART && (k == 2 ? inlayout(*ents[i]) : isallowed(i)))
                         {
                             gameentity &e = *(gameentity *)ents[i];
                             if(k == 1 && e.attrs[0] != d->team) continue;
