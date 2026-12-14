@@ -662,6 +662,8 @@ namespace master
                 res.json(buf.getbuf(), buf.length());
                 string hash;
                 hashtoken(hash, token);
+                // a sign-in asking again gets the same Session back, which moves to the end rather than taking another place
+                loopvrev(c.vouched) if(!strcmp(c.vouched[i], hash)) delete[] c.vouched.remove(i);
                 if(c.vouched.length() >= MASTER_VOUCHED) delete[] c.vouched.remove(0);
                 c.vouched.add(newstring(hash));
                 conoutf(colourwhite, "Remembered sign-in %s for '%s' got a session on %s:%d (%s)", x.signin, x.name, c.name, c.port, priv);
