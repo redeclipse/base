@@ -17,6 +17,7 @@ namespace ai
     const float SIGHTMAX        = 1024.f;  // maximum line of sight
     const float ALERTMIN        = 64.f;    // minimum alert distance
     const float ALERTMAX        = 512.f;   // maximum alert distance
+    const float ERRORFLOOR      = 0.25f;   // share of skill 0's lead and tracking error a skill 100 actor keeps
 
     extern int waypointversion;
     struct waypoint
@@ -238,7 +239,7 @@ namespace ai
     const int NUMPREVNODES = 8;
 
     enum { AI_R_ALT = 0, AI_R_CARELESS, AI_R_TOPUP, AI_R_SWAP, AI_R_MAX }; // a bot's dice for its next shot
-    enum { AI_P_AGGRESSION = 0, AI_P_RANGE, AI_P_STRAFE, AI_P_WATCH, AI_P_FLICK, AI_P_AGILITY, AI_P_OBJECTIVE, AI_P_TEAMWORK, AI_P_SCAVENGE, AI_P_PATIENCE, AI_P_COMPOSURE, AI_P_HEAD, AI_P_MAX }; // a bot's personality, each from 0 to 1
+    enum { AI_P_AGGRESSION = 0, AI_P_RANGE, AI_P_STRAFE, AI_P_WATCH, AI_P_FLICK, AI_P_AGILITY, AI_P_OBJECTIVE, AI_P_TEAMWORK, AI_P_SCAVENGE, AI_P_PATIENCE, AI_P_COMPOSURE, AI_P_HEAD, AI_P_LEAD, AI_P_MAX }; // a bot's personality, each from 0 to 1
 
     struct aiknown
     {

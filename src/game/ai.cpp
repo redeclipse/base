@@ -296,6 +296,13 @@ namespace ai
 
     static float skillrange(gameent *d, float slow, float fast) { return slow + (fast - slow)*clamp(d->skill, 0, 100)/100.f; }
 
+    static float humanerror(gameent *d) { return d->skill > 100 ? 0.f : skillrange(d, 1, ERRORFLOOR); } // how much of skill 0's lead and tracking error an actor makes
+
+    static float leadbias(gameent *d)
+    { // how much more or less than it should this actor leads, a habit of its personality
+        return max(1 + trait(d, AI_P_LEAD, A(d->actortype, aileadbiasmin), A(d->actortype, aileadbiasmax))*humanerror(d), 0.f);
+    }
+
     static vec holdpos(gameent *d)
     { // where an enemy out of sight should be by now, following the movement last seen for a while and then stopping there
         int follow = int(skillrange(d, A(d->actortype, aifollowslow), A(d->actortype, aifollowfast)));
@@ -332,7 +339,7 @@ namespace ai
                 d->ai->aimpos[k] += drift/3*radius;
             }
         }
-        if(insight) d->ai->aimpos.add(vec(d->ai->seenvel).mul(W2(weap, aileadvel, alt)).mul(clamp(dist / W2(weap, aileaddist, alt), 0.f, 1.f)));
+        if(insight) d->ai->aimpos.add(vec(d->ai->seenvel).mul(W2(weap, aileadvel, alt)*leadbias(d)).mul(clamp(dist / W2(weap, aileaddist, alt), 0.f, 1.f)));
 
         float speed = W2(weap, speed, alt), weight = WF(false, weap, weight, alt);
         if(speed > 0 && weight > 0)
