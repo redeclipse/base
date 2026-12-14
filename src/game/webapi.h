@@ -275,7 +275,7 @@ namespace webapi
         sessions.setsize(kept);
     }
 
-    enum { SESSION_MADE = 0, SESSION_FULL, SESSION_FULLREPORT };
+    enum { SESSION_MADE = 0, SESSION_GIVEN, SESSION_FULL, SESSION_FULLREPORT }; // GIVEN: the one it already held, given back
 
     // a sign-in keeps one Session here, which it gets back when it asks again, so asking can't pile them up
     static int makesession(const char *signin, const char *name, int privilege, bool onmaster, char *token)
@@ -310,7 +310,7 @@ namespace webapi
         s.lastused = totalmillis;
         copystring(token, s.token, MAXSTRLEN);
         if(changed) recheck();
-        return SESSION_MADE;
+        return found >= 0 ? SESSION_GIVEN : SESSION_MADE;
     }
 
     static bool lookup(const char *token, int &privilege, char *handle, bool use = true)
@@ -1508,14 +1508,15 @@ namespace webapi
         string priv;
         privname(priv, n);
         int made = makesession(signin, name, n, false, token);
-        if(made != SESSION_MADE)
+        if(made == SESSION_FULL || made == SESSION_FULLREPORT)
         {
             if(made == SESSION_FULLREPORT) conoutf(colourorange, "Web API sessions are full (httpsessionmax %d), refused one for %s (%s)", httpsessionmax, name, priv);
             requestmasterf("failvouch %u \"this server has too many sessions, try again later\"\n", id);
             return;
         }
         requestmasterf("vouched %u %s %s %d %d\n", id, token, priv, n&PRIV_LOCAL ? 1 : 0, httpsessiontime/1000);
-        conoutf(colourwhite, "Web API session for %s (%s) from the master's remembered sign-in", name, priv);
+        // only a new one, as asking again only gives it back
+        if(made == SESSION_MADE) conoutf(colourwhite, "Web API session for %s (%s) from the master's remembered sign-in", name, priv);
     }
 
     // the sign-in ended, or the link did, so the master can no longer say whether it stands
