@@ -623,7 +623,7 @@ namespace master
         {
             case server::LOCALSESSION_REFUSED: res.error(403, "identity verification failed"); return;
             case server::LOCALSESSION_FULLREPORT:
-                noticef("signin", NOTICE_WARNING, "Sessions on the master are full (httpsessionmax), refusing new ones below moderator, last for '%s' from %s", s->name, req.addr);
+                noticef("signin", NOTICE_WARNING, "Sessions on the master are full (httpsessionmax), refused one for '%s' [%s] from %s", s->name, s->flags, req.addr);
                 // fall through
             case server::LOCALSESSION_FULL: res.error(503, "the master has too many sessions, try again later"); return;
             default: break;

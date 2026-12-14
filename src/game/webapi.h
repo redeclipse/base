@@ -1505,15 +1505,15 @@ namespace webapi
         }
         if(n <= PRIV_NONE) { requestmasterf("failvouch %u \"identity verification failed\"\n", id); return; }
         string token;
+        string priv;
+        privname(priv, n);
         int made = makesession(signin, name, n, false, token);
         if(made != SESSION_MADE)
         {
-            if(made == SESSION_FULLREPORT) conoutf(colourorange, "Web API sessions are full (httpsessionmax %d), refusing new ones below moderator", httpsessionmax);
+            if(made == SESSION_FULLREPORT) conoutf(colourorange, "Web API sessions are full (httpsessionmax %d), refused one for %s (%s)", httpsessionmax, name, priv);
             requestmasterf("failvouch %u \"this server has too many sessions, try again later\"\n", id);
             return;
         }
-        string priv;
-        privname(priv, n);
         requestmasterf("vouched %u %s %s %d %d\n", id, token, priv, n&PRIV_LOCAL ? 1 : 0, httpsessiontime/1000);
         conoutf(colourwhite, "Web API session for %s (%s) from the master's remembered sign-in", name, priv);
     }
