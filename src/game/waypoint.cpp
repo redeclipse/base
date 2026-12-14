@@ -462,11 +462,11 @@ namespace ai
             return false;
         if(!wpgroup.linked(node, goal))
         { // nothing links them, so the search could only end on a waypoint close to the goal, as it does when it can't get there
-            static vector<int> near;
-            near.setsize(0);
-            findwaypointswithin(waypoints[goal].o, 0, WAYPOINTRADIUS*4+1, near);
+            static vector<int> nearby;
+            nearby.setsize(0);
+            findwaypointswithin(waypoints[goal].o, 0, WAYPOINTRADIUS*4+1, nearby);
             bool reachable = false;
-            loopv(near) if(wpgroup.linked(node, near[i])) { reachable = true; break; }
+            loopv(nearby) if(wpgroup.linked(node, nearby[i])) { reachable = true; break; }
             if(!reachable) { route.setsize(0); return false; }
         }
 
