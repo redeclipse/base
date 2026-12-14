@@ -230,131 +230,23 @@ namespace defend
         st.reset();
     }
 
-    struct DefendSort;
-    vector<DefendSort> defendsort;
-
-    struct DefendSort
-    {
-        static vec average;
-
-        int ent, team;
-        float dist;
-        vec pos;
-
-        DefendSort() : ent(-1), team(T_NEUTRAL), dist(0), pos(0) {}
-        DefendSort(int n, int t, const vec &o) : ent(n), team(t), dist(0), pos(o)
-        {
-            bool iszero = DefendSort::average.iszero();
-            DefendSort::average.add(o);
-            if(!iszero) DefendSort::average.mul(0.5f);
-        }
-        ~DefendSort() {}
-
-        static bool compare(const DefendSort &x, const DefendSort &y)
-        {
-            if(x.dist < y.dist) return true;
-            if(x.dist > y.dist) return false;
-            return x.team < y.team; // distance first, then team if equal
-        }
-
-        static void reset()
-        {
-            defendsort.shrink(0);
-            DefendSort::average = vec(0);
-        }
-
-        static void process(int kinship)
-        {
-            bool neutral = m_dac_king(game::gamemode, game::mutators) || kinship == 0;
-            int bases[T_COUNT] = {0};
-            loopv(defendsort)
-            {
-                DefendSort &d = defendsort[i];
-                d.dist = d.pos.squaredist(DefendSort::average);
-                bases[d.team]++;
-            }
-
-            defendsort.sort(DefendSort::compare); // sort with center first
-
-            if(!neutral) loopi(numteams(game::gamemode, game::mutators)-1) if(!bases[i+1] || (bases[i+1] != bases[i+2]))
-            { // check equal kinships otherwise set all neutral
-                neutral = true;
-                break;
-            }
-
-            loopv(defendsort)
-            {
-                DefendSort &d = defendsort[i];
-                gameentity &e = *(gameentity *)entities::ents[d.ent];
-
-                defformatstring(alias, "point_%d", e.attrs[5]);
-                const char *name = m_dac_king(game::gamemode, game::mutators) ? "Hilltop" : getalias(alias);
-                if(!name || !*name) name = "Point";
-
-                st.addaffinity(d.ent, d.pos, neutral ? T_NEUTRAL : d.team, e.attrs[1], e.attrs[2], name);
-
-                if(m_dac_king(game::gamemode, game::mutators)) break; // only need the center for king
-            }
-        }
-    };
-
-    vec DefendSort::average = vec(0);
-
-    void setup()
-    {
-        int kinship = m_dac_king(game::gamemode, game::mutators) ? 0 : defendflags;
-
-        DefendSort::reset();
-
+    void sendnames(packetbuf &p)
+    { // the names of the points come from the map's aliases, which only clients run, so the first to send its game info tells the server
+        vector<int> named;
         loopv(entities::ents) if(entities::ents[i]->type == AFFINITY)
         {
-            gameentity &e = *(gameentity *)entities::ents[i];
-            if(!entities::isallowed(e)) continue;
-
-            int team = e.attrs[0];
-            switch(kinship)
-            {
-                case 3:
-                    if(team && !isteam(game::gamemode, game::mutators, team, T_NEUTRAL)) team = T_NEUTRAL;
-                    break;
-                case 2:
-                    if(!isteam(game::gamemode, game::mutators, team, T_FIRST)) continue;
-                    break;
-                case 1:
-                    if(team && !isteam(game::gamemode, game::mutators, team, T_NEUTRAL)) continue;
-                    break;
-                case 0: team = T_NEUTRAL; break;
-            }
-
-            defendsort.add(DefendSort(i, team, e.o));
+            defformatstring(alias, "point_%d", entities::ents[i]->attrs[7]);
+            const char *name = getalias(alias);
+            if(name && *name) named.add(i);
+            if(named.length() >= MAXPARAMS) break;
         }
-
-        if(defendsort.empty()) return; // map doesn't seem to support this mode at all..
-
-        DefendSort::process(kinship);
-
-        loopv(entities::ents) ((gameentity *)entities::ents[i])->affinity = -1;
-        loopv(st.flags)
-        {
-            defendstate::flag &f = st.flags[i];
-            if(!entities::ents.inrange(f.ent)) continue;
-            ((gameentity *)entities::ents[f.ent])->affinity = i;
-        }
-    }
-
-    void sendaffinity(packetbuf &p)
-    {
         putint(p, N_SETUPAFFIN);
-        putint(p, st.flags.length());
-        loopv(st.flags)
+        putint(p, named.length());
+        loopv(named)
         {
-            defendstate::flag &b = st.flags[i];
-            putint(p, b.ent);
-            putint(p, b.kinship);
-            putint(p, b.yaw);
-            putint(p, b.pitch);
-            loopj(3) putint(p, int(b.o[j]*DMF));
-            sendstring(b.name, p);
+            defformatstring(alias, "point_%d", entities::ents[named[i]]->attrs[7]);
+            putint(p, named[i]);
+            sendstring(getalias(alias), p);
         }
     }
 
@@ -375,6 +267,8 @@ namespace defend
             while(!st.flags.inrange(i)) st.flags.add();
             st.initaffinity(i, ent, clamp(kin, int(T_NEUTRAL), int(T_MAX-1)), yaw, pitch, o, clamp(owner, int(T_NEUTRAL), int(T_MAX-1)), clamp(enemy, int(T_NEUTRAL), int(T_MAX-1)), converted, name);
         }
+        loopv(entities::ents) ((gameentity *)entities::ents[i])->affinity = -1;
+        loopv(st.flags) if(entities::ents.inrange(st.flags[i].ent)) ((gameentity *)entities::ents[st.flags[i].ent])->affinity = i;
     }
 
     void buildevent(defendstate::flag &b, int i, const char *action, int owner, int enemy, int converted)

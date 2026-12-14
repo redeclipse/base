@@ -246,14 +246,12 @@ namespace bomber
     extern bool rimlightallow(const vec &o, int id, int render = 0, bool justtest = false);
     extern int hasaffinity(gameent *d);
     extern bool dropaffinity(gameent *d);
-    extern void sendaffinity(packetbuf &p);
     extern void parseaffinity(ucharbuf &p);
     extern void dropaffinity(gameent *d, int i, const vec &droploc, const vec &inertia, int target = -1);
     extern void scoreaffinity(gameent *d, int relay, int goal, int score);
     extern void takeaffinity(gameent *d, int i);
     extern void resetaffinity(int i, int value, const vec &pos);
     extern void reset();
-    extern void setup();
     extern void setscore(int team, int total);
     extern void update();
     extern void killed(gameent *d, gameent *v);

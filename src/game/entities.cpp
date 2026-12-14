@@ -3086,6 +3086,12 @@ namespace entities
 
         if(gver <= 289 && e.type == PARTICLES && e.attrs[0] == 3) e.attrs[5] = e.attrs[6] = 0; // fireballs took their palette from their type and blend, so clear the palette moved to 5 and 6
 
+        if(gver <= 298 && e.type == AFFINITY)
+        { // the id named a defend point through its point_N alias, so it moves to the name and the affinity belongs to every layout
+            e.attrs[7] = e.attrs[5];
+            e.attrs[5] = 0;
+        }
+
         // palettes are fixed last, as earlier steps may move their attributes
         if(e.type == PARTICLES)
         {

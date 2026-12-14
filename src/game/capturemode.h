@@ -266,26 +266,18 @@ struct captureservmode : capturestate, servmode
         //sendf(-1, 1, "ri9", N_MOVEAFFIN, ci->clientnum, id, int(f.droploc.x*DMF), int(f.droploc.y*DMF), int(f.droploc.z*DMF), int(f.inertia.x*DMF), int(f.inertia.y*DMF), int(f.inertia.z*DMF));
     }
 
-    void parseaffinity(ucharbuf &p, bool allow)
+    void setupaffinity()
     {
-        bool setup = allow && !hasflaginfo;
-        int numflags = getint(p);
-        if(numflags <= 0) return;
-        loopi(numflags)
+        bool first = !hasflaginfo;
+        capturestate::reset();
+        loopv(sents) if(checkaffinity(i) && isteam(gamemode, mutators, sents[i].attrs[0], T_FIRST))
         {
-            int ent = getint(p), team = getint(p), yaw = getint(p), pitch = getint(p);
-            vec o;
-            loopj(3) o[j] = getint(p)/DMF;
-            if(p.overread()) break;
-            team = clamp(team, 0, T_MAX-1); // passed on to everyone, who look it up in tables of teams
-            if(setup && i < MAXPARAMS) addaffinity(ent, o, team, yaw, pitch);
+            addaffinity(i, sents[i].o, sents[i].attrs[0], sents[i].attrs[1], sents[i].attrs[2]);
+            if(flags.length() >= MAXPARAMS) break;
         }
-        if(setup)
-        {
-            hasflaginfo = true;
-            sendaffinity();
-            loopv(clients) if(clients[i]->state == CS_ALIVE) entergame(clients[i]);
-        }
+        hasflaginfo = true;
+        sendaffinity();
+        if(first) loopv(clients) if(clients[i]->state == CS_ALIVE) entergame(clients[i]);
     }
 
     int points(clientinfo *m, clientinfo *v)

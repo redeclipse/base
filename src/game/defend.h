@@ -216,12 +216,11 @@ namespace defend
     extern bool auraallow(const vec &o, int id, int render = 0, bool justtest = false);
     extern bool rimlightallow(const vec &o, int id, int render = 0, bool justtest = false);
     extern int hasaffinity(gameent *d);
-    extern void sendaffinity(packetbuf &p);
+    extern void sendnames(packetbuf &p);
     extern void parseaffinity(ucharbuf &p);
     extern void updateaffinity(int i, int owner, int owners, int enemy, int enemies, int converted, int points);
     extern void setscore(int team, int total);
     extern void reset();
-    extern void setup();
     extern void preload();
     extern void render();
     extern void adddynlights();

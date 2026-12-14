@@ -424,28 +424,25 @@ struct bomberservmode : bomberstate, servmode
         //sendf(-1, 1, "ri9", N_MOVEAFFIN, ci->clientnum, id, int(f.droploc.x*DMF), int(f.droploc.y*DMF), int(f.droploc.z*DMF), int(f.inertia.x*DMF), int(f.inertia.y*DMF), int(f.inertia.z*DMF));
     }
 
-    void parseaffinity(ucharbuf &p, bool allow)
+    void setupaffinity()
     {
-        bool setup = allow && !hasflaginfo;
-        int numflags = getint(p);
-        if(numflags <= 0) return;
-
-        loopi(numflags)
+        bool first = !hasflaginfo;
+        bomberstate::reset();
+        loopv(sents) if(checkaffinity(i) && isteam(gamemode, mutators, sents[i].attrs[0], T_NEUTRAL))
         {
-            int ent = getint(p), team = getint(p), yaw = getint(p), pitch = getint(p);
-            vec o;
-            loopj(3) o[j] = getint(p)/DMF;
-            if(p.overread()) break;
-            team = clamp(team, 0, T_MAX-1); // passed on to everyone, who look it up in tables of teams
-            if(setup && i < MAXPARAMS) addaffinity(ent, o, team, yaw, pitch);
+            int team = sents[i].attrs[0];
+            if(m_bb_assault(gamemode, mutators)) switch(team)
+            { // attack
+                case T_ALPHA: break; // goal
+                case T_OMEGA: team = T_NEUTRAL; break; // ball
+                default: continue; // remove
+            }
+            addaffinity(i, sents[i].o, team, sents[i].attrs[1], sents[i].attrs[2]);
+            if(flags.length() >= MAXPARAMS) break;
         }
-
-        if(setup)
-        {
-            hasflaginfo = true;
-            sendaffinity();
-            loopv(clients) if(clients[i]->state == CS_ALIVE) entergame(clients[i]);
-        }
+        hasflaginfo = true;
+        sendaffinity();
+        if(first) loopv(clients) if(clients[i]->state == CS_ALIVE) entergame(clients[i]);
     }
 
     int points(clientinfo *m, clientinfo *v)

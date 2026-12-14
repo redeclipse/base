@@ -594,6 +594,7 @@ namespace server
         virtual void update() {}
         virtual void reset() {}
         virtual void layout() {}
+        virtual void setupaffinity() {} // builds the mode's affinities from the map's, for the layout in play
         virtual void balance(int oldbalance) {}
         virtual void intermission() {}
         virtual bool wantsovertime() { return false; }
@@ -2238,6 +2239,14 @@ namespace server
         return true;
     }
 
+    bool checkaffinity(int i)
+    { // an affinity entity that belongs to this match's mode, variant and layout
+        if(!sents.inrange(i) || sents[i].type != AFFINITY || sents[i].attrs.length() < enttype[AFFINITY].numattrs) return false;
+        if(!m_check(sents[i].attrs[enttype[AFFINITY].modesattr], sents[i].attrs[enttype[AFFINITY].modesattr+1], gamemode, mutators)) return false;
+        if(!servermapvariant(sents[i].attrs[enttype[AFFINITY].mvattr])) return false;
+        return checktrigid(i);
+    }
+
     bool hasitem(int i, bool item = true)
     {
         if((m_speedrun(gamemode) && !m_sr_gauntlet(gamemode, mutators)) || !sents.inrange(i) || sents[i].type != WEAPON) return false;
@@ -2598,6 +2607,7 @@ namespace server
         setuptriggers(true, G(forcetriggerid));
         setupitems(true);
         setupspawns(true);
+        if(smode) smode->setupaffinity();
         if(!update)
         {
             mapgameinfo = -1;
@@ -8097,7 +8107,7 @@ namespace server
                     break;
 
                 case N_SETUPAFFIN:
-                    if(smode == &defendmode) defendmode.parseaffinity(p, acceptedgameinfo);
+                    defendmode.parsenames(p, acceptedgameinfo && smode == &defendmode);
                     break;
 
                 case N_MOVEAFFIN:
@@ -8143,13 +8153,6 @@ namespace server
                     if(!hasclient(cp, ci) || cp->state == CS_SPECTATOR) break;
                     if(smode == &capturemode) capturemode.dropaffinity(cp, droploc, inertia, -1);
                     else if(smode == &bombermode) bombermode.dropaffinity(cp, droploc, inertia, otc);
-                    break;
-                }
-
-                case N_INITAFFIN:
-                {
-                    if(smode == &capturemode) capturemode.parseaffinity(p, acceptedgameinfo);
-                    else if(smode == &bombermode) bombermode.parseaffinity(p, acceptedgameinfo);
                     break;
                 }
 

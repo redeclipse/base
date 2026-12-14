@@ -1,7 +1,27 @@
 struct defendservmode : defendstate, servmode
 {
+    struct pointname
+    {
+        int ent;
+        string name;
+    };
+
+    struct pointsort
+    {
+        int ent, team;
+        float dist;
+
+        static bool compare(const pointsort &x, const pointsort &y)
+        {
+            if(x.dist < y.dist) return true;
+            if(x.dist > y.dist) return false;
+            return x.team < y.team; // distance first, then team if equal
+        }
+    };
+
     int scoresec;
     bool hasflaginfo;
+    vector<pointname> names;
 
     defendservmode() : scoresec(0), hasflaginfo(false) {}
 
@@ -10,6 +30,14 @@ struct defendservmode : defendstate, servmode
         defendstate::reset();
         scoresec = 0;
         hasflaginfo = false;
+        names.shrink(0);
+    }
+
+    const char *pointnamed(int ent)
+    {
+        if(m_dac_king(gamemode, mutators)) return "Hilltop";
+        loopv(names) if(names[i].ent == ent) return names[i].name;
+        return "Point";
     }
 
     void stealaffinity(int n, int team)
@@ -198,28 +226,90 @@ struct defendservmode : defendstate, servmode
         }
     }
 
-    void parseaffinity(ucharbuf &p, bool allow)
+    void setupaffinity()
     {
-        bool setup = allow && !hasflaginfo;
-        int numflags = getint(p);
-        if(numflags <= 0) return;
-        loopi(numflags)
+        bool first = !hasflaginfo;
+        defendstate::reset();
+
+        int kinship = m_dac_king(gamemode, mutators) ? 0 : G(defendflags);
+        static vector<pointsort> points;
+        points.setsize(0);
+        vec average(0, 0, 0);
+        loopv(sents) if(checkaffinity(i))
         {
-            int ent = getint(p), kin = getint(p), yaw = getint(p), pitch = getint(p);
-            vec o;
-            loopj(3) o[j] = getint(p)/DMF;
+            int team = sents[i].attrs[0];
+            switch(kinship)
+            {
+                case 3:
+                    if(team && !isteam(gamemode, mutators, team, T_NEUTRAL)) team = T_NEUTRAL;
+                    break;
+                case 2:
+                    if(!isteam(gamemode, mutators, team, T_FIRST)) continue;
+                    break;
+                case 1:
+                    if(team && !isteam(gamemode, mutators, team, T_NEUTRAL)) continue;
+                    break;
+                case 0: team = T_NEUTRAL; break;
+            }
+            pointsort &n = points.add();
+            n.ent = i;
+            n.team = team;
+            n.dist = 0;
+            bool iszero = average.iszero();
+            average.add(sents[i].o);
+            if(!iszero) average.mul(0.5f);
+        }
+
+        if(!points.empty())
+        {
+            bool neutral = m_dac_king(gamemode, mutators) || kinship == 0;
+            int bases[T_COUNT] = {0};
+            loopv(points)
+            {
+                points[i].dist = sents[points[i].ent].o.squaredist(average);
+                bases[points[i].team]++;
+            }
+            points.sort(pointsort::compare); // centre first
+
+            if(!neutral) loopi(numteams(gamemode, mutators)-1) if(!bases[i+1] || bases[i+1] != bases[i+2])
+            { // only equal kinships keep their teams, otherwise all are neutral
+                neutral = true;
+                break;
+            }
+
+            loopv(points)
+            {
+                srventity &e = sents[points[i].ent];
+                addaffinity(points[i].ent, e.o, neutral ? T_NEUTRAL : points[i].team, e.attrs[1], e.attrs[2], pointnamed(points[i].ent));
+                if(m_dac_king(gamemode, mutators) || flags.length() >= MAXPARAMS) break; // only need the centre for king
+            }
+        }
+
+        hasflaginfo = true;
+        sendaffinity();
+        if(first) loopv(clients) if(clients[i]->state == CS_ALIVE) entergame(clients[i]);
+    }
+
+    void parsenames(ucharbuf &p, bool allow)
+    {
+        int numnames = getint(p);
+        if(numnames < 0) return;
+        if(allow) names.shrink(0);
+        loopi(numnames)
+        {
+            int ent = getint(p);
             string name;
             getstring(name, p);
             if(p.overread()) break;
-            kin = clamp(kin, 0, T_MAX-1); // passed on to everyone, who look it up in tables of teams
-            if(setup && i < MAXPARAMS) addaffinity(ent, o, kin, yaw, pitch, name);
+            if(!allow || i >= MAXPARAMS) continue;
+            filterstring(name, name, false);
+            pointname &n = names.add();
+            n.ent = ent;
+            copystring(n.name, name);
         }
-        if(setup)
-        {
-            hasflaginfo = true;
-            sendaffinity();
-            loopv(clients) if(clients[i]->state == CS_ALIVE) entergame(clients[i]);
-        }
+        if(!allow || !hasflaginfo) return;
+        loopv(flags) copystring(flags[i].name, pointnamed(flags[i].ent));
+        sendaffinity();
     }
 
     int points(clientinfo *m, clientinfo *v)

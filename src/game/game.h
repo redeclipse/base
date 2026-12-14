@@ -4,7 +4,7 @@
 #include "engine.h"
 
 #define VERSION_GAMEID "fps"
-#define VERSION_GAME 298
+#define VERSION_GAME 299
 #define VERSION_DEMOMAGIC "RED_ECLIPSE_DEMO"
 
 #define MAXAI 256
@@ -212,10 +212,10 @@ extern const enttypes enttype[] = {
                 "pusher",       "Pusher",           { "yaw", "pitch", "force", "maxrad", "minrad", "type", "modes", "muts", "id", "variant", "sdelay" }
     },
     {
-        AFFINITY,       1,          48,     32,     EU_NONE,    7,              -1,         3,          5,      6,      -1,             1,          2,
+        AFFINITY,       1,          48,     32,     EU_NONE,    8,              -1,         3,          5,      6,      -1,             1,          2,
             0, 0, 0,
-            false,  false,  false,      false,      false,
-                "affinity",     "Affinity",         { "team", "yaw", "pitch", "modes", "muts", "id", "variant" }
+            false,  true,   false,      true,       false,
+                "affinity",     "Affinity",         { "team", "yaw", "pitch", "modes", "muts", "id", "variant", "name" }
     },
     {
         CHECKPOINT,     1,          48,     16,     EU_AUTO,    8,              -1,         3,          5,      7,      -1,             1,          2,

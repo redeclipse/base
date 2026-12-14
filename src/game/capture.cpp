@@ -344,33 +344,6 @@ namespace capture
         }
     }
 
-    void setup()
-    {
-        loopv(entities::ents) if(entities::ents[i]->type == AFFINITY && entities::isallowed(i))
-        {
-            gameentity &e = *(gameentity *)entities::ents[i];
-            if(!isteam(game::gamemode, game::mutators, e.attrs[0], T_FIRST)) continue;
-            st.addaffinity(i, e.o, e.attrs[0], e.attrs[1], e.attrs[2]);
-            if(st.flags.length() >= MAXPARAMS) break;
-        }
-        setaffinity();
-    }
-
-    void sendaffinity(packetbuf &p)
-    {
-        putint(p, N_INITAFFIN);
-        putint(p, st.flags.length());
-        loopv(st.flags)
-        {
-            capturestate::flag &f = st.flags[i];
-            putint(p, f.ent);
-            putint(p, f.team);
-            putint(p, f.yaw);
-            putint(p, f.pitch);
-            loopj(3) putint(p, int(f.spawnloc[j]*DMF));
-        }
-    }
-
     void setscore(int team, int total)
     {
         hud::teamscore(team).total = total;

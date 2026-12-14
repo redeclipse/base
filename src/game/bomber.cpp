@@ -401,40 +401,6 @@ namespace bomber
         }
     }
 
-    void setup()
-    {
-        loopv(entities::ents) if(entities::ents[i]->type == AFFINITY)
-        {
-            gameentity &e = *(gameentity *)entities::ents[i];
-            if(!isteam(game::gamemode, game::mutators, e.attrs[0], T_NEUTRAL) || !entities::isallowed(e)) continue;
-            int team = e.attrs[0];
-            if(m_bb_assault(game::gamemode, game::mutators)) switch(team)
-            { // attack
-                case T_ALPHA: break; // goal
-                case T_OMEGA: team = T_NEUTRAL; break; // ball
-                default: continue; // remove
-            }
-            st.addaffinity(i, e.o, team, e.attrs[1], e.attrs[2]);
-            if(st.flags.length() >= MAXPARAMS) break;
-        }
-        setaffinity();
-    }
-
-    void sendaffinity(packetbuf &p)
-    {
-        putint(p, N_INITAFFIN);
-        putint(p, st.flags.length());
-        loopv(st.flags)
-        {
-            bomberstate::flag &f = st.flags[i];
-            putint(p, f.ent);
-            putint(p, f.team);
-            putint(p, f.yaw);
-            putint(p, f.pitch);
-            loopj(3) putint(p, int(f.spawnloc[j]*DMF));
-        }
-    }
-
     void setscore(int team, int total)
     {
         hud::teamscore(team).total = total;

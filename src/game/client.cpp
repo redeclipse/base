@@ -2313,9 +2313,6 @@ namespace client
             needsmap = gettingmap = 0;
             loadedmap = sendcrcinfo = true;
         }
-        if(m_capture(game::gamemode)) capture::setup();
-        else if(m_defend(game::gamemode)) defend::setup();
-        else if(m_bomber(game::gamemode)) bomber::setup();
     }
 
     void receivefile(uchar *data, int len)
@@ -3003,9 +3000,7 @@ namespace client
                 putint(p, -1);
                 entities::putitems(p);
                 putint(p, -1);
-                if(m_capture(game::gamemode)) capture::sendaffinity(p);
-                else if(m_defend(game::gamemode)) defend::sendaffinity(p);
-                else if(m_bomber(game::gamemode)) bomber::sendaffinity(p);
+                if(m_defend(game::gamemode)) defend::sendnames(p);
                 sendgameinfo = false;
             }
             if(gs_playing(game::gamestate) && needsmap && !gettingmap && totalmillis-needsmap >= 30000)
