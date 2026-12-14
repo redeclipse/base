@@ -331,6 +331,65 @@ namespace httpnet
         return buf;
     }
 
+    // connections refused for a ban or block, reported every httprefusedreport seconds in one line rather than one each, so a blocked operator that keeps knocking still shows
+    #define REFUSED_TRACK 4096 // addresses counted one by one, any more only in the total
+    #define REFUSED_TOP 5 // addresses the report names
+    struct refusals
+    {
+        hashtable<uint, int> counts;
+        int total, untracked;
+        uint start;
+
+        refusals() : total(0), untracked(0), start(0) {}
+    };
+    static refusals refused;
+
+    static void noterefused(uint ip)
+    {
+        if(cfg.refusedreport <= 0) return;
+        if(!refused.total) refused.start = netmillis;
+        refused.total++;
+        int *count = refused.counts.access(ip);
+        if(count) (*count)++;
+        else if(refused.counts.numelems < REFUSED_TRACK) refused.counts[ip] = 1;
+        else refused.untracked++;
+    }
+
+    static void reportrefused()
+    {
+        if(!refused.total || (cfg.refusedreport > 0 && netmillis - refused.start < uint(cfg.refusedreport)*1000)) return;
+        if(cfg.verbose >= 1)
+        {
+            uint top[REFUSED_TOP];
+            int topcount[REFUSED_TOP], tops = 0;
+            enumeratekt(refused.counts, uint, ip, int, n,
+            {
+                if(tops == REFUSED_TOP && n <= topcount[tops-1]) continue;
+                int k = tops < REFUSED_TOP ? tops++ : tops-1;
+                while(k > 0 && topcount[k-1] < n) { top[k] = top[k-1]; topcount[k] = topcount[k-1]; k--; }
+                top[k] = ip;
+                topcount[k] = n;
+            });
+            string period;
+            if(cfg.refusedreport == 3600) copystring(period, "the last hour");
+            else formatstring(period, "the last %d seconds", cfg.refusedreport);
+            bigstring msg;
+            formatstring(msg, "refused %d connection%s from %d%s banned or blocked address%s in %s, most from", refused.total, refused.total != 1 ? "s" : "",
+                refused.counts.numelems, refused.untracked ? "+" : "", refused.counts.numelems != 1 || refused.untracked ? "es" : "", period);
+            loopi(tops)
+            {
+                string a;
+                concformatstring(msg, "%s %s (%d)", i ? "," : "", addrstr(top[i], a), topcount[i]);
+            }
+            event *e = new event;
+            e->type = EV_LOG;
+            e->error = newstring(msg);
+            pushevent(e);
+        }
+        refused.counts.clear();
+        refused.total = refused.untracked = 0;
+    }
+
     void getevents(vector<event *> &evs)
     {
         lock l(evlock);
@@ -1735,6 +1794,7 @@ namespace httpnet
             {
                 string a;
                 netlog("refused %s, banned or blocked", addrstr(addr.host, a));
+                noterefused(addr.host);
                 enet_socket_destroy(fd);
                 continue;
             }
@@ -2042,6 +2102,7 @@ namespace httpnet
             {
                 lasttimers = netmillis;
                 checktimers();
+                reportrefused();
                 // only windows that have passed go, as clearing them all would give everyone a fresh count
                 if(handshakes.numelems > 4096) enumeratekt(handshakes, uint, ip, ratewindow, w, { if(netmillis - w.start > 10000) handshakes.remove(ip); });
             }

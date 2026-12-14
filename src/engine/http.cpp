@@ -228,6 +228,7 @@ namespace http
     VARF(0, httppingtime, 1000, 30000, VAR_MAX, sync());
     VARF(0, httphandshakethreads, 0, 2, 16, sync());
     VARF(0, httphandshakerate, 1, 30, VAR_MAX, sync()); // TLS handshakes per address every ten seconds
+    VARF(0, httprefusedreport, 0, 3600, 604800, sync()); // seconds between log lines counting connections refused for a ban or block, 0 never
     VAR(0, httpdefertime, 1000, 30000, VAR_MAX);
     VAR(0, httpallowinsecure, 0, 0, 1); // allow routes above Player over plain HTTP from anywhere
     SVAR(0, httptrustproxy, ""); // addresses of reverse proxies whose X-Forwarded-For is believed
@@ -286,6 +287,7 @@ namespace http
         c.pingtime = httppingtime;
         c.handshakethreads = httphandshakethreads;
         c.handshakerate = httphandshakerate;
+        c.refusedreport = httprefusedreport;
         c.verbose = httpverbose;
     }
 

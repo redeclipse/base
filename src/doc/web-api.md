@@ -141,7 +141,7 @@ A bridge carries a server's chat to somewhere outside the game, such as that ser
 | `httprelaycachesize` | | 32 MB | Bytes the relay cache may hold |
 | `httprelaymaxrate` | | 256 KB/s | Relayed bytes a second for each server |
 
-`httpmaxconns` rises to 8192 by itself on a master. Viewers of the live list and relayed feeds may send at most 4 KB. A connection whose unsent output passes `httpmaxmessage` plus 1 MB is dropped, so a slow reader can't hold memory. Addresses on the ban list are refused at their first request. `httpallowinsecure` allows routes that need an account over plain HTTP from anywhere, and `httpverbose` logs requests (1) and also refused connections and failed handshakes (2).
+`httpmaxconns` rises to 8192 by itself on a master. Viewers of the live list and relayed feeds may send at most 4 KB. A connection whose unsent output passes `httpmaxmessage` plus 1 MB is dropped, so a slow reader can't hold memory. A banned or blocked address's connection is closed as soon as it opens, before TLS, and one already open is closed unanswered at its next request; the relay still answers 403. Refusals are counted, not logged one by one, in a line every `httprefusedreport` seconds (3600, 0 never) naming the addresses refused most. `httpallowinsecure` allows routes that need an account over plain HTTP from anywhere, and `httpverbose` logs requests (1) and also refused connections and failed handshakes (2).
 
 Measured on a local master: an idle `ws://` viewer costs about 0.6 KB, and an idle `wss://` viewer about 39 KB, which is mbedTLS's 16 KB input and output buffers. 8192 TLS viewers would need about 320 MB.
 
