@@ -619,7 +619,15 @@ namespace master
         string token, priv;
         int expires = 0;
         res.headers.set("Cache-Control", "no-store");
-        if(!server::localsession(s->id, s->name, s->flags, token, priv, expires)) { res.error(403, "identity verification failed"); return; }
+        switch(server::localsession(s->id, s->name, s->flags, token, priv, expires))
+        {
+            case server::LOCALSESSION_REFUSED: res.error(403, "identity verification failed"); return;
+            case server::LOCALSESSION_FULLREPORT:
+                noticef("signin", NOTICE_WARNING, "Sessions on the master are full (httpsessionmax), refusing new ones below moderator, last for '%s' from %s", s->name, req.addr);
+                // fall through
+            case server::LOCALSESSION_FULL: res.error(503, "the master has too many sessions, try again later"); return;
+            default: break;
+        }
         vector<char> buf;
         jsonwriter w(buf);
         w.beginobject();

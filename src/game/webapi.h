@@ -1,6 +1,8 @@
 // the game's side of the Web API: who a request is, its routes and the Event feed
 
 VAR(0, httpsessiontime, 60000, 1800000, VAR_MAX); // how long a session token lasts unused
+#define SESSION_REPORT 300000 // how often refusing sessions past httpsessionmax is reported
+VAR(0, httpsessionmax, 1, 4096, VAR_MAX); // sessions held at once, past which only moderators and above get one, in place of the least recently used ordinary one
 VAR(0, httpfeedchat, 0, 1, 1); // public chat goes to the Event feed
 VAR(0, httprelay, 0, 2, 2); // what the master may relay: 0 nothing, 1 public routes and the Event feed, 2 everything
 namespace webapi { extern void sendwebapi(); }
@@ -273,13 +275,28 @@ namespace webapi
         sessions.setsize(kept);
     }
 
+    enum { SESSION_MADE = 0, SESSION_FULL, SESSION_FULLREPORT };
+
     // a sign-in keeps one Session here, which it gets back when it asks again, so asking can't pile them up
-    static void makesession(const char *signin, const char *name, int privilege, bool onmaster, char *token)
+    static int makesession(const char *signin, const char *name, int privilege, bool onmaster, char *token)
     {
+        static int fullreported = 0;
         cleansessions();
+        bool changed = false;
         int found = -1;
         loopv(sessions) if(sessions[i].onmaster == onmaster && !strcmp(sessions[i].signin, signin)) { found = i; break; }
-        bool changed = false;
+        if(found < 0 && sessions.length() >= httpsessionmax)
+        {
+            // a flood of new accounts can't shut out the moderators who would deal with it
+            int oldest = -1;
+            if((privilege&PRIV_TYPE) >= PRIV_MODERATOR) loopv(sessions)
+                if((sessions[i].privilege&PRIV_TYPE) < PRIV_MODERATOR && (oldest < 0 || sessions[i].lastused < sessions[oldest].lastused)) oldest = i;
+            bool report = !fullreported || totalmillis - fullreported >= SESSION_REPORT;
+            if(report) fullreported = max(totalmillis, 1);
+            if(oldest < 0) return report ? SESSION_FULLREPORT : SESSION_FULL;
+            sessions.removeunordered(oldest);
+            changed = true;
+        }
         session &s = found >= 0 ? sessions[found] : sessions.add();
         if(found < 0)
         {
@@ -293,6 +310,7 @@ namespace webapi
         s.lastused = totalmillis;
         copystring(token, s.token, MAXSTRLEN);
         if(changed) recheck();
+        return SESSION_MADE;
     }
 
     static bool lookup(const char *token, int &privilege, char *handle, bool use = true)
@@ -1487,7 +1505,13 @@ namespace webapi
         }
         if(n <= PRIV_NONE) { requestmasterf("failvouch %u \"identity verification failed\"\n", id); return; }
         string token;
-        makesession(signin, name, n, false, token);
+        int made = makesession(signin, name, n, false, token);
+        if(made != SESSION_MADE)
+        {
+            if(made == SESSION_FULLREPORT) conoutf(colourorange, "Web API sessions are full (httpsessionmax %d), refusing new ones below moderator", httpsessionmax);
+            requestmasterf("failvouch %u \"this server has too many sessions, try again later\"\n", id);
+            return;
+        }
         string priv;
         privname(priv, n);
         requestmasterf("vouched %u %s %s %d %d\n", id, token, priv, n&PRIV_LOCAL ? 1 : 0, httpsessiontime/1000);
@@ -2144,14 +2168,20 @@ void httpaccess(httprequest &req)
 }
 
 // a Session here for one of the master's own remembered sign-ins, when this server is the master, so a page can queue over its live list
-bool localsession(const char *signin, const char *name, const char *flags, char *token, char *priv, int &expires)
+// gives LOCALSESSION_MADE, _REFUSED for an account with no standing, or _FULL past httpsessionmax (_FULLREPORT when that should be reported)
+int localsession(const char *signin, const char *name, const char *flags, char *token, char *priv, int &expires)
 {
     int n = webapi::parsepriv(flags);
-    if(n <= PRIV_NONE) return false;
-    webapi::makesession(signin, name, n, true, token);
+    if(n <= PRIV_NONE) return LOCALSESSION_REFUSED;
+    switch(webapi::makesession(signin, name, n, true, token))
+    {
+        case webapi::SESSION_FULL: return LOCALSESSION_FULL;
+        case webapi::SESSION_FULLREPORT: return LOCALSESSION_FULLREPORT;
+        default: break;
+    }
     webapi::privname(priv, n);
     expires = httpsessiontime/1000;
-    return true;
+    return LOCALSESSION_MADE;
 }
 
 // the remembered sign-in ended, so the Sessions it made here end with it
