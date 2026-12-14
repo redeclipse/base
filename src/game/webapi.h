@@ -263,7 +263,13 @@ namespace webapi
 
     static void cleansessions()
     {
-        loopvrev(sessions) if(totalmillis - sessions[i].lastused > httpsessiontime) sessions.remove(i);
+        int kept = 0;
+        loopv(sessions) if(totalmillis - sessions[i].lastused <= httpsessiontime)
+        {
+            if(kept != i) sessions[kept] = sessions[i];
+            kept++;
+        }
+        sessions.setsize(kept);
     }
 
     static bool lookup(const char *token, int &privilege, char *handle, bool use = true)
@@ -1473,7 +1479,14 @@ namespace webapi
     void unvouch(const char *signin)
     {
         bool ended = false;
-        loopvrev(sessions) if(sessions[i].signin[0] && (!signin || !strcmp(sessions[i].signin, signin))) { sessions.remove(i); ended = true; }
+        int kept = 0;
+        loopv(sessions)
+        {
+            if(sessions[i].signin[0] && (!signin || !strcmp(sessions[i].signin, signin))) { ended = true; continue; }
+            if(kept != i) sessions[kept] = sessions[i];
+            kept++;
+        }
+        sessions.setsize(kept);
         if(ended) recheck();
     }
 
