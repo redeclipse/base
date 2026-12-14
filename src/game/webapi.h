@@ -30,11 +30,12 @@ namespace webapi
 
     struct session
     {
-        string token, name, signin; // signin: the master's remembered sign-in that vouched for it, if one did
+        string token, digest, name, signin; // digest: the token's SHA-256 in hex, by which sessiontable finds it; signin: the master's remembered sign-in that vouched for it, if one did
         int privilege, lastused;
         bool onmaster; // made for the master's own live list, not vouched to this server, when the master shares its process
     };
-    vector<session> sessions;
+    vector<session *> sessions;
+    hashtable<const char *, session *> sessiontable; // keyed by digest, so a request's token is found without comparing it to every one
 
 
     // viewers of the Event feed, here or through the master's relay, where their id is the master's
@@ -264,13 +265,33 @@ namespace webapi
     COMMANDN(0, addhttptoken, addtoken, "sss");
     ICOMMAND(0, clearhttptokens, "", (), { tokens.shrink(0); recheck(); });
 
-    static void cleansessions()
+    // a token's digest, which an attacker learns nothing from comparing against, unlike the token
+    static void tokendigest(char *dst, const char *token)
     {
+        static const char hex[] = "0123456789abcdef";
+        uchar digest[32];
+        http::sha256((const uchar *)token, strlen(token), digest);
+        loopi(32) { dst[i*2] = hex[digest[i]>>4]; dst[i*2+1] = hex[digest[i]&15]; }
+        dst[64] = '\0';
+    }
+
+    static void endsession(session *s)
+    {
+        sessiontable.remove((const char *)s->digest);
+        delete s;
+    }
+
+    // at most once a second unless forced, as each lookup checks its own Session's age
+    static void cleansessions(bool force = false)
+    {
+        static int lastclean = 0;
+        if(!force && lastclean && totalmillis - lastclean < 1000) return;
+        lastclean = max(totalmillis, 1);
         int kept = 0;
-        loopv(sessions) if(totalmillis - sessions[i].lastused <= httpsessiontime)
+        loopv(sessions)
         {
-            if(kept != i) sessions[kept] = sessions[i];
-            kept++;
+            if(totalmillis - sessions[i]->lastused > httpsessiontime) { endsession(sessions[i]); continue; }
+            sessions[kept++] = sessions[i];
         }
         sessions.setsize(kept);
     }
@@ -281,34 +302,37 @@ namespace webapi
     static int makesession(const char *signin, const char *name, int privilege, bool onmaster, char *token)
     {
         static int fullreported = 0;
-        cleansessions();
+        cleansessions(true);
         bool changed = false;
         int found = -1;
-        loopv(sessions) if(sessions[i].onmaster == onmaster && !strcmp(sessions[i].signin, signin)) { found = i; break; }
+        loopv(sessions) if(sessions[i]->onmaster == onmaster && !strcmp(sessions[i]->signin, signin)) { found = i; break; }
         if(found < 0 && sessions.length() >= httpsessionmax)
         {
             // a flood of new accounts can't shut out the moderators who would deal with it
             int oldest = -1;
             if((privilege&PRIV_TYPE) >= PRIV_MODERATOR) loopv(sessions)
-                if((sessions[i].privilege&PRIV_TYPE) < PRIV_MODERATOR && (oldest < 0 || sessions[i].lastused < sessions[oldest].lastused)) oldest = i;
+                if((sessions[i]->privilege&PRIV_TYPE) < PRIV_MODERATOR && (oldest < 0 || sessions[i]->lastused < sessions[oldest]->lastused)) oldest = i;
             bool report = !fullreported || totalmillis - fullreported >= SESSION_REPORT;
             if(report) fullreported = max(totalmillis, 1);
             if(oldest < 0) return report ? SESSION_FULLREPORT : SESSION_FULL;
-            sessions.removeunordered(oldest);
+            endsession(sessions.removeunordered(oldest));
             changed = true;
         }
-        session &s = found >= 0 ? sessions[found] : sessions.add();
-        if(found < 0)
+        session *s = found >= 0 ? sessions[found] : NULL;
+        if(!s)
         {
-            newtoken(s.token);
-            copystring(s.signin, signin);
-            s.onmaster = onmaster;
+            s = sessions.add(new session);
+            newtoken(s->token);
+            tokendigest(s->digest, s->token);
+            sessiontable[(const char *)s->digest] = s;
+            copystring(s->signin, signin);
+            s->onmaster = onmaster;
         }
-        else if(s.privilege != privilege) changed = true;
-        copystring(s.name, name);
-        s.privilege = privilege;
-        s.lastused = totalmillis;
-        copystring(token, s.token, MAXSTRLEN);
+        else if(s->privilege != privilege) changed = true;
+        copystring(s->name, name);
+        s->privilege = privilege;
+        s->lastused = totalmillis;
+        copystring(token, s->token, MAXSTRLEN);
         if(changed) recheck();
         return found >= 0 ? SESSION_GIVEN : SESSION_MADE;
     }
@@ -323,14 +347,15 @@ namespace webapi
             return true;
         }
         cleansessions();
-        loopv(sessions) if(sametoken(token, sessions[i].token))
-        {
-            if(use) sessions[i].lastused = totalmillis;
-            privilege = sessions[i].privilege;
-            copystring(handle, sessions[i].name, MAXSTRLEN);
-            return true;
-        }
-        return false;
+        string digest;
+        tokendigest(digest, token);
+        session **found = sessiontable.access((const char *)digest);
+        if(!found || totalmillis - (*found)->lastused > httpsessiontime || !sametoken(token, (*found)->token)) return false;
+        session *s = *found;
+        if(use) s->lastused = totalmillis;
+        privilege = s->privilege;
+        copystring(handle, s->name, MAXSTRLEN);
+        return true;
     }
 
     // enemies and the environment's hazards are actors of the map, not anyone a viewer would follow
@@ -1367,7 +1392,7 @@ namespace webapi
     // a socket keeps what its token gave it only while the token stands
     static void recheck()
     {
-        cleansessions();
+        cleansessions(true);
         loopv(subscribers)
         {
             subscriber &sub = subscribers[i];
@@ -1526,9 +1551,8 @@ namespace webapi
         int kept = 0;
         loopv(sessions)
         {
-            if(sessions[i].signin[0] && (!signin || !strcmp(sessions[i].signin, signin))) { ended = true; continue; }
-            if(kept != i) sessions[kept] = sessions[i];
-            kept++;
+            if(sessions[i]->signin[0] && (!signin || !strcmp(sessions[i]->signin, signin))) { endsession(sessions[i]); ended = true; continue; }
+            sessions[kept++] = sessions[i];
         }
         sessions.setsize(kept);
         if(ended) recheck();
