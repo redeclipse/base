@@ -30,6 +30,7 @@ namespace webapi
     {
         string token, name, signin; // signin: the master's remembered sign-in that vouched for it, if one did
         int privilege, lastused;
+        bool onmaster; // made for the master's own live list, not vouched to this server, when the master shares its process
     };
     vector<session> sessions;
 
@@ -270,6 +271,28 @@ namespace webapi
             kept++;
         }
         sessions.setsize(kept);
+    }
+
+    // a sign-in keeps one Session here, which it gets back when it asks again, so asking can't pile them up
+    static void makesession(const char *signin, const char *name, int privilege, bool onmaster, char *token)
+    {
+        cleansessions();
+        int found = -1;
+        loopv(sessions) if(sessions[i].onmaster == onmaster && !strcmp(sessions[i].signin, signin)) { found = i; break; }
+        bool changed = false;
+        session &s = found >= 0 ? sessions[found] : sessions.add();
+        if(found < 0)
+        {
+            newtoken(s.token);
+            copystring(s.signin, signin);
+            s.onmaster = onmaster;
+        }
+        else if(s.privilege != privilege) changed = true;
+        copystring(s.name, name);
+        s.privilege = privilege;
+        s.lastused = totalmillis;
+        copystring(token, s.token, MAXSTRLEN);
+        if(changed) recheck();
     }
 
     static bool lookup(const char *token, int &privilege, char *handle, bool use = true)
@@ -1463,15 +1486,11 @@ namespace webapi
             if(o > (n&PRIV_TYPE)) n = o|PRIV_LOCAL;
         }
         if(n <= PRIV_NONE) { requestmasterf("failvouch %u \"identity verification failed\"\n", id); return; }
-        session &s = sessions.add();
-        newtoken(s.token);
-        copystring(s.name, name);
-        copystring(s.signin, signin);
-        s.privilege = n;
-        s.lastused = totalmillis;
+        string token;
+        makesession(signin, name, n, false, token);
         string priv;
         privname(priv, n);
-        requestmasterf("vouched %u %s %s %d %d\n", id, s.token, priv, n&PRIV_LOCAL ? 1 : 0, httpsessiontime/1000);
+        requestmasterf("vouched %u %s %s %d %d\n", id, token, priv, n&PRIV_LOCAL ? 1 : 0, httpsessiontime/1000);
         conoutf(colourwhite, "Web API session for %s (%s) from the master's remembered sign-in", name, priv);
     }
 
@@ -2129,13 +2148,7 @@ bool localsession(const char *signin, const char *name, const char *flags, char 
 {
     int n = webapi::parsepriv(flags);
     if(n <= PRIV_NONE) return false;
-    webapi::session &s = webapi::sessions.add();
-    webapi::newtoken(s.token);
-    copystring(s.name, name);
-    copystring(s.signin, signin);
-    s.privilege = n;
-    s.lastused = totalmillis;
-    copystring(token, s.token, MAXSTRLEN);
+    webapi::makesession(signin, name, n, true, token);
     webapi::privname(priv, n);
     expires = httpsessiontime/1000;
     return true;
