@@ -163,8 +163,43 @@ namespace ai
 
     static int invalidatedwpcaches = 0, clearedwpcaches = (1<<NUMWPCACHES)-1, numinvalidatewpcaches = 0, lastwpcache = 0;
 
+    struct wpgroups
+    { // which waypoints are linked together at all, so a goal no link leads to is turned down before searching
+        vector<int> group;
+        bool changed = true;
+
+        int find(int n)
+        {
+            while(group[n] != n) n = group[n] = group[group[n]];
+            return n;
+        }
+
+        void build()
+        {
+            group.setsize(0);
+            loopv(waypoints) group.add(i);
+            loopv(waypoints) loopj(MAXWAYPOINTLINKS)
+            {
+                int link = waypoints[i].links[j];
+                if(!link) break;
+                if(!iswaypoint(link)) continue;
+                int a = find(i), b = find(link);
+                if(a != b) group[a] = b;
+            }
+            loopv(group) find(i);
+            changed = false;
+        }
+
+        bool linked(int a, int b)
+        {
+            if(changed || group.length() != waypoints.length()) build();
+            return find(a) == find(b);
+        }
+    } wpgroup;
+
     static inline void invalidatewpcache(int wp)
     {
+        wpgroup.changed = true;
         if(++numinvalidatewpcaches >= 1000) { numinvalidatewpcaches = 0; invalidatedwpcaches = (1<<NUMWPCACHES)-1; }
         else
         {
@@ -175,6 +210,7 @@ namespace ai
 
     void clearwpcache(bool full = true)
     {
+        wpgroup.changed = true;
         loopi(NUMWPCACHES) if(full || invalidatedwpcaches&(1<<i)) { wpcaches[i].clear(); clearedwpcaches |= 1<<i; }
         if(full || invalidatedwpcaches == (1<<NUMWPCACHES)-1)
         {
@@ -424,6 +460,15 @@ namespace ai
     {
         if(waypoints.empty() || !iswaypoint(node) || !iswaypoint(goal) || goal == node || !waypoints[node].haslinks())
             return false;
+        if(!wpgroup.linked(node, goal))
+        { // nothing links them, so the search could only end on a waypoint close to the goal, as it does when it can't get there
+            static vector<int> near;
+            near.setsize(0);
+            findwaypointswithin(waypoints[goal].o, 0, WAYPOINTRADIUS*4+1, near);
+            bool reachable = false;
+            loopv(near) if(wpgroup.linked(node, near[i])) { reachable = true; break; }
+            if(!reachable) { route.setsize(0); return false; }
+        }
 
         static ushort routeid = 1;
         static vector<waypoint *> queue;
@@ -525,9 +570,10 @@ namespace ai
         loopi(MAXWAYPOINTLINKS)
         {
             if(a.links[i] == n) return;
-            if(!a.links[i]) { a.links[i] = n; return; }
+            if(!a.links[i]) { a.links[i] = n; wpgroup.changed = true; return; }
         }
         a.links[rnd(MAXWAYPOINTLINKS)] = n;
+        wpgroup.changed = true;
     }
 
     static inline bool shouldnavigate()

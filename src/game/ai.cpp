@@ -9,6 +9,7 @@ namespace ai
     VAR(0, aidebugfocus, 0, 1, 2);
 
     #define AIGOALROUTES 3 // how many of a bot's best goals it weighs by their routes
+    #define AIGOALFAILS 6 // how many goals it can't find a way to a bot tries before it settles for what it has, so a pile of them can't stall a frame
     #define AILOSTLOOKS 16 // how many of the closest waypoints a bot off the waypoints looks for
     #define AITHROWWAIT 3000 // how long a bot keeps trying to get a planned grenade or mine into its hand and thrown before giving up
     #define AICOVERRETRY 1000 // how long a bot that found no cover waits before looking again
@@ -1085,7 +1086,7 @@ namespace ai
         static vector<int> path;
         { // the best few goals are weighed again by how far their routes go, as a goal close by can be a long way around
             interests.sort(interest::compare);
-            int best = -1, routed = 0;
+            int best = -1, routed = 0, failed = 0;
             float bestscore = 0;
             loopv(interests)
             {
@@ -1105,7 +1106,11 @@ namespace ai
                     break;
                 }
                 float dist = routedist(d, n.node, path);
-                if(dist < 0) continue;
+                if(dist < 0)
+                {
+                    if(++failed >= AIGOALFAILS) break;
+                    continue;
+                }
                 float score = dist*n.weight;
                 if(best < 0 || score < bestscore)
                 {
