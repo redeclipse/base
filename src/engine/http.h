@@ -305,9 +305,14 @@ namespace httpnet
 
     enum { SEND_DONE = 1<<0, SEND_CLOSE = 1<<1, SEND_UPGRADE = 1<<2 };
 
+    // what the network thread refuses an address by before TLS: a ban or block holds unless an except or trust lifts it, a local one lifting only entries that aren't global
+    enum { BAR_REFUSE = 0, BAR_REFUSEGLOBAL, BAR_LIFT, BAR_LIFTGLOBAL };
+    struct barrule { uint ip, mask; int kind; };
+
     extern bool start(config &c);
     extern void stop();
     extern void setconfig(config &c);
+    extern void setbarred(const vector<barrule> &rules);
     extern void getevents(vector<event *> &evs);
     extern bool listen(const char *ip, int port, int range, int &bound);
     extern void unlisten();

@@ -259,6 +259,8 @@ namespace httpnet
     static vector<task> tasks, done;
     static hashtable<int, progressinfo> progresses;
     static config cfg, sharedcfg;
+    static vector<barrule> bars, sharedbars; // bars: the network thread's, sharedbars under cmdlock
+    static bool barschanged = false;
     static bool running = false, quitting = false;
     static thread nettid;
     static vector<thread> workers;
@@ -340,6 +342,25 @@ namespace httpnet
     {
         lock l(cmdlock);
         sharedcfg = c;
+    }
+
+    void setbarred(const vector<barrule> &rules)
+    {
+        { lock l(cmdlock); sharedbars = rules; barschanged = true; }
+        wake();
+    }
+
+    // as checkcontrol does on the main thread: a global lift clears an address, a local one clears all but global refusals
+    static bool barred(uint ip)
+    {
+        bool lifted = false;
+        loopv(bars) if(bars[i].kind >= BAR_LIFT && (ip & bars[i].mask) == bars[i].ip)
+        {
+            if(bars[i].kind == BAR_LIFTGLOBAL) return false;
+            lifted = true;
+        }
+        loopv(bars) if(bars[i].kind < BAR_LIFT && (ip & bars[i].mask) == bars[i].ip && (!lifted || bars[i].kind == BAR_REFUSEGLOBAL)) return true;
+        return false;
     }
 
     // SHA-1 and base64, needed for WebSocket handshakes
@@ -1699,6 +1720,7 @@ namespace httpnet
     static void acceptconns()
     {
         if(listenfd == ENET_SOCKET_NULL) return;
+        { lock l(cmdlock); if(barschanged) { bars = sharedbars; barschanged = false; } }
         loopk(64)
         {
             ENetAddress addr;
@@ -1707,6 +1729,14 @@ namespace httpnet
             {
                 if(!wouldblock(sockerror())) acceptwait = netmillis + 250;
                 break;
+            }
+            // closed before TLS or a request is read, costing no more than the connection itself and telling it nothing
+            if(barred(addr.host))
+            {
+                string a;
+                netlog("refused %s, banned or blocked", addrstr(addr.host, a));
+                enet_socket_destroy(fd);
+                continue;
             }
             int *count = peraddr.access(addr.host);
             if(conns.length() >= cfg.maxconns || (count && *count >= cfg.maxperaddr))
@@ -1871,6 +1901,7 @@ namespace httpnet
                 lock l(cmdlock);
                 if(quitting) break;
                 cfg = sharedcfg;
+                if(barschanged) { bars = sharedbars; barschanged = false; }
                 loopv(commands) cmds.add(commands[i]);
                 commands.setsize(0);
             }

@@ -565,8 +565,40 @@ namespace http
         else res.headers.set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
     }
 
+    // the ban, block, except and trust entries the network thread refuses new connections by, sent when they change
+    static void syncbars()
+    {
+        static vector<httpnet::barrule> rules, sent;
+        static int lastcheck = 0, lastchanges = 0, lastlength = 0;
+        static bool synced = false;
+        // at once when an entry is added or removed, which unblocking needs, and once a second for anything else
+        if(synced && master::getcontrolchanges() == lastchanges && control.length() == lastlength && totalmillis - lastcheck < 1000) return;
+        lastcheck = totalmillis;
+        lastchanges = master::getcontrolchanges();
+        lastlength = control.length();
+        rules.setsize(0);
+        loopv(control)
+        {
+            const ipinfo &c = control[i];
+            bool global = c.flag == ipinfo::GLOBAL;
+            int kind = -1;
+            if(c.type == ipinfo::BAN || c.type == ipinfo::BLOCK) kind = global ? httpnet::BAR_REFUSEGLOBAL : httpnet::BAR_REFUSE;
+            else if(c.type == ipinfo::EXCEPT || c.type == ipinfo::TRUST) kind = global ? httpnet::BAR_LIFTGLOBAL : httpnet::BAR_LIFT;
+            if(kind < 0) continue;
+            httpnet::barrule &r = rules.add();
+            r.ip = c.ip;
+            r.mask = c.mask;
+            r.kind = kind;
+        }
+        if(synced && rules.length() == sent.length() && !memcmp(rules.getbuf(), sent.getbuf(), rules.length()*sizeof(httpnet::barrule))) return;
+        synced = true;
+        sent = rules;
+        httpnet::setbarred(rules);
+    }
+
     static void sendreply(int conn, int method, bool keepalive, bool gzip, const char *origin, httpresponse &res, int flags = httpnet::SEND_DONE, int maxmessage = 0, bool cred = false)
     {
+        syncbars(); // before any answer, so one to a request that changed them can't be followed by a connection they should refuse
         corsheaders(res, origin, cred);
         securityheaders(res);
         if(gzip && res.body.length() > 1024 && !res.headers.find("Content-Encoding") && compressible(res) && gzipbody(res.body))
@@ -706,6 +738,13 @@ namespace http
         httpresponse res;
         if(req.reply != HTTP_REPLY_SCRIPT && (checkcontrol(control, ipinfo::BAN, req.ip, true) || checkcontrol(control, ipinfo::BLOCK, req.ip, true)))
         {
+            // a connection of its own is closed without an answer, as new ones are refused before TLS; the relay's still gets 403
+            if(req.reply == HTTP_REPLY_NET)
+            {
+                if(httpverbose) conoutf(colourwhite, "HTTP %s %s %s -> closed", req.addr, methodnames[req.method], req.path ? req.path : "");
+                httpnet::close(req.id);
+                return;
+            }
             res.error(403, "banned");
             res.close = true;
             respond(req, res);
@@ -908,6 +947,7 @@ namespace http
     void runframe()
     {
         if(!started) return;
+        syncbars();
         if(certpending) loadcert();
         else if(httpserver && boundport && *httpcertfile && totalmillis - lastcertcheck >= 60000)
         {
