@@ -128,17 +128,29 @@ namespace ai
         d->ai->views[2] = d->skill > 100 ? fog : min(A(d->actortype, aisightmin) + (A(d->actortype, aisightmax) - A(d->actortype, aisightmin))*skill, fog);
     }
 
+    static bool weapswing(int weap, bool alt) { return weap == W_MELEE || WF(false, weap, collide, alt)&COLLIDE_LENGTH; } // hits with a swing rather than a shot
+
     float weapmindist(int weap, bool alt)
-    {
-        if(WF(false, weap, collide, alt)&COLLIDE_LENGTH) return 0.f;
+    { // the near end of the effective range: inside its own blast
+        if(weapswing(weap, alt)) return 0.f;
         if(WX(false, weap, radial, alt, game::gamemode, game::mutators, 1.f) > 0) return WX(false, weap, radial, alt, game::gamemode, game::mutators, 1.f);
         return 1.f;
     }
 
     float weapmaxdist(int weap, bool alt)
-    {
-        if(W2(weap, aidist, alt) > 0) return W2(weap, aidist, alt);
-        return SIGHTMAX;
+    { // the far end of the effective range: as far as a swing reaches, or where a shot can't get to, spreads wider than a body or flies long enough to get out of the way of
+        const actor &body = actors[A_PLAYER];
+        float size = WF(false, weap, radius, alt), blast = WX(false, weap, radial, alt, game::gamemode, game::mutators, 1.f);
+        if(weapswing(weap, alt)) return body.radius*2 + size;
+        float reach = SIGHTMAX, speed = W2(weap, speed, alt), spread = WSP(weap, alt, game::gamemode, game::mutators, 1.f);
+        if(speed > 0)
+        {
+            float secs = W2(weap, time, alt)/1000.f;
+            secs = min(secs, DODGETIME + (body.radius + size + blast)/max(A(A_PLAYER, speed)*G(movespeed), 1.f)); // reacting, then running clear of it
+            reach = min(reach, speed*secs);
+        }
+        if(spread > 0) reach = min(reach, (sqrtf(body.radius*2*body.height/M_PI) + size + blast)*SPREADBODY*200/spread); // a body seen from the side as a disc, grown by the shot's size and blast
+        return reach;
     }
 
     bool weaprange(gameent *d, int weap, bool alt, float dist)
@@ -250,7 +262,7 @@ namespace ai
         vec dir = vec(e->o).sub(d->o);
         if(dir.iszero()) return true;
         dir.normalize();
-        float maxdist = W2(W_TRIDENT, aidist, true), dist = raycube(d->o, dir, maxdist, RAY_CLIPMAT|RAY_POLY);
+        float maxdist = weapmaxdist(W_TRIDENT, true), dist = raycube(d->o, dir, maxdist, RAY_CLIPMAT|RAY_POLY);
         if(dist >= maxdist) return true; // it would fly on out of reach if it missed
         return closestwaypoint(vec(dir).mul(dist).add(d->o), CLOSEDIST, true) < 0; // or land where it can't be got back
     }
@@ -265,7 +277,7 @@ namespace ai
         bool alt = true; // when only the secondary reaches
         if(canshoot(d, e, false))
         { // both reach, so choose by the weapon's chance, which skilled bots move towards the mode made for the closer range
-            float chance = clamp(W(weap, aialtchance), 0, 100), primary = W2(weap, aidist, false), secondary = W2(weap, aidist, true);
+            float chance = clamp(W(weap, aialtchance), 0, 100), primary = weapmaxdist(weap, false), secondary = weapmaxdist(weap, true);
             if(chance > 0 && chance < 100 && primary != secondary)
                 chance += ((secondary < primary ? 100 : 0) - chance)*clamp(d->skill, 0, 100)/200.f;
             if(primary != secondary) // and leaning towards the mode for the range the bot likes
@@ -281,7 +293,7 @@ namespace ai
         int weap = d->weapselect;
         if(insight && weaprange(d, weap, alt, e->o.squaredist(d->o)))
         {
-            if(W2(weap, aidist, alt) < CLOSEDIST) return true;
+            if(weapswing(weap, alt)) return true;
             if(W2(weap, delayattack, alt) >= DISCIPLINEDELAY)
             { // a slow weapon's shot waits until the aim, or the spread of its shot, is on the target's body, allowing more the less skilled
                 float offy = yaw - d->yaw, dist = max(d->o.dist(e->center()), 1.f), widths = DISCIPLINEWIDE + (DISCIPLINENARROW - DISCIPLINEWIDE)*clamp(d->skill, 0, 100)/100.f,
@@ -749,7 +761,7 @@ namespace ai
         if(!canmove || (!walk && getbottom(d).squaredist(pos) <= guard*guard))
         {
             if(actoverride >= 0) b.acttype = actoverride;
-            else b.acttype = enemy(d, b, pos, wander >= 0 ? wander : guard*2, canmove && W2(d->weapselect, aidist, false) < CLOSEDIST ? 1 : 0, false, !canmove) ? AI_A_PROTECT : AI_A_IDLE;
+            else b.acttype = enemy(d, b, pos, wander >= 0 ? wander : guard*2, canmove && weapswing(d->weapselect, false) ? 1 : 0, false, !canmove) ? AI_A_PROTECT : AI_A_IDLE;
 
             return true;
         }
@@ -1203,7 +1215,7 @@ namespace ai
         if(d->ai && ((hitdealt(flags) && damage > 0 && d->ai->enemy < 0) || d->dominator.find(e) >= 0)) // see if this ai is interested in a grudge
         {
             aistate &b = d->ai->getstate();
-            if(violence(d, b, e, d->actortype != A_BOT || W2(d->weapselect, aidist, false) < CLOSEDIST ? 1 : 0) && d->ai->enemy == e->clientnum)
+            if(violence(d, b, e, d->actortype != A_BOT || weapswing(d->weapselect, false) ? 1 : 0) && d->ai->enemy == e->clientnum)
                 d->ai->enemyseen = lastmillis; // they hurt us
         }
 
@@ -1215,7 +1227,7 @@ namespace ai
             loopv(targets) if((t = game::getclient(targets[i])) && t->ai && ((hitdealt(flags) && damage > 0) || t->ai->enemy < 0 || t->dominator.find(e) >= 0))
             {
                 aistate &c = t->ai->getstate();
-                violence(t, c, e, W2(d->weapselect, aidist, false) < CLOSEDIST ? 1 : 0);
+                violence(t, c, e, weapswing(d->weapselect, false) ? 1 : 0);
             }
         }
     }
@@ -3008,7 +3020,7 @@ namespace ai
                         if(targetable(d, f, true))
                         {
                             if(!shootable)
-                                violence(d, b, f, !d->ai->dontmove && (b.type != AI_S_DEFEND || b.targtype != AI_T_AFFINITY) && W2(d->weapselect, aidist, altfire(d, f)) < CLOSEDIST ? 1 : 0);
+                                violence(d, b, f, !d->ai->dontmove && (b.type != AI_S_DEFEND || b.targtype != AI_T_AFFINITY) && weapswing(d->weapselect, altfire(d, f)) ? 1 : 0);
                             shootable = true;
                             e = f;
                         }
@@ -3064,7 +3076,7 @@ namespace ai
                         frame *= 2.f;
                         d->ai->dontmove = false;
 
-                        if(!fleeing && (kamikaze || W2(d->weapselect, aidist, alt) < CLOSEDIST) && lockon(d, e, CLOSEDIST))
+                        if(!fleeing && (kamikaze || weapswing(d->weapselect, alt)) && lockon(d, e, CLOSEDIST))
                         {
                             b.acttype = AI_A_LOCKON;
                             d->ai->targyaw = yaw;
@@ -3439,7 +3451,7 @@ namespace ai
         if(d->state != CS_ALIVE || !game::allowmove(d)) d->stopmoving(true);
         else
         {
-            if(!request(d, b)) target(d, b, W2(d->weapselect, aidist, false) < CLOSEDIST ? 1 : 0);
+            if(!request(d, b)) target(d, b, weapswing(d->weapselect, false) ? 1 : 0);
             weapons::shoot(d, d->ai->target);
         }
 

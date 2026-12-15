@@ -27,6 +27,8 @@ namespace ai
     const float DISCIPLINEWIDE  = 3.f;     // body widths off the target a skill 0 bot still fires a deliberate shot at
     const float DISCIPLINENARROW = 1.f;    // and a skill 100 one
     const float AIMFLIGHT       = 0.1f;    // seconds of flight from which a bot aims at the middle of the body rather than the head
+    const float DODGETIME       = 0.5f;    // seconds a target takes to see a shot coming and start getting out of its way
+    const float SPREADBODY      = 2.f;     // a spread as wide as this many bodies lands only one shot in four
 
     extern int waypointversion;
     struct waypoint
