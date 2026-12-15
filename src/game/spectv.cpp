@@ -320,12 +320,13 @@ namespace spectv
         return vec(e.pos()).addz(enttype[e.type].radius);
     }
 
+    // the way a Map camera looks of its own accord: a static-view one as its rail turns it, any other the way it was placed
     static void mapcamview(const mapcam &c, float &yaw, float &pitch)
     {
         gameentity &e = *(gameentity *)entities::ents[c.ent];
         yaw = e.attrs[2];
         pitch = e.attrs[3];
-        if(e.dynamic())
+        if(c.fixed && e.dynamic())
         {
             yaw += e.yaw;
             pitch += e.pitch;
@@ -1399,7 +1400,8 @@ namespace spectv
                     if(!mapcamahead(c, (k+1)*length/TOUR_RAILSTEPS, ahead, ayaw, apitch)) break;
                     if(!c.fixed && !own && tourpassover(last, ahead, look)) { good = false; break; }
                     last = ahead;
-                    if(!c.fixed && !own) vectoyawpitch(vec(look).sub(ahead).normalize(), ayaw, apitch);
+                    if(own) mapcamview(c, ayaw, apitch);
+                    else if(!c.fixed) vectoyawpitch(vec(look).sub(ahead).normalize(), ayaw, apitch);
                     if(!tourview(ahead, ayaw, apitch, fov, own ? 0.f : ahead.dist(look)) || (!own && !c.fixed && !cansee(ahead, look))) { good = false; break; } // and keeps sight of what it turns to
                     if(c.fixed && cobj >= 0 && keepsobj && (!inframe(ahead, ayaw, apitch, look, SHOT_FRAME, fov) || !cansee(ahead, look))) keepsobj = false;
                 }
