@@ -247,9 +247,17 @@ namespace bomber
         loopv(st.flags)
         {
             bomberstate::flag &f = st.flags[i];
-            if(!isbomberaffinity(f)) continue;
+            bool goal = f.team != T_NEUTRAL;
+            if(!goal && !f.enabled) continue;
             spectv::objective &o = objs.add();
             o.o = f.pos(true);
+            o.index = i;
+            o.team = f.team;
+            if(goal)
+            { // only for a Tour to show
+                o.place = true;
+                continue;
+            }
             o.owner = f.owner;
             o.lastowner = f.lastowner;
             o.loose = !f.owner && f.droptime;

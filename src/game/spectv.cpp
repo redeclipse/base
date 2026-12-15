@@ -44,6 +44,16 @@ namespace spectv
     #define ZOOM_HIDDEN 300          // a Subject in frame but behind something this long has the camera widen back out, rather than zoom in on a wall
     #define PACE_CALM (4/3.f)        // how much longer Shots and Subjects are held at a calm spectvpace...
     #define PACE_BUSY 0.75f          // ...and at a busy one
+    #define TOUR_PAST 3              // a Tour's next Shot looks from as far as it can from this many of its last
+    #define TOUR_RAILS 1.5f          // how much a Tour favours a Map camera on a rail, which moves...
+    #define TOUR_OBJECTIVE 1.5f      // ...and a Shot of an Objective
+    #define TOUR_SAMEKIND 0.8f       // a Generated shot of the same kind as the last is worth this much as another
+    #define TOUR_PLACES 4            // most places a Tour tries on one cut on a map without cameras
+    #define TOUR_STARTGAP 128.f      // player starts nearer than this to one already listed are the same place to a Tour
+    #define TOUR_STARTHEIGHT 16.f    // a Tour looks at a player start this far above the floor
+    #define TOUR_VIEWDIST 512.f      // how far a Tour's Map camera is judged to look when nothing in particular is in its view
+    #define TOUR_OPENDIST 256.f      // a Tour's view must see further than this, or three quarters of the way to what it looks at if that's nearer,...
+    #define TOUR_CLOSED 5            // ...in more than this many of the eight parts of its view, or it's looking at a floor or wall
 
     // the look of the broadcast
     FVAR(IDF_PERSIST, spectvaimpointtime, 0.05f, 0.45f, 5); // seconds the point SpecTV aims at takes to settle on a Subject that moved, before spectvsmooth
@@ -117,6 +127,7 @@ namespace spectv
     VAR(IDF_PERSIST, spectvpace, 1, 2, 3); // how quickly SpecTV cuts and changes Subject: 1 = calm, 2 = normal, 3 = busy
     FVAR(IDF_PERSIST, spectvsmooth, 0.25f, 1, 4); // how gently SpecTV turns, moves and zooms, as a multiple of its usual settling times
     VAR(IDF_PERSIST, spectvhud, 0, 1, 1); // SpecTV shows a broadcast HUD rather than the followed player's own
+    VAR(IDF_PERSIST, spectvtourdelay, 0, 2000, 60000); // how long SpecTV waits with nobody to watch before touring the map
     VAR(IDF_PERSIST, spectvfollowself, 0, 1, 2); // while waiting to respawn, SpecTV shows your killer, then your team; 0 = off, 1 = not duel/survivor, 2 = always
 
     static int paced(int millis) { return spectvpace <= 1 ? int(millis*PACE_CALM) : (spectvpace >= 3 ? int(millis*PACE_BUSY) : millis); }
@@ -228,10 +239,10 @@ namespace spectv
     }
 
     // how many parts of the view have geometry close in front of the camera, as a wall, pillar or ceiling filling it
-    static int clutter(const vec &from, float yaw, float pitch, float subjectdist, float fovx = -1)
+    static int clutter(const vec &from, float yaw, float pitch, float subjectdist, float fovx = -1, float reach = -1)
     {
         if(fovx <= 0) fovx = curfov;
-        float reach = min(spectvshotclutter, subjectdist*SHOT_CLUTTERNEAR);
+        if(reach <= 0) reach = min(spectvshotclutter, subjectdist*SHOT_CLUTTERNEAR);
         static const float spots[8][2] = { { -0.45f, 0 }, { 0.45f, 0 }, { 0, -0.45f }, { 0, 0.45f }, { -0.45f, -0.45f }, { 0.45f, -0.45f }, { -0.45f, 0.45f }, { 0.45f, 0.45f } }; // the middle of the view, as a wall at its edges is no matter
         vec fwd(yaw*RAD, pitch*RAD), right, up;
         right.cross(fwd, vec(0, 0, 1));
@@ -266,10 +277,27 @@ namespace spectv
     static vector<mapcam> mapcams;
     static bool mapcamsbuilt = false;
 
+    static vector<vec> tourstarts; // the map's player starts, one for each part of the map
+
+    static void buildtourstarts()
+    {
+        tourstarts.setsize(0);
+        loopv(entities::ents)
+        {
+            gameentity &e = *(gameentity *)entities::ents[i];
+            if(e.type != PLAYERSTART || !entities::isallowed(e)) continue;
+            vec pos = vec(e.pos()).addz(TOUR_STARTHEIGHT);
+            bool close = false;
+            loopvj(tourstarts) if(tourstarts[j].dist(pos) < TOUR_STARTGAP) { close = true; break; }
+            if(!close) tourstarts.add(pos);
+        }
+    }
+
     static void buildmapcams()
     {
         mapcams.setsize(0);
         mapcamsbuilt = true;
+        buildtourstarts();
         loopv(entities::ents)
         {
             gameentity &e = *(gameentity *)entities::ents[i];
@@ -396,6 +424,11 @@ namespace spectv
         bool active, intermission;
         int waitdeath, waitkiller;  // the viewer's death being shown while they wait to respawn, and who killed them
         int intermstep, intermnext;
+        int emptysince;             // when there was last nobody to watch, 0 while there is someone
+        bool tour, tourfixed;       // on a Tour, and its Map camera looks its own way as nothing in particular is in its view
+        int tourobj;                // the Objective the Tour's Shot shows, or -1
+        vec tourfocus, tourpast[TOUR_PAST];
+        int tourpastn;
         int viewframe;              // the frame the view below was directed for...
         vec viewpos;                // ...kept so a second pass in the same frame, after UI viewports drew with their own cameras, puts it back
         float viewyaw, viewpitch, viewfov, viewrestfov;
@@ -412,6 +445,10 @@ namespace spectv
             waitdeath = intermstep = intermnext = 0;
             waitkiller = -1;
             viewframe = -1;
+            emptysince = tourpastn = 0;
+            tour = tourfixed = false;
+            tourobj = -1;
+            tourfocus = vec(0, 0, 0);
         }
     } tv;
 
@@ -425,6 +462,8 @@ namespace spectv
     ICOMMANDV(0, spectvsubjectobj, directing() ? tv.subjectobj : -1);
     ICOMMANDV(0, spectvsubjectobjteam, directing() && objs.inrange(tv.subjectobj) ? objs[tv.subjectobj].team : T_NEUTRAL);
     ICOMMANDV(0, spectvsubjectobjmoving, directing() && objspeed.inrange(tv.subjectobj) && objspeed[tv.subjectobj] > INTEREST_TOPSPEED*0.5f ? 1 : 0);
+    ICOMMANDV(0, spectvtour, directing() && tv.tour ? 1 : 0);
+    ICOMMANDV(0, spectvtourobj, directing() && tv.tour && objs.inrange(tv.tourobj) ? objs[tv.tourobj].index : -1); // the mode's number for the Objective the Tour shows, or -1
 
     struct fadestate
     {
@@ -1191,7 +1230,7 @@ namespace spectv
         }
         else if(!shotpos(pos, yaw, pitch)) return;
         vec aimat = aimpoint(pos, focus, hasopp, opp);
-        if(mapcams.inrange(shot) && mapcams[shot].fixed) mapcamview(mapcams[shot], yaw, pitch);
+        if(mapcams.inrange(shot) && (mapcams[shot].fixed || tv.tourfixed)) mapcamview(mapcams[shot], yaw, pitch);
         else vectoyawpitch(vec(aimat).sub(pos).normalize(), yaw, pitch);
         camera1->yaw = yaw;
         camera1->pitch = pitch;
@@ -1245,10 +1284,203 @@ namespace spectv
         cutto(next, chase, focus, hasopp, opp);
     }
 
+    // the Tour: slow Shots around the map while there's nobody to watch
+
+    // how far a spot is from where the Tour last looked
+    static float tourfresh(const vec &pos)
+    {
+        float best = camera1->o.dist(pos);
+        loopi(tv.tourpastn) best = min(best, tv.tourpast[i].dist(pos));
+        return max(best, 1.f);
+    }
+
+    static void tourremember(const vec &pos)
+    {
+        for(int i = TOUR_PAST-1; i > 0; i--) tv.tourpast[i] = tv.tourpast[i-1];
+        tv.tourpast[0] = pos;
+        tv.tourpastn = min(tv.tourpastn + 1, TOUR_PAST);
+    }
+
+    // whether a Tour's view looks out at something, rather than down at the floor or into a wall, 0 lookdist for a view of nothing in particular
+    static bool tourview(const vec &pos, float yaw, float pitch, float fov, float lookdist)
+    {
+        if(pitch < -GEN_STEEP) return false;
+        float reach = lookdist > 0 ? min(TOUR_OPENDIST, lookdist*0.75f) : TOUR_OPENDIST;
+        return clutter(pos, yaw, pitch, 0, fov, reach) <= TOUR_CLOSED;
+    }
+
+    // the Map camera a Tour cuts to: from as far as it can from where it last looked from, and better on a rail or showing an Objective,
+    // looking at the nearest Objective in its range, or else the furthest player start, or its own way when it sees neither
+    static int tourmapcam(int &obj, bool &ownway, vec &focus)
+    {
+        int best = SHOT_NONE;
+        float bestscore = 0;
+        loopv(mapcams)
+        {
+            if(i == tv.shot || !entities::ents.inrange(mapcams[i].ent)) continue;
+            mapcam &c = mapcams[i];
+            vec pos = mapcampos(c);
+            float fresh = tourfresh(pos)*(c.railed ? TOUR_RAILS : 1);
+            if(fresh*TOUR_OBJECTIVE <= bestscore) continue; // can't win, so spare the sight checks
+            float yaw, pitch, mindist, maxdist, fov = mapcamfov(c);
+            mapcamview(c, yaw, pitch);
+            mapcamrange(c, mindist, maxdist);
+            int cobj = -1, cstart = -1;
+            float cdist = maxdist;
+            loopvj(objs)
+            {
+                float dist = pos.dist(objs[j].o);
+                if(dist < mindist || dist > cdist || (c.fixed && !inframe(pos, yaw, pitch, objs[j].o, SHOT_FRAME, fov)) || !cansee(pos, objs[j].o)) continue;
+                cobj = j;
+                cdist = dist;
+            }
+            if(cobj < 0 && !c.fixed && fresh > bestscore)
+            { // the furthest, which looks out across the map rather than down at the floor
+                cdist = mindist;
+                loopvj(tourstarts)
+                {
+                    float dist = pos.dist(tourstarts[j]);
+                    if(dist < cdist || dist > maxdist || !cansee(pos, tourstarts[j])) continue;
+                    cstart = j;
+                    cdist = dist;
+                }
+            }
+            float score = fresh*(cobj >= 0 ? TOUR_OBJECTIVE : 1);
+            if(score <= bestscore) continue;
+            vec look = cobj >= 0 ? objs[cobj].o : (cstart >= 0 ? tourstarts[cstart] : vec(yaw*RAD, pitch*RAD).mul(TOUR_VIEWDIST).add(pos));
+            bool own = !c.fixed && cobj < 0 && cstart < 0;
+            if(!c.fixed && !own) vectoyawpitch(vec(look).sub(pos).normalize(), yaw, pitch);
+            if(clutter(pos, yaw, pitch, pos.dist(look), fov) >= spectvshotcluttermax || !tourview(pos, yaw, pitch, fov, own ? 0.f : pos.dist(look))) continue;
+            if(c.railed)
+            { // and still does where the rail takes it over the Shot
+                bool good = true;
+                loopk(SHOT_RAILSTEPS)
+                {
+                    vec ahead;
+                    float ayaw, apitch;
+                    if(!mapcamahead(c, (k+1)*SHOT_RAILSTEP, ahead, ayaw, apitch)) break;
+                    if(!c.fixed && !own) vectoyawpitch(vec(look).sub(ahead).normalize(), ayaw, apitch);
+                    if(!tourview(ahead, ayaw, apitch, fov, own ? 0.f : ahead.dist(look))) { good = false; break; }
+                }
+                if(!good) continue;
+            }
+            bestscore = score;
+            best = i;
+            obj = cobj;
+            ownway = own;
+            focus = look;
+        }
+        return best;
+    }
+
+    struct tourplace { vec o; int obj; float order; };
+
+    static bool tourplaceorder(const tourplace &a, const tourplace &b) { return a.order > b.order; }
+
+    // a Generated shot of the place, an Objective or player start, furthest from where the Tour last looked, an orbit or a wide shot,
+    // whichever the last wasn't if both will do
+    static int tourgenerated(int &obj, vec &focus)
+    {
+        static vector<tourplace> places;
+        places.setsize(0);
+        loopv(objs)
+        {
+            tourplace &p = places.add();
+            p.o = objs[i].o;
+            p.obj = i;
+            p.order = tourfresh(p.o)*TOUR_OBJECTIVE;
+        }
+        loopv(tourstarts)
+        {
+            tourplace &p = places.add();
+            p.o = tourstarts[i];
+            p.obj = -1;
+            p.order = tourfresh(p.o);
+        }
+        places.sort(tourplaceorder);
+        int lastkind = isgenerated(tv.shot) ? tv.shot : SHOT_NONE;
+        loopv(places)
+        {
+            if(i >= TOUR_PLACES) break;
+            const vec &at = places[i].o;
+            int best = SHOT_NONE;
+            float bestscore = 0;
+            genchoice choice = { SHOT_NONE, 0, 0 };
+            loopk(2)
+            {
+                int kind = k ? SHOT_WIDE : SHOT_ORBIT, sides = k ? 3 : 2;
+                loopj(8) loopl(sides)
+                {
+                    vec anchor, pos;
+                    float yaw = j*45;
+                    if(!genwant(kind, yaw, l, at, false, at, NULL, anchor, pos)) continue;
+                    float score = scoreshot(pos, at, false, at, kind, false, 0, 0, false, vec(0, 0, 0), game::specfov);
+                    if(score <= 0) continue;
+                    if(kind == lastkind) score *= TOUR_SAMEKIND;
+                    if(score <= bestscore) continue;
+                    bestscore = score;
+                    best = kind;
+                    choice.shot = kind;
+                    choice.yaw = yaw;
+                    choice.side = l;
+                }
+            }
+            if(best == SHOT_NONE) continue;
+            pendinggen = choice;
+            obj = places[i].obj;
+            focus = at;
+            return best;
+        }
+        return SHOT_NONE;
+    }
+
+    static bool tourpick()
+    {
+        int obj = -1;
+        bool ownway = false;
+        vec focus(0, 0, 0);
+        int shot = tourmapcam(obj, ownway, focus);
+        if(shot == SHOT_NONE)
+        {
+            ownway = false;
+            shot = tourgenerated(obj, focus);
+        }
+        if(shot == SHOT_NONE) return false;
+        tv.tourobj = obj;
+        tv.tourfixed = ownway;
+        tv.tourfocus = focus;
+        cutto(shot, NULL, focus, false, focus);
+        tv.fov = mapcams.inrange(shot) ? mapcamfov(mapcams[shot]) : float(game::specfov); // a Tour stays wide
+        tourremember(mapcams.inrange(shot) ? mapcampos(mapcams[shot]) : focus);
+        return true;
+    }
+
+    // each Shot of a Tour runs its full length, as there's nobody to lose; returns whether there's a Shot to show
+    static bool thinktour()
+    {
+        vec pos;
+        bool hasshot = tv.shot != SHOT_NONE && shotpos(pos, camera1->yaw, camera1->pitch);
+        if(hasshot && lastmillis - tv.shotstart < paced(spectvshotmax)) return true;
+        if(lastmillis < tv.nextpick) return hasshot;
+        if(tourpick()) return true;
+        tv.nextpick = lastmillis + SHOT_RETRY;
+        return hasshot;
+    }
+
+    static void endtour()
+    {
+        if(!tv.tour) return;
+        tv.tour = tv.tourfixed = false;
+        tv.tourobj = -1;
+        tv.shot = SHOT_NONE; // a hard cut to whoever is there to watch now
+        tv.lostsince = tv.nextpick = 0;
+    }
+
     void reset()
     {
         tv.reset();
         mapcams.setsize(0);
+        tourstarts.setsize(0);
         mapcamsbuilt = false;
         heats.setsize(0);
         objs.setsize(0);
@@ -1369,25 +1601,45 @@ namespace spectv
 
         vec focus, opp;
         gameent *chase = NULL;
-        if(!focuspoint(focus, chase))
+        bool found = focuspoint(focus, chase);
+        if(!found)
         {
             choosesubject();
             thinkopponent();
-            if(!focuspoint(focus, chase))
-            { // nobody to watch: hold where we are
-                game::focus = game::player1;
-                return true;
-            }
+            found = focuspoint(focus, chase);
         }
-        bool hasopp = opponentpoint(opp);
-        thinkshot(focus, chase, hasopp, opp);
-        setfocus(chase);
-        thinkrival();
+        bool hasopp = false;
+        if(found)
+        {
+            tv.emptysince = 0;
+            endtour();
+            hasopp = opponentpoint(opp);
+            thinkshot(focus, chase, hasopp, opp);
+            setfocus(chase);
+            thinkrival();
+        }
+        else
+        { // nobody to watch: hold where we are a moment, then tour the map
+            game::focus = game::player1;
+            tv.opponent = tv.rival = -1;
+            if(!tv.emptysince) tv.emptysince = lastmillis;
+            if(!tv.tour)
+            {
+                if(lastmillis - tv.emptysince < spectvtourdelay) return true;
+                tv.tour = true;
+                tv.shot = SHOT_NONE;
+                tv.tourpastn = 0;
+                tv.hidden = false;
+            }
+            if(!thinktour()) return true;
+            if(objs.inrange(tv.tourobj)) tv.tourfocus = objs[tv.tourobj].o; // a flag going home moves
+            focus = tv.tourfocus;
+        }
 
         if(isgenerated(tv.shot)) genupdate(focus, hasopp, opp, chase, secs);
         vec pos;
         if(!shotpos(pos, camera1->yaw, camera1->pitch)) return true;
-        if(mapcams.inrange(tv.shot) && mapcams[tv.shot].fixed)
+        if(mapcams.inrange(tv.shot) && (mapcams[tv.shot].fixed || tv.tourfixed))
         {
             float yaw, pitch;
             mapcamview(mapcams[tv.shot], yaw, pitch);
@@ -1406,7 +1658,7 @@ namespace spectv
 
         float want = shotfov(tv.shot, pos, focus, hasopp, opp);
         bool hidden = tv.hidden && tv.lostsince && lastmillis - tv.lostsince >= ZOOM_HIDDEN;
-        if(hidden) want = mapcams.inrange(tv.shot) ? mapcamfov(mapcams[tv.shot]) : float(game::specfov);
+        if(hidden || tv.tour) want = mapcams.inrange(tv.shot) ? mapcamfov(mapcams[tv.shot]) : float(game::specfov); // a Tour stays wide
         if(tv.fov <= 0) tv.fov = want;
         else if(secs > 0) tv.fov = smoothdamp(tv.fov, want, tv.fovvel, (hidden ? spectvzoomlost : spectvzoomtime)*spectvsmooth, 0, secs);
         curfov = tv.fov;

@@ -2855,10 +2855,12 @@ namespace spectv
         vec o;
         gameent *owner, *lastowner;
         bool loose, contested; // loose: nobody carries it, as it was dropped or thrown; contested: a point being fought over
+        bool place;            // only somewhere for a Tour to show, such as a bomber goal, never the Subject
         float radius;
-        int team; // whose it is, as a flag is a team's
+        int team;  // whose it is, as a flag is a team's
+        int index; // the mode's own number for it, as the HUD names it
 
-        objective() : o(0, 0, 0), owner(NULL), lastowner(NULL), loose(false), contested(false), radius(0), team(T_NEUTRAL) {}
+        objective() : o(0, 0, 0), owner(NULL), lastowner(NULL), loose(false), contested(false), place(false), radius(0), team(T_NEUTRAL), index(-1) {}
     };
 
     extern void aimreset(const vec &point);
