@@ -21,6 +21,8 @@ namespace ai
     const float DRIFTSWEEP      = 45.f;    // degrees a second a target crosses the view at which tracking drift builds fastest
     const int DRIFTHOLD         = 200;     // milliseconds after a shot that the trigger still counts as held
     const int DRIFTTRAIL        = 250;     // milliseconds the side tracking drift trails towards takes to follow the target turning
+    const float LEADMAX         = 1.f;     // most seconds of flight a bot leads a target by, so a slow shot doesn't send its aim far off
+    const int LEADSOLVE         = 3;       // passes solving where a moving target and the shot meet
 
     extern int waypointversion;
     struct waypoint

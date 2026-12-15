@@ -361,14 +361,22 @@ namespace ai
                 d->ai->aimpos[k] += drift/3*radius;
             }
         }
-        if(insight) d->ai->aimpos.add(vec(d->ai->seenvel).mul(W2(weap, aileadvel, alt)*leadbias(d)).mul(clamp(dist / W2(weap, aileaddist, alt), 0.f, 1.f)));
+        float speed = W2(weap, speed, alt);
+        if(insight && speed > 0)
+        { // ahead by as far as the target moves, as the bot judges it, while the shot flies to meet it, less what the shot carries of the bot's own movement
+            vec vel = vec(d->ai->seenvel).mul(W2(weap, aileadvel, alt)*leadbias(d)).sub(vec(d->vel).add(d->falling).mul(W2(weap, relativity, alt))),
+                off = vec(d->ai->aimpos).sub(d->o);
+            float secs = 0;
+            loopi(LEADSOLVE) secs = min(vec(vel).mul(secs).add(off).magnitude()/speed, LEADMAX);
+            d->ai->aimpos.add(vel.mul(secs));
+        }
         if(!(A(d->actortype, abilities)&(1<<A_A_KAMIKAZE))) trackdrift(d, e, weap, alt, insight, dist);
 
-        float speed = W2(weap, speed, alt), weight = WF(false, weap, weight, alt);
+        float weight = WF(false, weap, weight, alt);
         if(speed > 0 && weight > 0)
         {
-            float secs = dist/speed, fall = PHYS(gravity)*(weight/100.f)*0.5f*secs*secs;
-            d->ai->aimpos.z += min(fall, dist);
+            float travel = d->o.dist(d->ai->aimpos), secs = travel/speed, fall = PHYS(gravity)*(weight/100.f)*0.5f*secs*secs;
+            d->ai->aimpos.z += min(fall, travel);
         }
 
         return d->ai->aimpos;
