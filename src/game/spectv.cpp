@@ -55,8 +55,7 @@ namespace spectv
     #define TOUR_STARTGAP 128.f      // player starts nearer than this to one already listed are the same place to a Tour
     #define TOUR_STARTHEIGHT 16.f    // a Tour looks at a player start this far above the floor
     #define TOUR_VIEWDIST 512.f      // how far a Tour's Map camera is judged to look when nothing in particular is in its view
-    #define TOUR_OPENDIST 256.f      // a Tour's view must see further than this, or three quarters of the way to what it looks at if that's nearer,...
-    #define TOUR_CLOSED 6            // ...in its middle and in more than this many of the eight parts around it, or it's looking at a floor or wall; corridors fill the rest
+    #define TOUR_OPENDIST 256.f      // a Tour's view must see further than this through its middle, or three quarters of the way to what it looks at if that's nearer
 
     // the look of the broadcast
     FVAR(IDF_PERSIST, spectvaimpointtime, 0.05f, 0.45f, 5); // seconds the point SpecTV aims at takes to settle on a Subject that moved, before spectvsmooth
@@ -242,10 +241,10 @@ namespace spectv
     }
 
     // how many parts of the view have geometry close in front of the camera, as a wall, pillar or ceiling filling it
-    static int clutter(const vec &from, float yaw, float pitch, float subjectdist, float fovx = -1, float reach = -1)
+    static int clutter(const vec &from, float yaw, float pitch, float subjectdist, float fovx = -1)
     {
         if(fovx <= 0) fovx = curfov;
-        if(reach <= 0) reach = min(spectvshotclutter, subjectdist*SHOT_CLUTTERNEAR);
+        float reach = min(spectvshotclutter, subjectdist*SHOT_CLUTTERNEAR);
         static const float spots[8][2] = { { -0.45f, 0 }, { 0.45f, 0 }, { 0, -0.45f }, { 0, 0.45f }, { -0.45f, -0.45f }, { 0.45f, -0.45f }, { -0.45f, 0.45f }, { 0.45f, 0.45f } }; // the middle of the view, as a wall at its edges is no matter
         vec fwd(yaw*RAD, pitch*RAD), right, up;
         right.cross(fwd, vec(0, 0, 1));
@@ -1317,13 +1316,12 @@ namespace spectv
     }
 
     // whether a Tour's view looks out at something, rather than down at the floor or into a wall, 0 lookdist for a view of nothing in particular;
-    // the middle of the view must be open, and some of the parts around it, as the sides of a corridor fill the rest
-    static bool tourview(const vec &pos, float yaw, float pitch, float fov, float lookdist)
+    // only the middle of the view counts, as the walls of a corridor fill its edges however good the view down it
+    static bool tourview(const vec &pos, float yaw, float pitch, float lookdist)
     {
         if(pitch < -GEN_STEEP) return false;
         float reach = lookdist > 0 ? min(TOUR_OPENDIST, lookdist*0.75f) : TOUR_OPENDIST, hit = raycube(pos, vec(yaw*RAD, pitch*RAD), reach, RAY_CLIPMAT|RAY_POLY);
-        if(hit >= 0 && hit < reach) return false;
-        return clutter(pos, yaw, pitch, 0, fov, reach) <= TOUR_CLOSED;
+        return hit < 0 || hit >= reach;
     }
 
     // whether a rail camera turning to a point gets too close, or right over it, between two places on the rail, where it has to whip round
@@ -1389,7 +1387,7 @@ namespace spectv
             vec look = cobj >= 0 ? objs[cobj].o : (cstart >= 0 ? tourstarts[cstart] : vec(yaw*RAD, pitch*RAD).mul(TOUR_VIEWDIST).add(pos));
             bool own = !c.fixed && cobj < 0 && cstart < 0;
             if(!c.fixed && !own) vectoyawpitch(vec(look).sub(pos).normalize(), yaw, pitch);
-            if(clutter(pos, yaw, pitch, pos.dist(look), fov) >= spectvshotcluttermax || !tourview(pos, yaw, pitch, fov, own ? 0.f : pos.dist(look))) continue;
+            if(clutter(pos, yaw, pitch, pos.dist(look), fov) >= spectvshotcluttermax || !tourview(pos, yaw, pitch, own ? 0.f : pos.dist(look))) continue;
             if(c.railed)
             { // and still does wherever the rail takes it over the whole Shot
                 bool good = true, keepsobj = true;
@@ -1404,7 +1402,7 @@ namespace spectv
                     last = ahead;
                     if(own) mapcamview(c, ayaw, apitch);
                     else if(!c.fixed) vectoyawpitch(vec(look).sub(ahead).normalize(), ayaw, apitch);
-                    if(!tourview(ahead, ayaw, apitch, fov, own ? 0.f : ahead.dist(look)) || (!own && !c.fixed && !cansee(ahead, look))) { good = false; break; } // and keeps sight of what it turns to
+                    if(!tourview(ahead, ayaw, apitch, own ? 0.f : ahead.dist(look)) || (!own && !c.fixed && !cansee(ahead, look))) { good = false; break; } // and keeps sight of what it turns to
                     if(c.fixed && cobj >= 0 && keepsobj && (!inframe(ahead, ayaw, apitch, look, SHOT_FRAME, fov) || !cansee(ahead, look))) keepsobj = false;
                 }
                 if(!good) continue;
