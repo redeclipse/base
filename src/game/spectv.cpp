@@ -1020,7 +1020,7 @@ namespace spectv
         return open ? seen/float(open) : 1.f;
     }
 
-    static float scoreshot(const vec &pos, const vec &focus, bool hasopp, const vec &opp, int id, bool fixed, float fyaw, float fpitch, bool jumpcheck, const vec &vel, float fov)
+    static float scoreshot(const vec &pos, const vec &focus, bool hasopp, const vec &opp, int id, bool fixed, float fyaw, float fpitch, bool jumpcheck, const vec &vel, float fov, bool recentcost = true)
     {
         if(!cansee(pos, focus)) return -1;
         vec aimat = aimpoint(pos, focus, hasopp, opp);
@@ -1037,7 +1037,7 @@ namespace spectv
               size = 1 - clamp(fabs(logf(max(dist, 1.f)/spectvshotidealdist))/logf(4.f), 0.f, 1.f), score = 1 + size*spectvshotsize;
         if(hasopp && inframe(pos, yaw, pitch, opp, SHOT_FRAME, fov) && cansee(pos, opp)) score += spectvshotopponent;
         if(hasopp && tv.sides != 0 && tv.sidesopponent == tv.opponent && sideof(focus, opp, pos)*tv.sides < 0) score -= spectvshotsides;
-        if(id == tv.recent[0] || id == tv.recent[1]) score -= spectvshotrecent;
+        if(recentcost && (id == tv.recent[0] || id == tv.recent[1])) score -= spectvshotrecent;
         loopi(2)
         { // will it still see them where they're heading?
             vec ahead = vec(vel).mul(0.75f*(i+1)).add(focus);
@@ -1436,7 +1436,7 @@ namespace spectv
                     vec anchor, pos;
                     float yaw = j*45;
                     if(!genwant(kind, yaw, l, at, false, at, NULL, anchor, pos)) continue;
-                    float score = scoreshot(pos, at, false, at, kind, false, 0, 0, false, vec(0, 0, 0), game::specfov);
+                    float score = scoreshot(pos, at, false, at, kind, false, 0, 0, false, vec(0, 0, 0), game::specfov, false); // variety comes from TOUR_SAMEKIND alone
                     if(score <= 0) continue;
                     if(kind == lastkind) score *= TOUR_SAMEKIND;
                     if(score <= bestscore) continue;
