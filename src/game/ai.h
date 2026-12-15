@@ -17,7 +17,7 @@ namespace ai
     const float SIGHTMAX        = 1024.f;  // maximum line of sight
     const float ALERTMIN        = 64.f;    // minimum alert distance
     const float ALERTMAX        = 512.f;   // maximum alert distance
-    const float ERRORFLOOR      = 0.25f;   // share of skill 0's lead and tracking error a skill 100 actor keeps
+    const float ERRORFLOOR      = 0.5f;    // share of skill 0's lead and tracking error a skill 100 actor keeps
     const float DRIFTSWEEP      = 45.f;    // degrees a second a target crosses the view at which tracking drift builds fastest
     const int DRIFTHOLD         = 200;     // milliseconds after a shot that the trigger still counts as held
     const int DRIFTTRAIL        = 250;     // milliseconds the side tracking drift trails towards takes to follow the target turning
@@ -25,7 +25,7 @@ namespace ai
     const int LEADSOLVE         = 3;       // passes solving where a moving target and the shot meet
     const int DISCIPLINEDELAY   = 200;     // milliseconds between shots from which a bot waits for its aim to be on the target before it fires
     const float DISCIPLINEWIDE  = 3.f;     // body widths off the target a skill 0 bot still fires a deliberate shot at
-    const float DISCIPLINENARROW = 1.f;    // and a skill 100 one
+    const float DISCIPLINENARROW = 2.f;    // and a skill 100 one
     const float AIMFLIGHT       = 0.1f;    // seconds of flight from which a bot aims at the middle of the body rather than the head
     const float DODGETIME       = 0.5f;    // seconds a target takes to see a shot coming and start getting out of its way
     const float SPREADBODY      = 2.f;     // a spread as wide as this many bodies lands only one shot in four
