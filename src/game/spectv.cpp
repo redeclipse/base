@@ -1390,7 +1390,7 @@ namespace spectv
             if(clutter(pos, yaw, pitch, pos.dist(look), fov) >= spectvshotcluttermax || !tourview(pos, yaw, pitch, own ? 0.f : pos.dist(look))) continue;
             if(c.railed)
             { // and still does wherever the rail takes it over the whole Shot
-                bool good = true, keepsobj = true;
+                bool good = true, keepsobj = true, openfar = !c.fixed || cobj < 0 || (clutter(pos, yaw, pitch, TOUR_VIEWDIST, fov) < spectvshotcluttermax && tourview(pos, yaw, pitch, 0.f)); // as judged without an Objective to look at
                 int length = paced(spectvshotmax);
                 vec last = pos;
                 loopk(TOUR_RAILSTEPS)
@@ -1403,11 +1403,16 @@ namespace spectv
                     if(own) mapcamview(c, ayaw, apitch);
                     else if(!c.fixed) vectoyawpitch(vec(look).sub(ahead).normalize(), ayaw, apitch);
                     if(!tourview(ahead, ayaw, apitch, own ? 0.f : ahead.dist(look)) || (!own && !c.fixed && !cansee(ahead, look))) { good = false; break; } // and keeps sight of what it turns to
-                    if(c.fixed && cobj >= 0 && keepsobj && (!inframe(ahead, ayaw, apitch, look, SHOT_FRAME, fov) || !cansee(ahead, look))) keepsobj = false;
+                    if(c.fixed && cobj >= 0)
+                    {
+                        if(keepsobj && (!inframe(ahead, ayaw, apitch, look, SHOT_FRAME, fov) || !cansee(ahead, look))) keepsobj = false;
+                        if(openfar && !tourview(ahead, ayaw, apitch, 0.f)) openfar = false;
+                    }
                 }
                 if(!good) continue;
                 if(!keepsobj)
-                { // the rail turns a static-view camera away from the Objective it saw, so the Shot isn't of it
+                { // the rail turns a static-view camera away from the Objective it saw, so the Shot isn't of it, and its view must do without
+                    if(!openfar) continue;
                     cobj = -1;
                     score = fresh;
                     if(score <= bestscore) continue;
