@@ -253,11 +253,7 @@ namespace bomber
             o.o = f.pos(true);
             o.index = i;
             o.team = f.team;
-            if(goal)
-            { // only for a Tour to show
-                o.place = true;
-                continue;
-            }
+            if(goal) continue; // only for a Tour to show, as nobody carries or throws it
             o.owner = f.owner;
             o.lastowner = f.lastowner;
             o.loose = !f.owner && f.droptime;

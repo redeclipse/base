@@ -153,7 +153,6 @@ namespace defend
             o.o = f.o;
             o.contested = f.enemies > 0;
             o.radius = G(defendarea);
-            o.team = f.owner;
             o.index = i;
         }
     }
