@@ -366,8 +366,7 @@ namespace ai
         int weap = d->weapselect;
         vec base = insight ? e->o : holdpos(d);
         float speed = W2(weap, speed, alt), head = clamp(clamp(d->skill, 0, 100)/100.f + trait(d, AI_P_HEAD, A(d->actortype, aiheadmin), A(d->actortype, aiheadmax)), 0.f, 1.f);
-        if(speed > 0) head *= clamp(1 - d->o.dist(base)/speed/AIMFLIGHT, 0.f, 1.f); // a shot the target can step away from goes for the middle of the body
-        if(insight && e->physstate >= PHYS_SLOPE && WX(false, weap, radial, alt, game::gamemode, game::mutators, 1.f) > e->height) base = e->feetpos(); // and a blast wider than the target is aimed at its feet
+        if(insight && e->physstate >= PHYS_SLOPE && WX(false, weap, radial, alt, game::gamemode, game::mutators, 1.f) > e->height) base = e->feetpos(); // a blast wider than the target is aimed at its feet
         else base.add(vec(e->center()).sub(e->o).mul(1 - head)); // from the middle of the body at low skill up to the head at high skill
         float dist = d->o.dist(base);
         d->ai->aimpos = base;
