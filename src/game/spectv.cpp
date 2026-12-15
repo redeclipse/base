@@ -1384,7 +1384,7 @@ namespace spectv
                     float ayaw, apitch;
                     if(!mapcamahead(c, (k+1)*length/TOUR_RAILSTEPS, ahead, ayaw, apitch)) break;
                     if(!c.fixed && !own) vectoyawpitch(vec(look).sub(ahead).normalize(), ayaw, apitch);
-                    if(!tourview(ahead, ayaw, apitch, fov, own ? 0.f : ahead.dist(look))) { good = false; break; }
+                    if(!tourview(ahead, ayaw, apitch, fov, own ? 0.f : ahead.dist(look)) || (!own && !c.fixed && !cansee(ahead, look))) { good = false; break; } // and keeps sight of what it turns to
                 }
                 if(!good) continue;
             }
