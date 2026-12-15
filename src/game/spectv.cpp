@@ -1376,7 +1376,7 @@ namespace spectv
             if(clutter(pos, yaw, pitch, pos.dist(look), fov) >= spectvshotcluttermax || !tourview(pos, yaw, pitch, fov, own ? 0.f : pos.dist(look))) continue;
             if(c.railed)
             { // and still does wherever the rail takes it over the whole Shot
-                bool good = true;
+                bool good = true, keepsobj = true;
                 int length = paced(spectvshotmax);
                 loopk(TOUR_RAILSTEPS)
                 {
@@ -1385,8 +1385,15 @@ namespace spectv
                     if(!mapcamahead(c, (k+1)*length/TOUR_RAILSTEPS, ahead, ayaw, apitch)) break;
                     if(!c.fixed && !own) vectoyawpitch(vec(look).sub(ahead).normalize(), ayaw, apitch);
                     if(!tourview(ahead, ayaw, apitch, fov, own ? 0.f : ahead.dist(look)) || (!own && !c.fixed && !cansee(ahead, look))) { good = false; break; } // and keeps sight of what it turns to
+                    if(c.fixed && cobj >= 0 && keepsobj && (!inframe(ahead, ayaw, apitch, look, SHOT_FRAME, fov) || !cansee(ahead, look))) keepsobj = false;
                 }
                 if(!good) continue;
+                if(!keepsobj)
+                { // the rail turns a static-view camera away from the Objective it saw, so the Shot isn't of it
+                    cobj = -1;
+                    score = fresh;
+                    if(score <= bestscore) continue;
+                }
             }
             bestscore = score;
             best = i;
