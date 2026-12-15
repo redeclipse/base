@@ -594,6 +594,12 @@ namespace spectv
 
     static bool teamview() { return waitview() && m_team(game::gamemode, game::mutators); }
 
+    static bool anywatchable()
+    {
+        loopv(game::players) if(canwatch(game::players[i])) return true;
+        return false;
+    }
+
     // the most interesting player or loose Objective; Objectives are returned as -2 - index
     static int bestsubject(int exclude, float &score, int bonuscn = -1)
     {
@@ -1622,6 +1628,12 @@ namespace spectv
         { // nobody to watch: hold where we are a moment, then tour the map
             game::focus = game::player1;
             tv.opponent = tv.rival = -1;
+            if(teamview() && anywatchable())
+            { // only enemies are left, whom a player waiting to respawn doesn't get to see, so hold rather than tour past them
+                endtour();
+                tv.emptysince = 0;
+                return true;
+            }
             if(!tv.emptysince) tv.emptysince = lastmillis;
             if(!tv.tour)
             {
