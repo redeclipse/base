@@ -56,7 +56,7 @@ namespace spectv
     #define TOUR_STARTHEIGHT 16.f    // a Tour looks at a player start this far above the floor
     #define TOUR_VIEWDIST 512.f      // how far a Tour's Map camera is judged to look when nothing in particular is in its view
     #define TOUR_OPENDIST 256.f      // a Tour's view must see further than this, or three quarters of the way to what it looks at if that's nearer,...
-    #define TOUR_CLOSED 5            // ...in more than this many of the eight parts of its view, or it's looking at a floor or wall
+    #define TOUR_CLOSED 6            // ...in its middle and in more than this many of the eight parts around it, or it's looking at a floor or wall; corridors fill the rest
 
     // the look of the broadcast
     FVAR(IDF_PERSIST, spectvaimpointtime, 0.05f, 0.45f, 5); // seconds the point SpecTV aims at takes to settle on a Subject that moved, before spectvsmooth
@@ -1316,11 +1316,13 @@ namespace spectv
         tv.tourpastn = min(tv.tourpastn + 1, TOUR_PAST);
     }
 
-    // whether a Tour's view looks out at something, rather than down at the floor or into a wall, 0 lookdist for a view of nothing in particular
+    // whether a Tour's view looks out at something, rather than down at the floor or into a wall, 0 lookdist for a view of nothing in particular;
+    // the middle of the view must be open, and some of the parts around it, as the sides of a corridor fill the rest
     static bool tourview(const vec &pos, float yaw, float pitch, float fov, float lookdist)
     {
         if(pitch < -GEN_STEEP) return false;
-        float reach = lookdist > 0 ? min(TOUR_OPENDIST, lookdist*0.75f) : TOUR_OPENDIST;
+        float reach = lookdist > 0 ? min(TOUR_OPENDIST, lookdist*0.75f) : TOUR_OPENDIST, hit = raycube(pos, vec(yaw*RAD, pitch*RAD), reach, RAY_CLIPMAT|RAY_POLY);
+        if(hit >= 0 && hit < reach) return false;
         return clutter(pos, yaw, pitch, 0, fov, reach) <= TOUR_CLOSED;
     }
 
