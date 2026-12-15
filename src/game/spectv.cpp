@@ -49,6 +49,7 @@ namespace spectv
     #define TOUR_OBJECTIVE 1.5f      // ...and a Shot of an Objective
     #define TOUR_SAMEKIND 0.8f       // a Generated shot of the same kind as the last is worth this much as another
     #define TOUR_PLACES 4            // most places a Tour tries on one cut on a map without cameras
+    #define TOUR_RETRY 2000          // after finding no Shot, a Tour looks again no sooner than this
     #define TOUR_STARTGAP 128.f      // player starts nearer than this to one already listed are the same place to a Tour
     #define TOUR_STARTHEIGHT 16.f    // a Tour looks at a player start this far above the floor
     #define TOUR_VIEWDIST 512.f      // how far a Tour's Map camera is judged to look when nothing in particular is in its view
@@ -1484,7 +1485,7 @@ namespace spectv
         if(hasshot && lastmillis - tv.shotstart < paced(spectvshotmax)) return true;
         if(lastmillis < tv.nextpick) return hasshot;
         if(tourpick()) return true;
-        tv.nextpick = lastmillis + SHOT_RETRY;
+        tv.nextpick = lastmillis + TOUR_RETRY;
         return hasshot;
     }
 
