@@ -23,6 +23,10 @@ namespace ai
     const int DRIFTTRAIL        = 250;     // milliseconds the side tracking drift trails towards takes to follow the target turning
     const float LEADMAX         = 1.f;     // most seconds of flight a bot leads a target by, so a slow shot doesn't send its aim far off
     const int LEADSOLVE         = 3;       // passes solving where a moving target and the shot meet
+    const int DISCIPLINEDELAY   = 200;     // milliseconds between shots from which a bot waits for its aim to be on the target before it fires
+    const float DISCIPLINEWIDE  = 3.f;     // body widths off the target a skill 0 bot still fires a deliberate shot at
+    const float DISCIPLINENARROW = 1.f;    // and a skill 100 one
+    const float AIMFLIGHT       = 0.1f;    // seconds of flight from which a bot aims at the middle of the body rather than the head
 
     extern int waypointversion;
     struct waypoint

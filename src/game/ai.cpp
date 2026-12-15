@@ -277,11 +277,18 @@ namespace ai
     }
 
     bool hastarget(gameent *d, aistate &b, gameent *e, bool alt, bool insight, float yaw, float pitch)
-    { // fire once the aim is inside a cone as wide as the bot is unskilled, narrowing the longer it tracks its target
+    { // a slow weapon fires once the aim is on the target's body, any other once inside a cone as wide as the bot is unskilled, narrowing the longer it tracks its target
         int weap = d->weapselect;
         if(insight && weaprange(d, weap, alt, e->o.squaredist(d->o)))
         {
             if(W2(weap, aidist, alt) < CLOSEDIST) return true;
+            if(W2(weap, delayattack, alt) >= DISCIPLINEDELAY)
+            { // a slow weapon's shot waits until the aim, or the spread of its shot, is on the target's body, allowing more the less skilled
+                float offy = yaw - d->yaw, dist = max(d->o.dist(e->center()), 1.f), widths = DISCIPLINEWIDE + (DISCIPLINENARROW - DISCIPLINEWIDE)*clamp(d->skill, 0, 100)/100.f,
+                      spread = atanf(WSP(weap, alt, game::gamemode, game::mutators, 1.f)/200.f)/RAD;
+                offy -= 360*floorf((offy + 180)/360);
+                return fabs(offy) <= atan2f(e->radius*widths, dist)/RAD + spread && fabs(pitch - d->pitch) <= atan2f(e->height*0.5f*widths, dist)/RAD + spread;
+            }
             float skill = clamp(d->skill, 0, 100)/100.f,
                   tracked = A(d->actortype, aiconetime) > 0 ? clamp(float(lastmillis-d->ai->enemymillis)/A(d->actortype, aiconetime), 0.f, 1.f) : 1.f,
                   cone = (A(d->actortype, aiconewide) + (A(d->actortype, aiconenarrow) - A(d->actortype, aiconewide))*skill)*(1 - tracked*clamp(A(d->actortype, aiconesettle), 0.f, 1.f)),
@@ -346,8 +353,10 @@ namespace ai
     { // ahead of where the target is going and above it for shots that fall, drifting around it as far as the bot is unskilled, or where it should be when out of sight
         int weap = d->weapselect;
         vec base = insight ? e->o : holdpos(d);
-        float head = clamp(clamp(d->skill, 0, 100)/100.f + trait(d, AI_P_HEAD, A(d->actortype, aiheadmin), A(d->actortype, aiheadmax)), 0.f, 1.f);
-        base.add(vec(e->center()).sub(e->o).mul(1 - head)); // from the middle of the body at low skill up to the head at high skill
+        float speed = W2(weap, speed, alt), head = clamp(clamp(d->skill, 0, 100)/100.f + trait(d, AI_P_HEAD, A(d->actortype, aiheadmin), A(d->actortype, aiheadmax)), 0.f, 1.f);
+        if(speed > 0) head *= clamp(1 - d->o.dist(base)/speed/AIMFLIGHT, 0.f, 1.f); // a shot the target can step away from goes for the middle of the body
+        if(insight && e->physstate >= PHYS_SLOPE && WX(false, weap, radial, alt, game::gamemode, game::mutators, 1.f) > e->height) base = e->feetpos(); // and a blast wider than the target is aimed at its feet
+        else base.add(vec(e->center()).sub(e->o).mul(1 - head)); // from the middle of the body at low skill up to the head at high skill
         float dist = d->o.dist(base);
         d->ai->aimpos = base;
         if(!(A(d->actortype, abilities)&(1<<A_A_KAMIKAZE)) && d->skill < 100)
@@ -361,7 +370,6 @@ namespace ai
                 d->ai->aimpos[k] += drift/3*radius;
             }
         }
-        float speed = W2(weap, speed, alt);
         if(insight && speed > 0)
         { // ahead by as far as the target moves, as the bot judges it, while the shot flies to meet it, less what the shot carries of the bot's own movement
             vec vel = vec(d->ai->seenvel).mul(W2(weap, aileadvel, alt)*leadbias(d)).sub(vec(d->vel).add(d->falling).mul(W2(weap, relativity, alt))),
