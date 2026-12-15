@@ -1324,15 +1324,25 @@ namespace spectv
     // looking at the nearest Objective in its range, or else the furthest player start, or its own way when it sees neither
     static int tourmapcam(int &obj, bool &ownway, vec &focus)
     {
-        int best = SHOT_NONE;
-        float bestscore = 0;
+        static vector<shotcand> cands;
+        cands.setsize(0);
         loopv(mapcams)
         {
             if(i == tv.shot || !entities::ents.inrange(mapcams[i].ent)) continue;
+            shotcand &c = cands.add();
+            c.id = i;
+            c.order = -tourfresh(mapcampos(mapcams[i]))*(mapcams[i].railed ? TOUR_RAILS : 1);
+        }
+        cands.sort(candorder); // freshest first, so the sight checks stop as soon as nothing left can win
+        int best = SHOT_NONE;
+        float bestscore = 0;
+        for(int ci = 0; ci < cands.length(); ci++)
+        {
+            int i = cands[ci].id;
             mapcam &c = mapcams[i];
             vec pos = mapcampos(c);
-            float fresh = tourfresh(pos)*(c.railed ? TOUR_RAILS : 1);
-            if(fresh*TOUR_OBJECTIVE <= bestscore) continue; // can't win, so spare the sight checks
+            float fresh = -cands[ci].order;
+            if(fresh*TOUR_OBJECTIVE <= bestscore) break;
             float yaw, pitch, mindist, maxdist, fov = mapcamfov(c);
             mapcamview(c, yaw, pitch);
             mapcamrange(c, mindist, maxdist);
