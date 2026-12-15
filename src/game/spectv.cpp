@@ -48,7 +48,7 @@ namespace spectv
     #define TOUR_RAILS 1.5f          // how much a Tour favours a Map camera on a rail, which moves...
     #define TOUR_OBJECTIVE 1.5f      // ...and a Shot of an Objective
     #define TOUR_SAMEKIND 0.8f       // a Generated shot of the same kind as the last is worth this much as another
-    #define TOUR_PLACES 4            // most places a Tour tries on one cut on a map without cameras
+    #define TOUR_PLACES 4            // most places a Tour tries on one cut on a map without cameras, passing over those it found no Shot of
     #define TOUR_RETRY 2000          // after finding no Shot, a Tour looks again no sooner than this
     #define TOUR_RAILSTEPS 5         // a Tour's rail camera is judged this many times over its Shot, which runs its full length
     #define TOUR_PASSNEAR 64.f       // a Tour's rail camera passing nearer than this to what it turns to has to whip round
@@ -1425,6 +1425,13 @@ namespace spectv
     }
 
     struct tourplace { vec o; int obj; float order; };
+    static vector<vec> tourbad; // places on this map a Tour found no Shot of
+
+    static bool tourisbad(const vec &o)
+    {
+        loopv(tourbad) if(tourbad[i].dist(o) < 1) return true;
+        return false;
+    }
 
     static bool tourplaceorder(const tourplace &a, const tourplace &b) { return a.order > b.order; }
 
@@ -1449,11 +1456,13 @@ namespace spectv
             p.order = tourfresh(p.o);
         }
         places.sort(tourplaceorder);
-        int lastkind = isgenerated(tv.shot) ? tv.shot : SHOT_NONE;
+        int lastkind = isgenerated(tv.shot) ? tv.shot : SHOT_NONE, tries = 0;
         loopv(places)
         {
-            if(i >= TOUR_PLACES) break;
+            if(tries >= TOUR_PLACES) break;
             const vec &at = places[i].o;
+            if(tourisbad(at)) continue;
+            tries++;
             int best = SHOT_NONE;
             float bestscore = 0;
             genchoice choice = { SHOT_NONE, 0, 0 };
@@ -1476,7 +1485,11 @@ namespace spectv
                     choice.side = l;
                 }
             }
-            if(best == SHOT_NONE) continue;
+            if(best == SHOT_NONE)
+            {
+                tourbad.add(at);
+                continue;
+            }
             pendinggen = choice;
             obj = places[i].obj;
             focus = at;
@@ -1532,6 +1545,7 @@ namespace spectv
         tv.reset();
         mapcams.setsize(0);
         tourstarts.setsize(0);
+        tourbad.setsize(0);
         mapcamsbuilt = false;
         heats.setsize(0);
         objs.setsize(0);
