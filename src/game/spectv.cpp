@@ -426,7 +426,7 @@ namespace spectv
         int intermstep, intermnext;
         int emptysince;             // when there was last nobody to watch, 0 while there is someone
         bool tour, tourfixed;       // on a Tour, and its Map camera looks its own way as nothing in particular is in its view
-        int tourobj;                // the Objective the Tour's Shot shows, or -1
+        int tourobj;                // the mode's number for the Objective the Tour's Shot shows, or -1, as the list of them is rebuilt as they come and go
         vec tourfocus, tourpast[TOUR_PAST];
         int tourpastn;
         int viewframe;              // the frame the view below was directed for...
@@ -463,7 +463,12 @@ namespace spectv
     ICOMMANDV(0, spectvsubjectobjteam, directing() && objs.inrange(tv.subjectobj) ? objs[tv.subjectobj].team : T_NEUTRAL);
     ICOMMANDV(0, spectvsubjectobjmoving, directing() && objspeed.inrange(tv.subjectobj) && objspeed[tv.subjectobj] > INTEREST_TOPSPEED*0.5f ? 1 : 0);
     ICOMMANDV(0, spectvtour, directing() && tv.tour ? 1 : 0);
-    ICOMMANDV(0, spectvtourobj, directing() && tv.tour && objs.inrange(tv.tourobj) ? objs[tv.tourobj].index : -1); // the mode's number for the Objective the Tour shows, or -1
+    static int findobj(int index)
+    {
+        if(index >= 0) loopv(objs) if(objs[i].index == index) return i;
+        return -1;
+    }
+    ICOMMANDV(0, spectvtourobj, directing() && tv.tour && findobj(tv.tourobj) >= 0 ? tv.tourobj : -1); // the mode's number for the Objective the Tour shows, or -1
 
     struct fadestate
     {
@@ -1452,7 +1457,7 @@ namespace spectv
             shot = tourgenerated(obj, focus);
         }
         if(shot == SHOT_NONE) return false;
-        tv.tourobj = obj;
+        tv.tourobj = objs.inrange(obj) ? objs[obj].index : -1;
         tv.tourfixed = ownway;
         tv.tourfocus = focus;
         cutto(shot, NULL, focus, false, focus);
@@ -1644,7 +1649,8 @@ namespace spectv
                 tv.hidden = false;
             }
             if(!thinktour()) return true;
-            if(objs.inrange(tv.tourobj)) tv.tourfocus = objs[tv.tourobj].o; // a flag going home moves
+            int n = findobj(tv.tourobj);
+            if(n >= 0) tv.tourfocus = objs[n].o; // a flag going home moves
             focus = tv.tourfocus;
         }
 
