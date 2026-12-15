@@ -51,6 +51,7 @@ namespace spectv
     #define TOUR_PLACES 4            // most places a Tour tries on one cut on a map without cameras
     #define TOUR_RETRY 2000          // after finding no Shot, a Tour looks again no sooner than this
     #define TOUR_RAILSTEPS 5         // a Tour's rail camera is judged this many times over its Shot, which runs its full length
+    #define TOUR_PASSNEAR 64.f       // a Tour's rail camera passing nearer than this to what it turns to has to whip round
     #define TOUR_STARTGAP 128.f      // player starts nearer than this to one already listed are the same place to a Tour
     #define TOUR_STARTHEIGHT 16.f    // a Tour looks at a player start this far above the floor
     #define TOUR_VIEWDIST 512.f      // how far a Tour's Map camera is judged to look when nothing in particular is in its view
@@ -1322,6 +1323,18 @@ namespace spectv
         return clutter(pos, yaw, pitch, 0, fov, reach) <= TOUR_CLOSED;
     }
 
+    // whether a rail camera turning to a point gets too close, or right over it, between two places on the rail, where it has to whip round
+    static bool tourpassover(const vec &from, const vec &to, const vec &look)
+    {
+        vec2 seg(to.x - from.x, to.y - from.y), rel(look.x - from.x, look.y - from.y);
+        float len = seg.squaredlen(), t = len > 0 ? clamp(rel.dot(seg)/len, 0.f, 1.f) : 0.f;
+        vec closest = vec(to).sub(from).mul(t).add(from); // nearest across the floor, where it looks down most steeply
+        if(closest.dist(look) < TOUR_PASSNEAR) return true;
+        float yaw, pitch;
+        vectoyawpitch(vec(look).sub(closest).normalize(), yaw, pitch);
+        return pitch < -GEN_STEEP;
+    }
+
     // the Map camera a Tour cuts to: from as far as it can from where it last looked from, and better on a rail or showing an Objective,
     // looking at the nearest Objective in its range, or else the furthest player start, or its own way when it sees neither
     static int tourmapcam(int &obj, bool &ownway, vec &focus)
@@ -1378,11 +1391,14 @@ namespace spectv
             { // and still does wherever the rail takes it over the whole Shot
                 bool good = true, keepsobj = true;
                 int length = paced(spectvshotmax);
+                vec last = pos;
                 loopk(TOUR_RAILSTEPS)
                 {
                     vec ahead;
                     float ayaw, apitch;
                     if(!mapcamahead(c, (k+1)*length/TOUR_RAILSTEPS, ahead, ayaw, apitch)) break;
+                    if(!c.fixed && !own && tourpassover(last, ahead, look)) { good = false; break; }
+                    last = ahead;
                     if(!c.fixed && !own) vectoyawpitch(vec(look).sub(ahead).normalize(), ayaw, apitch);
                     if(!tourview(ahead, ayaw, apitch, fov, own ? 0.f : ahead.dist(look)) || (!own && !c.fixed && !cansee(ahead, look))) { good = false; break; } // and keeps sight of what it turns to
                     if(c.fixed && cobj >= 0 && keepsobj && (!inframe(ahead, ayaw, apitch, look, SHOT_FRAME, fov) || !cansee(ahead, look))) keepsobj = false;
