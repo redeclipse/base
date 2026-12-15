@@ -50,6 +50,7 @@ namespace spectv
     #define TOUR_SAMEKIND 0.8f       // a Generated shot of the same kind as the last is worth this much as another
     #define TOUR_PLACES 4            // most places a Tour tries on one cut on a map without cameras
     #define TOUR_RETRY 2000          // after finding no Shot, a Tour looks again no sooner than this
+    #define TOUR_RAILSTEPS 5         // a Tour's rail camera is judged this many times over its Shot, which runs its full length
     #define TOUR_STARTGAP 128.f      // player starts nearer than this to one already listed are the same place to a Tour
     #define TOUR_STARTHEIGHT 16.f    // a Tour looks at a player start this far above the floor
     #define TOUR_VIEWDIST 512.f      // how far a Tour's Map camera is judged to look when nothing in particular is in its view
@@ -1374,13 +1375,14 @@ namespace spectv
             if(!c.fixed && !own) vectoyawpitch(vec(look).sub(pos).normalize(), yaw, pitch);
             if(clutter(pos, yaw, pitch, pos.dist(look), fov) >= spectvshotcluttermax || !tourview(pos, yaw, pitch, fov, own ? 0.f : pos.dist(look))) continue;
             if(c.railed)
-            { // and still does where the rail takes it over the Shot
+            { // and still does wherever the rail takes it over the whole Shot
                 bool good = true;
-                loopk(SHOT_RAILSTEPS)
+                int length = paced(spectvshotmax);
+                loopk(TOUR_RAILSTEPS)
                 {
                     vec ahead;
                     float ayaw, apitch;
-                    if(!mapcamahead(c, (k+1)*SHOT_RAILSTEP, ahead, ayaw, apitch)) break;
+                    if(!mapcamahead(c, (k+1)*length/TOUR_RAILSTEPS, ahead, ayaw, apitch)) break;
                     if(!c.fixed && !own) vectoyawpitch(vec(look).sub(ahead).normalize(), ayaw, apitch);
                     if(!tourview(ahead, ayaw, apitch, fov, own ? 0.f : ahead.dist(look))) { good = false; break; }
                 }
