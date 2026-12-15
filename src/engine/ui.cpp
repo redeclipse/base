@@ -5087,11 +5087,13 @@ namespace UI
     ICOMMAND(IDF_SAFE, uimodcircle, "ife", (int *c, float *size, uint *children),
         BUILD(Circle, o, o->setup(Color(*c), *size*uiscale, Circle::MODULATE), children));
 
+    #define TEXT_FITSTEP 0.95f // how much text that wraps to fit its lines shrinks each try
+
     struct Text : Colored
     {
         float scale, wrap, tw, th, wlen, limit, rescale, growth;
-        int align, pos, rotate;
-        bool modcol, bold, italic, mono, noparse, strike, underline;
+        int align, pos, rotate, lines;
+        bool modcol, bold, italic, mono, noparse, strike, underline, fitted;
 
         void setup(float scale_ = 1, const Color &color_ = Color(colourwhite), float wrap_ = 0, float limit_ = 0, int align_ = 0, int pos_ = -1, float growth_ = 1, int rotate_ = 0, bool modcol_ = false, bool bold_ = false, bool italic_ = false, bool mono_ = false, bool noparse_ = false, bool strike_ = false, bool underline_ = false)
         {
@@ -5105,6 +5107,8 @@ namespace UI
             pos = pos_;
             growth = growth_;
             rotate = rotate_;
+            lines = 0;
+            fitted = false;
             modcol = modcol_;
             bold = bold_;
             italic = italic_;
@@ -5122,7 +5126,8 @@ namespace UI
                 | (mono ? TEXT_MONO : 0)
                 | (noparse ? TEXT_NO_PARSE : 0)
                 | (strike ? TEXT_STRIKE : 0)
-                | (underline ? TEXT_UNDERLINE : 0);
+                | (underline ? TEXT_UNDERLINE : 0)
+                | (lines > 0 ? TEXT_NO_INDENT : 0); // lines fitted to a limit read as one block
             return flags;
         }
 
@@ -5148,7 +5153,7 @@ namespace UI
                 case 1:     flags |= TEXT_RIGHT_JUSTIFY; left += tw*k; break;
                 case 2:     flags |= TEXT_NO_INDENT|TEXT_RIGHT_JUSTIFY; left += tw*k; break;
             }
-            if(rescale != 1) top += (((th*drawscale())-(th*k))*0.5f)/k;
+            if(rescale != 1 && !fitted) top += (((th*drawscale())-(th*k))*0.5f)/k;
             //if(rescale != 1) top += (th-(th*rescale))*0.5f;
             if(growth < 0) top += th-(th/(0-growth));
             if(rotate == 1 || rotate == 2) left += tw;
@@ -5243,9 +5248,46 @@ namespace UI
                     if(o->istype<Window>()) break;
                 }
             }
+            fitted = false;
+            if(lines > 0 && rescale < 1 && !rotate && wrap == 0) fit(k, tw*k*rescale, flags);
             if(growth != 1) th *= growth > 0 ? growth : 0-growth;
             w = max(w, tw*k*min(rescale, 1.f));
-            h = max(h, th*k);
+            h = max(h, fitted ? th*k*rescale : th*k);
+        }
+
+        // text too wide for its limit wraps there to no more than its lines, shrinking only as far as it must, as tall as its fill allows
+        void fit(float k, float limitw, int flags)
+        {
+            float maxh = FONTH*k*lines, pad = 0;
+            for(Object *o = this->parent; o != NULL; o = o->parent)
+            {
+                if(o->istype<Padder>())
+                {
+                    pad += ((Padder *)o)->top + ((Padder *)o)->bottom;
+                    continue;
+                }
+                if(o->isfill() && ((Filler *)o)->minh > 0)
+                {
+                    maxh = ((Filler *)o)->minh - pad;
+                    break;
+                }
+                if(o->istype<Window>()) break;
+            }
+            float best = rescale, bw = 0, bh = 0, bl = 0;
+            for(float s = 1; s > rescale; s *= TEXT_FITSTEP)
+            {
+                float ww = limitw/(k*s), fw = 0, fh = 0;
+                text_boundsf(getstr(), fw, fh, 0, 0, ww, flags);
+                if(fh > FONTH*lines + FONTH*0.5f || fh*k*s > maxh) continue;
+                best = s; bw = fw; bh = fh; bl = ww;
+                break;
+            }
+            if(best <= rescale) return;
+            rescale = best;
+            tw = bw;
+            th = bh;
+            wlen = bl;
+            fitted = true;
         }
     };
 
@@ -5256,6 +5298,7 @@ namespace UI
     UIARGT(Text, text, align, "i", int, -2, 2);
     UIARGT(Text, text, pos, "i", int, -1, VAR_MAX);
     UIARGT(Text, text, rotate, "i", int, 0, 3);
+    UIARGT(Text, text, lines, "i", int, 0, VAR_MAX);
     UIARGTB(Text, text, modcol);
     UIARGTB(Text, text, bold);
     UIARGTB(Text, text, italic);
