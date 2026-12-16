@@ -302,7 +302,7 @@ AIVAR(IDF_GAMEMOD, 0, aileadfast, 1, VAR_MAX,
                     100,            100,            100,            100,            100,            100,            100
 );
 AIVAR(IDF_GAMEMOD, 0, aileadslow, 1, VAR_MAX,
-                    400,            400,            400,            400,            400,            400,            400
+                    1000,           1000,           1000,           1000,           1000,           1000,           1000
 );
 AIVAR(IDF_GAMEMOD, 0, ailookahead, 0, VAR_MAX,
                     160,            160,            160,            160,            160,            160,            160
