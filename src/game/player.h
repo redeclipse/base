@@ -440,7 +440,7 @@ AIVAR(IDF_GAMEMOD, 0, aiturnsettlefast, 1, VAR_MAX,
                     80,             80,             80,             80,             80,             80,             80
 );
 AIVAR(IDF_GAMEMOD, 0, aiturnsettleslow, 1, VAR_MAX,
-                    1000,           1000,           1000,           1000,           1000,           1000,           1000
+                    2000,           2000,           2000,           2000,           2000,           2000,           2000
 );
 AIFVAR(IDF_GAMEMOD, 0, aiturnslow, 1, FVAR_MAX,
                     180,            180,            180,            180,            180,            180,            180
