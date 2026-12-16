@@ -229,6 +229,15 @@ AIFVAR(IDF_GAMEMOD, 0, aicoverrange, 0, FVAR_MAX,
 AIVAR(IDF_GAMEMOD, 0, aicovertime, 0, VAR_MAX,
                     8000,           8000,           8000,           8000,           8000,           8000,           8000
 );
+AIVAR(IDF_GAMEMOD, 0, aidisciplinedelay, 0, VAR_MAX,
+                    200,            200,            200,            200,            200,            200,            200
+);
+AIFVAR(IDF_GAMEMOD, 0, aidisciplinenarrow, 0, FVAR_MAX,
+                    2,              2,              2,              2,              2,              2,              2
+);
+AIFVAR(IDF_GAMEMOD, 0, aidisciplinewide, 0, FVAR_MAX,
+                    3,              3,              3,              3,              3,              3,              3
+);
 AIFVAR(IDF_GAMEMOD, 0, aidodgeangle, 0, 180,
                     10,             10,             10,             10,             10,             10,             10
 );
@@ -243,6 +252,9 @@ AIVAR(IDF_GAMEMOD, 0, aidodgeslow, 0, VAR_MAX,
 );
 AIFVAR(IDF_GAMEMOD, 0, aidriftscale, 0, FVAR_MAX,
                     1,              1,              1,              1,              1,              1,              1
+);
+AIFVAR(IDF_GAMEMOD, 0, aierrorfloor, 0, 1,
+                    0.5f,           0.5f,           0.5f,           0.5f,           0.5f,           0.5f,           0.5f
 );
 AIVAR(IDF_GAMEMOD, 0, aifidgettime, 0, VAR_MAX,
                     15000,          15000,          15000,          15000,          15000,          15000,          15000
@@ -309,6 +321,9 @@ AIVAR(IDF_GAMEMOD, 0, aileadfast, 1, VAR_MAX,
 );
 AIVAR(IDF_GAMEMOD, 0, aileadslow, 1, VAR_MAX,
                     1000,           1000,           1000,           1000,           1000,           1000,           1000
+);
+AIFVAR(IDF_GAMEMOD, 0, aileadturn, 0, 180,
+                    45,             45,             45,             45,             45,             45,             45
 );
 AIVAR(IDF_GAMEMOD, 0, ailookahead, 0, VAR_MAX,
                     160,            160,            160,            160,            160,            160,            160

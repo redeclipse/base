@@ -313,9 +313,9 @@ namespace ai
         if(insight && weaprange(d, weap, alt, e->o.squaredist(d->o)))
         {
             if(weapswing(weap, alt)) return true;
-            if(W2(weap, delayattack, alt) >= DISCIPLINEDELAY)
+            if(W2(weap, delayattack, alt) >= A(d->actortype, aidisciplinedelay))
             { // a slow weapon's shot waits until the aim, or the spread of its shot, is on the target's body, allowing more the less skilled
-                float offy = yaw - d->yaw, dist = max(d->o.dist(e->center()), 1.f), widths = DISCIPLINEWIDE + (DISCIPLINENARROW - DISCIPLINEWIDE)*clamp(d->skill, 0, 100)/100.f,
+                float offy = yaw - d->yaw, dist = max(d->o.dist(e->center()), 1.f), widths = A(d->actortype, aidisciplinewide) + (A(d->actortype, aidisciplinenarrow) - A(d->actortype, aidisciplinewide))*clamp(d->skill, 0, 100)/100.f,
                       spread = atanf(WSP(weap, alt, game::gamemode, game::mutators, 1.f)/200.f)/RAD;
                 offy -= 360*floorf((offy + 180)/360);
                 return fabs(offy) <= atan2f(e->radius*widths, dist)/RAD + spread && fabs(pitch - d->pitch) <= atan2f(e->height*0.5f*widths, dist)/RAD + spread;
@@ -334,7 +334,7 @@ namespace ai
 
     static float skillrange(gameent *d, float slow, float fast) { return slow + (fast - slow)*clamp(d->skill, 0, 100)/100.f; }
 
-    static float humanerror(gameent *d) { return d->skill > 100 ? 0.f : skillrange(d, 1, ERRORFLOOR); } // how much of skill 0's lead and tracking error an actor makes
+    static float humanerror(gameent *d) { return d->skill > 100 ? 0.f : skillrange(d, 1, A(d->actortype, aierrorfloor)); } // how much of skill 0's lead and tracking error an actor makes
 
     static float leadbias(gameent *d)
     { // how much more or less than it should this actor leads, a habit of its personality
@@ -357,7 +357,7 @@ namespace ai
         vec dir = vec(e->vel).add(e->falling); // jumping and falling change course too
         if(dir.magnitude() < LEADMOVE) dir = vec(0, 0, 0);
         else dir.normalize();
-        if(fresh || (!dir.iszero() && (d->ai->leaddir.iszero() || dir.dot(d->ai->leaddir) < cosf(LEADTURN*RAD))))
+        if(fresh || (!dir.iszero() && (d->ai->leaddir.iszero() || dir.dot(d->ai->leaddir) < cosf(A(d->actortype, aileadturn)*RAD))))
         { // measured from the course it was last judged on, so a gradual turn counts too
             judgelead(d);
             d->ai->leaddir = dir;
