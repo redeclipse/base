@@ -23,6 +23,8 @@ namespace ai
     const int DRIFTTRAIL        = 250;     // milliseconds the side tracking drift trails towards takes to follow the target turning
     const float LEADMAX         = 1.f;     // most seconds of flight a bot leads a target by, so a slow shot doesn't send its aim far off
     const int LEADSOLVE         = 3;       // passes solving where a moving target and the shot meet
+    const float LEADMOVE        = 10.f;    // speed below which a target counts as standing still when judging its lead
+    const float LEADTURN        = 45.f;    // degrees a target's movement turns through before a bot judges its lead afresh
     const int DISCIPLINEDELAY   = 200;     // milliseconds between shots from which a bot waits for its aim to be on the target before it fires
     const float DISCIPLINEWIDE  = 3.f;     // body widths off the target a skill 0 bot still fires a deliberate shot at
     const float DISCIPLINENARROW = 2.f;    // and a skill 100 one
@@ -261,8 +263,8 @@ namespace ai
     {
         vector<aistate> state;
         vector<int> route;
-        vec target, spot, views, aimpos, bottom, lookpos, alertpos, seenpos, seenvel, throwat, steerpos, driftdir, drifttrail;
-        float turnvel[2], trackvel[2], tracklast[2], turnleft, traits[AI_P_MAX], mood, drift;
+        vec target, spot, views, aimpos, bottom, lookpos, alertpos, seenpos, seenvel, leaddir, throwat, steerpos, driftdir, drifttrail;
+        float turnvel[2], trackvel[2], tracklast[2], turnleft, traits[AI_P_MAX], mood, drift, leaderror;
         int moodmillis, itemgoal, itemgoalat;
         vector<int> items; // weapons this actor believes are waiting, from seeing them or hearing them announced
         int enemy, enemyseen, enemymillis, prevnodes[NUMPREVNODES], targnode, targlast, targtime, targseq,
@@ -303,8 +305,8 @@ namespace ai
             throwweap = -1;
             lookmillis = lookuntil = lookkind = glancemillis = dodgemillis = dodgeat = alertmillis = alertlast = alerthurt = alertcheck = seenmillis = 0;
             loopk(2) turnvel[k] = trackvel[k] = tracklast[k] = 0;
-            seenvel = driftdir = drifttrail = vec(0, 0, 0);
-            drift = 0;
+            seenvel = leaddir = driftdir = drifttrail = vec(0, 0, 0);
+            drift = leaderror = 0;
             driftmillis = 0;
             driftenemy = -1;
             known.setsize(0);

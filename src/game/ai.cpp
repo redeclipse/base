@@ -328,8 +328,22 @@ namespace ai
         return vec(d->ai->seenvel).mul(min(lastmillis - d->ai->seenmillis, follow)/1000.f).add(d->ai->seenpos);
     }
 
+    static void judgelead(gameent *d)
+    { // a fresh guess at how far ahead to lead, over or under by as much as the bot is unskilled, kept until the target is new or changes course
+        d->ai->leaderror = d->skill > 100 ? 0.f : (rndscale(2.f) - 1)*skillrange(d, A(d->actortype, aileaderrorslow), A(d->actortype, aileaderrorfast));
+    }
+
     static void observe(gameent *d, gameent *e, bool fresh)
     { // judge how the enemy in sight is moving, catching up with changes the quicker the more skilled
+        vec dir = vec(e->vel.x, e->vel.y, 0);
+        if(dir.magnitude() < LEADMOVE) dir = vec(0, 0, 0);
+        else dir.normalize();
+        if(fresh || (!dir.iszero() && (d->ai->leaddir.iszero() || dir.dot(d->ai->leaddir) < cosf(LEADTURN*RAD))))
+        { // measured from the course it was last judged on, so a gradual turn counts too
+            judgelead(d);
+            d->ai->leaddir = dir;
+        }
+        else if(dir.iszero()) d->ai->leaddir = dir;
         if(fresh)
         {
             d->ai->seenvel = vec(0, 0, 0);
@@ -383,7 +397,7 @@ namespace ai
         }
         if(insight && speed > 0)
         { // ahead by as far as the target moves, as the bot judges it, while the shot flies to meet it, less what the shot carries of the bot's own movement
-            vec vel = vec(d->ai->seenvel).mul(W2(weap, aileadvel, alt)*leadbias(d)).sub(vec(d->vel).add(d->falling).mul(W2(weap, relativity, alt))),
+            vec vel = vec(d->ai->seenvel).mul(W2(weap, aileadvel, alt)*leadbias(d)*max(1 + d->ai->leaderror, 0.f)).sub(vec(d->vel).add(d->falling).mul(W2(weap, relativity, alt))),
                 off = vec(d->ai->aimpos).sub(d->o);
             float secs = 0;
             loopi(LEADSOLVE) secs = min(vec(vel).mul(secs).add(off).magnitude()/speed, LEADMAX);
