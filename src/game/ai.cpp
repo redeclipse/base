@@ -354,7 +354,7 @@ namespace ai
 
     static void observe(gameent *d, gameent *e, bool fresh)
     { // judge how the enemy in sight is moving, catching up with changes the quicker the more skilled
-        vec dir = vec(e->vel.x, e->vel.y, 0);
+        vec dir = vec(e->vel).add(e->falling); // jumping and falling change course too
         if(dir.magnitude() < LEADMOVE) dir = vec(0, 0, 0);
         else dir.normalize();
         if(fresh || (!dir.iszero() && (d->ai->leaddir.iszero() || dir.dot(d->ai->leaddir) < cosf(LEADTURN*RAD))))
