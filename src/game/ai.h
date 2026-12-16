@@ -23,8 +23,6 @@ namespace ai
     const float LEADMAX         = 1.f;     // most seconds of flight a bot leads a target by, so a slow shot doesn't send its aim far off
     const int LEADSOLVE         = 3;       // passes solving where a moving target and the shot meet
     const float LEADMOVE        = 10.f;    // speed below which a target counts as standing still when judging its lead
-    const float DODGETIME       = 0.5f;    // seconds a target takes to see a shot coming and start getting out of its way
-    const float SPREADBODY      = 2.f;     // a spread as wide as this many bodies lands only one shot in four
 
     extern int waypointversion;
     struct waypoint

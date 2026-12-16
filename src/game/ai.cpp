@@ -165,10 +165,10 @@ namespace ai
         float reach = SIGHTMAX, secs = 0, speed = weapflight(weap, alt, 1.f, &secs), spread = WSP(weap, alt, game::gamemode, game::mutators, 1.f); // fully charged, as bots hold a charge until it is
         if(speed > 0)
         {
-            secs = min(secs, DODGETIME + (body.radius + size + blast)/max(A(A_PLAYER, speed)*G(movespeed), 1.f)); // reacting, then running clear of it
+            secs = min(secs, G(aiweaprangedodge)/1000.f + (body.radius + size + blast)/max(A(A_PLAYER, speed)*G(movespeed), 1.f)); // reacting, then running clear of it
             reach = min(reach, speed*secs);
         }
-        if(spread > 0) reach = min(reach, (sqrtf(body.radius*2*body.height/M_PI) + size + blast)*SPREADBODY*200/spread); // a body seen from the side as a disc, grown by the shot's size and blast
+        if(spread > 0) reach = min(reach, (sqrtf(body.radius*2*body.height/M_PI) + size + blast)*G(aiweaprangespread)*200/spread); // a body seen from the side as a disc, grown by the shot's size and blast
         return reach;
     }
 
