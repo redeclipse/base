@@ -467,7 +467,7 @@ AIFVAR(IDF_GAMEMOD, 0, aiwanderrate, 0, FVAR_MAX,
                     1,              1,              1,              1,              1,              1,              1
 );
 AIFVAR(IDF_GAMEMOD, 0, aiwanderscale, 0, FVAR_MAX,
-                    1,              1,              1,              1,              1,              1,              1
+                    8,              8,              8,              8,              8,              8,              8
 );
 AIFVAR(IDF_GAMEMOD, 0, aiwatchmax, 0, FVAR_MAX,
                     1.5f,           1.5f,           1.5f,           1.5f,           1.5f,           1.5f,           1.5f
