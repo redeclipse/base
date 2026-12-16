@@ -416,7 +416,7 @@ namespace ai
         }
         if(insight && speed > 0)
         { // ahead by as far as the target moves, as the bot judges it, while the shot flies to meet it, less what the shot carries of the bot's own movement
-            vec vel = vec(d->ai->seenvel).mul(W2(weap, aileadvel, alt)*leadbias(d)*max(1 + d->ai->leaderror, 0.f)).sub(vec(d->vel).add(d->falling).mul(W2(weap, relativity, alt))),
+            vec vel = vec(d->ai->seenvel).mul(W2(weap, aileadscale, alt)*leadbias(d)*max(1 + d->ai->leaderror, 0.f)).sub(vec(d->vel).add(d->falling).mul(W2(weap, relativity, alt))),
                 off = vec(d->ai->aimpos).sub(d->o);
             float secs = 0;
             loopi(LEADSOLVE) secs = min(vec(vel).mul(secs).add(off).magnitude()/speed, LEADMAX);
