@@ -233,7 +233,7 @@ AIVAR(IDF_GAMEMOD, 0, aidisciplinedelay, 0, VAR_MAX,
                     200,            200,            200,            200,            200,            200,            200
 );
 AIFVAR(IDF_GAMEMOD, 0, aidisciplinenarrow, 0, FVAR_MAX,
-                    2,              2,              2,              2,              2,              2,              2
+                    1,              1,              1,              1,              1,              1,              1
 );
 AIFVAR(IDF_GAMEMOD, 0, aidisciplinewide, 0, FVAR_MAX,
                     3,              3,              3,              3,              3,              3,              3
@@ -254,7 +254,7 @@ AIFVAR(IDF_GAMEMOD, 0, aidriftscale, 0, FVAR_MAX,
                     1,              1,              1,              1,              1,              1,              1
 );
 AIFVAR(IDF_GAMEMOD, 0, aierrorfloor, 0, 1,
-                    0.5f,           0.5f,           0.5f,           0.5f,           0.5f,           0.5f,           0.5f
+                    0.25f,          0.25f,          0.25f,          0.25f,          0.25f,          0.25f,          0.25f
 );
 AIVAR(IDF_GAMEMOD, 0, aifidgettime, 0, VAR_MAX,
                     15000,          15000,          15000,          15000,          15000,          15000,          15000
