@@ -330,6 +330,7 @@ namespace server
     };
 
     #define EVENTSTAMPMAX (1<<30) // the latest a client's map clock can stamp a timed event, about 12 days
+    #define CLIENTPINGMAX 9999 // the highest ping a client can report
 
     struct clientinfo : servstate
     {
@@ -8182,13 +8183,14 @@ namespace server
 
                 case N_CLIENTPING:
                 {
-                    int ping = getint(p);
+                    int ping = clamp(getint(p), 0, CLIENTPINGMAX); // whatever the client says, so kept to what can be shown
                     if(ci)
                     {
                         ci->ping = ping;
                         loopv(clients) if(clients[i]->ownernum == ci->clientnum) clients[i]->ping = ping;
                     }
-                    QUEUE_MSG;
+                    QUEUE_INT(N_CLIENTPING);
+                    QUEUE_INT(ping);
                     break;
                 }
 
