@@ -573,9 +573,8 @@ namespace server
     } triggers[TRIGGERIDS+1];
 
     bool canplay()
-    {
-        if(!demoplayback && !m_demo(gamemode))
-            if((m_play(gamemode) && !hasgameinfo) || !gs_playing(gamestate)) return false;
+    { // a match that moved on without game info still runs: items, triggers and affinities come up once a client sends it
+        if(!demoplayback && !m_demo(gamemode) && !gs_playing(gamestate)) return false;
         return true;
     }
 
