@@ -142,13 +142,9 @@ namespace ai
         return speed;
     }
 
-    static float weapcharge(gameent *d, int weap, bool alt)
-    { // how charged a shot fired now would be: what has built up while charging, or none before it starts
-        int len = W2(weap, cooktime, alt);
-        if(!len) return 1.f;
-        if(d->weapstate[weap] != W_S_POWER) return 0.f;
-        return clamp((lastmillis - d->weaptime[weap])/float(len), 0.f, 1.f);
-    }
+    static bool weapholds(int weap, bool alt) { return W2(weap, cooktime, alt) && W2(weap, cooked, alt) && !(W2(weap, cooked, alt)&W_C_LIFEN); } // charged until full before it fires, rather than let go at once as charging only shortens its life
+
+    static float weaprelease(int weap, bool alt) { return weapholds(weap, alt) ? 1.f : 0.f; } // how charged a bot's shot is when it leaves
 
     float weapmindist(int weap, bool alt)
     { // the near end of the effective range: inside its own blast
@@ -162,7 +158,7 @@ namespace ai
         const actor &body = actors[A_PLAYER];
         float size = WF(false, weap, radius, alt), blast = WX(false, weap, radial, alt, game::gamemode, game::mutators, 1.f);
         if(weapswing(weap, alt)) return body.radius*2 + size;
-        float reach = SIGHTMAX, secs = 0, speed = weapflight(weap, alt, 1.f, &secs), spread = WSP(weap, alt, game::gamemode, game::mutators, 1.f); // fully charged, as bots hold a charge until it is
+        float reach = SIGHTMAX, secs = 0, speed = weapflight(weap, alt, weaprelease(weap, alt), &secs), spread = WSP(weap, alt, game::gamemode, game::mutators, 1.f);
         if(speed > 0)
         {
             secs = min(secs, G(aiweaprangedodge)/1000.f + (body.radius + size + blast)/max(A(A_PLAYER, speed)*G(movespeed), 1.f)); // reacting, then running clear of it
@@ -398,7 +394,7 @@ namespace ai
     { // ahead of where the target is going and above it for shots that fall, drifting around it as far as the bot is unskilled, or where it should be when out of sight
         int weap = d->weapselect;
         vec base = insight ? e->o : holdpos(d);
-        float speed = weapflight(weap, alt, weapcharge(d, weap, alt)), head = clamp(clamp(d->skill, 0, 100)/100.f + trait(d, AI_P_HEAD, A(d->actortype, aiheadmin), A(d->actortype, aiheadmax)), 0.f, 1.f);
+        float speed = weapflight(weap, alt, weaprelease(weap, alt)), head = clamp(clamp(d->skill, 0, 100)/100.f + trait(d, AI_P_HEAD, A(d->actortype, aiheadmin), A(d->actortype, aiheadmax)), 0.f, 1.f);
         if(insight && e->physstate >= PHYS_SLOPE && WX(false, weap, radial, alt, game::gamemode, game::mutators, 1.f) > e->height) base = e->feetpos(); // a blast wider than the target is aimed at its feet
         else base.add(vec(e->center()).sub(e->o).mul(1 - head)); // from the middle of the body at low skill up to the head at high skill
         float dist = d->o.dist(base);
