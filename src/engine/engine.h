@@ -135,6 +135,9 @@ struct ipinfo
     {
         if(reason) delete[] reason;
     }
+
+    // the master's, which a game server can't remove: sent to it, or on the master its own list, which it sends to every server
+    bool global() const { return flag == GLOBAL || (flag == LOCAL && master::masterserver); }
 };
 extern vector<ipinfo> control;
 extern const char *ipinfotypes[];

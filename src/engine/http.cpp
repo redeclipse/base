@@ -582,7 +582,7 @@ namespace http
         loopv(control)
         {
             const ipinfo &c = control[i];
-            bool global = c.flag == ipinfo::GLOBAL;
+            bool global = c.global();
             int kind = -1;
             if(c.type == ipinfo::BAN || c.type == ipinfo::BLOCK) kind = global ? httpnet::BAR_REFUSEGLOBAL : httpnet::BAR_REFUSE;
             else if(c.type == ipinfo::EXCEPT || c.type == ipinfo::TRUST) kind = global ? httpnet::BAR_LIFTGLOBAL : httpnet::BAR_LIFT;
