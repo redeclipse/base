@@ -4738,7 +4738,7 @@ namespace server
         bool future = G(eventfuture) && e->millis > gamemillis && e->millis-gamemillis > G(eventfuture);
         if(future || (G(eventlimit) && eventcost+e->cost() > G(eventlimit)))
         {
-            if(!eventwarned)
+            if(!eventwarned && canplay() && !paused) // not while the match clock is stopped, as in intermission
             {
                 conoutf(colourorange, "Dropping events from %s [%d]: %s", name, clientnum, future ? "scheduled too far ahead" : "too many queued");
                 eventwarned = true;
@@ -5763,11 +5763,11 @@ namespace server
     bool timedevent::flush(clientinfo *ci, int fmillis)
     {
         if(millis > fmillis) return false;
-        else if(millis >= ci->lastevent)
-        {
-            ci->lastevent = millis;
-            process(ci);
-        }
+        // one placed before the last is taken as happening with it, so the weapon's own checks refuse it with a sync error
+        // if it really came too soon, rather than it being lost without a word
+        if(millis < ci->lastevent) millis = ci->lastevent;
+        ci->lastevent = millis;
+        process(ci);
         return true;
     }
 
