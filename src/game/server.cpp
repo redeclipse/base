@@ -6119,6 +6119,20 @@ namespace server
         }
     }
 
+    // Steam couldn't vouch for a connecting client: refused when Steam is required, otherwise it joins without a Steam ID
+    // returns false when the client was disconnected
+    static bool steamfailed(clientinfo *ci, const char *msg)
+    {
+        ci->steamid[0] = '\0';
+        ci->connectsteam = -1;
+        if(cdpi::steam::serverauthmode() >= 2) { disconnect_client(ci->clientnum, DISC_AUTH); return false; }
+        int disc = auth::allowconnect(ci);
+        if(disc) { disconnect_client(ci->clientnum, disc); return false; }
+        if(!ci->connectauth) connected(ci);
+        srvmsgf(ci->clientnum, colourorange, "%s", msg); // after connecting, as nothing is sent to a client before then
+        return true;
+    }
+
     void serverupdate()
     {
         webapi::checkscores();
@@ -6142,6 +6156,11 @@ namespace server
                     ci->connectmillis = totalmillis ? totalmillis : 1; // in case it doesn't work
                     if(ci->connectsteam <= 0) connected(ci);
                 }
+            }
+            else if(ci->connectsteam > 0)
+            { // Steam never answered
+                if(ci->authsteam[0]) cdpi::steam::servercancelticket(ci->authsteam);
+                steamfailed(ci, "Steam identity could not be confirmed in time");
             }
             else disconnect_client(ci->clientnum, DISC_TIMEOUT);
         }
@@ -6482,20 +6501,6 @@ namespace server
         else if(n == mapsending) resetmapdata(true);
         if(n == mapgameinfo) mapgameinfo = -1;
         if(n == mapvoter) mapvoter = -1;
-    }
-
-    // Steam couldn't vouch for a connecting client: refused when Steam is required, otherwise it joins without a Steam ID
-    // returns false when the client was disconnected
-    static bool steamfailed(clientinfo *ci, const char *msg)
-    {
-        ci->steamid[0] = '\0';
-        ci->connectsteam = -1;
-        if(cdpi::steam::serverauthmode() >= 2) { disconnect_client(ci->clientnum, DISC_AUTH); return false; }
-        int disc = auth::allowconnect(ci);
-        if(disc) { disconnect_client(ci->clientnum, disc); return false; }
-        if(!ci->connectauth) connected(ci);
-        srvmsgf(ci->clientnum, colourorange, "%s", msg); // after connecting, as nothing is sent to a client before then
-        return true;
     }
 
     void clientsteamticket(const char *id, bool result)
