@@ -2237,11 +2237,16 @@ namespace client
         }
     }
 
+    void sendmessages();
+
     void changemapserv(char *name, int gamemode, int mutators, int crc, int variant, int clientnum)
     {
         // they were for the map being left; the server would refuse edits that arrive late and disconnect us
         heldvars.deletecontents();
         dropheldedits();
+        // what else is queued, such as shots stamped with the old map's clock, goes now so it reaches the server ahead of
+        // our report of the new map, and the server knows to ignore it
+        if(remote) sendmessages();
         snapsend.reset();
         snaprecv.reset();
         lastsnapshot = 0;
