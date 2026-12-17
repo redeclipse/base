@@ -410,9 +410,17 @@ namespace server
             mapchange(false);
         }
 
+        bool eventidle(int millis)
+        { // nothing queued and no weapon still busy, charged or zoomed, so the gap to the client's clock can be measured again
+            if(!events.empty()) return false;
+            loopi(W_MAX) if(!weapwaited(i, millis)) return false;
+            if(isweap(weapselect) && (weapstate[weapselect] == W_S_POWER || weapstate[weapselect] == W_S_ZOOM)) return false;
+            return true;
+        }
+
         int getmillis(int millis, int id)
         {
-            if(!timesync)
+            if(!timesync || eventidle(millis))
             {
                 timesync = true;
                 gameoffset = millis-id;
@@ -5796,6 +5804,7 @@ namespace server
             }
         }
         while(ci->events.length() > keep) ci->delevent(ci->events.pop());
+        ci->timesync = false;
     }
 
     int requestswap(clientinfo *ci, int team)
