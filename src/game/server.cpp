@@ -6484,30 +6484,40 @@ namespace server
         if(n == mapvoter) mapvoter = -1;
     }
 
+    // Steam couldn't vouch for a connecting client: refused when Steam is required, otherwise it joins without a Steam ID
+    // returns false when the client was disconnected
+    static bool steamfailed(clientinfo *ci, const char *msg)
+    {
+        ci->steamid[0] = '\0';
+        ci->connectsteam = -1;
+        if(cdpi::steam::serverauthmode() >= 2) { disconnect_client(ci->clientnum, DISC_AUTH); return false; }
+        int disc = auth::allowconnect(ci);
+        if(disc) { disconnect_client(ci->clientnum, disc); return false; }
+        if(!ci->connectauth) connected(ci);
+        srvmsgf(ci->clientnum, colourorange, "%s", msg); // after connecting, as nothing is sent to a client before then
+        return true;
+    }
+
     void clientsteamticket(const char *id, bool result)
     {
         loopv(connects) if(connects[i]->clientnum >= 0)
         {
             clientinfo *ci = connects[i];
             if(ci->connectsteam <= 0 || strcmp(ci->authsteam, id)) continue;
-            ci->connectsteam = -1;
-
-            if(result)
+            if(!result)
             {
-                copystring(ci->steamid, id);
-                srvmsgf(ci->clientnum, colourgreen, "Steam identity confirmed (%s)", ci->steamid);
-                int disc = auth::allowconnect(ci);
-                if(disc) { disconnect_client(ci->clientnum, disc); return; }
-                if(!ci->connectauth) connected(ci);
-                break;
+                cdpi::steam::servercancelticket(id);
+                defformatstring(msg, "Steam identity could not be confirmed (%s)", id);
+                steamfailed(ci, msg);
+                return;
             }
-
-            srvmsgf(ci->clientnum, colourred, "Steam identity could not be confirmed (%s)", id);
-
-            if(cdpi::steam::serverauthmode() >= 2) disconnect_client(ci->clientnum, DISC_AUTH);
-            else ci->steamid[0] = '\0';
-
-            break;
+            ci->connectsteam = -1;
+            copystring(ci->steamid, id);
+            int disc = auth::allowconnect(ci);
+            if(disc) { disconnect_client(ci->clientnum, disc); return; }
+            if(!ci->connectauth) connected(ci);
+            srvmsgf(ci->clientnum, colourgreen, "Steam identity confirmed (%s)", ci->steamid);
+            return;
         }
     }
 
@@ -7070,25 +7080,15 @@ namespace server
                         if(tokenlen > uint(p.remaining())) { p.forceoverread(); return; } // the ticket is longer than what was sent
                         const uchar *token = p.subbuf(tokenlen).buf;
                         if(!tokenlen || tokenlen > (1<<16) || ci->connectsteam <= 0) break;
-                        if(cdpi::steam::serverparseticket(text, token, tokenlen))
-                        {
-                            srvmsgf(ci->clientnum, colouryellow, "Steam identity in progress (%s [%u])", text, tokenlen);
-                            copystring(ci->authsteam, text);
-                        }
-                        else srvmsgf(ci->clientnum, colourorange, "Steam identity could not be verified! (%s [%u])", text, tokenlen);
+                        if(cdpi::steam::serverparseticket(text, token, tokenlen)) copystring(ci->authsteam, text);
+                        else if(!steamfailed(ci, "Steam identity could not be verified!")) return;
                         break;
                     }
 
                     case N_STEAMFAIL:
                     {
                         if(ci->connectsteam <= 0) break;
-                        srvmsgf(ci->clientnum, colourorange, "Steam identity could not be verified!");
-                        if(cdpi::steam::serverauthmode() >= 2) { disconnect_client(ci->clientnum, DISC_AUTH); return; }
-                        ci->steamid[0] = '\0';
-                        ci->connectsteam = -1;
-                        int disc = auth::allowconnect(ci);
-                        if(disc) { disconnect_client(ci->clientnum, disc); return; }
-                        if(!ci->connectauth) connected(ci);
+                        if(!steamfailed(ci, "Steam identity could not be verified!")) return;
                         break;
                     }
 
