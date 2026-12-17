@@ -1767,15 +1767,19 @@ namespace webapi
             if(c.type < 0 || c.type >= ipinfo::SYNCTYPES || req.privilege < controllock(c.type)) continue;
             static const char * const flags[] = { "temporary", "internal", "local", "global" };
             static const char * const sources[] = { "server", "player", "automatic", "master" };
+            bool global = c.global(); // shown as any server is sent it: the reasons and who added it stay on the master
             w.beginobject();
             w.num("id", c.id);
             w.str("type", controlname(c.type));
-            w.str("scope", c.global() ? "global" : flags[clamp(c.flag, 0, 3)]);
-            w.str("source", sources[clamp(c.source, 0, ipinfo::SRC_MAX-1)]);
-            if(c.name[0]) w.str("name", c.name);
-            if(c.handle[0]) w.str("handle", c.handle);
-            if(c.addname[0]) w.str("by", c.addname);
-            if(c.reason && *c.reason) w.str("reason", c.reason);
+            w.str("scope", global ? "global" : flags[clamp(c.flag, 0, 3)]);
+            w.str("source", sources[global ? int(ipinfo::SRC_MASTER) : clamp(c.source, 0, ipinfo::SRC_MAX-1)]);
+            if(!global)
+            {
+                if(c.name[0]) w.str("name", c.name);
+                if(c.handle[0]) w.str("handle", c.handle);
+                if(c.addname[0]) w.str("by", c.addname);
+                if(c.reason && *c.reason) w.str("reason", c.reason);
+            }
             if(showip)
             {
                 string ip;

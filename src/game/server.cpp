@@ -1557,21 +1557,22 @@ namespace server
             ipinfo &c = control[i];
             if(c.type < 0 || c.type >= ipinfo::SYNCTYPES || !(types&(1<<c.type))) continue;
             int timeout = c.flag <= ipinfo::INTERNAL ? controltimeout(c.type) : 0;
+            bool global = c.global(); // sent as any server is sent it: the reasons and who added it stay on the master
             putint(p, c.id);
             putint(p, c.type);
-            putint(p, c.global() ? int(ipinfo::GLOBAL) : c.flag);
-            putint(p, c.source);
+            putint(p, global ? int(ipinfo::GLOBAL) : c.flag);
+            putint(p, global ? int(ipinfo::SRC_MASTER) : c.source);
             putint(p, (totalmillis-c.time)/1000);
             putint(p, timeout ? max(timeout-(totalmillis-c.time), 0)/1000 : -1);
             putint(p, iph ? int(c.ip) : 0);
             putint(p, iph ? int(c.mask) : 0);
-            sendstring(c.reason ? c.reason : "", p);
-            sendstring(c.name, p);
-            sendstring(c.handle, p);
-            sendstring(c.addname, p);
-            sendstring(c.addhandle, p);
-            putint(p, iph ? int(c.addip) : 0);
-            putint(p, c.addpriv);
+            sendstring(!global && c.reason ? c.reason : "", p);
+            sendstring(global ? "" : c.name, p);
+            sendstring(global ? "" : c.handle, p);
+            sendstring(global ? "" : c.addname, p);
+            sendstring(global ? "" : c.addhandle, p);
+            putint(p, iph && !global ? int(c.addip) : 0);
+            putint(p, global ? 0 : c.addpriv);
         }
         sendpacket(ci->clientnum, 1, p.finalize());
     }
