@@ -103,6 +103,7 @@ namespace aiman
                 clientinfo *owner = findaiclient();
                 if(!owner) return false;
                 ci->ownernum = owner->clientnum;
+                ci->ping = owner->ping;
                 owner->bots.add(ci);
                 ci->aireinit = 1;
                 ci->actortype = type;
@@ -122,7 +123,11 @@ namespace aiman
                 ci->clientnum = cn;
                 clientinfo *owner = findaiclient();
                 ci->ownernum = owner ? owner->clientnum : -1;
-                if(owner) owner->bots.add(ci);
+                if(owner)
+                {
+                    ci->ping = owner->ping;
+                    owner->bots.add(ci);
+                }
                 ci->aireinit = 2;
                 ci->actortype = type;
                 ci->spawnpoint = ent;
@@ -286,6 +291,7 @@ namespace aiman
         {
             ci->aireinit = 1;
             ci->ownernum = owner->clientnum;
+            ci->ping = owner->ping; // a bot shows its host's ping
             owner->bots.add(ci);
             ci->timesync = false; // its events now come stamped with the new owner's clock; what is queued was converted already and still holds
         }

@@ -534,6 +534,7 @@ namespace ai
         d->setname(name);
         d->spawnpoint = et;
         d->ownernum = on;
+        d->ping = o->ping; // a bot shows its host's ping
         d->skill = sk;
         d->team = tm;
         d->colours[0] = c1;
