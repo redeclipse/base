@@ -131,6 +131,7 @@ namespace master
         vector<char *> verified; // handles the master told it were real, the only ones whose names it believes
         vector<char *> vouched; // hashes of the Sessions it made from the master's vouches, which the relay always passes back to it
         bool isserver, isquick, ishttp, listserver, shouldping, shouldpurge, pollwaiting, outputfull, replaced; // outputfull: it passed OUTPUT_LIMIT, replaced: a newer server connection took its port; either is dropped
+        bool own; // the game server this process runs itself, which holds the control lists already
 
         masterclient() : link(-1), status(NULL), fullstatus(NULL), polled(NULL) { reset(); }
         ~masterclient()
@@ -162,7 +163,7 @@ namespace master
             lastcontrol = -1;
             inputpos = outputpos = numpings = version = webport = relay = 0;
             bridge = -1;
-            linksecure = vouch = false;
+            linksecure = vouch = own = false;
             fingerprint[0] = '\0';
             lastping = lastpong = lastactivity = lastpoll = lastcontrolsent = 0;
             pollreqlen = pollmisses = polledends = polledstateends = polledstate = 0;
