@@ -331,6 +331,35 @@ namespace server
 
     #define EVENTSTAMPMAX (1<<30) // the latest a client's map clock can stamp a timed event, about 12 days
     #define CLIENTPINGMAX 9999 // the highest ping a client can report
+    #define HOSTSAMPLES 8 // latency samples kept for choosing bot hosts, one per AI refresh
+
+    struct hostlatency
+    { // the median of recent samples, so a few spikes never move it and a lasting change shows through within a few
+        int samples[HOSTSAMPLES], count, next;
+
+        hostlatency() { reset(); }
+
+        void reset() { count = next = 0; }
+
+        void add(int millis)
+        {
+            samples[next] = millis;
+            next = (next+1)%HOSTSAMPLES;
+            if(count < HOSTSAMPLES) count++;
+        }
+
+        int median() const
+        {
+            int sorted[HOSTSAMPLES];
+            loopi(count)
+            {
+                int j = i;
+                for(; j > 0 && sorted[j-1] > samples[i]; j--) sorted[j] = sorted[j-1];
+                sorted[j] = samples[i];
+            }
+            return (sorted[(count-1)/2] + sorted[count/2])/2;
+        }
+    };
 
     struct clientinfo : servstate
     {
@@ -343,6 +372,7 @@ namespace server
         vector<uchar> position, messages, mapreplay, keptmessages, wskept;
         uchar *wsdata;
         vector<clientinfo *> bots;
+        hostlatency latency;
         uint authreq;
         ENetPacket *clipboard;
         int lastclipboard, needclipboard, lastedit;
@@ -398,6 +428,7 @@ namespace server
         void reset()
         {
             ping = lastplayerinfo = lastemote = 0;
+            latency.reset();
             name[0] = handle[0] = steamid[0] = '\0';
             privilege = PRIV_NONE;
             oldprivilege = -1;

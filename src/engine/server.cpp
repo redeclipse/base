@@ -542,6 +542,7 @@ const char *gethostip(int i)    { int o = server::peerowner(i); return !clients.
 int getnumclients()             { return clients.length(); }
 int freeconnections()           { return serverhost ? max(int(serverhost->peerCount) - nonlocalclients, 0) : 0; } // how many more the network host lets connect
 uint getclientip(int n)         { int o = server::peerowner(n); return clients.inrange(o) && clients[o]->type==ST_TCPIP ? clients[o]->peer->address.host : 0; }
+int getclientrtt(int n)         { if(!clients.inrange(n)) return -1; switch(clients[n]->type) { case ST_TCPIP: return clients[n]->peer->roundTripTime; case ST_LOCAL: return 0; default: return -1; } } // as measured here, -1 for no connection
 
 void sendpacket(int n, int chan, ENetPacket *packet, int exclude)
 {

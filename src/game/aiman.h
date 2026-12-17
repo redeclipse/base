@@ -22,9 +22,20 @@ namespace aiman
         return rnd(m);
     }
 
+    int hostsample(clientinfo *ci)
+    { // the server's own measure where there is one, as a client can report any ping
+        int rtt = getclientrtt(ci->clientnum);
+        return rtt >= 0 ? rtt : ci->ping;
+    }
+
+    int hostlatency(clientinfo *ci)
+    {
+        return ci->latency.count ? ci->latency.median() : hostsample(ci);
+    }
+
     float clientbotscore(clientinfo *ci)
     {
-        return (ci->bots.length() * G(aihostnum)) + (ci->ping * G(aihostping));
+        return (ci->bots.length() * G(aihostnum)) + (hostlatency(ci) * G(aihostping));
     }
 
     bool aihostable(clientinfo *ci)
@@ -555,7 +566,11 @@ namespace aiman
                 checkenemies();
                 checkjanitors();
                 int numbots = 0;
-                loopv(clients) if(clients[i]->actortype > A_PLAYER && clients[i]->ownernum >= 0) numbots++;
+                loopv(clients)
+                {
+                    if(aihostable(clients[i])) clients[i]->latency.add(hostsample(clients[i]));
+                    else if(clients[i]->actortype > A_PLAYER && clients[i]->ownernum >= 0) numbots++;
+                }
                 loopi(numbots) if(!reassignai()) break; // every move lowers the spread, the cap only guards against float rounding
                 lastcheck = totalmillis;
             }
