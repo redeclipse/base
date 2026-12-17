@@ -297,24 +297,20 @@ namespace aiman
     }
 
     bool reassignai()
-    {
+    { // moves one bot from the busiest host holding any to the least loaded; a move needs a gap over one bot's worth so it can never be undone by the next
         clientinfo *hi = NULL, *lo = NULL;
+        float hiscore = 0, loscore = 0;
         loopv(clients)
         {
             clientinfo *ci = clients[i];
             if(!aihostable(ci)) continue;
-            if(!lo || clientbotscore(ci) < clientbotscore(lo)) lo = ci;
-            if(!hi || clientbotscore(hi) > clientbotscore(hi)) hi = ci;
+            float score = clientbotscore(ci);
+            if(!lo || score < loscore) { lo = ci; loscore = score; }
+            if(!ci->bots.empty() && (!hi || score > hiscore)) { hi = ci; hiscore = score; }
         }
-        if(hi && lo && clientbotscore(hi) - clientbotscore(lo) > G(aihostshift))
-        {
-            loopvrev(hi->bots)
-            {
-                shiftai(hi->bots[i], lo);
-                return true;
-            }
-        }
-        return false;
+        if(!hi || !lo || hi == lo || hiscore - loscore <= max(G(aihostshift), G(aihostnum))) return false;
+        shiftai(hi->bots.last(), lo);
+        return true;
     }
 
     void checksetup()
@@ -551,7 +547,9 @@ namespace aiman
             }
 
             loopvrev(clients) if(clients[i]->actortype > A_PLAYER) reinitai(clients[i]);
-            while(true) if(!reassignai()) break;
+            int numbots = 0;
+            loopv(clients) if(clients[i]->actortype > A_PLAYER && clients[i]->ownernum >= 0) numbots++;
+            loopi(numbots) if(!reassignai()) break; // every move lowers the spread, the cap only guards against float rounding
         }
 
         oldcancheck = cancheck;

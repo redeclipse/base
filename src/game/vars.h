@@ -472,7 +472,7 @@ GFVAR(IDF_GAMEMOD, 0, bombercarrybuoyancy, FVAR_MIN, 5, FVAR_MAX);
 
 GFVAR(0, PRIV_MODERATOR, aihostnum, 0, 50, FVAR_MAX); // Multiply number of bots hosted by this much for the bot hosting decision.
 GFVAR(0, PRIV_MODERATOR, aihostping, 0, 1, FVAR_MAX); // Multiply host ping by this much for the bot hosting decision.
-GFVAR(0, PRIV_MODERATOR, aihostshift, 0, 75, FVAR_MAX); // Require this much difference before shifting bot hosts.
+GFVAR(0, PRIV_MODERATOR, aihostshift, 0, 75, FVAR_MAX); // Require this much difference before shifting bot hosts, never less than aihostnum in effect.
 GVAR(0, PRIV_MODERATOR, airefreshdelay, 0, 1000, VAR_MAX);
 GVAR(0, PRIV_MODERATOR, aiweightdrag, 0, 5000, VAR_MAX);
 GFVAR(0, PRIV_MODERATOR, aiweightpull, 0, 1, FVAR_MAX);
