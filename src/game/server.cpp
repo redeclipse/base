@@ -547,6 +547,7 @@ namespace server
         extern bool reassignai();
         extern void clearai(int type = 0);
         extern void checkai();
+        extern void refresh();
     }
 
     string smapname = "";
@@ -7348,6 +7349,7 @@ namespace server
                     copystring(ci->clientmap, text);
                     ci->clientcrc = crc;
                     ci->ready = true;
+                    aiman::refresh(); // a new possible bot host
                     if(ci->mapsnap)
                     {
                         ci->mapready = true;
@@ -8559,6 +8561,7 @@ namespace server
                 case N_GETMAP:
                 {
                     ci->ready = true;
+                    aiman::refresh(); // a new possible bot host
                     getmap(ci);
                     break;
                 }

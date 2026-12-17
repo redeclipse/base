@@ -526,6 +526,11 @@ namespace aiman
         }
     }
 
+    void refresh()
+    { // checked again on the next frame rather than at the next refresh
+        lastcheck = 0;
+    }
+
     void checkai()
     {
         if(demoplayback || m_demo(gamemode) || !numclients())
@@ -543,13 +548,13 @@ namespace aiman
                 if(canbalancenow()) checksetup();
                 checkenemies();
                 checkjanitors();
+                int numbots = 0;
+                loopv(clients) if(clients[i]->actortype > A_PLAYER && clients[i]->ownernum >= 0) numbots++;
+                loopi(numbots) if(!reassignai()) break; // every move lowers the spread, the cap only guards against float rounding
                 lastcheck = totalmillis;
             }
 
             loopvrev(clients) if(clients[i]->actortype > A_PLAYER) reinitai(clients[i]);
-            int numbots = 0;
-            loopv(clients) if(clients[i]->actortype > A_PLAYER && clients[i]->ownernum >= 0) numbots++;
-            loopi(numbots) if(!reassignai()) break; // every move lowers the spread, the cap only guards against float rounding
         }
 
         oldcancheck = cancheck;
