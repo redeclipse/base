@@ -2244,9 +2244,6 @@ namespace client
         // they were for the map being left; the server would refuse edits that arrive late and disconnect us
         heldvars.deletecontents();
         dropheldedits();
-        // what else is queued, such as shots stamped with the old map's clock, goes now so it reaches the server ahead of
-        // our report of the new map, and the server knows to ignore it
-        if(remote) sendmessages();
         snapsend.reset();
         snaprecv.reset();
         lastsnapshot = 0;
@@ -2273,6 +2270,10 @@ namespace client
         else if(m_defend(game::gamemode)) defend::reset();
         else if(m_bomber(game::gamemode)) bomber::reset();
         needsmap = gettingmap = 0;
+        // what else is queued, such as shots stamped with the old map's clock, goes now so it reaches the server ahead of
+        // our report of the new map, and the server knows to ignore it; reports still owed for the old map are dropped
+        sendcrcinfo = sendgameinfo = false;
+        if(remote) sendmessages();
         game::updatemusic(10, true);
         switch(clientnum)
         {
