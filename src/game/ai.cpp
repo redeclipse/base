@@ -365,7 +365,7 @@ namespace ai
             return;
         }
         float window = max(skillrange(d, A(d->actortype, aileadslow), A(d->actortype, aileadfast)), 1.f);
-        d->ai->seenvel.add(vec(e->vel).sub(d->ai->seenvel).mul(min((lastmillis - d->ai->lastrun)/window, 1.f)));
+        d->ai->seenvel.add(vec(e->vel).add(e->falling).sub(d->ai->seenvel).mul(min((lastmillis - d->ai->lastrun)/window, 1.f)));
     }
 
     static void trackdrift(gameent *d, gameent *e, int weap, bool alt, bool insight, float dist)
