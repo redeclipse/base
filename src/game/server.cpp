@@ -7382,8 +7382,8 @@ namespace server
                     if(!ci) break;
                     copystring(ci->clientmap, text);
                     ci->clientcrc = crc;
+                    if(!ci->ready) aiman::refresh(); // a new possible bot host, only once so resending can't force the AI checks every frame
                     ci->ready = true;
-                    aiman::refresh(); // a new possible bot host
                     if(ci->mapsnap)
                     {
                         ci->mapready = true;
@@ -8595,8 +8595,8 @@ namespace server
 
                 case N_GETMAP:
                 {
+                    if(!ci->ready) aiman::refresh(); // a new possible bot host, only once so resending can't force the AI checks every frame
                     ci->ready = true;
-                    aiman::refresh(); // a new possible bot host
                     getmap(ci);
                     break;
                 }
