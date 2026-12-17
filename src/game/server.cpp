@@ -411,7 +411,7 @@ namespace server
         }
 
         bool eventidle(int millis)
-        { // nothing queued and no weapon still busy, charged or zoomed, so the gap to the client's clock can be measured again
+        { // nothing queued and no weapon still busy, charged or zoomed, so the gap to the client's clock can be brought down
             if(!events.empty()) return false;
             loopi(W_MAX) if(!weapwaited(i, millis)) return false;
             if(isweap(weapselect) && (weapstate[weapselect] == W_S_POWER || weapstate[weapselect] == W_S_ZOOM)) return false;
@@ -420,12 +420,14 @@ namespace server
 
         int getmillis(int millis, int id)
         {
-            if(!timesync || eventidle(millis))
+            if(!timesync)
             {
                 timesync = true;
                 gameoffset = millis-id;
                 return millis;
             }
+            // while idle it only ever comes down, as the least delayed arrival is the truest and a late one mustn't set it
+            if(millis-id < gameoffset && eventidle(millis)) gameoffset = millis-id;
             return gameoffset+id;
         }
 
