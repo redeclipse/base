@@ -3138,13 +3138,10 @@ namespace ai
 
                         if(!occupied)
                         {
-                            bool shoot = canshoot(d, e, alt);
-                            if(d->action[alt ? AC_SECONDARY : AC_PRIMARY] && W2(d->weapselect, cooktime, alt) && W2(d->weapselect, cooked, alt))
-                            { // TODO: make AI more aware of what they're shooting
-                                int cooked = W2(d->weapselect, cooked, alt);
-                                if(cooked&W_C_LIFEN) shoot = false; // inverted life
-                            }
-                            if(shoot && hastarget(d, b, e, alt, insight, yaw, pitch) && game::lockready(d, e))
+                            bool shoot = canshoot(d, e, alt), charging = d->action[alt ? AC_SECONDARY : AC_PRIMARY] && W2(d->weapselect, cooktime, alt) && W2(d->weapselect, cooked, alt);
+                            if(charging && !weapholds(d->weapselect, alt)) shoot = false; // let go at once, as charging only shortens its life
+                            // a charge under way is held while the enemy stays in reach, as letting go fires it short and wherever the aim has slipped to
+                            if(shoot && ((charging && d->weapstate[d->weapselect] == W_S_POWER) || hastarget(d, b, e, alt, insight, yaw, pitch)) && game::lockready(d, e))
                             {
                                 d->action[alt ? AC_SECONDARY : AC_PRIMARY] = true;
                                 d->actiontime[alt ? AC_SECONDARY : AC_PRIMARY] = lastmillis;
