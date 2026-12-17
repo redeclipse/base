@@ -1300,6 +1300,11 @@ namespace server
         return true;
     }
 
+    bool timedclient(clientinfo *cp, clientinfo *ci)
+    { // a timed event from ci for cp counts only once ci reported the map it is on, as earlier ones are stamped with the old map's clock
+        return hasclient(cp, ci) && ci->ready;
+    }
+
     int peerowner(int n)
     {
         clientinfo *ci = (clientinfo *)getinfo(n);
@@ -7378,7 +7383,7 @@ namespace server
                 {
                     int lcn = getint(p), id = getint(p), weap = getint(p);
                     clientinfo *cp = (clientinfo *)getinfo(lcn);
-                    if(!hasclient(cp, ci) || !isweap(weap) || weap >= W_ALL || cp->needsresume) break;
+                    if(!timedclient(cp, ci) || !isweap(weap) || weap >= W_ALL || cp->needsresume) break;
                     switchevent *ev = new switchevent;
                     ev->id = id;
                     ev->weap = weap;
@@ -7391,7 +7396,7 @@ namespace server
                 {
                     int lcn = getint(p), id = getint(p), weap = getint(p), etype = getint(p), offtime = getint(p);
                     clientinfo *cp = (clientinfo *)getinfo(lcn);
-                    if(!hasclient(cp, ci) || !isweap(weap) || weap >= W_ALL || cp->needsresume) break;
+                    if(!timedclient(cp, ci) || !isweap(weap) || weap >= W_ALL || cp->needsresume) break;
                     cookevent *ev = new cookevent;
                     ev->id = id;
                     ev->weap = weap;
@@ -7449,7 +7454,7 @@ namespace server
                 {
                     int lcn = getint(p);
                     clientinfo *cp = (clientinfo *)getinfo(lcn);
-                    bool havecn = hasclient(cp, ci) && !cp->needsresume;
+                    bool havecn = timedclient(cp, ci) && !cp->needsresume;
                     shotevent *ev = new shotevent;
                     ev->id = getint(p);
                     ev->weap = getint(p);
@@ -7493,7 +7498,7 @@ namespace server
                 {
                     int lcn = getint(p), id = getint(p), weap = getint(p);
                     clientinfo *cp = (clientinfo *)getinfo(lcn);
-                    if(!hasclient(cp, ci) || cp->needsresume) break;
+                    if(!timedclient(cp, ci) || cp->needsresume) break;
                     dropevent *ev = new dropevent;
                     ev->id = id;
                     ev->weap = weap;
@@ -7506,7 +7511,7 @@ namespace server
                 {
                     int lcn = getint(p), id = getint(p), weap = getint(p);
                     clientinfo *cp = (clientinfo *)getinfo(lcn);
-                    if(!hasclient(cp, ci) || cp->needsresume) break;
+                    if(!timedclient(cp, ci) || cp->needsresume) break;
                     reloadevent *ev = new reloadevent;
                     ev->id = id;
                     ev->weap = weap;
@@ -7519,7 +7524,7 @@ namespace server
                 {
                     int lcn = getint(p), millis = getint(p);
                     clientinfo *cp = (clientinfo *)getinfo(lcn);
-                    bool havecn = hasclient(cp, ci);
+                    bool havecn = timedclient(cp, ci);
                     destroyevent *ev = new destroyevent;
                     ev->type = getint(p);
                     if(ev->type != PROJ_SHOT && ev->type != PROJ_ENTITY) havecn = false;
@@ -7553,7 +7558,7 @@ namespace server
                 {
                     int lcn = getint(p), millis = getint(p);
                     clientinfo *cp = (clientinfo *)getinfo(lcn);
-                    bool havecn = hasclient(cp, ci);
+                    bool havecn = timedclient(cp, ci);
                     stickyevent *ev = new stickyevent;
                     ev->weap = getint(p);
                     ev->flags = getint(p);
@@ -7571,7 +7576,7 @@ namespace server
                 {
                     int lcn = getint(p), id = getint(p), cn = getint(p), ent = getint(p);
                     clientinfo *cp = (clientinfo *)getinfo(lcn);
-                    if(!hasclient(cp, ci) || cp->needsresume) break;
+                    if(!timedclient(cp, ci) || cp->needsresume) break;
                     useevent *ev = new useevent;
                     ev->id = id;
                     ev->cn = cn;
