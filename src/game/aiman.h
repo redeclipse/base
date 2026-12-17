@@ -27,13 +27,18 @@ namespace aiman
         return (ci->bots.length() * G(aihostnum)) + (ci->ping * G(aihostping));
     }
 
+    bool aihostable(clientinfo *ci)
+    { // a connected player whose game has the map loaded can run bots
+        return ci->clientnum >= 0 && ci->actortype == A_PLAYER && ci->online && ci->isready();
+    }
+
     clientinfo *findaiclient(clientinfo *exclude = NULL)
     {
         clientinfo *least = NULL;
         loopv(clients)
         {
             clientinfo *ci = clients[i];
-            if(ci->actortype > A_PLAYER || !ci->online || !ci->isready() || ci == exclude) continue;
+            if(!aihostable(ci) || ci == exclude) continue;
             if(!least || clientbotscore(ci) < clientbotscore(least)) least = ci;
         }
         return least;
@@ -291,14 +296,13 @@ namespace aiman
         loopvrev(ci->bots) shiftai(ci->bots[i], complete ? NULL : findaiclient(ci));
     }
 
-    bool reassignai(clientinfo *exclude)
+    bool reassignai()
     {
         clientinfo *hi = NULL, *lo = NULL;
         loopv(clients)
         {
             clientinfo *ci = clients[i];
-            if(ci->clientnum < 0 || ci->actortype > A_PLAYER || !ci->isready() || ci == exclude)
-                continue;
+            if(!aihostable(ci)) continue;
             if(!lo || clientbotscore(ci) < clientbotscore(lo)) lo = ci;
             if(!hi || clientbotscore(hi) > clientbotscore(hi)) hi = ci;
         }
