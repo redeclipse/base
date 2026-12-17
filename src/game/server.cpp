@@ -329,6 +329,8 @@ namespace server
         votecount(char *s, int n, int m, int c) : map(s), mode(n), muts(m), count(0), cn(c) {}
     };
 
+    #define EVENTSTAMPMAX (1<<30) // the latest a client's map clock can stamp a timed event, about 12 days
+
     struct clientinfo : servstate
     {
         string name, handle, steamid, mapvote, authname, authsteam, clientmap;
@@ -419,7 +421,8 @@ namespace server
         }
 
         int getmillis(int millis, int id)
-        {
+        { // the stamp is whatever the client sent, so it is kept to what a map clock can show and the sum is done wide
+            id = clamp(id, 0, EVENTSTAMPMAX);
             if(!timesync)
             {
                 timesync = true;
@@ -428,7 +431,7 @@ namespace server
             }
             // while idle it only ever comes down, as the least delayed arrival is the truest and a late one mustn't set it
             if(millis-id < gameoffset && eventidle(millis)) gameoffset = millis-id;
-            return gameoffset+id;
+            return int(clamp(int64_t(gameoffset)+id, int64_t(0), int64_t(INT_MAX)));
         }
 
         bool isready()
@@ -7402,7 +7405,7 @@ namespace server
                     ev->id = id;
                     ev->weap = weap;
                     ev->etype = etype;
-                    ev->offtime = offtime;
+                    ev->offtime = clamp(offtime, 0, clamp(id, 0, EVENTSTAMPMAX)); // a charge resumed on this map began no earlier than it
                     ev->millis = cp->getmillis(gamemillis, ev->id);
                     cp->addevent(ev);
                     break;
