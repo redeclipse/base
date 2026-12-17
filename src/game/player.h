@@ -259,6 +259,12 @@ AIFVAR(IDF_GAMEMOD, 0, aierrorfloor, 0, 1,
 AIVAR(IDF_GAMEMOD, 0, aifidgettime, 0, VAR_MAX,
                     15000,          15000,          15000,          15000,          15000,          15000,          15000
 );
+AIVAR(IDF_GAMEMOD, 0, aifleemargin, 0, VAR_MAX,
+                    250,            250,            250,            250,            250,            250,            250
+);
+AIVAR(IDF_GAMEMOD, 0, aifleereact, 0, VAR_MAX,
+                    500,            500,            500,            500,            500,            500,            500
+);
 AIFVAR(IDF_GAMEMOD, 0, aiflickmax, 0, 1,
                     1,              1,              1,              1,              1,              1,              1
 );

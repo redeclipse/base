@@ -24,10 +24,6 @@ namespace ai
     #define AIDRIFTANGLE 5.f // how far its keys may move an actor off its way before it checks the floor along where they take it
 
     static int playstart = 0;
-    VAR(0, aitimeout, 1000, 1000, VAR_MAX);
-    VAR(0, aifleereact, 0, 500, VAR_MAX); // time a skill 0 bot takes to notice it must run from a live explosive, shorter the higher the skill
-    VAR(0, aifleemargin, 0, 250, VAR_MAX); // time to spare that a bot allows itself to get clear of a live explosive
-    FVAR(0, aifleeradius, 0, 32, FVAR_MAX); // live explosives with a smaller blast than this are not worth running from
 
     VARF(0, showwaypoints, 0, 0, 1, if(showwaypoints) getwaypoints());
 
@@ -2239,7 +2235,7 @@ namespace ai
 
         #define CHECKTHREAT(o, r, left) do { \
             float reach = (r) + d->radius, dist = center.dist(o); \
-            if(dist >= reach || (left) > (reach - dist) / speed * 1000 + aifleemargin || (best >= 0 && (left) >= best)) break; \
+            if(dist >= reach || (left) > (reach - dist) / speed * 1000 + A(d->actortype, aifleemargin) || (best >= 0 && (left) >= best)) break; \
             best = (left); \
             pos = (o); \
             radius = (r); \
@@ -2257,7 +2253,7 @@ namespace ai
                 if(WF(WK(p->flags), p->weap, proxtype, WS(p->flags))) continue; // mines only go off when approached
                 if(!p->stuck && p->projcollide&(IMPACT_GEOM|IMPACT_PLAYER)) continue; // goes off on impact, too fast to escape
                 float r = WX(WK(p->flags), p->weap, radial, WS(p->flags), game::gamemode, game::mutators, p->curscale);
-                if(r < aifleeradius || !canhurt(d, p->owner, p->weap, p->flags)) continue;
+                if(r < G(aifleeradius) || !canhurt(d, p->owner, p->weap, p->flags)) continue;
                 CHECKTHREAT(p->o, r, p->lifetime);
             }
             else if(gameent::is(n))
@@ -2288,7 +2284,7 @@ namespace ai
             d->ai->fleeseen = max(lastmillis, 1);
             d->ai->fleeblunder = blunders(d);
         }
-        int react = d->skill <= 100 ? aifleereact * (101 - d->skill) / 100 : 0;
+        int react = d->skill <= 100 ? A(d->actortype, aifleereact) * (101 - d->skill) / 100 : 0;
         if(lastmillis - d->ai->fleeseen < react) return false;
 
         vec bottom = getbottom(d), away = vec(bottom).sub(pos);
@@ -3417,7 +3413,7 @@ namespace ai
         {
             d->ai->blocklast = lastmillis;
             d->ai->blocktime += lastmillis - d->ai->lastrun;
-            if(d->ai->blocktime > (d->ai->blockseq + 1) * aitimeout)
+            if(d->ai->blocktime > (d->ai->blockseq + 1) * G(aitimeout))
             {
                 d->ai->blockseq++;
                 if(crowded && d->ai->blockseq > 2) d->ai->blockseq = 2;
@@ -3448,7 +3444,7 @@ namespace ai
         if(iswaypoint(d->ai->targnode) && (d->ai->targnode == d->ai->targlast || d->ai->hasprevnode(d->ai->targnode)))
         {
             d->ai->targtime += lastmillis - d->ai->lastrun;
-            if(d->ai->targtime > (d->ai->targseq + 1) * aitimeout)
+            if(d->ai->targtime > (d->ai->targseq + 1) * G(aitimeout))
             {
                 d->ai->targseq++;
                 if(crowded && d->ai->targseq > 2) d->ai->targseq = 2;
