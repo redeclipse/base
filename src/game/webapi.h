@@ -1770,7 +1770,7 @@ namespace webapi
             w.beginobject();
             w.num("id", c.id);
             w.str("type", controlname(c.type));
-            w.str("scope", flags[clamp(c.flag, 0, 3)]);
+            w.str("scope", c.global() ? "global" : flags[clamp(c.flag, 0, 3)]);
             w.str("source", sources[clamp(c.source, 0, ipinfo::SRC_MAX-1)]);
             if(c.name[0]) w.str("name", c.name);
             if(c.handle[0]) w.str("handle", c.handle);
@@ -1863,7 +1863,7 @@ namespace webapi
         {
             ipinfo &c = control[i];
             if(c.type < 0 || c.type >= ipinfo::SYNCTYPES) break;
-            if(c.flag == ipinfo::GLOBAL) { res.error(403, "that comes from the master server and can't be removed here"); return; }
+            if(c.global()) { res.error(403, "that comes from the master server and can't be removed here"); return; }
             if(req.privilege < controllock(c.type)) { res.error(403, "insufficient privilege"); return; }
             string name;
             actorname(req, name);

@@ -1559,7 +1559,7 @@ namespace server
             int timeout = c.flag <= ipinfo::INTERNAL ? controltimeout(c.type) : 0;
             putint(p, c.id);
             putint(p, c.type);
-            putint(p, c.flag);
+            putint(p, c.global() ? int(ipinfo::GLOBAL) : c.flag);
             putint(p, c.source);
             putint(p, (totalmillis-c.time)/1000);
             putint(p, timeout ? max(timeout-(totalmillis-c.time), 0)/1000 : -1);
@@ -8358,7 +8358,7 @@ namespace server
                     {
                         ipinfo &c = control[i];
                         if(c.type < 0 || c.type >= ipinfo::SYNCTYPES) break;
-                        if(c.flag == ipinfo::GLOBAL)
+                        if(c.global())
                         {
                             srvmsgf(ci->clientnum, colourorange, "That \fs\fc%s\fS comes from the master server and can't be removed here", controlname(c.type));
                             break;
