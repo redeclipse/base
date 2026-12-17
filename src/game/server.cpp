@@ -6957,6 +6957,7 @@ namespace server
 
     void connected(clientinfo *ci)
     {
+        if(ci->connected) return;
         if(!m_demo(gamemode) && !numclients() && demonextmatch) setupdemorecord();
 
         connects.removeobj(ci);
@@ -7006,7 +7007,7 @@ namespace server
                 disconnect_client(sender, DISC_MSGERR);
                 return;
             }
-            else while(p.length() < p.maxlen)
+            else while(!ci->connected && p.length() < p.maxlen) // anything after the connect is dropped
             {
                 int curtype = getint(p);
                 prevtype = type;
@@ -7084,7 +7085,7 @@ namespace server
 
                     case N_STEAMFAIL:
                     {
-                        if(!ci->connectsteam) break;
+                        if(ci->connectsteam <= 0) break;
                         srvmsgf(ci->clientnum, colourorange, "Steam identity could not be verified!");
                         if(cdpi::steam::serverauthmode() >= 2) { disconnect_client(ci->clientnum, DISC_AUTH); return; }
                         ci->steamid[0] = '\0';
