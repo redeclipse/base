@@ -1978,7 +1978,7 @@ namespace webapi
         string fromname = "", vianame = "web", account = "";
         if(from) filterstring(fromname, from, true, true, true, true, true, MAXNAMELEN);
         if(acct) filterstring(account, acct, true, true, false, true, true, 100); // the bridged sender's own account, as the bridge found it linked
-        bool hasfrom = from && *from, bridged = hasfrom || (via && *via), viaok = true; // from and via go with v
+        bool hasfrom = from && *from, hasacct = acct && *acct, bridged = hasfrom || (via && *via), viaok = true; // from, via and acct go with v
         if(via && *via)
         {
             copystring(vianame, via, 33);
@@ -1997,10 +1997,10 @@ namespace webapi
             if(!viaok) { res.error(400, "via must be up to 32 lowercase letters, digits, - or _"); return; }
             if(hasfrom && !fromname[0]) { res.error(400, "from has no name left once filtered"); return; }
             if(!privok) { res.error(400, "privilege must be none, player, supporter, moderator, administrator, developer or founder"); return; }
-            if(acct && *acct && !account[0]) { res.error(400, "account has no handle left once filtered"); return; }
+            if(hasacct && !account[0]) { res.error(400, "account has no handle left once filtered"); return; }
         }
         else if(hasprivilege) { res.error(400, "privilege is only for someone bridged from elsewhere, with from or via"); return; }
-        else if(acct && *acct) { res.error(400, "account is only for someone bridged from elsewhere, with from or via"); return; }
+        else if(hasacct) { res.error(400, "account is only for someone bridged from elsewhere, with from or via"); return; }
         if(!msg[0]) { res.error(400, "send some text"); return; }
         if(!bridged && chatflooded(req)) // whoever bridges keeps their own senders in check, as they all share its address
         {
