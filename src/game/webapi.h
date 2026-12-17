@@ -1814,6 +1814,8 @@ namespace webapi
             else loopi(ipinfo::SYNCTYPES) if(!strcasecmp(type, controlname(i))) value = i;
         }
         clientinfo *cp = cnstr ? (clientinfo *)getinfo(atoi(cnstr)) : NULL;
+        string text = "";
+        if(reason) filterstring(text, reason, true, true, true, true); // before the body goes, as the reason points into it
         DELETEP(v);
         if(value < -1) { res.error(400, "type must be kick, allow, ban, mute, limit or except"); return; }
         if(!cp || cp->ownernum >= 0) { res.error(404, "no such player"); return; }
@@ -1829,8 +1831,6 @@ namespace webapi
         }
         string name;
         actorname(req, name);
-        string text = "";
-        if(reason) filterstring(text, reason, true, true, true, true);
         if(value >= 0)
         {
             ipinfo &c = control.add();
