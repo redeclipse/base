@@ -168,11 +168,14 @@ namespace ai
         return reach;
     }
 
-    bool weaprange(gameent *d, int weap, bool alt, float dist)
-    {
+    bool weaprange(gameent *d, int weap, bool alt, float dist, bool farend = true)
+    { // within the weapon's effective range, or anywhere past its near end without the far end
         if(!isweap(weap) || (W2(weap, extinguish, alt) && isliquid(d->inmaterial&MATF_VOLUME))) return false;
-        float mindist = weapmindist(weap, alt), maxdist = weapmaxdist(weap, alt);
-        return dist >= mindist*mindist && dist <= maxdist*maxdist;
+        float mindist = weapmindist(weap, alt);
+        if(dist < mindist*mindist) return false;
+        if(!farend) return true;
+        float maxdist = weapmaxdist(weap, alt);
+        return dist <= maxdist*maxdist;
     }
 
     bool isfriendly(gameent *d, gameent *e)
@@ -233,9 +236,9 @@ namespace ai
         return false;
     }
 
-    bool canshoot(gameent *d, gameent *e, bool alt = true)
+    bool canshoot(gameent *d, gameent *e, bool alt = true, bool farend = true)
     {
-        if(isweap(d->weapselect) && d->weapselect < W_ALL && weaprange(d, d->weapselect, alt, e->o.squaredist(d->o)))
+        if(isweap(d->weapselect) && d->weapselect < W_ALL && weaprange(d, d->weapselect, alt, e->o.squaredist(d->o), farend))
         {
             int prot = m_protect(game::gamemode, game::mutators);
             if((d->actortype >= A_ENEMY || !d->protect(lastmillis, prot)) && targetable(d, e, true))
@@ -285,9 +288,13 @@ namespace ai
     bool altfire(gameent *d, gameent *e)
     {
         int weap = d->weapselect;
-        if(!e || !isweap(weap) || W2(weap, cooked, true)&W_C_ZOOM || !canshoot(d, e, true)) return false;
-        if((d->weapstate[weap] == W_S_POWER || d->weapstate[weap] == W_S_ZOOM) && d->action[AC_SECONDARY] && (!d->action[AC_PRIMARY] || d->actiontime[AC_SECONDARY] > d->actiontime[AC_PRIMARY]))
-            return true; // keep charging
+        if(!e || !isweap(weap)) return false;
+        if(d->weapstate[weap] == W_S_POWER) loopk(2)
+        { // keep charging in the mode it started, even once the enemy is past that mode's range
+            int act = k ? AC_SECONDARY : AC_PRIMARY, other = k ? AC_PRIMARY : AC_SECONDARY;
+            if(d->action[act] && (!d->action[other] || d->actiontime[act] > d->actiontime[other])) return k != 0;
+        }
+        if(W2(weap, cooked, true)&W_C_ZOOM || !canshoot(d, e, true)) return false;
 
         bool alt = true; // when only the secondary reaches
         if(canshoot(d, e, false))
@@ -3138,10 +3145,11 @@ namespace ai
 
                         if(!occupied)
                         {
-                            bool shoot = canshoot(d, e, alt), charging = d->action[alt ? AC_SECONDARY : AC_PRIMARY] && W2(d->weapselect, cooktime, alt) && W2(d->weapselect, cooked, alt);
+                            bool charging = d->action[alt ? AC_SECONDARY : AC_PRIMARY] && W2(d->weapselect, cooktime, alt) && W2(d->weapselect, cooked, alt),
+                                 held = charging && weapholds(d->weapselect, alt) && d->weapstate[d->weapselect] == W_S_POWER, // letting go fires it short and wherever the aim has slipped to
+                                 shoot = canshoot(d, e, alt, !held); // so a charge under way is held even once the enemy is past the weapon's range
                             if(charging && !weapholds(d->weapselect, alt)) shoot = false; // let go at once, as charging only shortens its life
-                            // a charge under way is held while the enemy stays in reach, as letting go fires it short and wherever the aim has slipped to
-                            if(shoot && ((charging && d->weapstate[d->weapselect] == W_S_POWER) || hastarget(d, b, e, alt, insight, yaw, pitch)) && game::lockready(d, e))
+                            if(shoot && (held || hastarget(d, b, e, alt, insight, yaw, pitch)) && game::lockready(d, e))
                             {
                                 d->action[alt ? AC_SECONDARY : AC_PRIMARY] = true;
                                 d->actiontime[alt ? AC_SECONDARY : AC_PRIMARY] = lastmillis;
