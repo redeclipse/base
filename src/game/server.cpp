@@ -7067,13 +7067,9 @@ namespace server
                     {
                         getstring(text, p);
                         uint tokenlen = getuint(p);
-                        if(tokenlen <= 0 || tokenlen > (1<<16))
-                        {
-                            if(tokenlen > 0) p.subbuf(tokenlen);
-                            tokenlen = 0;
-                        }
-                        if(tokenlen < 0 || ci->connectsteam <= 0) break;
+                        if(tokenlen > uint(p.remaining())) { p.forceoverread(); return; } // the ticket is longer than what was sent
                         const uchar *token = p.subbuf(tokenlen).buf;
+                        if(!tokenlen || tokenlen > (1<<16) || ci->connectsteam <= 0) break;
                         if(cdpi::steam::serverparseticket(text, token, tokenlen))
                         {
                             srvmsgf(ci->clientnum, colouryellow, "Steam identity in progress (%s [%u])", text, tokenlen);
