@@ -1774,6 +1774,21 @@ void limitdupclients()
     serverhost->duplicatePeers = dupclients ? dupclients : serverhost->peerCount;
 }
 
+// whether a game server at this address and port is the one this process runs: from the address it binds, or with none set,
+// from one of this machine's, as no other process here can hold its port on any of them then
+bool ownserveraddress(enet_uint32 host, int port)
+{
+    if(!serverhost || port != serverport) return false;
+    if(serveraddress.host != ENET_HOST_ANY) return host == serveraddress.host;
+    if((ENET_NET_TO_HOST_32(host)>>24) == 127) return true;
+    ENetSocket sock = enet_socket_create(ENET_SOCKET_TYPE_DATAGRAM);
+    if(sock == ENET_SOCKET_NULL) return false;
+    ENetAddress address = { host, ENET_PORT_ANY };
+    bool local = enet_socket_bind(sock, &address) >= 0;
+    enet_socket_destroy(sock);
+    return local;
+}
+
 int setupserversockets()
 {
     if(!servertype || (serverhost && pongsock != ENET_SOCKET_NULL)) return servertype;

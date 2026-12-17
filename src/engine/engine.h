@@ -140,7 +140,7 @@ struct ipinfo
     bool global() const { return flag == GLOBAL || (flag == LOCAL && master::masterserver); }
 };
 extern vector<ipinfo> control;
-extern int serverport;
+extern bool ownserveraddress(enet_uint32 host, int port);
 extern const char *ipinfotypes[];
 extern void addipinfo(vector<ipinfo> &info, int type, const char *name, const char *reason = NULL);
 extern char *printipinfo(const ipinfo &info, char *buf = NULL);

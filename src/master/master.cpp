@@ -1075,24 +1075,6 @@ namespace master
         c.lastcontrolsent = totalmillis ? totalmillis : 1;
     }
 
-    // whether an address is one of this machine's own, which only it can bind
-    static bool hostaddress(enet_uint32 host)
-    {
-        if((ENET_NET_TO_HOST_32(host)>>24) == 127) return true;
-        ENetSocket sock = enet_socket_create(ENET_SOCKET_TYPE_DATAGRAM);
-        if(sock == ENET_SOCKET_NULL) return false;
-        ENetAddress address = { host, ENET_PORT_ANY };
-        bool local = enet_socket_bind(sock, &address) >= 0;
-        enet_socket_destroy(sock);
-        return local;
-    }
-
-    // the game server this process runs, registered from this machine on its own game port, which no other process here can hold
-    static bool ownserver(const masterclient &c)
-    {
-        return serverhost && c.port == ::serverport && hostaddress(c.address.host);
-    }
-
     // only a listed server, as anyone can register one; a server clears its copy each time it registers, so it gets the list again then,
     // though repeating the line can't make it come faster; the master's own game server has the lists already
     static bool controlsdue(masterclient &c)
@@ -1262,7 +1244,7 @@ namespace master
                         if(waslisted) marksiblingschanged(c.address.host, c.authhandle);
                         c.port = newport;
                     }
-                    bool own = ownserver(c);
+                    bool own = ownserveraddress(c.address.host, c.port);
                     if(own && !c.own) conoutf(colourwhite, "Master peer %s is this master's own game server (%d), which isn't sent the control lists", c.name, c.port);
                     c.own = own;
                     ENetAddress address = { ENET_HOST_ANY, enet_uint16(c.port) };
