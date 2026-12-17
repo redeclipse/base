@@ -23,9 +23,8 @@ namespace ai
     #define AISTEERDROP (JUMPMIN*3) // the furthest drop a shortcut an actor steers along may cross, so it never cuts through a pit
     #define AIDRIFTANGLE 5.f // how far its keys may move an actor off its way before it checks the floor along where they take it
 
-    VAR(0, aitimeout, 1000, 1000, VAR_MAX);
     static int playstart = 0;
-    VAR(0, aiavoiddelay, 0, 100, 1000);
+    VAR(0, aitimeout, 1000, 1000, VAR_MAX);
     VAR(0, aifleereact, 0, 500, VAR_MAX); // time a skill 0 bot takes to notice it must run from a live explosive, shorter the higher the skill
     VAR(0, aifleemargin, 0, 250, VAR_MAX); // time to spare that a bot allows itself to get clear of a live explosive
     FVAR(0, aifleeradius, 0, 32, FVAR_MAX); // live explosives with a smaller blast than this are not worth running from
@@ -571,7 +570,7 @@ namespace ai
         }
         else // fixed rate logic done out-of-sequence at 1 frame per second for each ai
         {
-            if(totalmillis-avoidmillis >= aiavoiddelay)
+            if(totalmillis-avoidmillis >= AVOIDDELAY)
             {
                 avoid();
                 avoidmillis = totalmillis;
