@@ -2,7 +2,7 @@
 namespace aiman
 {
     int curbalance = 0, lastcheck = 0;
-    bool oldcancheck = false;
+    bool oldcancheck = false, hostsmarked = false;
 
     void intermission()
     {
@@ -314,20 +314,50 @@ namespace aiman
     }
 
     bool reassignai()
-    { // moves one bot from the busiest host holding any to the least loaded; a move needs a gap over one bot's worth so it can never be undone by the next
-        clientinfo *hi = NULL, *lo = NULL;
-        float hiscore = 0, loscore = 0;
+    { // moves one bot off a host whose score is over one bot's worth above the least loaded, so no move can be undone by the next
+        // a host over that is marked, and gives up a bot only once one is dead or waiting, or once it has been over for aihostlivewait
+        clientinfo *lo = NULL;
+        float loscore = 0;
+        loopv(clients)
+        {
+            clientinfo *ci = clients[i];
+            if(!aihostable(ci)) { ci->hostmarked = 0; continue; }
+            float score = clientbotscore(ci);
+            if(!lo || score < loscore) { lo = ci; loscore = score; }
+        }
+        hostsmarked = false;
+        if(!lo) return false;
+
+        float shift = max(G(aihostshift), G(aihostnum));
+        clientinfo *hi = NULL, *bot = NULL;
+        float hiscore = 0;
         loopv(clients)
         {
             clientinfo *ci = clients[i];
             if(!aihostable(ci)) continue;
             float score = clientbotscore(ci);
-            if(!lo || score < loscore) { lo = ci; loscore = score; }
-            if(!ci->bots.empty() && (!hi || score > hiscore)) { hi = ci; hiscore = score; }
+            if(ci == lo || ci->bots.empty() || score - loscore <= shift) { ci->hostmarked = 0; continue; }
+            if(!ci->hostmarked) ci->hostmarked = max(totalmillis, 1);
+            hostsmarked = true;
+            clientinfo *pick = NULL;
+            loopvjrev(ci->bots) if(ci->bots[j]->state == CS_DEAD || ci->bots[j]->state == CS_WAITING)
+            { // nothing in play to interrupt
+                pick = ci->bots[j];
+                break;
+            }
+            if(!pick && G(aihostlivewait) && totalmillis - ci->hostmarked >= G(aihostlivewait)) pick = ci->bots.last();
+            if(pick && (!hi || score > hiscore)) { hi = ci; hiscore = score; bot = pick; }
         }
-        if(!hi || !lo || hi == lo || hiscore - loscore <= max(G(aihostshift), G(aihostnum))) return false;
-        shiftai(hi->bots.last(), lo);
+        if(!bot) return false;
+        shiftai(bot, lo);
         return true;
+    }
+
+    void balanceai()
+    {
+        int numbots = 0;
+        loopv(clients) if(clients[i]->actortype > A_PLAYER && clients[i]->ownernum >= 0) numbots++;
+        loopi(numbots) if(!reassignai()) break; // every move lowers the spread, the cap only guards against float rounding
     }
 
     void checksetup()
@@ -565,15 +595,11 @@ namespace aiman
                 if(canbalancenow()) checksetup();
                 checkenemies();
                 checkjanitors();
-                int numbots = 0;
-                loopv(clients)
-                {
-                    if(aihostable(clients[i])) clients[i]->latency.add(hostsample(clients[i]));
-                    else if(clients[i]->actortype > A_PLAYER && clients[i]->ownernum >= 0) numbots++;
-                }
-                loopi(numbots) if(!reassignai()) break; // every move lowers the spread, the cap only guards against float rounding
+                loopv(clients) if(aihostable(clients[i])) clients[i]->latency.add(hostsample(clients[i]));
+                balanceai();
                 lastcheck = totalmillis;
             }
+            else if(hostsmarked) balanceai(); // a bot on a marked host can move the moment it dies
 
             loopvrev(clients) if(clients[i]->actortype > A_PLAYER) reinitai(clients[i]);
         }

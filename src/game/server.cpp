@@ -373,6 +373,7 @@ namespace server
         uchar *wsdata;
         vector<clientinfo *> bots;
         hostlatency latency;
+        int hostmarked; // when this bot host went over the spread allowed, 0 while within it
         uint authreq;
         ENetPacket *clipboard;
         int lastclipboard, needclipboard, lastedit;
@@ -429,6 +430,7 @@ namespace server
         {
             ping = lastplayerinfo = lastemote = 0;
             latency.reset();
+            hostmarked = 0;
             name[0] = handle[0] = steamid[0] = '\0';
             privilege = PRIV_NONE;
             oldprivilege = -1;
