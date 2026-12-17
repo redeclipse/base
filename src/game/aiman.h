@@ -278,6 +278,8 @@ namespace aiman
         if(prevowner) prevowner->bots.removeobj(ci);
         if(!owner) { ci->aireinit = 0; ci->ownernum = -1; }
         else if(ci->ownernum != owner->clientnum) { ci->aireinit = 1; ci->ownernum = owner->clientnum; owner->bots.add(ci); }
+        // its events now come stamped with the new owner's clock; what is queued was converted already and still holds
+        ci->timesync = false;
     }
 
     void removeai(clientinfo *ci, bool complete)
