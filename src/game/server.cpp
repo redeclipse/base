@@ -7059,7 +7059,7 @@ namespace server
                     {
                         uint id = (uint)getint(p);
                         getstring(text, p);
-                        if(!auth::answerchallenge(ci, id, text)) auth::authfailed(ci->authreq);
+                        if(ci->authreq && !auth::answerchallenge(ci, id, text)) auth::authfailed(ci);
                         break;
                     }
 
