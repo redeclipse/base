@@ -993,6 +993,7 @@ static void startlist()
     if(serverlist.tier >= LIST_LEGACY) { startlegacy(); return; }
     defformatstring(url, "%s://%s:%d" HTTP_API "/servers", serverlist.tier == LIST_HTTPS ? "https" : "http", servermaster, servermasterlinkport);
     httpfetch *f = http::newfetch(HTTP_GET, url, listfetched);
+    f->samehost = true; // so the list, and its script, come from the master that was asked
     if(serverlist.etag[0]) f->reqheaders.add("If-None-Match", serverlist.etag);
     // a fetch that fails straight away calls back before submit returns, and may have started the next tier
     serverlist.fetch = LISTPENDING;
@@ -2063,6 +2064,7 @@ static bool fetchdetail()
         else { detail.route++; continue; }
         httpfetch *f = http::newfetch(HTTP_GET, url, detailfetched);
         if(pin) f->pin = newstring(pin);
+        f->samehost = detail.route == DETAIL_DIRECT; // a listed server may only send us to itself
         detail.fetch = LISTPENDING;
         int id = http::submit(f);
         if(detail.fetch == LISTPENDING) detail.fetch = id;
@@ -2331,6 +2333,7 @@ static void getservermapshot(int *n)
     m->failed = 0;
     httpfetch *f = http::newfetch(HTTP_GET, url, mapshotfetched);
     if(pin) f->pin = newstring(pin);
+    f->samehost = !(si->relay >= 1 && servermaster[0]); // a listed server may only send us to itself
     f->maxsize = MAPSHOT_MAXSIZE;
     m->fetch = LISTPENDING;
     int id = http::submit(f);

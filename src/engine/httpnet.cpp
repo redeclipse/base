@@ -156,6 +156,7 @@ namespace httpnet
     {
         int method, maxsize, redirects;
         bool ws, gzip;
+        bool samehost, inside; // samehost: redirects stay on the same site; inside: the first address was loopback or private
         httpurl url;
         char *file, *pin, *partial;
         vector<char> body;
@@ -171,7 +172,7 @@ namespace httpnet
         string bindhost; // the local address a stream connects from, empty for any
         ENetAddress bindaddr;
 
-        job() : method(HTTP_GET), maxsize(HTTP_INMEMORY), redirects(0), ws(false), gzip(false), file(NULL), pin(NULL), partial(NULL), numaddrs(0), curaddr(0), fp(NULL),
+        job() : method(HTTP_GET), maxsize(HTTP_INMEMORY), redirects(0), ws(false), gzip(false), samehost(false), inside(false), file(NULL), pin(NULL), partial(NULL), numaddrs(0), curaddr(0), fp(NULL),
             mail(NULL), smtpstate(SM_GREET), smtptls(false), stream(false) { wskey[0] = bindhost[0] = '\0'; bindaddr.host = ENET_HOST_ANY; bindaddr.port = 0; }
         ~job()
         {
@@ -1074,14 +1075,17 @@ namespace httpnet
                 }
                 else ok = next.parse(loc);
                 if(ok && f->url.tls && !next.tls) ok = false; // never from https down to plain http, what came over checked TLS must stay so
+                bool samesite = ok && !strcasecmp(next.host, f->url.host) && next.port == f->url.port && next.tls == f->url.tls;
+                if(ok && f->samehost && !samesite) ok = false;
                 if(ok)
                 {
-                    bool samesite = !strcasecmp(next.host, f->url.host) && next.port == f->url.port && next.tls == f->url.tls;
                     job *nf = new job;
                     nf->method = (m->status == 303 || ((m->status == 301 || m->status == 302) && f->method == HTTP_POST)) ? HTTP_GET : f->method;
                     if(nf->method == f->method) nf->body.put(f->body.getbuf(), f->body.length());
                     nf->maxsize = f->maxsize;
                     nf->redirects = f->redirects + 1;
+                    nf->samehost = f->samehost;
+                    nf->inside = f->inside;
                     nf->headers.copy(f->headers);
                     if(!samesite) // credentials are for the server they were meant for
                     {
@@ -1841,12 +1845,23 @@ namespace httpnet
 
     static void handshake(conn *c);
 
+    // loopback, private, link-local, shared, unspecified and multicast addresses, which only a fetch meant for them may reach
+    static bool insideaddr(uint host)
+    {
+        uint h = ENET_NET_TO_HOST_32(host);
+        return (h>>24) == 0 || (h>>24) == 127 || (h>>24) == 10 || (h>>20) == 0xAC1 || (h>>16) == 0xC0A8 || (h>>16) == 0xA9FE || (h>>22) == (0x6440>>6) || (h>>28) >= 0xE;
+    }
+
     static void tryconnect(conn *c)
     {
         job *f = c->fetch;
+        bool refused = false;
         while(f->curaddr < f->numaddrs)
         {
             ENetAddress &a = f->addrs[f->curaddr++];
+            if(!f->redirects) f->inside = insideaddr(a.host);
+            else if(!f->inside && insideaddr(a.host)) { refused = true; continue; } // a server out there can't send us into the network we're on
+
             c->ip = a.host;
             c->fd = enet_socket_create(ENET_SOCKET_TYPE_STREAM);
             if(c->fd == ENET_SOCKET_NULL) continue;
@@ -1858,7 +1873,8 @@ namespace httpnet
             c->opened = netmillis;
             return;
         }
-        fetchfailed(c, "unable to connect to %s:%d", f->url.host, f->url.port);
+        if(refused) fetchfailed(c, "refused a redirect to %s, which is on a local network", f->url.host);
+        else fetchfailed(c, "unable to connect to %s:%d", f->url.host, f->url.port);
         c->closing = true;
     }
 
@@ -2435,6 +2451,7 @@ namespace httpnet
         j->body.put(f.reqbody.getbuf(), f.reqbody.length());
         if(f.file) j->file = newstring(f.file);
         if(f.pin) j->pin = newstring(f.pin);
+        j->samehost = f.samehost;
         command *c = new command;
         c->type = CMD_FETCH;
         c->id = id;

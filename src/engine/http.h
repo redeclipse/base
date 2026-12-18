@@ -174,8 +174,9 @@ struct httpfetch
     httpfetchcb callback;
     void *ctx;
     httpmail *mail; // set only by sendmail, so nothing given a URL can send mail
+    bool samehost; // follow redirects only on the same scheme, host and port, for fetches from a host that isn't trusted to send us elsewhere
 
-    httpfetch() : id(-1), method(HTTP_GET), status(0), maxsize(HTTP_INMEMORY), cancelled(false), url(NULL), error(NULL), file(NULL), pin(NULL), callback(NULL), ctx(NULL), mail(NULL) {}
+    httpfetch() : id(-1), method(HTTP_GET), status(0), maxsize(HTTP_INMEMORY), cancelled(false), url(NULL), error(NULL), file(NULL), pin(NULL), callback(NULL), ctx(NULL), mail(NULL), samehost(false) {}
     ~httpfetch() { DELETEA(url); DELETEA(error); DELETEA(file); DELETEA(pin); DELETEP(mail); }
 };
 
