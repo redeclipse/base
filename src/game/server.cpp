@@ -7569,7 +7569,10 @@ namespace server
                     if(havecn)
                     {
                         int rays = min(W2(ev->weap, rays, WS(ev->flags)), MAXPARAMS);
-                        if(rays > 1 && W2(ev->weap, cooktime, WS(ev->flags))) rays = int(ceilf(rays*ev->scale/float(W2(ev->weap, cooktime, WS(ev->flags)))));
+                        int cooktime = W2(ev->weap, cooktime, WS(ev->flags));
+                        // the same rule the client fires by, or the rays it fires that are dropped here fail to sync
+                        if(rays > 1 && W2(ev->weap, cooked, WS(ev->flags))&W_C_RAYS && cooktime && ev->scale < cooktime)
+                            rays = max(1, int(ceilf(rays*ev->scale/float(cooktime))));
                         while(ev->shots.length() > rays) ev->shots.remove(rnd(ev->shots.length()));
                         cp->addevent(ev);
                         cp->lastshoot = gamemillis;
