@@ -8699,8 +8699,12 @@ namespace server
                         if(text[0])
                         {
                             if(!adminpass[0]) srvmsgf(ci->clientnum, colourred, "Access denied, no administrator password set");
-                            else if(!checkpassword(ci, adminpass, text)) srvmsgf(ci->clientnum, colourred, "Access denied, invalid administrator password");
-                            else auth::setprivilege(ci, 1, PRIV_ADMINISTRATOR|PRIV_LOCAL);
+                            else switch(trypasswords(ci, text, adminpass))
+                            {
+                                case 0: auth::setprivilege(ci, 1, PRIV_ADMINISTRATOR|PRIV_LOCAL); break;
+                                case -1: srvmsgf(ci->clientnum, colourred, "Access denied, too many failed attempts, try again in a minute"); break;
+                                default: srvmsgf(ci->clientnum, colourred, "Access denied, invalid administrator password"); break;
+                            }
                         }
                         else if((ci->privilege&PRIV_TYPE) < PRIV_ELEVATED)
                         {

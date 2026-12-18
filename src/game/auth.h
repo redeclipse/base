@@ -38,6 +38,19 @@ bool checkpassword(clientinfo *ci, const char *wanted, const char *given)
     return !strcmp(hash, given);
 }
 
+namespace webapi { static bool authblocked(uint ip); static void authfailed(uint ip, bool guess); }
+
+// a wrong password counts as a failed sign-in from its address, as a bad token or challenge answer does, and while the address is
+// blocked no password is checked at all; 0 when one of the two given matched, -1 when blocked, else 1
+static int trypasswords(clientinfo *ci, const char *given, const char *first, const char *second = "")
+{
+    uint ip = ci->local ? 0 : getclientip(ci->clientnum);
+    if(ip && webapi::authblocked(ip)) return -1;
+    if((*first && checkpassword(ci, first, given)) || (*second && checkpassword(ci, second, given))) return 0;
+    if(ip) webapi::authfailed(ip, true);
+    return 1;
+}
+
 struct localop
 {
     char *name, *flags;
@@ -255,7 +268,7 @@ namespace auth
                 return true;
             }
         }
-        if(*pwd)
+        if(*pwd && (adminpass[0] || serverpass[0]) && !trypasswords(ci, pwd, adminpass, serverpass))
         {
             if(adminpass[0] && checkpassword(ci, adminpass, pwd))
             {
