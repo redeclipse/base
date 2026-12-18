@@ -58,10 +58,10 @@ enum { IRC_NEW = 0, IRC_DISC, IRC_WAIT, IRC_ATTEMPT, IRC_CONN, IRC_ONLINE, IRC_Q
 struct ircnet
 {
     int type, state, port, lastattempt, lastactivity, lastping, lastnick, inputcarry, inputlen;
+    int conn; // the stream's id, -1 when there is none
     bool inputskip; // dropping the rest of a line too long for the input
-    string name, serv, mnick, nick, ip, passkey, authcommand, authname, authpass, ident;
-    ENetAddress address;
-    ENetSocket sock;
+    bool tls;
+    string name, serv, mnick, nick, ip, passkey, authcommand, authname, authpass, ident, pin;
     vector<ircchan> channels;
     uchar input[4096];
 #ifndef STANDALONE
@@ -78,15 +78,13 @@ struct ircnet
         {
             type = IRCT_NONE;
             state = IRC_NEW;
-            sock = ENET_SOCKET_NULL;
-            address.host = ENET_HOST_ANY;
-            address.port = 6667;
+            conn = -1;
         }
         else state = IRC_DISC;
         inputcarry = inputlen = 0;
-        inputskip = false;
+        inputskip = tls = false;
         port = lastattempt = lastactivity = lastping = lastnick = 0;
-        name[0] = serv[0] = mnick[0] = nick[0] = ip[0] = passkey[0] = authcommand[0] = authname[0] = authpass[0] = ident[0] = '\0';
+        name[0] = serv[0] = mnick[0] = nick[0] = ip[0] = passkey[0] = authcommand[0] = authname[0] = authpass[0] = ident[0] = pin[0] = '\0';
         channels.shrink(0);
 #ifndef STANDALONE
         updated = IRCUP_NEW;
@@ -103,7 +101,6 @@ extern ircnet *ircfind(const char *name);
 extern void ircestablish(ircnet *n);
 extern void ircsend(ircnet *n, const char *msg, ...);
 extern void ircoutf(int relay, const char *msg, ...);
-extern int ircrecv(ircnet *n);
 extern void ircnewnet(int type, const char *name, const char *serv, int port, const char *nick, const char *ip = "", const char *passkey = "");
 extern ircchan *ircfindchan(ircnet *n, const char *name);
 extern bool ircjoin(ircnet *n, ircchan *c);
@@ -111,6 +108,4 @@ extern bool ircenterchan(ircnet *n, const char *name);
 extern bool ircnewchan(int type, const char *name, const char *channel, const char *friendly = "", const char *passkey = "", int relay = 0);
 extern void ircparse(ircnet *n);
 extern void irccleanup();
-extern bool ircaddsockets(ENetSocket &maxsock, ENetSocketSet &readset, ENetSocketSet &writeset);
-extern void ircchecksockets(ENetSocketSet &readset, ENetSocketSet &writeset);
 extern void ircslice();

@@ -57,79 +57,56 @@ void ircprintf(ircnet *n, int relay, const char *target, const char *msg, ...)
     if(ircverbose) conoutf(colourwhite, "%s %s", s, str);
 }
 
+static void ircevent(httpwsevent &e, void *ctx);
+
 void ircestablish(ircnet *n)
 {
     if(!n) return;
     n->lastattempt = n->lastactivity = clocktime;
     n->lastping = 0;
-    if(n->address.host == ENET_HOST_ANY)
+    n->conn = http::streamopen(n->serv, n->port, n->tls, ircevent, NULL, n->pin, n->ip);
+    if(n->conn < 0)
     {
-        ircprintf(n, 4, NULL, "looking up %s:[%d]..", n->serv, n->port);
-        if(!resolverwait(n->serv, &n->address))
-        {
-            ircprintf(n, 4, NULL, "unable to resolve %s:[%d]..", n->serv, n->port);
-            n->state = IRC_DISC;
-            return;
-        }
-    }
-
-    ENetAddress address = { ENET_HOST_ANY, enet_uint16(n->port) };
-    if(*n->ip && enet_address_set_host(&address, n->ip) < 0) ircprintf(n, 4, NULL, "failed to bind address: %s", n->ip);
-    n->sock = enet_socket_create(ENET_SOCKET_TYPE_STREAM);
-    if(n->sock != ENET_SOCKET_NULL && !SOCKETSETVALID(n->sock))
-    {
-        ircprintf(n, 4, NULL, "could not open socket to %s:[%d], too many open sockets", n->serv, n->port);
-        enet_socket_destroy(n->sock);
-        n->sock = ENET_SOCKET_NULL;
-        n->state = IRC_DISC;
-        return;
-    }
-    if(n->sock != ENET_SOCKET_NULL && *n->ip && enet_socket_bind(n->sock, &address) < 0)
-    {
-        ircprintf(n, 4, NULL, "failed to bind connection socket: %s", n->ip);
-        address.host = ENET_HOST_ANY;
-    }
-    if(n->sock != ENET_SOCKET_NULL) enet_socket_set_option(n->sock, ENET_SOCKOPT_NONBLOCK, 1);
-    if(n->sock == ENET_SOCKET_NULL || enet_socket_connect(n->sock, &n->address) < 0)
-    {
-        ircprintf(n, 4, NULL, n->sock == ENET_SOCKET_NULL ? "could not open socket to %s:[%d]" : "could not connect to %s:[%d]", n->serv, n->port);
-        if(n->sock != ENET_SOCKET_NULL)
-        {
-            enet_socket_destroy(n->sock);
-            n->sock = ENET_SOCKET_NULL;
-        }
+        ircprintf(n, 4, NULL, "could not open a connection to %s:[%d]", n->serv, n->port);
         n->state = IRC_DISC;
         return;
     }
     n->state = IRC_WAIT;
-    ircprintf(n, 4, NULL, "connecting to %s:[%d]..", n->serv, n->port);
+    ircprintf(n, 4, NULL, "connecting to %s:[%d]%s..", n->serv, n->port, n->tls ? " with TLS" : "");
+    if(!n->tls)
+    {
+        // not every IRC server offers TLS, so they still go, but whoever is on the path can read them
+        bool keys = false;
+        loopv(n->channels) if(*n->channels[i].passkey) { keys = true; break; }
+        if(*n->passkey || *n->authpass || *n->authcommand || keys)
+            ircprintf(n, 4, NULL, "\fythe password, auth details and channel keys are sent without TLS, use irctls %s 1 if the server offers it", n->name);
+    }
 }
 
 void ircsend(ircnet *n, const char *msg, ...)
 {
     if(!n) return;
     defvformatstring(str, msg, msg);
-    if(n->sock == ENET_SOCKET_NULL || !*msg) return; // don't spew \n
+    if(n->conn < 0 || !*msg) return; // don't spew \n
     for(char *s = str; *s; s++) if(*s == '\n') *s = ' '; // a line break in what was given would start a command of its own
     if(ircverbose >= 2) conoutf(colourwhite, "[%s] >>> %s", n->name, str);
-    concatstring(str, "\n");
-    ENetBuffer buf;
+    vector<char> out;
     uchar ubuf[512];
     size_t len = strlen(str), carry = 0;
     while(carry < len)
     {
-        size_t numu = encodeutf8(ubuf, sizeof(ubuf)-1, &((uchar *)str)[carry], len - carry, &carry);
-        if(carry >= len) ubuf[numu++] = '\n';
+        size_t before = carry, numu = encodeutf8(ubuf, sizeof(ubuf), &((uchar *)str)[carry], len - carry, &carry);
+        if(carry == before) break;
         loopi(numu) switch(ubuf[i])
         {
             case '\v': ubuf[i] = '\x01'; break;
             case '\f': ubuf[i] = '\x03'; break; // color code
             case '\r': ubuf[i] = '\x0F'; break; // end color formatting
         }
-        buf.data = ubuf;
-        buf.dataLength = numu;
-        enet_socket_send(n->sock, NULL, &buf, 1);
+        out.put((const char *)ubuf, numu);
     }
+    out.put("\r\n", 2);
+    http::streamsend(n->conn, out.getbuf(), out.length());
 }
 
 void cube2irc(char *dst, const char *src, size_t len)
@@ -257,7 +234,7 @@ void ircoutf(int relay, const char *msg, ...)
         case 1: cube2irc(str, src, sizeof(str)); break;
         case 0: default: copystring(str, src); break;
     }
-    loopv(ircnets) if(ircnets[i]->sock != ENET_SOCKET_NULL && ircnets[i]->type == IRCT_RELAY && ircnets[i]->state == IRC_ONLINE)
+    loopv(ircnets) if(ircnets[i]->conn >= 0 && ircnets[i]->type == IRCT_RELAY && ircnets[i]->state == IRC_ONLINE)
     {
         ircnet *n = ircnets[i];
 #if 0 // workaround for freenode's crappy dropping all but the first target of multi-target messages even though they don't state MAXTARGETS=1 in 005 string..
@@ -276,44 +253,38 @@ void ircoutf(int relay, const char *msg, ...)
     }
 }
 
-int ircrecv(ircnet *n)
+// bytes as the stream gave them, parsed a whole line at a time
+static void ircinput(ircnet *n, const uchar *data, int len)
 {
-    if(!n) return -1;
-    if(n->sock == ENET_SOCKET_NULL) return -2;
-    int total = 0;
-    for(;;)
+    while(len > 0)
     {
         if(n->inputlen >= int(sizeof(n->input)))
         {
-            if(total > 0) break; // parsed first, it may hold whole lines
             // a full input without a whole line would never be read past, so the line is dropped
             ircprintf(n, 4, NULL, "dropped a line longer than %d bytes from %s", int(sizeof(n->input)), n->name);
             n->inputlen = n->inputcarry = 0;
             n->inputskip = true;
         }
-        ENetBuffer buf;
-        buf.data = n->input + n->inputlen;
-        buf.dataLength = sizeof(n->input) - n->inputlen;
-        int len = enet_socket_receive(n->sock, NULL, &buf, 1);
-        if(!len) break;
-        if(len < 0) return -3;
         if(n->inputskip)
         {
-            uchar *eol = (uchar *)memchr(n->input, '\n', len);
-            if(!eol) continue;
-            int skipped = eol + 1 - n->input;
-            len -= skipped;
-            memmove(n->input, eol + 1, len);
+            const uchar *eol = (const uchar *)memchr(data, '\n', len);
+            if(!eol) return;
+            len -= eol + 1 - data;
+            data = eol + 1;
             n->inputskip = false;
-            if(!len) continue;
+            continue;
         }
-        loopi(len) switch(n->input[n->inputlen+i])
+        int num = min(len, int(sizeof(n->input)) - n->inputlen);
+        memcpy(n->input + n->inputlen, data, num);
+        data += num;
+        len -= num;
+        loopi(num) switch(n->input[n->inputlen+i])
         {
             case '\x01': n->input[n->inputlen+i] = '\v'; break;
             case '\x03': n->input[n->inputlen+i] = '\f'; break;
             case '\v': case '\f': n->input[n->inputlen+i] = ' '; break;
         }
-        n->inputlen += len;
+        n->inputlen += num;
         size_t carry = 0, decoded = decodeutf8(&n->input[n->inputcarry], n->inputlen - n->inputcarry, &n->input[n->inputcarry], n->inputlen - n->inputcarry, &carry);
         if(carry > decoded)
         {
@@ -321,9 +292,8 @@ int ircrecv(ircnet *n)
             n->inputlen -= carry - decoded;
         }
         n->inputcarry += decoded;
-        total += decoded;
+        ircparse(n);
     }
-    return total;
 }
 
 void ircnewnet(int type, const char *name, const char *serv, int port, const char *nick, const char *ip, const char *passkey)
@@ -344,8 +314,6 @@ void ircnewnet(int type, const char *name, const char *serv, int port, const cha
     copystring(n.nick, nick);
     copystring(n.ip, ip);
     copystring(n.passkey, passkey);
-    n.address.host = ENET_HOST_ANY;
-    n.address.port = n.port;
     n.input[0] = n.authname[0] = n.authpass[0] = '\0';
 #ifndef STANDALONE
     n.lastseen = clocktime;
@@ -418,6 +386,20 @@ ICOMMAND(0, ircauth, "sss", (const char *name, const char *s, const char *t),
     if(!s || !*s || !t || !*t) { ircprintf(n, 4, NULL, "current auth details are: %s (%s)", n->authname, setdesc(n->authpass)); return; }
     copystring(n->authname, s);
     copystring(n->authpass, t);
+});
+ICOMMAND(0, irctls, "ss", (const char *name, const char *s),
+{
+    ircnet *n = ircfind(name);
+    if(!n) { conoutf(colourred, "No such ircnet: %s", name); return; }
+    if(!s || !*s) { ircprintf(n, 4, NULL, "TLS is currently: %s", n->tls ? "on" : "off"); return; }
+    n->tls = parseint(s) != 0;
+});
+ICOMMAND(0, ircpin, "ss", (const char *name, const char *s),
+{
+    ircnet *n = ircfind(name);
+    if(!n) { conoutf(colourred, "No such ircnet: %s", name); return; }
+    if(!s || !*s) { ircprintf(n, 4, NULL, "current certificate pin is: %s", *n->pin ? n->pin : "<not set>"); return; }
+    copystring(n->pin, s);
 });
 ICOMMAND(0, ircconnect, "s", (const char *name),
 {
@@ -851,12 +833,12 @@ void ircparse(ircnet *n)
 void ircdiscon(ircnet *n, const char *msg = NULL)
 {
     if(!n) return;
-    if(n->state == IRC_WAIT) ircprintf(n, 4, NULL, "could not connect to %s:[%d]", n->serv, n->port);
+    if(n->state == IRC_WAIT) ircprintf(n, 4, NULL, "could not connect to %s:[%d]%s%s", n->serv, n->port, msg ? ": " : "", msg ? msg : "");
     else if(msg) ircprintf(n, 4, NULL, "disconnected from %s (%s:[%d]): %s", n->name, n->serv, n->port, msg);
     else ircprintf(n, 4, NULL, "disconnected from %s (%s:[%d])", n->name, n->serv, n->port);
-    enet_socket_destroy(n->sock);
+    if(n->conn >= 0) http::wsclose(n->conn);
     n->state = IRC_DISC;
-    n->sock = ENET_SOCKET_NULL;
+    n->conn = -1;
     n->lastattempt = clocktime;
     n->lastactivity = n->lastping = 0;
     n->inputlen = n->inputcarry = 0; // a new connection starts on a new line
@@ -865,7 +847,7 @@ void ircdiscon(ircnet *n, const char *msg = NULL)
 
 void irccleanup()
 {
-    loopv(ircnets) if(ircnets[i]->sock != ENET_SOCKET_NULL)
+    loopv(ircnets) if(ircnets[i]->conn >= 0)
     {
         ircnet *n = ircnets[i];
         ircsend(n, "QUIT :%s%s%s", versionfname, *versionurl ? ", " : "", versionurl);
@@ -873,59 +855,29 @@ void irccleanup()
     }
 }
 
-bool ircaddsockets(ENetSocket &maxsock, ENetSocketSet &readset, ENetSocketSet &writeset)
+static void ircevent(httpwsevent &e, void *ctx)
 {
-    int numsocks = 0;
-    loopv(ircnets)
+    ircnet *n = NULL;
+    loopv(ircnets) if(ircnets[i]->conn == e.id) { n = ircnets[i]; break; }
+    if(!n) return;
+    switch(e.type)
     {
-        ircnet *n = ircnets[i];
-        if(n->sock != ENET_SOCKET_NULL && n->state > IRC_DISC) switch(n->state)
+        case WSEV_OPEN:
+            if(n->state == IRC_WAIT) n->state = IRC_ATTEMPT;
+            break;
+        case WSEV_MESSAGE:
+            ircinput(n, (const uchar *)e.data, e.len);
+            n->lastactivity = clocktime;
+            n->lastping = 0;
+            break;
+        case WSEV_CLOSE:
         {
-            case IRC_WAIT:
-                ENET_SOCKETSET_ADD(writeset, n->sock);
-                // fall-through
-            case IRC_ONLINE: case IRC_CONN: case IRC_QUIT:
-                maxsock = maxsock == ENET_SOCKET_NULL ? n->sock : max(maxsock, n->sock);
-                ENET_SOCKETSET_ADD(readset, n->sock);
-                numsocks++;
-                break;
+            n->conn = -1; // already gone
+            string why = "";
+            if(e.data && e.len > 0) { int len = min(e.len, int(sizeof(why)) - 1); memcpy(why, e.data, len); why[len] = '\0'; }
+            ircdiscon(n, why[0] ? why : "connection closed");
+            break;
         }
-    }
-    return numsocks > 0;
-}
-
-void ircchecksockets(ENetSocketSet &readset, ENetSocketSet &writeset)
-{
-    loopv(ircnets)
-    {
-        ircnet *n = ircnets[i];
-        if(n->sock != ENET_SOCKET_NULL && n->state > IRC_DISC) switch(n->state)
-        {
-            case IRC_WAIT:
-                if(ENET_SOCKETSET_CHECK(readset, n->sock) || ENET_SOCKETSET_CHECK(writeset, n->sock))
-                {
-                    int error = 0;
-                    if(enet_socket_get_option(n->sock, ENET_SOCKOPT_ERROR, &error) < 0 || error) ircdiscon(n);
-                    else n->state = IRC_ATTEMPT;
-                }
-                break;
-            case IRC_ONLINE: case IRC_CONN: case IRC_QUIT:
-                if(ENET_SOCKETSET_CHECK(readset, n->sock)) switch(ircrecv(n))
-                {
-                    case -3: ircdiscon(n, "read error"); break;
-                    case -2: ircdiscon(n, "connection reset"); break;
-                    case -1: ircdiscon(n, "invalid connection"); break;
-                    case 0: break;
-                    default:
-                    {
-                        ircparse(n);
-                        n->lastactivity = clocktime;
-                        n->lastping = 0;
-                        break;
-                    }
-                }
-                break;
-         }
     }
 }
 
@@ -935,8 +887,9 @@ void ircslice()
     loopvrev(ircnets)
     {
         ircnet *n = ircnets[i];
-        if((n->sock == ENET_SOCKET_NULL || n->state <= IRC_DISC) && n->updated&IRCUP_LEAVE)
+        if((n->conn < 0 || n->state <= IRC_DISC) && n->updated&IRCUP_LEAVE)
         {
+            if(n->conn >= 0) http::wsclose(n->conn);
             delete n;
             ircnets.remove(i);
             continue;
@@ -965,7 +918,7 @@ void ircslice()
     loopv(ircnets)
     {
         ircnet *n = ircnets[i];
-        if(n->sock != ENET_SOCKET_NULL && n->state > IRC_DISC)
+        if(n->conn >= 0 && n->state > IRC_DISC)
         {
             switch(n->state)
             {

@@ -1232,7 +1232,6 @@ void checkserversockets()        // reply all server info requests
     ADDSOCKET(pongsock, false);
     ADDSOCKET(mastersock, true);
     ADDSOCKET(lansock, false);
-    bool ircsocks = ircaddsockets(maxsock, readset, writeset);
     if(maxsock == ENET_SOCKET_NULL || enet_socketset_select(maxsock, &readset, &writeset, 0) <= 0) return;
 
     if(serverhost)
@@ -1273,7 +1272,6 @@ void checkserversockets()        // reply all server info requests
         if(mastersock != ENET_SOCKET_NULL && ENET_SOCKETSET_CHECK(readset, mastersock)) flushmasterinput();
     }
 
-    if(ircsocks) ircchecksockets(readset, writeset);
 }
 
 volatile sig_atomic_t reloadsig = 0;
