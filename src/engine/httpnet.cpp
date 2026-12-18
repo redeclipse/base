@@ -207,7 +207,7 @@ namespace httpnet
         uint ip;
         bool tls, busy, cancelled, wantwrite, waiting, closing, chunked, keepalive, gotclose, sentclose, sentping, held;
         long long remaining;
-        int recvd, total, headbytes, wsop;
+        int recvd, total, headbytes, trailers, wsop;
         uint lastrecv, lastsend, opened, closestart, msgstart;
         vector<char> in, wsmsg;
         int inpos;
@@ -220,7 +220,7 @@ namespace httpnet
 
         conn() : id(-1), role(ROLE_SERVER), state(CS_OPEN), proto(PROTO_HTTP), pstate(P_HEAD), maxmessage(0), fd(ENET_SOCKET_NULL), ip(0),
             tls(false), busy(false), cancelled(false), wantwrite(false), waiting(false), closing(false), chunked(false), keepalive(false), gotclose(false), sentclose(false), sentping(false), held(false),
-            remaining(0), recvd(0), total(-1), headbytes(0), wsop(-1), lastrecv(0), lastsend(0), opened(0), closestart(0), msgstart(0), inpos(0), outhead(0), queued(0), msg(NULL), fetch(NULL)
+            remaining(0), recvd(0), total(-1), headbytes(0), trailers(0), wsop(-1), lastrecv(0), lastsend(0), opened(0), closestart(0), msgstart(0), inpos(0), outhead(0), queued(0), msg(NULL), fetch(NULL)
             , ssl(NULL), server(NULL)
         {}
     };
@@ -917,14 +917,31 @@ namespace httpnet
         return true;
     }
 
+    static bool tokenchar(char c)
+    {
+        return isalnum(uchar(c)) || (c && strchr("!#$%&'*+-.^_`|~", c));
+    }
+
+    static bool fieldchar(char c)
+    {
+        return (uchar(c) >= 0x20 || c == '\t') && c != 0x7F;
+    }
+
+    // a name is a token and a value has no control characters but tabs, as proxies that read them otherwise see other headers
+    static const char *checkheader(const char *line, int len)
+    {
+        const char *colon = (const char *)memchr(line, ':', len);
+        if(!colon || colon == line) return NULL;
+        for(const char *s = line; s < colon; s++) if(!tokenchar(*s)) return NULL;
+        for(const char *s = colon + 1; s < line + len; s++) if(!fieldchar(*s)) return NULL;
+        return colon;
+    }
+
     static bool parseheader(conn *c, const char *line, int len)
     {
         if(c->msg->headers.length() >= cfg.maxheaders) return false;
-        const char *colon = (const char *)memchr(line, ':', len);
-        if(!colon || colon == line) return false;
-        // a name is a token and a value has no control characters but tabs, as proxies that read them otherwise see other headers
-        for(const char *s = line; s < colon; s++) if(!isalnum(uchar(*s)) && (!*s || !strchr("!#$%&'*+-.^_`|~", *s))) return false;
-        for(const char *s = colon + 1; s < line + len; s++) if((uchar(*s) < 0x20 && *s != '\t') || *s == 0x7F) return false;
+        const char *colon = checkheader(line, len);
+        if(!colon) return false;
         const char *val = colon + 1, *end = line + len;
         while(val < end && (*val == ' ' || *val == '\t')) val++;
         while(end > val && (end[-1] == ' ' || end[-1] == '\t')) end--;
@@ -1084,6 +1101,55 @@ namespace httpnet
         c->closing = true;
     }
 
+    // what follows a chunk size: ;name or ;name=value, the value a token or quoted string, with spaces or tabs between
+    static bool chunkext(const char *p, const char *end)
+    {
+        #define SKIPBWS while(p < end && (*p == ' ' || *p == '\t')) p++
+        for(;;)
+        {
+            SKIPBWS;
+            if(p >= end) return true;
+            if(*p++ != ';') return false;
+            SKIPBWS;
+            const char *name = p;
+            while(p < end && tokenchar(*p)) p++;
+            if(p == name) return false;
+            SKIPBWS;
+            if(p >= end || *p != '=') continue;
+            p++;
+            SKIPBWS;
+            if(p < end && *p == '"')
+            {
+                for(p++;; p++)
+                {
+                    if(p >= end) return false;
+                    if(*p == '"') { p++; break; }
+                    if(*p == '\\' && ++p >= end) return false;
+                    if(!fieldchar(*p)) return false;
+                }
+            }
+            else
+            {
+                const char *val = p;
+                while(p < end && tokenchar(*p)) p++;
+                if(p == val) return false;
+            }
+        }
+        #undef SKIPBWS
+    }
+
+    // chunked framing lines end in CRLF, with no other CR: a proxy that reads a bare LF or CR otherwise sees other boundaries
+    static bool crlfline(const char *line, int len)
+    {
+        return line[len] == '\r' && !memchr(line, '\r', len);
+    }
+
+    static bool badframing(conn *c)
+    {
+        if(c->role == ROLE_SERVER) { reject(c, 400); return true; }
+        return false;
+    }
+
     static bool beginbody(conn *c)
     {
         httpmessage *m = c->msg;
@@ -1092,7 +1158,7 @@ namespace httpnet
         const char *te = m->headers.get("Transfer-Encoding"), *cl = m->headers.get("Content-Length");
         if(te && cl) return false; // both is how requests get smuggled past proxies
         loopv(m->headers.list) if(!strcasecmp(m->headers.list[i].name, "Content-Length") && strcmp(m->headers.list[i].value, cl)) return false; // and so are two that disagree
-        if(te && m->headers.hastoken("Transfer-Encoding", "chunked")) { c->pstate = P_CHUNKSIZE; return true; }
+        if(te && m->headers.hastoken("Transfer-Encoding", "chunked")) { c->pstate = P_CHUNKSIZE; c->trailers = 0; return true; }
         if(te) return false;
         if(cl)
         {
@@ -1153,6 +1219,8 @@ namespace httpnet
                     c->headbytes += len;
                     if(c->pstate == P_TRAILER)
                     {
+                        // checked as headers are, then dropped, so nothing in them can change what the head said
+                        if(!crlfline(line, len) || (len && (!checkheader(line, len) || ++c->trailers > cfg.maxheaders))) return badframing(c);
                         if(!len) c->pstate = P_DONE;
                         break;
                     }
@@ -1195,15 +1263,16 @@ namespace httpnet
                     int len = 0;
                     const char *line = nextline(c, len);
                     if(!line) return len <= 64;
-                    if(!len || !isxdigit(uchar(*line)) || (len > 1 && (line[1] == 'x' || line[1] == 'X'))) return false; // hex digits alone, no spaces, sign or 0x
+                    if(!crlfline(line, len)) return badframing(c);
+                    if(!len || !isxdigit(uchar(*line)) || (len > 1 && (line[1] == 'x' || line[1] == 'X'))) return badframing(c); // hex digits alone, no spaces, sign or 0x
                     const char *end = line;
                     long long n = 0;
                     for(; end < line + len && isxdigit(uchar(*end)); end++)
                     {
-                        if(n > (LLONG_MAX>>4)) return false;
+                        if(n > (LLONG_MAX>>4)) return badframing(c);
                         n = (n<<4) | (isdigit(uchar(*end)) ? *end - '0' : tolower(uchar(*end)) - 'a' + 10);
                     }
-                    if(end == line || (end < line + len && *end != ';' && *end != ' ' && *end != '\t')) return false;
+                    if(!chunkext(end, line + len)) return badframing(c);
                     c->remaining = n;
                     c->pstate = n ? P_CHUNKDATA : P_TRAILER;
                     break;
@@ -1213,7 +1282,7 @@ namespace httpnet
                     int len = 0;
                     const char *line = nextline(c, len);
                     if(!line) return len <= 2;
-                    if(len) return false;
+                    if(len || !crlfline(line, len)) return badframing(c);
                     c->pstate = P_CHUNKSIZE;
                     break;
                 }
