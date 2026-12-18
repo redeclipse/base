@@ -436,7 +436,7 @@ static void syncmapsounds()
 SVARF(IDF_INIT, sounddevice, "", initwarning("sound configuration", INIT_RESET, CHANGE_SOUND));
 VARF(IDF_INIT, soundmaxsources, 1, 200, 1000, initwarning("sound configuration", INIT_RESET, CHANGE_SOUND));
 VAR(IDF_PERSIST, soundmaxstreams, 1, 4, 16); // streamed sounds read at once, the loudest first
-FVAR(0, soundstreamswap, 1, 1.25f, 100); // how much louder a streamed sound must be to take a playing one's place
+FVAR(IDF_PERSIST, soundstreamswap, 1, 1.25f, 100); // how much louder a streamed sound must be to take a playing one's place
 FVAR(IDF_PERSIST, soundmapfloor, 0, 0.02f, 0.5f); // map sounds fade to nothing where their distance falloff reaches this, 0 = they carry on forever
 VARF(IDF_INIT, soundlimiter, 0, 1, 1, initwarning("sound configuration", INIT_RESET, CHANGE_SOUND)); // keeps a loud mix from clipping
 
@@ -1066,9 +1066,9 @@ bool musicinfo(char *title, char *artist, char *album, size_t len)
     return result;
 }
 
-SVAR(0, musictheme, "sounds/music/wearetheglitch");
-SVAR(0, musicprogress, "sounds/music/progress");
-SVAR(0, musicintermission, "sounds/egmusic/antumbra");
+SVAR(IDF_PERSIST, musictheme, "sounds/music/wearetheglitch");
+SVAR(IDF_PERSIST, musicprogress, "sounds/music/progress");
+SVAR(IDF_PERSIST, musicintermission, "sounds/egmusic/antumbra");
 
 bool canplaymusic()
 {
