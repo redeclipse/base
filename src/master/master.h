@@ -367,6 +367,7 @@ namespace master
     extern void savequeue();
     extern void checkqueue();
     extern void queueviewerjoined(httpwsevent &e);
+    extern void recheckqueueviewers();
     extern void queueviewermessage(httpwsevent &e);
     extern void queueviewerclosed(int id);
     extern void queuehandles(masterclient &c, jsonvalue *players);

@@ -101,6 +101,7 @@ namespace master
         int id, privilege, lastmsg;
         string handle; // the Account its token is for, "" for none
         string addr;
+        string token; // kept to check it still stands, as a socket keeps what its token gave it only while it does
     };
     static vector<queueviewer> queueviewers;
     static bool queuechanged = false, queuedirty = false; // changed: viewers need telling; dirty: the file needs writing
@@ -705,7 +706,7 @@ namespace master
         delete msg;
     }
 
-    // a viewer's Privilege and Account are whatever its token gave it as it connected, and one with an entry hears of it straight away
+    // a viewer's Privilege and Account are whatever its token gives it, and one with an entry hears of it straight away
     void queueviewerjoined(httpwsevent &e)
     {
         queueviewer &v = queueviewers.add();
@@ -714,10 +715,30 @@ namespace master
         v.lastmsg = 0;
         copystring(v.addr, e.req ? e.req->addr : "");
         copystring(v.handle, e.req && e.req->handle && authusers.access(e.req->handle) ? e.req->handle : "");
+        copystring(v.token, e.req && e.req->token && v.privilege > HTTP_PUBLIC ? e.req->token : "");
         if(!masterqueue) return;
         sendqueue(e.id, v.privilege);
         queueentry *q = findentry(v.handle);
         if(q) tellowner(*q, "queued", NULL, e.id);
+    }
+
+    // a token that no longer stands, or stands for less, takes the viewer down with it
+    void recheckqueueviewers()
+    {
+        loopv(queueviewers)
+        {
+            queueviewer &v = queueviewers[i];
+            if(!v.token[0]) continue;
+            int priv = HTTP_PUBLIC;
+            string handle = "";
+            if(!server::localtoken(v.token, priv, handle)) { priv = HTTP_PUBLIC; handle[0] = '\0'; }
+            if(!authusers.access(handle)) handle[0] = '\0';
+            if(priv == v.privilege && !strcmp(handle, v.handle)) continue;
+            v.privilege = priv;
+            copystring(v.handle, handle);
+            if(priv <= HTTP_PUBLIC) memset(v.token, 0, sizeof(v.token));
+            if(masterqueue) sendqueue(v.id, v.privilege);
+        }
     }
 
     void queueviewerclosed(int id)

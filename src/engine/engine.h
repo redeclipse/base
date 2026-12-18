@@ -101,6 +101,7 @@ namespace master
     extern int controlchanged(int type);
     extern int masterserver, masterport;
     extern char *masterip;
+    extern void recheckviewers();
 }
 
 #include "json.h"

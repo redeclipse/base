@@ -273,4 +273,5 @@ namespace server
     enum { LOCALSESSION_MADE = 0, LOCALSESSION_REFUSED, LOCALSESSION_FULL, LOCALSESSION_FULLREPORT };
     extern int localsession(const char *signin, const char *name, const char *flags, char *token, char *priv, int &expires);
     extern void localunvouch(const char *signin);
+    extern bool localtoken(const char *token, int &privilege, char *handle);
 }

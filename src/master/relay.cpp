@@ -182,6 +182,7 @@ namespace master
     {
         int id, priv;
         uint ip;
+        string token; // kept to check it still stands, as a socket keeps what its token gave it only while it does
     };
     static vector<listviewer> viewers;
     static int lastlistcheck = 0;
@@ -518,6 +519,7 @@ namespace master
                 v.id = e.id;
                 v.priv = e.req ? e.req->privilege : HTTP_PUBLIC;
                 v.ip = e.req ? e.req->ip : 0;
+                copystring(v.token, e.req && e.req->token && v.priv > HTTP_PUBLIC ? e.req->token : "");
                 vector<char> buf;
                 static const char head[] = "{\"event\":\"snapshot\",";
                 buf.put(head, sizeof(head)-1);
@@ -533,6 +535,30 @@ namespace master
             case WSEV_CLOSE: loopv(viewers) if(viewers[i].id == e.id) { viewers.remove(i); break; } queueviewerclosed(e.id); break;
             default: break;
         }
+    }
+
+    // the sessions changed, so each viewer gets what its token stands for now, with the list again as that sees it
+    void recheckviewers()
+    {
+        loopv(viewers)
+        {
+            listviewer &v = viewers[i];
+            if(!v.token[0]) continue;
+            int priv = HTTP_PUBLIC;
+            string handle = "";
+            if(!server::localtoken(v.token, priv, handle)) priv = HTTP_PUBLIC;
+            if(priv == v.priv) continue;
+            v.priv = priv;
+            if(priv <= HTTP_PUBLIC) memset(v.token, 0, sizeof(v.token));
+            vector<char> buf;
+            static const char head[] = "{\"event\":\"snapshot\",";
+            buf.put(head, sizeof(head)-1);
+            vector<char> list;
+            serverlist(list, true, 0, v.ip, v.priv);
+            buf.put(list.getbuf() + 1, list.length() - 1);
+            http::wssend(v.id, buf.getbuf(), buf.length());
+        }
+        recheckqueueviewers();
     }
 
     static void checklisted()

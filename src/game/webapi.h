@@ -1410,6 +1410,7 @@ namespace webapi
             if(!lookup(sub.token, priv, handle, false)) { authorised(sub, HTTP_PUBLIC, ""); continue; }
             if(priv != sub.privilege) authorised(sub, priv, handle, sub.token);
         }
+        if(master::masterserver) master::recheckviewers(); // and the master's live list holds sockets of its own
     }
 
     static void signin(subscriber &sub, const char *token)
@@ -2223,3 +2224,12 @@ int localsession(const char *signin, const char *name, const char *flags, char *
 
 // the remembered sign-in ended, so the Sessions it made here end with it
 void localunvouch(const char *signin) { webapi::unvouch(signin); }
+
+// what a token stands for here now, for the master's own sockets to keep up with
+bool localtoken(const char *token, int &privilege, char *handle)
+{
+    int priv = HTTP_PUBLIC;
+    if(!token || !*token || !webapi::lookup(token, priv, handle, false)) return false;
+    privilege = max(priv&PRIV_TYPE, int(HTTP_PUBLIC));
+    return true;
+}
