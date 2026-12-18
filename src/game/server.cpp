@@ -7864,7 +7864,8 @@ namespace server
                     filterstring(text, text, true, true, true, true, false, G(messagelength));
                     if(*(G(censorwords))) filterword(output, G(censorwords));
                     if(flags&SAY_TEAM && !m_team(gamemode, mutators)) flags &= ~SAY_TEAM;
-                    sendf(-1, -1, "ri4s", N_TEXT, fcp->clientnum, tcp ? tcp->clientnum : -1, flags, output); // sent to negative chan for recordpacket
+                    // only chat everyone could see goes in the demo, which any player may download
+                    if(!(flags&(SAY_TEAM|SAY_WHISPER))) sendf(-1, -1, "ri4s", N_TEXT, fcp->clientnum, tcp ? tcp->clientnum : -1, flags, output); // sent to negative chan for recordpacket
                     webapi::chat(fcp, output, flags);
                     if(flags&SAY_WHISPER && tcp)
                     {
