@@ -366,8 +366,8 @@ namespace server
         string name, handle, steamid, mapvote, authname, authsteam, clientmap;
         int clientnum, connectmillis, sessionid, overflow, ping, team, lastteam, lastplayerinfo, lastemote,
             modevote, mutsvote, lastvote, privilege, oldprivilege, gameoffset, lastevent, eventcost, wslen, swapteam, clientcrc, connectsteam,
-            mapsnap, mapsource, mapstalls, transferwarn;
-        bool connected, ready, local, timesync, online, wantsmap, gettingmap, connectauth, kicked, needsresume, eventwarned, mapmarked, mapready;
+            mapsnap, mapsource, mapstalls, transferwarn, announcedcrc;
+        bool connected, ready, local, timesync, online, wantsmap, gettingmap, connectauth, kicked, needsresume, eventwarned, mapmarked, mapready, crcannounced;
         vector<gameevent *> events;
         vector<uchar> position, messages, mapreplay, keptmessages, wskept;
         uchar *wsdata;
@@ -403,8 +403,8 @@ namespace server
             servstate::mapchange(change);
             clearevents();
             overflow = 0;
-            ready = timesync = wantsmap = gettingmap = needsresume = eventwarned = false;
-            lastevent = gameoffset = lastvote = clientcrc = 0;
+            ready = timesync = wantsmap = gettingmap = needsresume = eventwarned = crcannounced = false;
+            lastevent = gameoffset = lastvote = clientcrc = announcedcrc = 0;
             clearsnapshot();
             if(!change) lastteam = T_NEUTRAL;
             team = swapteam = T_NEUTRAL;
@@ -3909,7 +3909,7 @@ namespace server
             }
             if(hasmapdata())
             {
-                if(ci->gettingmap) return true;
+                if(ci->gettingmap || transferbusy(ci)) return true;
                 ci->gettingmap = true;
                 srvmsggamelogf(ci->clientnum, colouryellow, "Sending you the map, please wait..");
                 loopi(SENDMAP_MAX) if(mapdata[i]) sendfile(ci->clientnum, 2, mapdata[i], "ri3s", N_SENDMAPFILE, i, smapcrc, smapname);
@@ -7412,8 +7412,13 @@ namespace server
                     // a snapshot thrown out after it loaded still needs replacing
                     else if(m_edit(gamemode) && ci->wantsmap) break;
                     ci->wantsmap = ci->gettingmap = false;
-                    if(!m_edit(gamemode) && hasmapdata() && ci->clientcrc != smapcrc) srvoutgamelogf(4, colouryellow, "%s has a modified map (CRC \fs\fc0x%.8x\fS, server has \fs\fc0x%.8x\fS)", colourname(ci), ci->clientcrc, smapcrc);
-                    else srvoutf(4, colouryellow, "%s has map CRC: \fs\fc0x%.8x\fS", colourname(ci), ci->clientcrc);
+                    if(!ci->crcannounced || ci->clientcrc != ci->announcedcrc) // each CRC is said once a map, so resending can't flood everyone
+                    {
+                        ci->crcannounced = true;
+                        ci->announcedcrc = ci->clientcrc;
+                        if(!m_edit(gamemode) && hasmapdata() && ci->clientcrc != smapcrc) srvoutgamelogf(4, colouryellow, "%s has a modified map (CRC \fs\fc0x%.8x\fS, server has \fs\fc0x%.8x\fS)", colourname(ci), ci->clientcrc, smapcrc);
+                        else srvoutf(4, colouryellow, "%s has map CRC: \fs\fc0x%.8x\fS", colourname(ci), ci->clientcrc);
+                    }
                     if(crclocked(ci, true)) getmap(ci);
                     break;
                 }
