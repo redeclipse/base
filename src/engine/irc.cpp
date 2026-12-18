@@ -781,7 +781,7 @@ void ircparse(ircnet *n)
         int numargs = 0, g = 0;
         while(iscubespace(*p)) { if(++p >= end) goto cleanup; }
         start = p;
-        if(*p == ':') { g = 1; ++p; }
+        if(*p == ':') { g = 1; if(++p >= end) goto cleanup; }
         for(;;)
         {
             const char *word = p;
@@ -835,7 +835,7 @@ void ircparse(ircnet *n)
     cleanup:
         loopi(numargs) DELETEA(w[i]);
     }
-    int parsed = start - (char *)n->input;
+    int parsed = min(int(start - (char *)n->input), n->inputcarry);
     if(parsed > 0)
     {
         memmove(n->input, start, n->inputlen - parsed);
