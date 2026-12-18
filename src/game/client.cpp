@@ -377,7 +377,8 @@ namespace client
         if(noauthconfig || !*accountname || !*accountpass) return;
         stream *f = openutf8file("auth.cfg", "w");
         if(!f) return;
-        f->printf("authkey %s %s\n", accountname, accountpass);
+        f->printf("authkey %s", escapestring(accountname)); // auth.cfg runs as script, so nothing in either may end the command
+        f->printf(" %s\n", escapestring(accountpass));
         writemastersignin(f);
         delete f;
     }
