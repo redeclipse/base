@@ -702,7 +702,7 @@ namespace master
 
     struct relayviewer
     {
-        int id, link;
+        int id, link, signin;
         uint ip;
         bool secure; // only viewers on wss:// may sign in
         char events[FEEDFILTERLEN]; // the events it asked for, see http::feedfilter
@@ -953,6 +953,7 @@ namespace master
                 v.id = e.id;
                 v.link = c->link;
                 v.ip = e.req->ip;
+                v.signin = 0;
                 v.secure = e.req->secure || e.req->local;
                 http::feedfilter(v.events, e.req->var("events"));
                 vector<char> msg;
@@ -995,7 +996,11 @@ namespace master
                 // what a signed in viewer is sent, addresses among it, mustn't cross in the clear
                 if(!v->secure) { http::wssend(e.id, "{\"event\":\"auth\",\"error\":\"signing in through the relay needs wss://\"}"); break; }
                 if(!c->linksecure) { http::wssend(e.id, "{\"event\":\"auth\",\"error\":\"this server's link to the master isn't encrypted\"}"); break; }
-                if(!relayallowed(*c, e.len + 64, v->ip)) { http::wssend(e.id, "{\"event\":\"auth\",\"error\":\"this server's relay is busy, try again shortly\"}"); break; }
+                // a sign-in is a few bytes, often sent just as the map's preview used up the viewer's share, so one a second from each
+                // viewer is held only to the server's budget, which the connections an address may have keep small
+                bool spare = e.len <= 512 && (!v->signin || totalmillis - v->signin >= 1000);
+                if(!relayallowed(*c, e.len + 64, spare ? 0 : v->ip)) { http::wssend(e.id, "{\"event\":\"auth\",\"error\":\"this server's relay is busy, try again shortly\"}"); break; }
+                if(spare) v->signin = totalmillis ? totalmillis : 1;
                 vector<char> msg;
                 jsonwriter w(msg);
                 w.beginobject();
