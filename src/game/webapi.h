@@ -10,11 +10,11 @@ VARF(0, httpbridge, 0, 1, 1, webapi::sendwebapi()); // outside chat such as Disc
 VAR(0, httpmaplock, PRIV_PLAYER, PRIV_MODERATOR, PRIV_MAX); // who may change the map over the Web API, which skips the vote
 VAR(0, httpsaylock, PRIV_PLAYER, PRIV_PLAYER, PRIV_MAX); // who may chat over the Web API, on top of messagelock
 VAR(0, httpbridgelock, PRIV_DEVELOPER, PRIV_DEVELOPER, PRIV_MAX); // who may chat over the Web API as someone outside the game, with from and via
-VAR(0, httpauthfails, 1, 10, VAR_MAX); // failed tokens or challenges an address may try in a minute
+VAR(0, httpauthfails, 1, 10, VAR_MAX); // failed tokens, challenges or passwords an address may try in a minute
 VAR(0, httpmatches, 0, 10, 100); // results of the last matches kept for GET /api/v1/matches, 0 keeps none
 VAR(0, httpmatchstatus, 1, 3, 8); // players the status's last match carries to the Server list, the winner at least
 VAR(0, serverqueuereserve, 0, 600, 3600); // seconds at most a slot is kept for each player the Matchmaking queue sends here, 0 keeps none
-VAR(0, httpauthban, 0, 3, VAR_MAX); // minutes an address may be locked out in an hour before it's banned for bantimeout, 0 never
+VAR(0, httpauthban, 0, 3, VAR_MAX); // minutes an address may be locked out for wrong passwords in an hour before it's banned for bantimeout, 0 never
 
 namespace webapi
 {
@@ -89,6 +89,7 @@ namespace webapi
     {
         uint ip;
         int count, start, strikes, struck, seen, next; // seen: how many of relayed are filled, next: the one written next
+        int guesses, banstrikes; // wrong passwords alone, as only they can lead to a ban
         uchar relayed[AUTHRELAYSEEN][AUTHRELAYHASH];
     };
     vector<authfail> authfails;
@@ -101,7 +102,7 @@ namespace webapi
             if(totalmillis - f.start >= 60000)
             {
                 if(!f.strikes || totalmillis - f.struck >= 3600000) authfails.remove(i);
-                else f.count = 0;
+                else f.count = f.guesses = 0;
                 return false;
             }
             return f.count >= httpauthfails;
@@ -141,7 +142,9 @@ namespace webapi
         }
     }
 
-    static void authfailed(uint ip)
+    // any page a player visits can make their browser send tokens, so an unknown one only blocks the address for a minute,
+    // and only wrong passwords, which come from a game client of the address's own, count towards a ban
+    static void authfailed(uint ip, bool guess = false)
     {
         authfail *f = NULL;
         loopv(authfails) if(authfails[i].ip == ip) { f = &authfails[i]; break; }
@@ -150,15 +153,19 @@ namespace webapi
             if(authfails.length() >= 4096) authfails.remove(0);
             f = &authfails.add();
             f->ip = ip;
-            f->count = f->strikes = f->seen = f->next = 0;
+            f->count = f->strikes = f->seen = f->next = f->guesses = f->banstrikes = 0;
             f->start = f->struck = totalmillis;
         }
-        if(totalmillis - f->start >= 60000) { f->start = totalmillis; f->count = 0; }
-        if(f->strikes && totalmillis - f->struck >= 3600000) f->strikes = 0;
-        if(++f->count != httpauthfails) return;
-        f->strikes++;
-        f->struck = totalmillis;
-        if(httpauthban && f->strikes >= httpauthban) authban(ip);
+        if(totalmillis - f->start >= 60000) { f->start = totalmillis; f->count = f->guesses = 0; }
+        if(f->strikes && totalmillis - f->struck >= 3600000) f->strikes = f->banstrikes = 0;
+        if(++f->count == httpauthfails)
+        {
+            f->strikes++;
+            f->struck = totalmillis;
+        }
+        if(!guess || ++f->guesses != httpauthfails) return;
+        f->banstrikes++;
+        if(httpauthban && f->banstrikes >= httpauthban) authban(ip);
     }
 
     // through the master's relay a token is most often the server's own, passed on for it to check, and sent again with each
