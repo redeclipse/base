@@ -1342,28 +1342,32 @@ int main(int argc, char **argv)
     int joinport = 0;
     bool joinarg = false;
 
+    // started for a link, only the home directory counts beside it, as the desktop's handler may have been given a link
+    // with quotes in it that split into options of its own, such as a script to run
+    int firstlink = 0;
+    for(int i = 1; i < argc; i++) if(joinlink::islink(argv[i])) { firstlink = i; break; }
+    bool linked = firstlink > 0;
+
     // try to parse home directory argument
     // (has to be parsed first to be able to set the logfile path correctly)
-    for(int i = 1; i < argc; i++)
+    // beside a link that's only the one the handler was registered with, which comes before the link, as anything after it
+    // could be part of the link split apart
+    for(int i = 1; i < (linked ? firstlink : argc); i++)
     {
         if(argv[i][0] == '-') switch(argv[i][1])
         {
             case 'h': serveroption(argv[i]); break;
         }
+        if(linked && argv[i][0] == '-' && argv[i][1] == 'h') break;
     }
     setlogfile(LOG_FILE);
     execfile("init.cfg", false);
-
-    // started for a link, only the home directory counts beside it, as the desktop's handler may have been given a link
-    // with quotes in it that split into options of its own, such as a script to run
-    bool linked = false;
-    for(int i = 1; i < argc; i++) if(joinlink::islink(argv[i])) linked = true;
 
     for(int i = 1; i < argc; i++)
     { // parse the rest of the arguments
         if(linked && !joinlink::islink(argv[i]))
         {
-            if(argv[i][0] != '-' || argv[i][1] != 'h') conoutf(colouryellow, "Ignoring %s beside a link", argv[i]);
+            if(argv[i][0] != '-' || argv[i][1] != 'h' || i > firstlink) conoutf(colouryellow, "Ignoring %s beside a link", argv[i]);
             continue;
         }
         if(argv[i][0] == '-') switch(argv[i][1])
