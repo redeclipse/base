@@ -83,7 +83,7 @@ namespace master
     static int controltype(const char *cmd)
     {
         if(strncmp(cmd, "add", 3)) return -1;
-        loopi(ipinfo::MAXTYPES) if(!strcmp(cmd+3, ipinfotypes[i])) return i;
+        loopi(ipinfo::MAXTYPES) if(i != ipinfo::PROXY && !strcmp(cmd+3, ipinfotypes[i])) return i; // a proxy comes only from the master's config
         return -1;
     }
 
@@ -324,7 +324,7 @@ namespace master
 
     static void writecontrols(stream *f)
     {
-        loopv(control) if(control[i].flag == ipinfo::LOCAL)
+        loopv(control) if(control[i].flag == ipinfo::LOCAL && control[i].type != ipinfo::PROXY)
         {
             ipinfo &c = control[i];
             string addr;

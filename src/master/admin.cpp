@@ -284,7 +284,7 @@ namespace master
         const char *type = signinfield(req, v, "type"), *addr = signinfield(req, v, "address"), *reason = signinfield(req, v, "reason");
         jsonvalue *dur = v ? v->get("duration") : NULL;
         int ctype = -1, duration = dur && dur->type == JSON_NUMBER ? int(clamp(dur->num, 0.0, double(CONTROL_MAXDURATION))) : 0;
-        if(type) loopi(ipinfo::MAXTYPES) if(!strcmp(type, ipinfotypes[i])) { ctype = i; break; }
+        if(type) loopi(ipinfo::MAXTYPES) if(i != ipinfo::PROXY && !strcmp(type, ipinfotypes[i])) { ctype = i; break; } // believing a proxy is the operator's call, in the config
         enet_uint32 ip = 0, mask = 0;
         if(ctype < 0) res.error(400, "the type is one of allow, ban, mute, limit, except, trust or block");
         else if(!addr || !*addr || !parsecontroladdr(addr, ip, mask)) res.error(400, "the address is up to four numbers with dots, such as 1.2.3.4 or 1.2 for a range");
@@ -323,6 +323,7 @@ namespace master
         loopv(control) if(control[i].flag == ipinfo::LOCAL && control[i].id == id)
         {
             ipinfo &c = control[i];
+            if(c.type == ipinfo::PROXY) { res.error(403, "a proxy is set in the master's config"); return; }
             string addr, origin = "";
             controladdr(c, addr);
             if(c.source == ipinfo::SRC_PLAYER && c.addhandle[0]) formatstring(origin, ", added by '%s'", c.addhandle);

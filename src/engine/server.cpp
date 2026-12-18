@@ -206,8 +206,9 @@ ICOMMAND(0, addtrust, "ss", (char *name, char *reason), addipinfo(control, ipinf
 ICOMMAND(0, addreap, "ss", (char *name, char *reason), addipinfo(control, ipinfo::REAP, name, reason));
 ICOMMAND(0, addblock, "ss", (char *name, char *reason), addipinfo(control, ipinfo::BLOCK, name, reason));
 ICOMMAND(0, addwatch, "ss", (char *name, char *reason), addipinfo(control, ipinfo::WATCH, name, reason));
+ICOMMAND(0, addproxy, "ss", (char *name, char *reason), addipinfo(control, ipinfo::PROXY, name, reason));
 
-const char *ipinfotypes[] = { "allow", "ban", "mute", "limit", "except", "trust", "reap", "block", "watch" };
+const char *ipinfotypes[] = { "allow", "ban", "mute", "limit", "except", "trust", "reap", "block", "watch", "proxy" };
 static_assert(sizeof(ipinfotypes)/sizeof(ipinfotypes[0]) == ipinfo::MAXTYPES, "ipinfotypes needs a name for every ipinfo type");
 char *printipinfo(const ipinfo &info, char *buf)
 {

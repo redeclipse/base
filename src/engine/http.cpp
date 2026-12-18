@@ -231,7 +231,6 @@ namespace http
     VARF(0, httprefusedreport, 0, 3600, 604800, sync()); // seconds between log lines counting connections refused for a ban or block, 0 never
     VAR(0, httpdefertime, 1000, 30000, VAR_MAX);
     VAR(0, httpallowinsecure, 0, 0, 1); // allow routes above Player over plain HTTP from anywhere
-    SVAR(0, httptrustproxy, ""); // addresses of reverse proxies whose X-Forwarded-For is believed
     SVAR(0, httpalloworigin, ""); // origins browsers may use the Web API from, empty allows any
 
     struct deferral
@@ -375,18 +374,10 @@ namespace http
         return true;
     }
 
+    // a reverse proxy the server's config names with addproxy, whose X-Forwarded-For and X-Forwarded-Proto are believed
     bool trustedproxy(uint ip)
     {
-        if(!*httptrustproxy) return false;
-        for(const char *p = httptrustproxy; *p;)
-        {
-            p += strspn(p, ", \t");
-            if(!*p) break;
-            uint addr = 0;
-            if(parseip(p, addr) && addr == ip) return true;
-            p += strcspn(p, ", \t");
-        }
-        return false;
+        return checkipinfo(control, ipinfo::PROXY, ip) != NULL;
     }
 
     bool alloworigin(const char *origin)

@@ -64,7 +64,7 @@ Available to all trusted script: your own config and console, the shipped `confi
 - **WebSockets**: browsers can't send headers on a WebSocket, so a token can also be given as `?token=` on the upgrade or sent as `{"token": "..."}`. The challenge works there too: send `{"name": "..."}`, receive `{"event": "challenge", "id": ..., "challenge": ...}`, send `{"id": ..., "answer": "..."}` and receive `{"event": "auth", "privilege": ...}`. The socket keeps that standing while it stays open, with no session, but one let in with a token drops back to `none` when the token is cleared or its session expires. Signing in, by token or challenge, needs `wss://`, localhost, a trusted proxy or `httpallowinsecure`, as a signed in viewer is sent addresses; a feed over plain `ws://` from elsewhere stays Public.
 - **Guessing**: an address that fails `httpauthfails` (default 10) tokens or challenges in a minute is told 429 until the minute is up. An address locked out like this for `httpauthban` (default 3) minutes within an hour gets a temporary ban, an ordinary **Control** entry lasting `bantimeout` (default 4 hours) that also keeps it out of the game, closes its Event feed sockets, and shows on the feed and in `GET /controls`, so moderators can lift it. `httpauthban 0` never bans, and addresses with an except or trust entry are never banned. Through the relay this counts the viewer's address, not the master's.
 - Routes reuse the server's existing per-action minimum Privileges. Routes that need an account (above `none`) are refused over plain HTTP unless the request comes from localhost or a trusted proxy, or the operator allows it explicitly. A token sent that way isn't looked at, so even a public route such as `GET /players` answers it as anonymous and sends no addresses in the clear.
-- **Trusted proxies**: `httptrustproxy` lists proxy addresses whose `X-Forwarded-For`/`X-Forwarded-Proto` headers are believed. The real client address then goes through the **Control** checks and rate limits.
+- **Trusted proxies**: `addproxy <address> [note]` in `servinit.cfg` adds a `proxy` **Control** entry (a range, like any entry), whose `X-Forwarded-For`/`X-Forwarded-Proto` headers are believed. Proxy entries come only from the server's config or console, never from the game, the Web API or the master, and are never sent anywhere. The real client address then goes through the **Control** checks and rate limits.
 - **Origins**: WebSocket upgrades that carry an `Origin` header are accepted only from `httpalloworigin`, and responses carry CORS headers only for those origins. Empty, the default, allows every origin, and the official master stays that way, as letting any site use the list, live list and relay from the browser is the point of the Web API. Non-browser clients send no `Origin` header and aren't affected.
 
 ## Game server Web API
@@ -184,7 +184,7 @@ acme.sh --install-cert -d play.redeclipse.net --ecc --fullchain-file <dir>/fullc
 
 ### Reverse proxies
 
-An operator who prefers to use nginx or Caddy for TLS can leave the certificate variables empty and list the proxy in `httptrustproxy`.
+An operator who prefers to use nginx or Caddy for TLS can leave the certificate variables empty and name the proxy with `addproxy`.
 
 ### Without a certificate
 
