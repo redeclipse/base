@@ -1636,14 +1636,17 @@ enum { DETAIL_DIRECT = 0, DETAIL_RELAY, DETAIL_ROUTES };
 #define DETAILMAPWAIT 2500 // how long after a new match they're fetched, past the relay's 2 second cache
 #define DETAILPARTS 3
 #define DETAILNEEDED 2 // the parts every server has; the objectives are newer, and a server without them still shows who is playing
+#define DETAILBUSYWAIT 1000 // how long a part the relay was too busy for waits to be asked again, its Retry-After
+#define DETAILBUSYTRIES 5 // how many times running it's asked again before the details count as unavailable
 
 struct serverdetail
 {
     string name;
     int port, state, route, fetch, part, last, failed, refetch; // failed: the HTTP status of the last fetch that failed, 0 when none answered, -1 with no way to it; refetch: when the feed wants them fetched afresh
+    int busy, busytries; // busy: when to ask the relay again for a part it was too busy for, as a map's preview can use up a viewer's share for a second
     jsonvalue *parts[DETAILPARTS]; // players, teams, then objectives
 
-    serverdetail() : port(0), state(DETAIL_NONE), route(DETAIL_DIRECT), fetch(-1), part(0), last(0), failed(0), refetch(0) { name[0] = '\0'; loopi(DETAILPARTS) parts[i] = NULL; }
+    serverdetail() : port(0), state(DETAIL_NONE), route(DETAIL_DIRECT), fetch(-1), part(0), last(0), failed(0), refetch(0), busy(0), busytries(0) { name[0] = '\0'; loopi(DETAILPARTS) parts[i] = NULL; }
 };
 static serverdetail detail;
 static vector<jsonvalue *> detailnext; // a refresh is kept apart until every part is in, so the panel never shows half of each
@@ -2043,6 +2046,7 @@ static void cleardetail()
     detail.state = DETAIL_NONE;
     detail.failed = 0;
     detail.refetch = 0;
+    detail.busy = detail.busytries = 0;
 }
 
 static void detailfetched(httpfetch &f);
@@ -2082,6 +2086,12 @@ static void detailfetched(httpfetch &f)
 {
     if(f.id != detail.fetch && detail.fetch != LISTPENDING) return;
     detail.fetch = -1;
+    if(f.status == 503 && detail.route == DETAIL_RELAY && ++detail.busytries <= DETAILBUSYTRIES)
+    {
+        detail.busy = (totalmillis ? totalmillis : 1) + DETAILBUSYWAIT; // the same part again shortly, keeping what's in
+        return;
+    }
+    detail.busytries = 0;
     jsonvalue *v = f.status == 200 ? json::parse(f.body.getbuf(), f.body.length()) : NULL;
     bool optional = detail.part >= DETAILNEEDED;
     if(optional)
@@ -2127,6 +2137,19 @@ static void serverdetails(int *n)
         detail.route = DETAIL_DIRECT;
         detail.part = 0;
         if(!fetchdetail()) detail.state = DETAIL_UNAVAILABLE;
+    }
+    else if(detail.fetch < 0 && detail.busy)
+    {
+        if(totalmillis - detail.busy >= 0)
+        {
+            detail.busy = 0;
+            if(!fetchdetail())
+            {
+                detailnext.deletecontents();
+                detail.part = 0;
+                detail.state = DETAIL_UNAVAILABLE;
+            }
+        }
     }
     // as the website does, a relay that refused it or doesn't have it isn't asked again until the details are opened again
     else if(detail.fetch < 0 &&
