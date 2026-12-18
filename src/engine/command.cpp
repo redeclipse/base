@@ -6011,12 +6011,18 @@ ICOMMAND(IDF_SAFE, remcallback, "ir", (int *event, ident *callback),
 bool intempdir(const char *name)
 {
     string s;
+    if(strlen(name) >= sizeof(s)) return true; // too long to check whole, so it counts as there
     copystring(s, name);
     path(s);
     for(const char *p = s; *p;)
     {
         while(*p == '<') { const char *e = strchr(p, '>'); if(!e) break; p = e+1; }
-        while(*p == '.' && p[1] == PATHDIV) p += 2;
+        for(;;) // as ".//temp" is still temp/ below the home directory
+        {
+            if(*p == PATHDIV) p++;
+            else if(*p == '.' && p[1] == PATHDIV) p += 2;
+            else break;
+        }
         if(!strncasecmp(p, "temp", 4))
         {
             const char *e = p+4;
