@@ -4737,6 +4737,7 @@ namespace client
                 {
                     int qcn = getint(p), pos = getint(p);
                     gameent *o = game::newclient(qcn);
+                    if(!o) break;
                     bool changed = o->queuepos != pos;
                     o->queuepos = pos;
                     if(o == game::focus && changed && o->state != CS_ALIVE)
