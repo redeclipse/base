@@ -2226,11 +2226,12 @@ int localsession(const char *signin, const char *name, const char *flags, char *
 // the remembered sign-in ended, so the Sessions it made here end with it
 void localunvouch(const char *signin) { webapi::unvouch(signin); }
 
-// what a token stands for here now, for the master's own sockets to keep up with
+// what a token stands for here now, for the master's own sockets to keep up with; a socket open on it counts as using it, so the
+// Session lapses only once ended, as the website asks for one as it opens the live list and keeps the socket for as long as it's shown
 bool localtoken(const char *token, int &privilege, char *handle)
 {
     int priv = HTTP_PUBLIC;
-    if(!token || !*token || !webapi::lookup(token, priv, handle, false)) return false;
+    if(!token || !*token || !webapi::lookup(token, priv, handle, true)) return false;
     privilege = max(priv&PRIV_TYPE, int(HTTP_PUBLIC));
     return true;
 }
