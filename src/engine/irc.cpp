@@ -534,11 +534,13 @@ ICOMMAND(0, ircfriendlychan, "sss", (const char *name, const char *chan, const c
     copystring(c->friendly, s);
 });
 
-bool ircmatchnick(ircnet *n, const char *str)
+// how much of str is one of our nicks, the longer when both are, 0 when neither
+int ircmatchnick(ircnet *n, const char *str)
 {
-    if(!strncasecmp(str, n->mnick, strlen(n->mnick))) return true;
-    if(!strncasecmp(str, n->nick, strlen(n->nick))) return true;
-    return false;
+    int nlen = strlen(n->nick), mlen = strlen(n->mnick), matched = 0;
+    if(nlen && !strncasecmp(str, n->nick, nlen)) matched = nlen;
+    if(mlen > matched && !strncasecmp(str, n->mnick, mlen)) matched = mlen;
+    return matched;
 }
 
 void ircprocess(ircnet *n, char *user[3], int g, int numargs, char *w[])
@@ -587,9 +589,10 @@ void ircprocess(ircnet *n, char *user[3], int g, int numargs, char *w[])
             else if(ismsg)
             {
                 stringz(str);
-                if(n->type == IRCT_RELAY && g && strcasecmp(w[g+1], n->nick) && ircmatchnick(n, w[g+2]))
+                int matched = n->type == IRCT_RELAY && g && strcasecmp(w[g+1], n->nick) ? ircmatchnick(n, w[g+2]) : 0;
+                if(matched)
                 {
-                    const char *p = &w[g+2][strlen(n->nick)];
+                    const char *p = &w[g+2][matched];
                     while(p && (*p == ':' || *p == ';' || *p == ',' || *p == '.' || *p == ' ' || *p == '\t')) p++;
                     if(p && *p)
                     {
