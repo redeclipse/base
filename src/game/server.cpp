@@ -2508,11 +2508,14 @@ namespace server
                 {
                     loopv(sents) if(sents[i].type == PLAYERSTART && servermapvariant(sents[i].attrs[enttype[sents[i].type].mvattr]) && checktrigid(i) && m_check(sents[i].attrs[3], sents[i].attrs[4], gamemode, mutators))
                     {
-                        if(!k && (m_team(gamemode, mutators) ? !isteam(gamemode, mutators, sents[i].attrs[0], T_FIRST) : (sents[i].attrs[0] == T_ALPHA || sents[i].attrs[0] == T_OMEGA)))
+                        // a non-team duel keeps only the two opposing sides' spawns, which pickspawn alternates between
+                        if(!k && (m_team(gamemode, mutators) ? !isteam(gamemode, mutators, sents[i].attrs[0], T_FIRST) : (sents[i].attrs[0] != T_ALPHA && sents[i].attrs[0] != T_OMEGA)))
                             continue;
                         else if(k == 1 && sents[i].attrs[0] == T_NEUTRAL) continue;
                         else if(k == 2 && sents[i].attrs[0] != T_NEUTRAL) continue;
-                        spawns[k ? T_NEUTRAL : sents[i].attrs[0]].add(i);
+                        int t = k ? T_NEUTRAL : sents[i].attrs[0];
+                        if(t < 0 || t >= T_COUNT) continue; // the map's entities come from a player with N_GAMEINFO
+                        spawns[t].add(i);
                         totalspawns++;
                     }
 
