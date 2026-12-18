@@ -766,10 +766,26 @@ namespace master
         return true;
     }
 
-    // an answer the server says may be kept, such as a map's preview, is kept that long up to httprelaycachemax, others for httprelaycache
-    static int relaycachelife(const char *control)
+    // an answer the server says may be kept, such as a map's preview, is kept that long up to httprelaycachemax, others for httprelaycache;
+    // whether an answer varies by more of the request than Origin, which the master answers for itself as it drops the server's CORS headers
+    static bool relayvaries(const char *vary)
     {
-        if(!control || strstr(control, "no-store") || strstr(control, "no-cache") || strstr(control, "private")) return httprelaycache;
+        if(!vary) return false;
+        for(const char *p = vary; *p;)
+        {
+            p += strspn(p, " \t,");
+            int len = strcspn(p, " \t,");
+            if(len && (len != 6 || strncasecmp(p, "Origin", 6))) return true;
+            p += len;
+        }
+        return false;
+    }
+
+    // one only for whoever asked (private, no-store, or one that varies by the request) is never kept, as it would go to others
+    static int relaycachelife(const char *control, bool varies)
+    {
+        if(varies || (control && (strstr(control, "no-store") || strstr(control, "private")))) return 0;
+        if(!control || strstr(control, "no-cache")) return httprelaycache;
         const char *age = strstr(control, "max-age=");
         if(!age) return httprelaycache;
         return max(httprelaycache, clamp(atoi(age + 8), 0, httprelaycachemax) * 1000);
@@ -1088,7 +1104,8 @@ namespace master
                     res.error(502, "that server answered with a type the relay doesn't carry");
                 }
                 relayheaders(res);
-                if(p.cachekey && res.status == 200)
+                int life = relaycachelife(res.headers.get("Cache-Control"), headers && relayvaries(headers->getstr("Vary")));
+                if(p.cachekey && res.status == 200 && life > 0)
                 {
                     // two misses for the same key can both be answered, only the newest is kept
                     loopvjrev(relaycache) if(!strcmp(relaycache[j]->key, p.cachekey)) delete relaycache.remove(j);
@@ -1101,7 +1118,7 @@ namespace master
                     e->control = control ? newstring(control) : NULL;
                     e->status = res.status;
                     e->time = totalmillis;
-                    e->life = relaycachelife(control);
+                    e->life = life;
                     e->body.put(res.body.getbuf(), res.body.length());
                     relaycache.add(e);
                     int bytes = 0;

@@ -2050,7 +2050,8 @@ namespace webapi
         w.num("id", r->id);
         w.num("status", res.status);
         w.beginobject("headers");
-        static const char * const keep[] = { "Content-Type", "ETag", "Cache-Control", "Allow", "WWW-Authenticate", "Retry-After", NULL };
+        // Vary only tells the master not to keep an answer for others, it isn't passed on
+        static const char * const keep[] = { "Content-Type", "ETag", "Cache-Control", "Allow", "WWW-Authenticate", "Retry-After", "Vary", NULL };
         for(int i = 0; keep[i]; i++) { const char *v = res.headers.get(keep[i]); if(v) w.utf8(keep[i], v); }
         w.endobject();
         // text goes in the JSON, anything else after it as it is in a binary frame
