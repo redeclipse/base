@@ -2728,7 +2728,8 @@ namespace game
         d->headless = (style&1) != 0;
         static vector<gameent *> assist;
         assist.setsize(0);
-        spawngibs(-1, 0, d->gethealth(gamemode, mutators), d, d, assist, d->obliterated ? FRAG_OBLITERATE : FRAG_HEADSHOT, 0, what == INT_MIN ? 1 : what, true);
+        // HIT_JANITOR keeps the pieces from being junk a janitor collects toward a prize
+        spawngibs(-1, HIT_JANITOR, d->gethealth(gamemode, mutators), d, d, assist, d->obliterated ? FRAG_OBLITERATE : FRAG_HEADSHOT, 0, what == INT_MIN ? 1 : what, true);
 
         d->obliterated = obliterated;
         d->headless = headless;
