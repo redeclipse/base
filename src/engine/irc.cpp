@@ -83,30 +83,46 @@ void ircestablish(ircnet *n)
     }
 }
 
-void ircsend(ircnet *n, const char *msg, ...)
+// one line out, as UTF-8 ending in CRLF; colours: \f and two digits is an IRC colour, as cube2irc writes, rather than a
+// cube one dropped with its letter
+static void ircsendline(ircnet *n, char *str, bool colours = false)
 {
-    if(!n) return;
-    defvformatstring(str, msg, msg);
-    if(n->conn < 0 || !*msg) return; // don't spew \n
+    if(n->conn < 0 || !*str) return; // don't spew \n
     for(char *s = str; *s; s++) if(*s == '\n') *s = ' '; // a line break in what was given would start a command of its own
     if(ircverbose >= 2) conoutf(colourwhite, "[%s] >>> %s", n->name, str);
     vector<char> out;
     uchar ubuf[512];
-    size_t len = strlen(str), carry = 0;
-    while(carry < len)
+    for(const char *p = str; *p;)
     {
-        size_t before = carry, numu = encodeutf8(ubuf, sizeof(ubuf), &((uchar *)str)[carry], len - carry, &carry);
-        if(carry == before) break;
-        loopi(numu) switch(ubuf[i])
+        if(*p == '\f')
         {
-            case '\v': ubuf[i] = '\x01'; break;
-            case '\f': ubuf[i] = '\x03'; break; // color code
-            case '\r': ubuf[i] = '\x0F'; break; // end color formatting
+            if(colours && isdigit(uchar(p[1])) && isdigit(uchar(p[2]))) { out.add('\x03'); out.put(p+1, 2); p += 3; }
+            else p += p[1] ? 2 : 1;
+            continue;
         }
-        out.put((const char *)ubuf, numu);
+        size_t len = strcspn(p, "\f"), carry = 0;
+        while(carry < len)
+        {
+            size_t before = carry, numu = encodeutf8(ubuf, sizeof(ubuf), (const uchar *)p + carry, len - carry, &carry);
+            if(carry == before) break;
+            loopi(numu) switch(ubuf[i])
+            {
+                case '\v': ubuf[i] = '\x01'; break; // CTCP
+                case '\r': ubuf[i] = '\x0F'; break; // end color formatting
+            }
+            out.put((const char *)ubuf, numu);
+        }
+        p += len;
     }
     out.put("\r\n", 2);
     http::streamsend(n->conn, out.getbuf(), out.length());
+}
+
+void ircsend(ircnet *n, const char *msg, ...)
+{
+    if(!n) return;
+    defvformatstring(str, msg, msg);
+    ircsendline(n, str);
 }
 
 void cube2irc(char *dst, const char *src, size_t len)
@@ -248,7 +264,10 @@ void ircoutf(int relay, const char *msg, ...)
         if(s[0]) ircsend(n, "PRIVMSG %s :%s", s, str);
 #else
         loopvj(n->channels) if(n->channels[j].state == IRCC_JOINED && n->channels[j].relay >= relay)
-            ircsend(n, "PRIVMSG %s :%s", n->channels[j].name, str);
+        {
+            defformatstring(line, "PRIVMSG %s :%s", n->channels[j].name, str);
+            ircsendline(n, line, ircfilter == 1);
+        }
 #endif
     }
 }
