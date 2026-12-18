@@ -2473,6 +2473,13 @@ namespace client
         conoutf(colouryellow, "Sending map..");
         const char *reqmap = mapname;
         if(!reqmap || !*reqmap) reqmap = "maps/untitled";
+        // only a map's own files are sent, never another file the server could name as the map
+        const char *inmaps = striptempname(reqmap);
+        if(strncasecmp(inmaps, "maps/", 5) || !validmapname(inmaps + 5))
+        {
+            conoutf(colourred, "Not sending %s, it isn't a map", reqmap);
+            return;
+        }
         bool saved = false;
         if(m_edit(game::gamemode))
         {
@@ -4658,7 +4665,13 @@ namespace client
                     getstring(text, p);
                     // our edits not yet sent were made on the map just emptied, and would land on the new one
                     if(size >= 0 && d && d != game::player1) dropheldedits();
-                    if(size >= 0) emptymap(size, true, text);
+                    if(size >= 0)
+                    {
+                        // a new map is only ever made under maps/, as the server names it, never some other file of ours
+                        const char *name = !strncasecmp(text, "maps/", 5) || !strncasecmp(text, "maps\\", 5) ? text + 5 : text;
+                        defformatstring(mname, "maps/%s", *name && validmapname(name) ? name : "untitled");
+                        emptymap(size, true, mname);
+                    }
                     else enlargemap(size == -2, true);
                     mapvotes.shrink(0);
                     needsmap = 0;
