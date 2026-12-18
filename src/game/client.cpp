@@ -1428,7 +1428,14 @@ namespace client
     ICOMMAND(0, getcontrols, "", (), addmsg(N_GETCONTROLS, "r"));
     ICOMMAND(0, delcontrol, "i", (int *id), addmsg(N_DELCONTROL, "ri", *id));
 
+    // the addresses themselves, as a player's own copy goes when they leave and the next one there may reuse its memory
     vector<char *> ignores;
+    static int findignore(const char *hostip)
+    {
+        loopv(ignores) if(!strcmp(ignores[i], hostip)) return i;
+        return -1;
+    }
+
     void ignore(int cn)
     {
         gameent *d = game::getclient(cn);
@@ -1438,10 +1445,10 @@ namespace client
             conoutf(colourred, "Cannot ignore %s: host information is private", game::colourname(d));
             return;
         }
-        if(ignores.find(d->hostip) < 0)
+        if(findignore(d->hostip) < 0)
         {
             conoutf(colouryellow, "Ignoring: \fs%s\fS (\fs\fc%s\fS)", game::colourname(d), d->hostip);
-            ignores.add(d->hostip);
+            ignores.add(newstring(d->hostip));
         }
         else
             conoutf(colourred, "Already ignoring: \fs%s\fS (\fs\fc%s\fS)", game::colourname(d), d->hostip);
@@ -1456,10 +1463,11 @@ namespace client
             conoutf(colourred, "Cannot unignore %s: host information is private", game::colourname(d));
             return;
         }
-        if(ignores.find(d->hostip) >= 0)
+        int i = findignore(d->hostip);
+        if(i >= 0)
         {
             conoutf(colouryellow, "Stopped ignoring: \fs%s\fS (\fs\fc%s\fS)", game::colourname(d), d->hostip);
-            ignores.removeobj(d->hostip);
+            delete[] ignores.remove(i);
         }
         else
             conoutf(colourred, "You are not ignoring: \fs%s\fS (\fs\fc%s\fS)", game::colourname(d), d->hostip);
@@ -1469,7 +1477,7 @@ namespace client
     {
         gameent *d = game::getclient(cn);
         if(!d || !strcmp(d->hostip, "*")) return false;
-        return ignores.find(d->hostip) >= 0;
+        return findignore(d->hostip) >= 0;
     }
 
     ICOMMAND(IDF_NAMECOMPLETE, ignore, "s", (char *arg), ignore(parseplayer(arg)));
