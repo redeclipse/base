@@ -7098,8 +7098,8 @@ namespace UI
     {
         float yaw, pitch, roll, fov;
         vec skycol, suncol, sundir, excol, exdir, translate, rimcol;
-        float offsetx, offsety, offsetyaw, offsetpitch, rimsharp, glow;
-        bool dragging, interact;
+        float offsetx, offsety, offsetyaw, offsetpitch, rimsharp, glow, viewlightpitch;
+        bool dragging, interact, viewlight;
 
         Preview() { resetoffset(); }
 
@@ -7117,7 +7117,8 @@ namespace UI
             sundir = sundir_;
             excol = excol_;
             exdir = exdir_;
-            interact = false;
+            interact = viewlight = false;
+            viewlightpitch = 0;
             translate = vec(0, 0, 0);
             rimcol = vec(0, 0, 0);
             rimsharp = 3;
@@ -7125,6 +7126,19 @@ namespace UI
         }
 
         bool ispreview() const { return true; }
+
+        // a world light direction, or with viewlight, the direction a camera at viewlightpitch sees it from, kept as the preview's camera turns
+        // called between modelpreview::start and end, while cammatrix is the preview camera's
+        vec lightdir(const vec &dir) const
+        {
+            if(!viewlight || dir.iszero()) return dir;
+            matrix4 anchor = viewmatrix;
+            anchor.rotate_around_x(viewlightpitch*-RAD);
+            vec view, world;
+            anchor.transformnormal(dir, view);
+            cammatrix.transposedtransformnormal(view, world);
+            return world;
+        }
 
         void startdraw()
         {
@@ -7177,6 +7191,7 @@ namespace UI
     UICMDT(Preview, preview, roll, "f", (float *n), o->roll = *n);
     UICMDT(Preview, preview, fov, "f", (float *n), o->fov = *n);
     UICMDT(Preview, preview, interact, "i", (int *c), o->interact = *c != 0);
+    UICMDT(Preview, preview, viewlight, "f", (float *n), { o->viewlight = true; o->viewlightpitch = *n; });
     UICMDT(Preview, preview, resetoffset, "", (void), o->resetoffset());
     UICMDT(Preview, preview, translate, "fff", (float *x, float *y, float *z), o->translate = vec(*x, *y, *z));
 
@@ -7324,7 +7339,7 @@ namespace UI
                 mdl.attached = NULL;
             }
             if(hasclipstack) clipstack.last().scissor();
-            modelpreview::end(renderfbo, skycol, suncol, sundir, excol, exdir, 1, vec4(rimcol, rimsharp), glow);
+            modelpreview::end(renderfbo, skycol, suncol, lightdir(sundir), excol, lightdir(exdir), 1, vec4(rimcol, rimsharp), glow);
 
             Object::draw(sx, sy);
         }
@@ -7406,7 +7421,7 @@ namespace UI
             // Steal the matrix for calculating positions on the model
             lastmatrix = camprojmatrix;
 
-            modelpreview::end(renderfbo, skycol, suncol, sundir, excol, exdir, opacity, vec4(rimcol, rimsharp), glow);
+            modelpreview::end(renderfbo, skycol, suncol, lightdir(sundir), excol, lightdir(exdir), opacity, vec4(rimcol, rimsharp), glow);
             game::endplayerpreview(animinterp, tags, origin);
 
             Object::draw(sx, sy);
@@ -7517,7 +7532,7 @@ namespace UI
             modelpreview::start(sx1, sy1, sx2-sx1, sy2-sy1, pitch, roll, fov, false, hasclipstack);
             previewprefab(name, colors[0].val.tocolor(), blend*(colors[0].val.a/255.f), yaw, offsetyaw);
             if(hasclipstack) clipstack.last().scissor();
-            modelpreview::end(renderfbo, skycol, suncol, sundir, excol, exdir, 1, vec4(rimcol, rimsharp), glow);
+            modelpreview::end(renderfbo, skycol, suncol, lightdir(sundir), excol, lightdir(exdir), 1, vec4(rimcol, rimsharp), glow);
         }
     };
 
