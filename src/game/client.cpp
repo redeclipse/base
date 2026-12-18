@@ -3977,7 +3977,7 @@ namespace client
                             if(vlen < 0 || vlen > p.remaining()) break;
                             char *val = newstring(vlen);
                             getstring(val, p, vlen+1);
-                            if(commit || !id) // set aliases anyway
+                            if(d && (commit || !id)) // set aliases anyway, but only a player's
                             {
                                 if(flags&IDF_META) mapmeta(text, val);
                                 else
