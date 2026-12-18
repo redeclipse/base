@@ -702,9 +702,20 @@ namespace http
         httpnet::send(conn, buf.getbuf(), buf.length(), flags, maxmessage);
     }
 
+    // a path as the log shows it: decoded, it can hold line breaks and colour codes that would forge lines in the log
+    static const char *loggedpath(const char *path)
+    {
+        static string shown;
+        if(!path) return "";
+        size_t n = 0;
+        for(const uchar *s = (const uchar *)path; *s && n < sizeof(shown)-1; s++) shown[n++] = *s < 0x20 || *s == 0x7F ? '?' : *s;
+        shown[n] = '\0';
+        return shown;
+    }
+
     void respond(httprequest &req, httpresponse &res)
     {
-        if(httpverbose) conoutf(colourwhite, "HTTP %s %s %s -> %d", req.addr, methodnames[req.method], req.path ? req.path : "", res.status);
+        if(httpverbose) conoutf(colourwhite, "HTTP %s %s %s -> %d", req.addr, methodnames[req.method], loggedpath(req.path), res.status);
         switch(req.reply)
         {
             case HTTP_REPLY_RELAY: corsheaders(res, req.origin); if(relayreply) relayreply(req.relay, res); break;
@@ -809,7 +820,7 @@ namespace http
             // a connection of its own is closed without an answer, as new ones are refused before TLS; the relay's still gets 403
             if(req.reply == HTTP_REPLY_NET)
             {
-                if(httpverbose) conoutf(colourwhite, "HTTP %s %s %s -> closed", req.addr, methodnames[req.method], req.path ? req.path : "");
+                if(httpverbose) conoutf(colourwhite, "HTTP %s %s %s -> closed", req.addr, methodnames[req.method], loggedpath(req.path));
                 httpnet::close(req.id);
                 return;
             }
