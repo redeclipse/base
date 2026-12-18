@@ -166,15 +166,54 @@ namespace joinlink
         formatstring(name, "\\\\.\\pipe\\%s-joinlink-%s", versionuname, user);
     }
 
+    // the user a process runs as, as a SID in buf
+    static bool processuser(HANDLE process, vector<uchar> &buf)
+    {
+        HANDLE token = NULL;
+        if(!OpenProcessToken(process, TOKEN_QUERY, &token)) return false;
+        DWORD len = 0;
+        GetTokenInformation(token, TokenUser, NULL, 0, &len);
+        bool ok = false;
+        if(len)
+        {
+            buf.growbuf(len);
+            ok = GetTokenInformation(token, TokenUser, buf.getbuf(), len, &len) != 0;
+        }
+        CloseHandle(token);
+        return ok;
+    }
+
+    // a pipe's name can be taken by anyone, so a link only goes to a client running as the same user
+    static bool sameuserpipe(HANDLE h)
+    {
+        ULONG pid = 0;
+        if(!GetNamedPipeServerProcessId(h, &pid)) return false;
+        HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+        if(!process) return false;
+        vector<uchar> theirs, ours;
+        bool ok = processuser(process, theirs) && processuser(GetCurrentProcess(), ours) &&
+            EqualSid(((TOKEN_USER *)theirs.getbuf())->User.Sid, ((TOKEN_USER *)ours.getbuf())->User.Sid);
+        CloseHandle(process);
+        return ok;
+    }
+
     // Sends one message to the client holding the endpoint and waits for it to say it took it
     static bool send(const char *msg, int timeout)
     {
         string name;
         endpointname(name);
-        HANDLE h = CreateFileA(name, GENERIC_READ|GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+        // identification only, so whoever holds the pipe can't act as us
+        DWORD flags = SECURITY_SQOS_PRESENT|SECURITY_IDENTIFICATION;
+        HANDLE h = CreateFileA(name, GENERIC_READ|GENERIC_WRITE, 0, NULL, OPEN_EXISTING, flags, NULL);
         if(h == INVALID_HANDLE_VALUE && GetLastError() == ERROR_PIPE_BUSY && WaitNamedPipeA(name, JOINLINK_TIMEOUT))
-            h = CreateFileA(name, GENERIC_READ|GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+            h = CreateFileA(name, GENERIC_READ|GENERIC_WRITE, 0, NULL, OPEN_EXISTING, flags, NULL);
         if(h == INVALID_HANDLE_VALUE) return false;
+        if(!sameuserpipe(h))
+        {
+            CloseHandle(h);
+            conoutf(colourred, "Another user holds the endpoint for %s links, not sending them this one", versionuname);
+            return false;
+        }
         defformatstring(line, "%s\n", msg);
         DWORD wrote = 0;
         bool ok = false;
@@ -320,8 +359,19 @@ namespace joinlink
         socklen_t addrlen = endpointname(addr);
         int fd = socket(AF_UNIX, SOCK_STREAM|SOCK_CLOEXEC, 0);
         if(fd < 0) return false;
-        bool ok = false;
-        if(!connect(fd, (sockaddr *)&addr, addrlen))
+        bool ok = false, connected = !connect(fd, (sockaddr *)&addr, addrlen);
+        if(connected)
+        {
+            // abstract sockets have no file permissions, so anyone could have taken the name first
+            ucred cred;
+            socklen_t credlen = sizeof(cred);
+            if(getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &credlen) || cred.uid != getuid())
+            {
+                conoutf(colourred, "Another user holds the endpoint for %s links, not sending them this one", versionuname);
+                connected = false;
+            }
+        }
+        if(connected)
         {
             defformatstring(line, "%s\n", msg);
             size_t len = strlen(line);
