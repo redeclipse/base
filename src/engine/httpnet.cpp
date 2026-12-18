@@ -260,6 +260,7 @@ namespace httpnet
     static hashtable<int, progressinfo> progresses;
     static config cfg, sharedcfg;
     static vector<barrule> bars, sharedbars; // bars: the network thread's, sharedbars under cmdlock
+    static int numproxies = 0; // proxy rules in bars, so the common case of none costs nothing
     static bool barschanged = false;
     static bool running = false, quitting = false;
     static thread nettid;
@@ -422,9 +423,19 @@ namespace httpnet
         return false;
     }
 
+    // under cmdlock
+    static void takebars()
+    {
+        bars = sharedbars;
+        barschanged = false;
+        numproxies = 0;
+        loopv(bars) if(bars[i].kind == BAR_PROXY) numproxies++;
+    }
+
     // a reverse proxy speaks for many visitors, which the main thread counts one by one from X-Forwarded-For
     static bool proxied(uint ip)
     {
+        if(!numproxies) return false;
         loopv(bars) if(bars[i].kind == BAR_PROXY && (ip & bars[i].mask) == bars[i].ip) return true;
         return false;
     }
@@ -1883,7 +1894,7 @@ namespace httpnet
     static void acceptconns()
     {
         if(listenfd == ENET_SOCKET_NULL) return;
-        { lock l(cmdlock); if(barschanged) { bars = sharedbars; barschanged = false; } }
+        { lock l(cmdlock); if(barschanged) takebars(); }
         loopk(64)
         {
             ENetAddress addr;
@@ -2065,7 +2076,7 @@ namespace httpnet
                 lock l(cmdlock);
                 if(quitting) break;
                 cfg = sharedcfg;
-                if(barschanged) { bars = sharedbars; barschanged = false; }
+                if(barschanged) takebars();
                 loopv(commands) cmds.add(commands[i]);
                 commands.setsize(0);
             }
