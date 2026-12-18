@@ -2924,13 +2924,21 @@ namespace server
 
         if(G(demoautoserversave))
         {
+            // a player can vote for any valid map name, so only plain characters of it, and not too many, go in the file name
+            string dafilemap;
+            copystring(dafilemap, smapname, 64+1);
+            for(char *c = dafilemap; *c; c++) if(!isalnum(uchar(*c)) && *c != '-' && *c != '_') *c = '_';
             stringz(dafilepath);
-            if(*filetimeformat) formatstring(dafilepath, "demos/sv_%s_%s-%s.dmo", gettime(d.ctime, filetimeformat), gamename(gamemode, mutators, 1, 32, '_'), smapname);
-            else formatstring(dafilepath, "demos/sv_%u_%s-%s.dmo", uint(d.ctime), gamename(gamemode, mutators, 1, 32, '_'), smapname);
+            if(*filetimeformat) formatstring(dafilepath, "demos/sv_%s_%s-%s.dmo", gettime(d.ctime, filetimeformat), gamename(gamemode, mutators, 1, 32, '_'), dafilemap);
+            else formatstring(dafilepath, "demos/sv_%u_%s-%s.dmo", uint(d.ctime), gamename(gamemode, mutators, 1, 32, '_'), dafilemap);
             stream *dafile = openrawfile(dafilepath, "w");
-            dafile->write(d.data, d.len);
-            dafile->close();
-            DELETEP(dafile);
+            if(dafile)
+            {
+                dafile->write(d.data, d.len);
+                dafile->close();
+                DELETEP(dafile);
+            }
+            else conoutf(colourred, "Could not save demo: %s", dafilepath);
         }
 
         if(G(demoserverkeeptime))
