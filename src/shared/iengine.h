@@ -452,8 +452,9 @@ extern const char *gethostip(int i);
 extern void sendf(int cn, int chan, const char *format, ...);
 extern void sendfile(int cn, int chan, stream *file, const char *format = "", ...);
 extern void sendpacket(int cn, int chan, ENetPacket *packet, int exclude = -1);
-extern void sendtransfer(int cn, int chan, ENetPacket *packet);
-extern int clienttransfers(int cn);
+enum { TRANSFER_MAP = 0, TRANSFER_DEMO, TRANSFER_MAX }; // each kind of file a client is sent is counted on its own
+extern void sendtransfer(int cn, int chan, ENetPacket *packet, int kind);
+extern int clienttransfers(int cn, int kind);
 extern void flushserver(bool force);
 extern int getservermtu();
 extern int getnumclients();
@@ -720,7 +721,7 @@ struct clientdata
     ENetPeer *peer;
     string hostip;
     void *info;
-    int transfers; // file-sized packets queued to this client and not yet acknowledged or dropped
+    int transfers[TRANSFER_MAX]; // file-sized packets queued to this client and not yet acknowledged or dropped, by kind
     uint session; // which connection in this slot a queued transfer belongs to
 };
 

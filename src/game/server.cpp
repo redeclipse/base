@@ -367,7 +367,7 @@ namespace server
         int clientnum, connectmillis, sessionid, overflow, ping, team, lastteam, lastplayerinfo, lastemote,
             modevote, mutsvote, lastvote, privilege, oldprivilege, gameoffset, lastevent, eventcost, wslen, swapteam, clientcrc, connectsteam,
             mapsnap, mapsource, mapstalls, transferwarn, announcedcrc;
-        bool connected, ready, local, timesync, online, wantsmap, gettingmap, connectauth, kicked, needsresume, eventwarned, mapmarked, mapready, crcannounced;
+        bool connected, ready, local, timesync, online, wantsmap, gettingmap, connectauth, kicked, needsresume, eventwarned, mapmarked, mapready, crcannounced, mapheld;
         vector<gameevent *> events;
         vector<uchar> position, messages, mapreplay, keptmessages, wskept;
         uchar *wsdata;
@@ -403,7 +403,7 @@ namespace server
             servstate::mapchange(change);
             clearevents();
             overflow = 0;
-            ready = timesync = wantsmap = gettingmap = needsresume = eventwarned = crcannounced = false;
+            ready = timesync = wantsmap = gettingmap = needsresume = eventwarned = crcannounced = mapheld = false;
             lastevent = gameoffset = lastvote = clientcrc = announcedcrc = 0;
             clearsnapshot();
             if(!change) lastteam = T_NEUTRAL;
@@ -2753,14 +2753,14 @@ namespace server
         }
     }
 
-    // a map or demo still queued to this client holds back another, so requests can't queue copies faster than they're taken
-    bool transferbusy(clientinfo *ci)
+    // a map or demo still queued to this client holds back another of its kind, so requests can't queue copies faster than they're taken
+    bool transferbusy(clientinfo *ci, int kind)
     {
-        if(!clienttransfers(ci->clientnum)) return false;
+        if(!clienttransfers(ci->clientnum, kind)) return false;
         if(!ci->transferwarn || totalmillis-ci->transferwarn >= 1000)
         {
             ci->transferwarn = totalmillis ? totalmillis : 1;
-            srvmsgf(ci->clientnum, colouryellow, "Still sending you a file, please wait..");
+            srvmsgf(ci->clientnum, colouryellow, "Still sending you the last %s, please wait..", kind == TRANSFER_DEMO ? "demo" : "map");
         }
         return true;
     }
@@ -2768,14 +2768,14 @@ namespace server
     void senddemo(clientinfo *ci, int num, int dni)
     {
         if(!num) num = demos.length();
-        if(!demos.inrange(num-1) || transferbusy(ci)) return;
+        if(!demos.inrange(num-1) || transferbusy(ci, TRANSFER_DEMO)) return;
         demofile &d = demos[num-1];
         packetbuf p(MAXTRANS+d.len, ENET_PACKET_FLAG_RELIABLE);
         putint(p, N_SENDDEMO);
         putint(p, d.ctime);
         putint(p, dni);
         p.put(d.data, d.len);
-        sendtransfer(ci->clientnum, 2, p.finalize());
+        sendtransfer(ci->clientnum, 2, p.finalize(), TRANSFER_DEMO);
     }
 
     void sendwelcome(clientinfo *ci);
@@ -3917,7 +3917,12 @@ namespace server
             }
             if(hasmapdata())
             {
-                if(ci->gettingmap || transferbusy(ci)) return true;
+                if(ci->gettingmap) return true;
+                if(transferbusy(ci, TRANSFER_MAP))
+                { // sent once the last copy is taken, rather than on the player's next request
+                    ci->mapheld = true;
+                    return true;
+                }
                 ci->gettingmap = true;
                 srvmsggamelogf(ci->clientnum, colouryellow, "Sending you the map, please wait..");
                 loopi(SENDMAP_MAX) if(mapdata[i]) sendfile(ci->clientnum, 2, mapdata[i], "ri3s", N_SENDMAPFILE, i, smapcrc, smapname);
@@ -6164,6 +6169,12 @@ namespace server
         webapi::checkpings();
         webapi::checkobjectives();
         webapi::checkstatus();
+        loopv(clients) if(clients[i]->mapheld && !clienttransfers(clients[i]->clientnum, TRANSFER_MAP))
+        {
+            clientinfo *ci = clients[i];
+            ci->mapheld = false;
+            if(ci->wantsmap && !ci->gettingmap) getmap(ci); // unless the player has the map by now
+        }
         loopvrev(connects) if(totalmillis - connects[i]->connectmillis >= G(connecttimeout))
         {
             clientinfo *ci = connects[i];

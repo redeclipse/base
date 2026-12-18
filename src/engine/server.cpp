@@ -502,7 +502,7 @@ int addclient(int type)
     c->type = type;
     static uint sessions = 0;
     c->session = ++sessions;
-    c->transfers = 0;
+    memset(c->transfers, 0, sizeof(c->transfers));
     switch(type)
     {
         case ST_TCPIP: nonlocalclients++; break;
@@ -693,17 +693,17 @@ void sendfile(int cn, int chan, stream *file, const char *format, ...)
     }
 
     ENetPacket *packet = p.finalize();
-    if(cn >= 0) sendtransfer(cn, chan, packet);
+    if(cn >= 0) sendtransfer(cn, chan, packet, TRANSFER_MAP);
 #ifndef STANDALONE
     else sendclientpacket(packet, chan);
 #endif
 }
 
 // a file-sized packet (a map file or a demo) is counted against its client until it's acknowledged or dropped,
-// so a client can be refused another while one is still queued
+// so a client can be refused another of the same kind while one is still queued
 struct transfertoken
 {
-    int num;
+    int num, kind;
     uint session;
 };
 
@@ -712,25 +712,26 @@ static void transferfreed(ENetPacket *packet)
     transfertoken *t = (transfertoken *)packet->userData;
     if(!t) return;
     packet->userData = NULL;
-    if(clients.inrange(t->num) && clients[t->num]->session == t->session && clients[t->num]->transfers > 0) clients[t->num]->transfers--;
+    if(clients.inrange(t->num) && clients[t->num]->session == t->session && clients[t->num]->transfers[t->kind] > 0) clients[t->num]->transfers[t->kind]--;
     delete t;
 }
 
-void sendtransfer(int cn, int chan, ENetPacket *packet)
+void sendtransfer(int cn, int chan, ENetPacket *packet, int kind)
 {
-    if(clients.inrange(cn) && clients[cn]->type != ST_EMPTY && !packet->freeCallback)
+    if(clients.inrange(cn) && clients[cn]->type != ST_EMPTY && kind >= 0 && kind < TRANSFER_MAX && !packet->freeCallback)
     {
         transfertoken *t = new transfertoken;
         t->num = cn;
+        t->kind = kind;
         t->session = clients[cn]->session;
         packet->userData = t;
         packet->freeCallback = transferfreed;
-        clients[cn]->transfers++;
+        clients[cn]->transfers[kind]++;
     }
     sendpacket(cn, chan, packet);
 }
 
-int clienttransfers(int cn) { return clients.inrange(cn) && clients[cn]->type != ST_EMPTY ? clients[cn]->transfers : 0; }
+int clienttransfers(int cn, int kind) { return clients.inrange(cn) && clients[cn]->type != ST_EMPTY && kind >= 0 && kind < TRANSFER_MAX ? clients[cn]->transfers[kind] : 0; }
 
 void disconnect_client(int n, int reason)
 {
