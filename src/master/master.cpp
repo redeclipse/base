@@ -192,12 +192,21 @@ namespace master
     hashnameset<authuser> authusers;
 
     // a public key as genkey prints it, a sign then hex digits
+    // the form of a key, for files; one the curve won't take is still loaded, without a key to sign in with (see loadpubkey)
     bool validpubkey(const char *key)
     {
         if(*key == '+' || *key == '-') key++;
         int len = 0;
         for(; *key; key++, len++) if(!isxdigit(uchar(*key))) return false;
         return len > 0 && len <= 256;
+    }
+
+    // NULL for a key that isn't a point on the curve, which then answers no challenge, and the account can't sign in until it gets a new one
+    static void *loadpubkey(const char *name, const char *key, bool server)
+    {
+        void *pub = parsepubkey(key);
+        if(!pub) noticef("master", NOTICE_ERROR, "The key of %s '%s' isn't one the master can check, so it can't sign in until its key is reset", server ? "server account" : "account", name);
+        return pub;
     }
 
 
@@ -268,7 +277,7 @@ namespace master
         authuser &u = authusers[key];
         u.name = key;
         u.flags = newstring(flagbuf);
-        u.pubkey = parsepubkey(pubkey);
+        u.pubkey = loadpubkey(u.name, pubkey, false);
         u.key = newstring(pubkey);
         string cleanmail = "";
         if(email && *email) { copystring(cleanmail, email); for(char *p = cleanmail; *p; p++) *p = tolower(uchar(*p)); }
@@ -307,7 +316,7 @@ namespace master
         u.name = key;
         char flagbuf[2] = { serverflag(flags), '\0' };
         u.flags = newstring(flagbuf);
-        u.pubkey = parsepubkey(pubkey);
+        u.pubkey = loadpubkey(u.name, pubkey, true);
         u.key = newstring(pubkey);
         u.desc = newstring(desc ? desc : "");
         u.owner = newstring(ownername);
@@ -539,7 +548,7 @@ namespace master
         }
 
         authuser *u = authusers.access(name);
-        if(!u)
+        if(!u || !u->pubkey)
         {
             masteroutf(c, "failauth %u\n", id);
             noteauthfail(c);
@@ -582,7 +591,7 @@ namespace master
         }
 
         authuser *u = serverauthusers.access(name);
-        if(!u)
+        if(!u || !u->pubkey)
         {
             masteroutf(c, "failserverauth\n");
             noteauthfail(c);

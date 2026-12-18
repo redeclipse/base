@@ -915,8 +915,9 @@ bool answerchallenge(const char *privstr, const char *challenge, vector<char> &a
 
 void *parsepubkey(const char *pubstr)
 {
+    // a key that isn't a point on the curve would parse as the origin, which answers every challenge alike
     ecjacobian *pubkey = new ecjacobian;
-    pubkey->parse(pubstr);
+    if(!pubstr || !pubkey->parse(pubstr)) { delete pubkey; return NULL; }
     return pubkey;
 }
 
@@ -927,6 +928,7 @@ void freepubkey(void *pubkey)
 
 void *genchallenge(void *pubkey, const void *seed, int seedlen, vector<char> &challengestr)
 {
+    if(!pubkey) return NULL;
     tiger::hashval hash;
     tiger::hash((const uchar *)seed, seedlen, hash);
     gfint challenge;
@@ -962,6 +964,7 @@ void challengeanswer(void *correct, vector<char> &answerstr)
 
 bool checkchallenge(const char *answerstr, void *correct)
 {
+    if(!correct || !answerstr) return false;
     gfint answer(answerstr);
     return answer == *(gfint *)correct;
 }
