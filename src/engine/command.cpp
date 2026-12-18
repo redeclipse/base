@@ -6007,12 +6007,35 @@ ICOMMAND(IDF_SAFE, remcallback, "ir", (int *event, ident *callback),
     }
 });
 
+// whether a relative path lands in temp/, where downloaded content lives, however it is spelt: "./temp/x", "Temp\\x", "temp./x" or behind an image's <flags>
+bool intempdir(const char *name)
+{
+    string s;
+    copystring(s, name);
+    path(s);
+    for(const char *p = s; *p;)
+    {
+        while(*p == '<') { const char *e = strchr(p, '>'); if(!e) break; p = e+1; }
+        while(*p == '.' && p[1] == PATHDIV) p += 2;
+        if(!strncasecmp(p, "temp", 4))
+        {
+            const char *e = p+4;
+            while(*e == '.' || *e == ' ') e++; // Windows drops these from the end of a folder's name
+            if(!*e || *e == PATHDIV || *e == '&') return true;
+        }
+        p = strchr(p, '&');
+        if(!p) break;
+        p++;
+    }
+    return false;
+}
+
 // a file the engine loads for Map script, such as a model's config, can't be downloaded content or outside the game's folders
 bool sandboxpath(const char *name)
 {
     if(!name || !*name) return true;
     if(name[0] == '/' || name[0] == '\\' || (name[0] && name[1] == ':')) return false;
-    if(!strncmp(name, "temp/", 5) || !strncmp(name, "temp\\", 5)) return false;
+    if(intempdir(name)) return false;
     return !strstr(name, "..");
 }
 

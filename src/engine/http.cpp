@@ -1429,7 +1429,7 @@ namespace http
     static bool safefile(const char *file)
     {
         if(!*file || file[0] == '/' || file[0] == '\\' || strchr(file, ':') || strstr(file, "..")) return false;
-        if(!strncasecmp(file, "temp/", 5) || !strncasecmp(file, "temp\\", 5)) return false;
+        if(intempdir(file)) return false;
         return true;
     }
 

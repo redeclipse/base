@@ -562,6 +562,7 @@ extern int identflags;
 
 extern void triggereventcallbacks(int event);
 extern void clearmapcallbacks();
+extern bool intempdir(const char *name);
 extern bool sandboxpath(const char *name);
 extern void clearsandboxdenials();
 extern void sandboxdeny(const char *name, const char *what);
