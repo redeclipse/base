@@ -1101,6 +1101,26 @@ namespace httpnet
         c->closing = true;
     }
 
+    // chunked must be the only transfer coding, as a proxy that frames a body by another one, or by another line, sees other boundaries
+    static bool onlychunked(httpheaders &headers)
+    {
+        int codings = 0;
+        loopv(headers.list) if(!strcasecmp(headers.list[i].name, "Transfer-Encoding"))
+        {
+            for(const char *p = headers.list[i].value; *p;)
+            {
+                p += strspn(p, " \t,");
+                if(!*p) break;
+                int len = strcspn(p, ",");
+                const char *end = p + len;
+                while(end > p && (end[-1] == ' ' || end[-1] == '\t')) end--;
+                if(end - p != 7 || strncasecmp(p, "chunked", 7) || ++codings > 1) return false;
+                p += len;
+            }
+        }
+        return codings == 1;
+    }
+
     // what follows a chunk size: ;name or ;name=value, the value a token or quoted string, with spaces or tabs between
     static bool chunkext(const char *p, const char *end)
     {
@@ -1158,8 +1178,13 @@ namespace httpnet
         const char *te = m->headers.get("Transfer-Encoding"), *cl = m->headers.get("Content-Length");
         if(te && cl) return false; // both is how requests get smuggled past proxies
         loopv(m->headers.list) if(!strcasecmp(m->headers.list[i].name, "Content-Length") && strcmp(m->headers.list[i].value, cl)) return false; // and so are two that disagree
-        if(te && m->headers.hastoken("Transfer-Encoding", "chunked")) { c->pstate = P_CHUNKSIZE; c->trailers = 0; return true; }
-        if(te) return false;
+        if(te)
+        {
+            if(!onlychunked(m->headers)) return false;
+            c->pstate = P_CHUNKSIZE;
+            c->trailers = 0;
+            return true;
+        }
         if(cl)
         {
             if(!isdigit(uchar(*cl))) return false; // digits alone, where strtoll would take spaces and a sign
