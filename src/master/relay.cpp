@@ -678,10 +678,12 @@ namespace master
     VAR(0, httprelaycachemax, 0, 3600, 86400); // seconds an anonymous GET may be kept for when the server's Cache-Control asks for longer
     VAR(0, httprelaycachesize, 0, 32<<20, VAR_MAX); // bytes the relay may keep, the oldest go first
     VAR(0, httprelaymaxrate, 0, 262144, VAR_MAX); // bytes a second relayed for each server, 0 is unlimited
+    VAR(0, httprelaymaxshare, 0, 65536, VAR_MAX); // of those, bytes a second for any one address, so one viewer can't take a server's whole relay, 0 is unlimited
 
     struct relaypending
     {
         int id, deferred, link, time;
+        uint ip; // who asked, whose share the answer comes out of
         char *cachekey;
     };
     static vector<relaypending> relaypendings;
@@ -701,6 +703,7 @@ namespace master
     struct relayviewer
     {
         int id, link;
+        uint ip;
         bool secure; // only viewers on wss:// may sign in
         char events[FEEDFILTERLEN]; // the events it asked for, see http::feedfilter
     };
@@ -709,6 +712,7 @@ namespace master
     struct relayrate
     {
         int link, window, bytes;
+        uint ip; // 0 for the server's whole budget, otherwise one address's share of it
     };
     static vector<relayrate> relayrates;
 
@@ -728,15 +732,37 @@ namespace master
         return NULL;
     }
 
-    static bool relayallowed(masterclient &c, int bytes)
+    static relayrate &findrate(int link, uint ip)
     {
-        if(!httprelaymaxrate) return true;
-        relayrate *r = NULL;
-        loopv(relayrates) if(relayrates[i].link == c.link) { r = &relayrates[i]; break; }
-        if(!r) { r = &relayrates.add(); r->link = c.link; r->window = totalmillis; r->bytes = 0; }
-        if(totalmillis - r->window >= 1000) { r->window = totalmillis; r->bytes = 0; }
-        if(r->bytes > httprelaymaxrate) return false;
-        r->bytes += bytes;
+        loopv(relayrates) if(relayrates[i].link == link && relayrates[i].ip == ip)
+        {
+            relayrate &r = relayrates[i];
+            if(totalmillis - r.window >= 1000) { r.window = totalmillis; r.bytes = 0; }
+            return r;
+        }
+        // shares whose second is up are dropped as new ones come, so the list stays as long as the addresses using it now
+        loopvrev(relayrates) if(relayrates[i].ip && totalmillis - relayrates[i].window >= 1000) relayrates.remove(i);
+        relayrate &r = relayrates.add();
+        r.link = link;
+        r.ip = ip;
+        r.window = totalmillis;
+        r.bytes = 0;
+        return r;
+    }
+
+    // charged to the server's budget and to the address's share of it, which only the server's own link passes as 0
+    static bool relayallowed(masterclient &c, int bytes, uint ip)
+    {
+        // each found and used at once, as finding one can add to the list or take from it
+        bool shared = ip && httprelaymaxshare;
+        if(shared && findrate(c.link, ip).bytes > httprelaymaxshare) return false;
+        if(httprelaymaxrate)
+        {
+            relayrate &r = findrate(c.link, 0);
+            if(r.bytes > httprelaymaxrate) return false;
+            r.bytes += bytes;
+        }
+        if(shared) findrate(c.link, ip).bytes += bytes;
         return true;
     }
 
@@ -837,7 +863,7 @@ namespace master
                 if(found) { relayheaders(res); return; }
             }
         }
-        if(!relayallowed(*c, req.body.length() + 512)) { res.error(503, "this server's relay is busy, try again shortly"); res.headers.set("Retry-After", "1"); return; }
+        if(!relayallowed(*c, req.body.length() + 512, req.ip)) { res.error(503, "this server's relay is busy, try again shortly"); res.headers.set("Retry-After", "1"); return; }
         vector<char> buf;
         jsonwriter w(buf);
         w.beginobject();
@@ -859,6 +885,7 @@ namespace master
         relaypending &p = relaypendings.add();
         p.id = id;
         p.link = c->link;
+        p.ip = req.ip;
         p.time = totalmillis;
         p.deferred = http::deferred(req);
         p.cachekey = cachekey[0] ? newstring(cachekey) : NULL;
@@ -909,6 +936,7 @@ namespace master
                 relayviewer &v = relayviewers.add();
                 v.id = e.id;
                 v.link = c->link;
+                v.ip = e.req->ip;
                 v.secure = e.req->secure || e.req->local;
                 http::feedfilter(v.events, e.req->var("events"));
                 vector<char> msg;
@@ -951,7 +979,7 @@ namespace master
                 // what a signed in viewer is sent, addresses among it, mustn't cross in the clear
                 if(!v->secure) { http::wssend(e.id, "{\"event\":\"auth\",\"error\":\"signing in through the relay needs wss://\"}"); break; }
                 if(!c->linksecure) { http::wssend(e.id, "{\"event\":\"auth\",\"error\":\"this server's link to the master isn't encrypted\"}"); break; }
-                if(!relayallowed(*c, e.len + 64)) { http::wssend(e.id, "{\"event\":\"auth\",\"error\":\"this server's relay is busy, try again shortly\"}"); break; }
+                if(!relayallowed(*c, e.len + 64, v->ip)) { http::wssend(e.id, "{\"event\":\"auth\",\"error\":\"this server's relay is busy, try again shortly\"}"); break; }
                 vector<char> msg;
                 jsonwriter w(msg);
                 w.beginobject();
@@ -1053,7 +1081,7 @@ namespace master
                     jsonvalue *text = v->get("body");
                     if(text && text->str) res.body.put(text->str, strlen(text->str));
                 }
-                relayallowed(c, res.body.length());
+                relayallowed(c, res.body.length(), p.ip);
                 if(!relaytype(res.headers.get("Content-Type"), res.body.length()))
                 {
                     res.headers.clear();
