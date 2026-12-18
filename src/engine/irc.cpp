@@ -84,12 +84,12 @@ void ircestablish(ircnet *n)
 }
 
 // one line out, as UTF-8 ending in CRLF; colours: \f and two digits is an IRC colour, as cube2irc writes, rather than a
-// cube one dropped with its letter
-static void ircsendline(ircnet *n, char *str, bool colours = false)
+// cube one dropped with its letter; shown: what ircverbose logs in place of a line with a secret in it
+static void ircsendline(ircnet *n, char *str, bool colours = false, const char *shown = NULL)
 {
     if(n->conn < 0 || !*str) return; // don't spew \n
     for(char *s = str; *s; s++) if(*s == '\n') *s = ' '; // a line break in what was given would start a command of its own
-    if(ircverbose >= 2) conoutf(colourwhite, "[%s] >>> %s", n->name, str);
+    if(ircverbose >= 2) conoutf(colourwhite, "[%s] >>> %s", n->name, shown ? shown : str);
     vector<char> out;
     uchar ubuf[512];
     for(const char *p = str; *p;)
@@ -452,7 +452,12 @@ bool ircjoin(ircnet *n, ircchan *c)
         ircprintf(n, 4, NULL, "cannot join %s until connection is online", c->name);
         return false;
     }
-    if(*c->passkey) ircsend(n, "JOIN %s :%s", c->name, c->passkey);
+    if(*c->passkey)
+    {
+        defformatstring(line, "JOIN %s :%s", c->name, c->passkey);
+        defformatstring(shown, "JOIN %s :<channel key>", c->name);
+        ircsendline(n, line, false, shown);
+    }
     else ircsend(n, "JOIN %s", c->name);
     c->state = IRCC_JOINING;
     c->lastjoin = clocktime;
@@ -738,8 +743,18 @@ void ircprocess(ircnet *n, char *user[3], int g, int numargs, char *w[])
                 {
                     n->state = IRC_ONLINE;
                     ircprintf(n, 4, NULL, "\fbNow connected to %s as %s (%s)", user[0], n->nick, n->mnick);
-                    if(*n->authname && *n->authpass) ircsend(n, "PRIVMSG %s :%s", n->authname, n->authpass);
-                    if(*n->authcommand) ircsend(n, "%s", n->authcommand);
+                    if(*n->authname && *n->authpass)
+                    {
+                        defformatstring(line, "PRIVMSG %s :%s", n->authname, n->authpass);
+                        defformatstring(shown, "PRIVMSG %s :<auth message>", n->authname);
+                        ircsendline(n, line, false, shown);
+                    }
+                    if(*n->authcommand)
+                    {
+                        string line;
+                        copystring(line, n->authcommand);
+                        ircsendline(n, line, false, "<auth command>");
+                    }
                 }
                 break;
             }
@@ -948,7 +963,11 @@ void ircslice()
                 }
                 case IRC_ATTEMPT:
                 {
-                    if(*n->passkey) ircsend(n, "PASS %s", n->passkey);
+                    if(*n->passkey)
+                    {
+                        defformatstring(line, "PASS %s", n->passkey);
+                        ircsendline(n, line, false, "PASS <server password>");
+                    }
                     copystring(n->nick, n->mnick);
                     ircsend(n, "NICK %s", n->mnick);
                     if(!*n->ident) copystring(n->ident, versionfname);
