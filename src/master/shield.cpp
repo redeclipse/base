@@ -615,7 +615,7 @@ namespace master
         if(!strcmp(f, "spectator")) { intret(p->getbool("spectator") ? 1 : 0); return; }
         if(!strcmp(f, "colour")) { intret(p->getint("colour", -1)); return; }
         if(!strcmp(f, "cn")) { intret(p->getint("cn", -1)); return; }
-        if(!strcmp(f, "ip")) { result(p->getstr("ip", "")); return; }
+        if(!strcmp(f, "ip")) { result(shieldhideips ? "" : p->getstr("ip", "")); return; }
         result("");
     });
 
@@ -671,6 +671,8 @@ namespace master
     });
 
     // runs a body on one server in the Sandbox, giving what it said to do and the reason or note with it
+    bool shieldhideips = false; // a test run for someone below masteriplock, who mustn't see players' addresses through it
+
     int shieldrun(const char *body, masterclient &c, char *text, int &duration, bool *fixed, int *bits)
     {
         text[0] = '\0';

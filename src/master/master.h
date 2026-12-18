@@ -396,6 +396,8 @@ namespace master
     extern void shieldloading();
     extern bool shieldloaded();
     extern int shieldrun(const char *code, masterclient &c, char *out, int &duration, bool *fixed = NULL, int *bits = NULL);
+    extern bool shieldhideips;
+    extern int masteriplock;
     extern int shieldresult(const char *ret, char *text, int &duration, bool *fixed = NULL, int *bits = NULL);
     extern int shieldescalate(uint ip, int duration, bool fixed, int &offences, int bits = 32);
     extern void shieldoffence(uint ip, int bits = 32);

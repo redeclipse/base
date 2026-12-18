@@ -532,7 +532,9 @@ namespace master
     // POST /signin/admin/shield/test with a body: what it would do to each listed server, doing nothing
     static void routeadminshieldtest(httprequest &req, httpresponse &res)
     {
-        if(!shieldsignin(req, res)) return;
+        signin *s = shieldsignin(req, res);
+        if(!s) return;
+        bool hideips = accountpriv(s->flags) < masteriplock;
         jsonvalue *v = signinbody(req);
         const char *body = v ? v->getstr("body") : NULL;
         if(!body) { DELETEP(v); res.error(400, "send the body to test"); return; }
@@ -567,6 +569,7 @@ namespace master
         w.beginobject();
         int tested = 0;
         w.beginarray("results");
+        shieldhideips = hideips;
         loopv(masterclients)
         {
             masterclient &c = *masterclients[i];
@@ -577,6 +580,7 @@ namespace master
             int action = shieldrun(code, c, text, duration);
             if(action == SHIELD_SPENT)
             {
+                shieldhideips = false;
                 delete[] code;
                 clearsandboxdenials();
                 defformatstring(msg, "its body ran more than %d steps on %s:%d", SHIELD_STEPS, c.name, c.port);
@@ -595,6 +599,7 @@ namespace master
             w.endobject();
         }
         w.endarray();
+        shieldhideips = false;
         w.num("tested", tested);
         w.endobject();
         delete[] code;
