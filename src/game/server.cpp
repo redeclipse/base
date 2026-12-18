@@ -364,7 +364,7 @@ namespace server
     struct clientinfo : servstate
     {
         string name, handle, steamid, mapvote, authname, authsteam, clientmap;
-        int clientnum, connectmillis, sessionid, overflow, ping, team, lastteam, lastplayerinfo, lastemote,
+        int clientnum, connectmillis, sessionid, overflow, ping, team, lastteam, lastplayerinfo, wantloadout, lastemote,
             modevote, mutsvote, lastvote, privilege, oldprivilege, gameoffset, lastevent, eventcost, wslen, swapteam, clientcrc, connectsteam,
             mapsnap, mapsource, mapstalls, transferwarn, announcedcrc;
         bool connected, ready, local, timesync, online, wantsmap, gettingmap, connectauth, kicked, needsresume, eventwarned, mapmarked, mapready, crcannounced, mapheld;
@@ -428,7 +428,7 @@ namespace server
 
         void reset()
         {
-            ping = lastplayerinfo = lastemote = transferwarn = 0;
+            ping = lastplayerinfo = wantloadout = lastemote = transferwarn = 0;
             latency.reset();
             hostmarked = 0;
             name[0] = handle[0] = steamid[0] = '\0';
@@ -687,7 +687,7 @@ namespace server
         {
             if(request)
             {
-                ci->lastplayerinfo = 0;
+                ci->wantloadout = 1; // its answer may set the loadout straight away, and nothing else of the player's info
                 sendf(ci->clientnum, 1, "ri", N_LOADOUT);
             }
             return false;
@@ -7961,55 +7961,63 @@ namespace server
                     stringz(namestr);
                     filterstring(namestr, text, true, true, true, true, true, MAXNAMELEN);
                     if(!namestr[0]) copystring(namestr, ci->name[0] ? ci->name : "unnamed");
+                    // the first info after connecting is always taken, later ones only within setinfolock, a mute and setinfowait;
+                    // the answer to a loadout request is the exception, and only its loadout is taken if the rest isn't allowed
+                    bool allow = true;
                     if(ci->lastplayerinfo)
                     {
-                        bool allow = true;
-                        if(!haspriv(ci, G(setinfolock), "change player info on this server")) allow = false;
-                        else if(ip && strcmp(ci->name, namestr) && checkcontrol(control, ipinfo::MUTE, ip) && !haspriv(ci, G(mutelock), "change player name while muted")) allow = false;
+                        if(!haspriv(ci, G(setinfolock), ci->wantloadout ? NULL : "change player info on this server")) allow = false;
+                        else if(ip && strcmp(ci->name, namestr) && checkcontrol(control, ipinfo::MUTE, ip) && !haspriv(ci, G(mutelock), ci->wantloadout ? NULL : "change player name while muted")) allow = false;
                         else if(totalmillis-ci->lastplayerinfo < G(setinfowait)) allow = false;
-                        if(!allow)
-                        {
-                            loopk(4) getint(p);
-                            loopk(2) getstring(text, p);
-                            int lw = getint(p);
-                            loopk(lw) { if(p.overread()) break; getint(p); }
-                            int rw = getint(p);
-                            loopk(rw) { if(p.overread()) break; getint(p); }
-                            sendinitclientself(ci);
-                            break;
-                        }
                     }
-                    defformatstring(oldname, "%s", colourname(ci));
-                    if(strcmp(ci->name, namestr))
-                    {
-                        copystring(ci->name, namestr, MAXNAMELEN+1);
-                        relayf(2, colourmagenta, "* %s is now known as %s", oldname, colourname(ci));
-                    }
-                    loopk(2) ci->colours[k] = max(getint(p), 0);
-                    ci->model = max(getint(p), 0);
-                    ci->checkpointspawn = max(getint(p), 0);
-                    getstring(text, p);
-                    ci->setvanity(text);
-                    getstring(text, p);
-                    ci->setmixer(text);
-                    ci->loadweap.shrink(0);
+                    int infocolours[2], infomodel, infocheckpoint;
+                    loopk(2) infocolours[k] = max(getint(p), 0);
+                    infomodel = max(getint(p), 0);
+                    infocheckpoint = max(getint(p), 0);
+                    string infovanity, infomixer;
+                    getstring(infovanity, p);
+                    getstring(infomixer, p);
+                    vector<int> infoload, inforand;
                     int lw = getint(p);
-                    vector<int> lweaps;
                     loopk(lw)
                     {
                         int weap = getint(p);
                         if(p.overread()) break;
-                        if(k < W_LOADOUT) ci->loadweap.add(weap);
+                        if(k < W_LOADOUT) infoload.add(weap);
                     }
-                    ci->randweap.shrink(0);
                     int rw = getint(p);
                     loopk(rw)
                     {
                         int weap = getint(p);
                         if(p.overread()) break;
-                        if(k < W_LOADOUT) ci->randweap.add(weap);
+                        if(k < W_LOADOUT) inforand.add(weap);
                     }
-                    ci->lastplayerinfo = totalmillis ? totalmillis : 1;
+                    if(!allow && !ci->wantloadout)
+                    {
+                        sendinitclientself(ci);
+                        break;
+                    }
+                    if(allow)
+                    {
+                        defformatstring(oldname, "%s", colourname(ci));
+                        if(strcmp(ci->name, namestr))
+                        {
+                            copystring(ci->name, namestr, MAXNAMELEN+1);
+                            relayf(2, colourmagenta, "* %s is now known as %s", oldname, colourname(ci));
+                        }
+                        loopk(2) ci->colours[k] = infocolours[k];
+                        ci->model = infomodel;
+                        ci->checkpointspawn = infocheckpoint;
+                        ci->setvanity(infovanity);
+                        ci->setmixer(infomixer);
+                        ci->lastplayerinfo = totalmillis ? totalmillis : 1;
+                    }
+                    else sendinitclientself(ci); // its other info stays as it was
+                    ci->wantloadout = 0;
+                    ci->loadweap.shrink(0);
+                    loopv(infoload) ci->loadweap.add(infoload[i]);
+                    ci->randweap.shrink(0);
+                    loopv(inforand) ci->randweap.add(inforand[i]);
                     QUEUE_INT(N_SETPLAYERINFO);
                     QUEUE_STR(ci->name);
                     loopk(2) QUEUE_INT(ci->colours[k]);
