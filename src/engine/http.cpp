@@ -1030,7 +1030,13 @@ namespace http
             switch(e.type)
             {
                 case httpnet::EV_REQUEST: if(e.msg) handlerequest(e); break;
-                case httpnet::EV_CLOSED: loopvjrev(deferrals) if(deferrals[j]->conn == e.id && deferrals[j]->reply == HTTP_REPLY_NET) delete deferrals.remove(j); break;
+                case httpnet::EV_CLOSED:
+                {
+                    loopvjrev(deferrals) if(deferrals[j]->conn == e.id && deferrals[j]->reply == HTTP_REPLY_NET) delete deferrals.remove(j);
+                    // gone before the network thread took up the upgrade, so it closed as plain HTTP: the socket's owner is still told
+                    if(findsocket(e.id)) socketevent(WSEV_CLOSE, e.id, 0, 1006, NULL, 0);
+                    break;
+                }
                 case httpnet::EV_FETCHED: fetched(e); break;
                 case httpnet::EV_LOG: if(e.error) conoutf(colourorange, "HTTP: %s", e.error); break;
                 case httpnet::EV_WSOPEN: socketevent(WSEV_OPEN, e.id, 0, 0, NULL, 0); break;
