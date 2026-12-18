@@ -144,6 +144,7 @@ namespace httpnet
 
 #define OUT_OVERHEAD 64 // what a queued buffer costs beyond its bytes, so a flood of tiny ones counts for what it holds
 #define OUT_HOLD (256<<10) // a server's connection reads no further while this much waits to go out to it
+#define STREAM_HOLD (256<<10) // a stream reads no further while this much waits for the main thread
 
     enum { ROLE_SERVER = 0, ROLE_CLIENT };
     enum { CS_RESOLVING = 0, CS_CONNECTING, CS_DETECT, CS_HANDSHAKE, CS_OPEN };
@@ -261,6 +262,7 @@ namespace httpnet
     static vector<event *> events;
     static vector<task> tasks, done;
     static hashtable<int, progressinfo> progresses;
+    static hashtable<int, int> streamunread; // under evlock: bytes a stream has handed the main thread that it hasn't taken yet
     static config cfg, sharedcfg;
     static vector<barrule> bars, sharedbars; // bars: the network thread's, sharedbars under cmdlock
     static int numproxies = 0; // proxy rules in bars, so the common case of none costs nothing
@@ -397,7 +399,16 @@ namespace httpnet
     void getevents(vector<event *> &evs)
     {
         lock l(evlock);
-        loopv(events) evs.add(events[i]);
+        loopv(events)
+        {
+            event *e = events[i];
+            if(e->type == EV_WSMESSAGE && streamunread.numelems)
+            {
+                int *unread = streamunread.access(e->id);
+                if(unread) *unread -= e->data.length();
+            }
+            evs.add(e);
+        }
         events.setsize(0);
     }
 
@@ -800,6 +811,15 @@ namespace httpnet
     // a reader that has fallen behind isn't given more to answer until it catches up
     static bool backlogged(conn *c) { return c->role == ROLE_SERVER && c->queued > OUT_HOLD; }
 
+    // a stream whose reader has fallen behind waits, with its sender held back by TCP, rather than queueing without end
+    static bool streamheld(conn *c)
+    {
+        if(c->proto != PROTO_STREAM) return false;
+        lock l(evlock);
+        int *unread = streamunread.access(c->id);
+        return unread && *unread > STREAM_HOLD;
+    }
+
     static void discard(conn *c)
     {
         for(int i = c->outhead; i < c->out.length(); i++) unref(c->out[i].buf);
@@ -857,7 +877,7 @@ namespace httpnet
             else fetchfailed(c, "%s", why ? why : "connection closed");
             DELETEP(c->fetch);
         }
-        { lock l(evlock); progresses.remove(c->id); }
+        { lock l(evlock); progresses.remove(c->id); streamunread.remove(c->id); }
         DELETEP(c->msg);
         delete c;
         conns.remove(n);
@@ -1567,7 +1587,11 @@ namespace httpnet
                 e->id = c->id;
                 e->opcode = WS_BINARY;
                 e->data.put(c->in.getbuf() + c->inpos, c->in.length() - c->inpos);
-                pushevent(e);
+                lock l(evlock);
+                int *unread = streamunread.access(c->id);
+                if(unread) *unread += e->data.length();
+                else streamunread[c->id] = e->data.length(); // new entries aren't zeroed
+                events.add(e);
             }
             c->in.setsize(0);
             c->inpos = 0;
@@ -2175,7 +2199,7 @@ namespace httpnet
                 if(c->state == CS_CONNECTING) p.events = POLLOUT;
                 else
                 {
-                    if(!(c->role == ROLE_SERVER && (c->waiting || c->held) && c->in.length() - c->inpos > cfg.maxline + cfg.maxbody)) p.events |= POLLIN;
+                    if(!(c->role == ROLE_SERVER && (c->waiting || c->held) && c->in.length() - c->inpos > cfg.maxline + cfg.maxbody) && !streamheld(c)) p.events |= POLLIN;
                     if(c->wantwrite || pending(c)) p.events |= POLLOUT;
                 }
                 p.revents = 0;
@@ -2314,7 +2338,7 @@ namespace httpnet
         { lock l(tasklock); tasks.setsize(0); }
         { lock l(donelock); done.setsize(0); }
         { lock l(cmdlock); commands.deletecontents(); }
-        { lock l(evlock); events.deletecontents(); progresses.clear(); }
+        { lock l(evlock); events.deletecontents(); progresses.clear(); streamunread.clear(); }
         conns.setsize(0);
         peraddr.clear();
         handshakes.clear();
