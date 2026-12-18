@@ -110,6 +110,7 @@ void ircsend(ircnet *n, const char *msg, ...)
     if(!n) return;
     defvformatstring(str, msg, msg);
     if(n->sock == ENET_SOCKET_NULL || !*msg) return; // don't spew \n
+    for(char *s = str; *s; s++) if(*s == '\n') *s = ' '; // a line break in what was given would start a command of its own
     if(ircverbose >= 2) conoutf(colourwhite, "[%s] >>> %s", n->name, str);
     concatstring(str, "\n");
     ENetBuffer buf;
