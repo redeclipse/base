@@ -2592,15 +2592,16 @@ namespace game
         return vec(*tag).add(vec(d->yaw * RAD, 0.f).mul(vec(p.x, p.y, 0.f).mul(d->radius))).addz(p.z * d->zradius);
     }
 
-    void spawngibs(int weap, int flags, int damage, gameent *d, gameent *v, vector<gameent *> &assist, int style, int material)
+    // what: 1 vanities, 2 body pieces, gibs and debris, 4 carried items; force drops every matching vanity, past the chance, distance and limit
+    void spawngibs(int weap, int flags, int damage, gameent *d, gameent *v, vector<gameent *> &assist, int style, int material, int what = 7, bool force = false)
     {
-        if(giblimit)
+        if(giblimit || force)
         {
             int gibcount = 0, missed = 0;
-            if(gibchancevanity && (d->headless || d->obliterated))
+            if(what&1 && (gibchancevanity || force) && (d->headless || d->obliterated))
             {
                 int head = vanitybuild(d), found[VANITYMAX] = {0};
-                bool check = vanitycheck(d);
+                bool check = force ? vanitymodels != 0 : vanitycheck(d);
                 loopvk(d->vitems)
                 {
                     int n = d->vitems[k];
@@ -2610,7 +2611,7 @@ namespace game
                     found[vanities[n].type]++;
 
                     if(!(vanities[n].cond&(d->obliterated ? 4 : 2))) continue;
-                    if(vanities[n].type ? !check || rnd(101) > gibchancevanity : !actors[d->actortype].hashead)
+                    if(vanities[n].type ? !check || (!force && rnd(101) > gibchancevanity) : !actors[d->actortype].hashead)
                     {
                         missed++;
                         continue;
@@ -2642,11 +2643,11 @@ namespace game
 
                     projs::create(pos, vec(pos).addz(rnd(d->obliterated ? 64 : 8)), true, d, PROJ_VANITY, weap, flags, rnd(gibfade) + gibfade, 0, 0, rnd(50) + 10, -1, n, head);
 
-                    if(++gibcount >= giblimit) return;
+                    if(!force && ++gibcount >= giblimit) return;
                 }
             }
 
-            if(gibchancepieces)
+            if(what&2 && giblimit && gibchancepieces)
             {
                 if(d->obliterated && actors[d->actortype].parts)
                 {
@@ -2681,7 +2682,7 @@ namespace game
             }
         }
 
-        if(gibchancecollects)
+        if(what&4 && gibchancecollects)
         {
             int count = 0, limit = max(giblimit, 5);
 
@@ -2706,6 +2707,35 @@ namespace game
             }
         }
     }
+
+    // throws a death's gibs from a player locally without killing them, to test how vanities come off
+    void gibtest(int style, int what, int cn)
+    {
+        if(style < 1 || style > 3)
+        {
+            conoutf(colourred, "Error: gibtest style must be 1 (decapitation), 2 (obliteration) or 3 (both)");
+            return;
+        }
+        gameent *d = cn == INT_MIN ? focus : getclient(cn);
+        if(!d || d->isspectator()) return;
+
+        bool obliterated = d->obliterated, headless = d->headless;
+        static vector<gameent::collectlist> collects;
+        collects.setsize(0);
+        collects.put(d->collects.getbuf(), d->collects.length());
+
+        d->obliterated = (style&2) != 0;
+        d->headless = (style&1) != 0;
+        static vector<gameent *> assist;
+        assist.setsize(0);
+        spawngibs(-1, 0, d->gethealth(gamemode, mutators), d, d, assist, d->obliterated ? FRAG_OBLITERATE : FRAG_HEADSHOT, 0, what == INT_MIN ? 1 : what, true);
+
+        d->obliterated = obliterated;
+        d->headless = headless;
+        d->collects.setsize(0);
+        d->collects.put(collects.getbuf(), collects.length());
+    }
+    ICOMMAND(0, gibtest, "ibb", (int *style, int *what, int *cn), gibtest(*style, *what, *cn));
 
     void killed(int weap, int flags, int fromweap, int fromflags, int damage, gameent *d, gameent *v, vector<gameent *> &assist, int style, int material)
     {
