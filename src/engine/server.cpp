@@ -914,6 +914,8 @@ VAR(0, servermasterlink, 0, 1, 1);
 VAR(0, servermasterlinkport, 1, HTTP_LISTEN, 65535);
 VAR(0, servermasterlinktls, 0, 1, 1);
 static int masterlink = -1, linkfailed = 0;
+// with a link over checked TLS the plain text protocol is never used instead, as anyone in the way could force that and answer for the master
+static bool masterlinkonly() { return servermasterlink && servermasterlinktls; }
 static bool linkopen = false, linksecure = false;
 void (*serverlinkjson)(const char *data, int len) = NULL; // the relay's messages on the link
 
@@ -984,8 +986,15 @@ static void masterlinkevent(httpwsevent &e, void *ctx)
             {
                 linkfailed = totalmillis ? totalmillis : 1;
                 masterconnecting = 0;
-                if(servertype >= 2) conoutf(colourorange, "Master server link unavailable (%.*s), using the legacy protocol", e.len, e.data ? e.data : "closed");
-                connectmaster(true);
+                if(masterlinkonly())
+                {
+                    if(servertype >= 2) conoutf(colourorange, "Master server link unavailable (%.*s), trying again in a minute; set servermasterlinktls 0 for a master without one", e.len, e.data ? e.data : "closed");
+                }
+                else
+                {
+                    if(servertype >= 2) conoutf(colourorange, "Master server link unavailable (%.*s), using the legacy protocol", e.len, e.data ? e.data : "closed");
+                    connectmaster(true);
+                }
             }
             else
             {
@@ -1006,7 +1015,7 @@ ENetSocket connectmaster(bool reuse)
     if(reuse && mastersock != ENET_SOCKET_NULL) return mastersock;
     if(!servermaster[0]) return ENET_SOCKET_NULL;
     if(reuse && masterlink >= 0) return ENET_SOCKET_NULL;
-    if(reuse && servermasterlink && (!linkfailed || totalmillis - linkfailed >= 10*60*1000))
+    if(reuse && servermasterlink && (masterlinkonly() || !linkfailed || totalmillis - linkfailed >= 10*60*1000))
     {
         defformatstring(url, "%s://%s:%d" HTTP_API "/link", servermasterlinktls ? "wss" : "ws", servermaster, servermasterlinkport);
         masterlink = http::wsopen(url, masterlinkevent);
@@ -1018,6 +1027,11 @@ ENetSocket connectmaster(bool reuse)
             return ENET_SOCKET_NULL;
         }
         linkfailed = totalmillis ? totalmillis : 1;
+        if(masterlinkonly())
+        {
+            if(servertype >= 2) conoutf(colourorange, "Could not open the master server link to %s", url);
+            return ENET_SOCKET_NULL;
+        }
     }
     if(masteraddress.host == ENET_HOST_ANY)
     {
