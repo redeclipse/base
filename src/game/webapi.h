@@ -504,6 +504,7 @@ namespace webapi
         int numvars = f->getlil<int>();
         loopi(numvars)
         {
+            if(f->end()) return; // the count is the file's word, so the file ending is what stops it
             int len = f->getlil<int>();
             if(!len) continue;
             string name;
