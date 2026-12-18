@@ -452,6 +452,8 @@ extern const char *gethostip(int i);
 extern void sendf(int cn, int chan, const char *format, ...);
 extern void sendfile(int cn, int chan, stream *file, const char *format = "", ...);
 extern void sendpacket(int cn, int chan, ENetPacket *packet, int exclude = -1);
+extern void sendtransfer(int cn, int chan, ENetPacket *packet);
+extern int clienttransfers(int cn);
 extern void flushserver(bool force);
 extern int getservermtu();
 extern int getnumclients();
@@ -718,6 +720,8 @@ struct clientdata
     ENetPeer *peer;
     string hostip;
     void *info;
+    int transfers; // file-sized packets queued to this client and not yet acknowledged or dropped
+    uint session; // which connection in this slot a queued transfer belongs to
 };
 
 extern void process(ENetPacket *packet, int sender, int chan);

@@ -500,6 +500,9 @@ int addclient(int type)
     }
     c->info = server::newinfo();
     c->type = type;
+    static uint sessions = 0;
+    c->session = ++sessions;
+    c->transfers = 0;
     switch(type)
     {
         case ST_TCPIP: nonlocalclients++; break;
@@ -690,11 +693,44 @@ void sendfile(int cn, int chan, stream *file, const char *format, ...)
     }
 
     ENetPacket *packet = p.finalize();
-    if(cn >= 0) sendpacket(cn, chan, packet);
+    if(cn >= 0) sendtransfer(cn, chan, packet);
 #ifndef STANDALONE
     else sendclientpacket(packet, chan);
 #endif
 }
+
+// a file-sized packet (a map file or a demo) is counted against its client until it's acknowledged or dropped,
+// so a client can be refused another while one is still queued
+struct transfertoken
+{
+    int num;
+    uint session;
+};
+
+static void transferfreed(ENetPacket *packet)
+{
+    transfertoken *t = (transfertoken *)packet->userData;
+    if(!t) return;
+    packet->userData = NULL;
+    if(clients.inrange(t->num) && clients[t->num]->session == t->session && clients[t->num]->transfers > 0) clients[t->num]->transfers--;
+    delete t;
+}
+
+void sendtransfer(int cn, int chan, ENetPacket *packet)
+{
+    if(clients.inrange(cn) && clients[cn]->type != ST_EMPTY && !packet->freeCallback)
+    {
+        transfertoken *t = new transfertoken;
+        t->num = cn;
+        t->session = clients[cn]->session;
+        packet->userData = t;
+        packet->freeCallback = transferfreed;
+        clients[cn]->transfers++;
+    }
+    sendpacket(cn, chan, packet);
+}
+
+int clienttransfers(int cn) { return clients.inrange(cn) && clients[cn]->type != ST_EMPTY ? clients[cn]->transfers : 0; }
 
 void disconnect_client(int n, int reason)
 {

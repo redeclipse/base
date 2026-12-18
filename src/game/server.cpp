@@ -366,7 +366,7 @@ namespace server
         string name, handle, steamid, mapvote, authname, authsteam, clientmap;
         int clientnum, connectmillis, sessionid, overflow, ping, team, lastteam, lastplayerinfo, lastemote,
             modevote, mutsvote, lastvote, privilege, oldprivilege, gameoffset, lastevent, eventcost, wslen, swapteam, clientcrc, connectsteam,
-            mapsnap, mapsource, mapstalls;
+            mapsnap, mapsource, mapstalls, transferwarn;
         bool connected, ready, local, timesync, online, wantsmap, gettingmap, connectauth, kicked, needsresume, eventwarned, mapmarked, mapready;
         vector<gameevent *> events;
         vector<uchar> position, messages, mapreplay, keptmessages, wskept;
@@ -428,7 +428,7 @@ namespace server
 
         void reset()
         {
-            ping = lastplayerinfo = lastemote = 0;
+            ping = lastplayerinfo = lastemote = transferwarn = 0;
             latency.reset();
             hostmarked = 0;
             name[0] = handle[0] = steamid[0] = '\0';
@@ -2753,12 +2753,29 @@ namespace server
         }
     }
 
-    void senddemo(int cn, int num, int dni)
+    // a map or demo still queued to this client holds back another, so requests can't queue copies faster than they're taken
+    bool transferbusy(clientinfo *ci)
+    {
+        if(!clienttransfers(ci->clientnum)) return false;
+        if(!ci->transferwarn || totalmillis-ci->transferwarn >= 1000)
+        {
+            ci->transferwarn = totalmillis ? totalmillis : 1;
+            srvmsgf(ci->clientnum, colouryellow, "Still sending you a file, please wait..");
+        }
+        return true;
+    }
+
+    void senddemo(clientinfo *ci, int num, int dni)
     {
         if(!num) num = demos.length();
-        if(!demos.inrange(num-1)) return;
+        if(!demos.inrange(num-1) || transferbusy(ci)) return;
         demofile &d = demos[num-1];
-        sendf(cn, 2, "ri3m", N_SENDDEMO, d.ctime, dni, d.len, d.data);
+        packetbuf p(MAXTRANS+d.len, ENET_PACKET_FLAG_RELIABLE);
+        putint(p, N_SENDDEMO);
+        putint(p, d.ctime);
+        putint(p, dni);
+        p.put(d.data, d.len);
+        sendtransfer(ci->clientnum, 2, p.finalize());
     }
 
     void sendwelcome(clientinfo *ci);
@@ -8473,7 +8490,7 @@ namespace server
                 {
                     int n = getint(p);
                     int dni = getint(p);
-                    senddemo(sender, n, dni);
+                    senddemo(ci, n, dni);
                     break;
                 }
 
