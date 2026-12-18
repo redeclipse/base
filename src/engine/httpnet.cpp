@@ -413,12 +413,19 @@ namespace httpnet
     static bool barred(uint ip)
     {
         bool lifted = false;
-        loopv(bars) if(bars[i].kind >= BAR_LIFT && (ip & bars[i].mask) == bars[i].ip)
+        loopv(bars) if((bars[i].kind == BAR_LIFT || bars[i].kind == BAR_LIFTGLOBAL) && (ip & bars[i].mask) == bars[i].ip)
         {
             if(bars[i].kind == BAR_LIFTGLOBAL) return false;
             lifted = true;
         }
         loopv(bars) if(bars[i].kind < BAR_LIFT && (ip & bars[i].mask) == bars[i].ip && (!lifted || bars[i].kind == BAR_REFUSEGLOBAL)) return true;
+        return false;
+    }
+
+    // a reverse proxy speaks for many visitors, which the main thread counts one by one from X-Forwarded-For
+    static bool proxied(uint ip)
+    {
+        loopv(bars) if(bars[i].kind == BAR_PROXY && (ip & bars[i].mask) == bars[i].ip) return true;
         return false;
     }
 
@@ -1760,11 +1767,14 @@ namespace httpnet
         if(r < 0) { c->closing = true; discard(c); return; }
         if(b == 0x16 && curserver)
         {
-            ratewindow *w = handshakes.access(c->ip);
-            if(!w) { w = &handshakes[c->ip]; w->start = netmillis; w->count = 0; } // new entries aren't zeroed
-            else if(netmillis - w->start > 10000) { w->start = netmillis; w->count = 0; }
             string addr;
-            if(++w->count > cfg.handshakerate) { netlog("refused %s, over %d TLS handshakes in ten seconds", addrstr(c->ip, addr), cfg.handshakerate); c->closing = true; return; }
+            if(!proxied(c->ip))
+            {
+                ratewindow *w = handshakes.access(c->ip);
+                if(!w) { w = &handshakes[c->ip]; w->start = netmillis; w->count = 0; } // new entries aren't zeroed
+                else if(netmillis - w->start > 10000) { w->start = netmillis; w->count = 0; }
+                if(++w->count > cfg.handshakerate) { netlog("refused %s, over %d TLS handshakes in ten seconds", addrstr(c->ip, addr), cfg.handshakerate); c->closing = true; return; }
+            }
             if(!tlssetup(c, &curserver->conf)) { netlog("unable to set up TLS for %s", addrstr(c->ip, addr)); c->closing = true; return; }
             c->server = curserver;
             curserver->refs++;
@@ -1799,7 +1809,7 @@ namespace httpnet
                 continue;
             }
             int *count = peraddr.access(addr.host);
-            if(conns.length() >= cfg.maxconns || (count && *count >= cfg.maxperaddr))
+            if(conns.length() >= cfg.maxconns || (count && *count >= cfg.maxperaddr && !proxied(addr.host)))
             {
                 string a;
                 netlog("refused %s, at the %s connection limit", addrstr(addr.host, a), conns.length() >= cfg.maxconns ? "total" : "per address");

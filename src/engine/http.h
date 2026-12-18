@@ -306,7 +306,7 @@ namespace httpnet
     enum { SEND_DONE = 1<<0, SEND_CLOSE = 1<<1, SEND_UPGRADE = 1<<2 };
 
     // what the network thread refuses an address by before TLS: a ban or block holds unless an except or trust lifts it, a local one lifting only entries that aren't global
-    enum { BAR_REFUSE = 0, BAR_REFUSEGLOBAL, BAR_LIFT, BAR_LIFTGLOBAL };
+    enum { BAR_REFUSE = 0, BAR_REFUSEGLOBAL, BAR_LIFT, BAR_LIFTGLOBAL, BAR_PROXY }; // BAR_PROXY: a trusted reverse proxy, held to no limit meant for one address
     struct barrule { uint ip, mask; int kind; };
 
     extern bool start(config &c);

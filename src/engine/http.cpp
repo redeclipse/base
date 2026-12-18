@@ -233,16 +233,33 @@ namespace http
     VAR(0, httpallowinsecure, 0, 0, 1); // allow routes above Player over plain HTTP from anywhere
     SVAR(0, httpalloworigin, ""); // origins browsers may use the Web API from, empty allows any
 
+    // what each visitor behind a reverse proxy holds open, WebSockets and requests waiting on an answer, held to httpmaxperaddr
+    // as the network thread can only count the proxy's own connections, which every visitor shares
+    static hashtable<uint, int> proxyheld;
+
+    static void proxyhold(uint ip)
+    {
+        int *n = proxyheld.access(ip);
+        if(n) (*n)++;
+        else proxyheld[ip] = 1;
+    }
+
+    static void proxyrelease(uint ip)
+    {
+        int *n = proxyheld.access(ip);
+        if(n && --*n <= 0) proxyheld.remove(ip);
+    }
+
     struct deferral
     {
         int id, conn, reply, method;
         bool keepalive, gzip, credentialed;
         char *origin;
         void *relay;
-        uint time;
+        uint time, heldip; // heldip: the visitor behind a proxy it counts against, 0 for none
 
-        deferral() : id(-1), conn(-1), reply(HTTP_REPLY_NET), method(HTTP_GET), keepalive(false), gzip(false), credentialed(false), origin(NULL), relay(NULL), time(0) {}
-        ~deferral() { DELETEA(origin); }
+        deferral() : id(-1), conn(-1), reply(HTTP_REPLY_NET), method(HTTP_GET), keepalive(false), gzip(false), credentialed(false), origin(NULL), relay(NULL), time(0), heldip(0) {}
+        ~deferral() { DELETEA(origin); if(heldip) proxyrelease(heldip); }
     };
 
     struct socketconn
@@ -251,6 +268,7 @@ namespace http
         httpwscb fun;
         void *ctx;
         bool client, open;
+        uint heldip;
     };
 
     static vector<httproute> &routes()
@@ -262,6 +280,12 @@ namespace http
     static vector<deferral *> deferrals;
     static vector<httpfetch *> fetches;
     static vector<socketconn> sockets;
+
+    static void dropsocket(int i)
+    {
+        if(sockets[i].heldip) proxyrelease(sockets[i].heldip);
+        sockets.remove(i);
+    }
     static int lastid = 0, lastdeferral = 0, boundport = 0, lastcertcheck = 0;
     static time_t certtime = 0, keytime = 0;
     static bool started = false;
@@ -623,6 +647,7 @@ namespace http
             int kind = -1;
             if(c.type == ipinfo::BAN || c.type == ipinfo::BLOCK) kind = global ? httpnet::BAR_REFUSEGLOBAL : httpnet::BAR_REFUSE;
             else if(c.type == ipinfo::EXCEPT || c.type == ipinfo::TRUST) kind = global ? httpnet::BAR_LIFTGLOBAL : httpnet::BAR_LIFT;
+            else if(c.type == ipinfo::PROXY) kind = httpnet::BAR_PROXY;
             if(kind < 0) continue;
             httpnet::barrule &r = rules.add();
             r.ip = c.ip;
@@ -701,6 +726,7 @@ namespace http
         d->origin = req.origin ? newstring(req.origin) : NULL;
         d->relay = req.relay;
         d->time = totalmillis;
+        if(req.proxied) { d->heldip = req.ip; proxyhold(req.ip); }
         deferrals.add(d);
         return d->id;
     }
@@ -744,6 +770,8 @@ namespace http
         sc.ctx = r.ctx;
         sc.client = false;
         sc.open = true;
+        sc.heldip = req.proxied ? req.ip : 0;
+        if(sc.heldip) proxyhold(sc.heldip);
         httpwsevent e;
         e.type = WSEV_OPEN;
         e.id = req.id;
@@ -927,6 +955,8 @@ namespace http
             req.body.pop();
         }
         if(req.path[0] != '/') { httpresponse res; res.error(400, "the path must start with /"); res.close = true; respond(req, res); return; }
+        int *held = req.proxied ? proxyheld.access(req.ip) : NULL;
+        if(held && *held >= httpmaxperaddr) { httpresponse res; res.error(429, "too many connections open from this address"); res.close = true; respond(req, res); return; }
         dispatch(req);
     }
 
@@ -951,7 +981,7 @@ namespace http
         httpwscb fun = sc->fun;
         void *ctx = sc->ctx;
         if(type == WSEV_OPEN) sc->open = true;
-        if(type == WSEV_CLOSE) loopv(sockets) if(sockets[i].id == id) { sockets.remove(i); break; }
+        if(type == WSEV_CLOSE) loopv(sockets) if(sockets[i].id == id) { dropsocket(i); break; }
         fun(e, ctx);
     }
 
@@ -1083,7 +1113,7 @@ namespace http
         socketconn *sc = findsocket(id);
         if(sc && sc->client)
         {
-            loopv(sockets) if(sockets[i].id == id) { sockets.remove(i); break; }
+            loopv(sockets) if(sockets[i].id == id) { dropsocket(i); break; }
             httpnet::close(id);
             return true;
         }
@@ -1110,6 +1140,7 @@ namespace http
         sc.ctx = ctx;
         sc.client = true;
         sc.open = false;
+        sc.heldip = 0;
         return id;
     }
 
@@ -1145,7 +1176,7 @@ namespace http
     {
         socketconn *sc = findsocket(id);
         if(!sc) return false;
-        loopv(sockets) if(sockets[i].id == id) { sockets.remove(i); break; }
+        loopv(sockets) if(sockets[i].id == id) { dropsocket(i); break; }
         httpnet::close(id, code);
         return true;
     }
@@ -1245,6 +1276,7 @@ namespace http
         deferrals.deletecontents();
         fetches.deletecontents(); // no callbacks, nothing that made them is running any more
         sockets.setsize(0);
+        proxyheld.clear();
     }
 }
 

@@ -127,7 +127,7 @@ A bridge carries a server's chat to somewhere outside the game, such as that ser
 | Variable | Game server | Master | Meaning |
 |---|---|---|---|
 | `httpmaxconns` | 256 | 8192 | Open connections in total |
-| `httpmaxperaddr` | 16 | 16 | Open connections per address |
+| `httpmaxperaddr` | 16 | 16 | Open connections per address; behind a proxy, the WebSockets and deferred requests each client address holds (429 past it), as the proxy's own connections are held only by `httpmaxconns` |
 | `httpmaxheaders` | 64 | 64 | Headers per request |
 | `httpmaxline` | 8 KB | 8 KB | Bytes per header line |
 | `httpmaxbody` | 1 MB | 1 MB | Request body (routes may raise it for JSON uploads) |
