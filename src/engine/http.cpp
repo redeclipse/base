@@ -363,15 +363,61 @@ namespace http
         return !*s;
     }
 
-    static bool parseip(const char *s, uint &ip)
+    // one comma separated element of a forwarding header, spaces around it trimmed; false when it isn't an IPv4 address alone
+    static bool parseip(const char *s, int len, uint &ip)
     {
-        ENetAddress a;
+        while(len > 0 && (*s == ' ' || *s == '\t')) { s++; len--; }
+        while(len > 0 && (s[len-1] == ' ' || s[len-1] == '\t')) len--;
+        if(len <= 0 || len > 15) return false;
         string host;
-        int len = strcspn(s, ", \t");
-        copystring(host, s, min(len + 1, int(sizeof(host))));
+        copystring(host, s, len + 1);
+        ENetAddress a;
         if(enet_address_set_host_ip(&a, host) < 0) return false;
         ip = a.host;
         return true;
+    }
+
+    // every X-Forwarded-For line in order, read from the right, as a proxy adds its own after what the visitor sent, in a line of its own or not
+    // addresses that are proxies too are passed over; when every one is, the first is the visitor
+    static bool forwardedfor(httpheaders &headers, uint &ip)
+    {
+        static vector<const char *> elems;
+        static vector<int> lens;
+        elems.setsize(0);
+        lens.setsize(0);
+        loopv(headers.list) if(!strcasecmp(headers.list[i].name, "X-Forwarded-For"))
+        {
+            for(const char *p = headers.list[i].value;; p++)
+            {
+                int len = strcspn(p, ",");
+                elems.add(p);
+                lens.add(len);
+                p += len;
+                if(!*p) break;
+            }
+        }
+        if(elems.empty()) return false;
+        loopvrev(elems)
+        {
+            uint addr = 0;
+            if(!parseip(elems[i], lens[i], addr)) return false; // what is left of it can't be told from the visitor's own words
+            ip = addr;
+            if(!trustedproxy(addr)) return true;
+        }
+        return true;
+    }
+
+    // the last X-Forwarded-Proto line's last value, the one the nearest proxy set
+    static bool forwardedhttps(httpheaders &headers)
+    {
+        const char *proto = NULL;
+        loopv(headers.list) if(!strcasecmp(headers.list[i].name, "X-Forwarded-Proto")) proto = headers.list[i].value;
+        if(!proto) return false;
+        const char *last = strrchr(proto, ',');
+        if(last) proto = last + 1;
+        proto += strspn(proto, " \t");
+        int len = strcspn(proto, " \t");
+        return len == 5 && !strncasecmp(proto, "https", 5) && !proto[len + strspn(proto + len, " \t")];
     }
 
     // a reverse proxy the server's config names with addproxy, whose X-Forwarded-For and X-Forwarded-Proto are believed
@@ -843,19 +889,16 @@ namespace http
         req.ip = req.peer = e.ip;
         req.secure = e.secure;
         loopv(m->headers.list) req.headers.add(m->headers.list[i].name, m->headers.list[i].value);
+        bool forwarded = false;
         if(trustedproxy(req.peer))
         {
-            const char *fwd = req.headers.get("X-Forwarded-For");
-            if(fwd)
-            {
-                const char *last = strrchr(fwd, ',');
-                uint ip = 0;
-                if(parseip(last ? last + 1 + strspn(last + 1, " \t") : fwd, ip)) req.ip = ip;
-            }
-            const char *proto = req.headers.get("X-Forwarded-Proto");
-            if(proto && !strcasecmp(proto, "https")) req.secure = true;
+            req.proxied = true;
+            uint ip = 0;
+            if(forwardedfor(req.headers, ip)) { req.ip = ip; forwarded = true; }
+            if(forwardedhttps(req.headers)) req.secure = true;
         }
-        req.local = isloopback(req.ip) || (isloopback(req.peer) && req.ip == req.peer);
+        // through a proxy only the address it vouches for counts, as the proxy's own is often this machine's
+        req.local = req.proxied ? forwarded && isloopback(req.ip) : isloopback(req.ip);
         ENetAddress a;
         a.host = req.ip;
         if(enet_address_get_host_ip(&a, req.addr, sizeof(req.addr)) < 0) copystring(req.addr, "unknown");
