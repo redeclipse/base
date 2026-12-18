@@ -242,6 +242,10 @@ namespace http
     extern bool wsclose(int id, int code = 1000);
     extern bool wsalive(int id);
 
+    // raw streams, such as IRC: their events are a WebSocket's, each WSEV_MESSAGE some bytes as they came; wsclose and wsalive work on them too
+    extern int streamopen(const char *host, int port, bool tls, httpwscb fun, void *ctx = NULL, const char *pin = NULL, const char *bindhost = NULL);
+    extern bool streamsend(int id, const char *data, int len = -1);
+
     // which Event feed events a viewer asked for, as ?events= names: feedfilter tidies them, feedwants checks one against them
     #define FEEDFILTERLEN 512
     extern void feedfilter(char *out, const char *in);
@@ -324,6 +328,7 @@ namespace httpnet
     extern int sendshared(const vector<int> &ids, const char *data, int len);
     extern void close(int id, int code = 1000);
     extern bool fetch(int id, httpfetch &f, bool ws, int maxsize);
+    extern bool openstream(int id, const char *host, int port, bool tls, const char *pin, const char *bindhost);
     extern int progress(int id, int &total);
     extern void wsframe(vector<char> &buf, int opcode, const char *data, int len, bool mask);
 }

@@ -147,7 +147,7 @@ namespace httpnet
 
     enum { ROLE_SERVER = 0, ROLE_CLIENT };
     enum { CS_RESOLVING = 0, CS_CONNECTING, CS_DETECT, CS_HANDSHAKE, CS_OPEN };
-    enum { PROTO_HTTP = 0, PROTO_WS, PROTO_SMTP };
+    enum { PROTO_HTTP = 0, PROTO_WS, PROTO_SMTP, PROTO_STREAM }; // PROTO_STREAM: raw bytes either way, as IRC uses
     enum { SM_GREET = 0, SM_EHLO, SM_STARTTLS, SM_EHLOTLS, SM_AUTH, SM_MAIL, SM_RCPT, SM_DATA, SM_SENT, SM_QUIT };
     enum { P_HEAD = 0, P_BODY, P_CHUNKSIZE, P_CHUNKDATA, P_CHUNKEND, P_TRAILER, P_UNTILCLOSE, P_DONE };
 
@@ -166,9 +166,12 @@ namespace httpnet
         httpmail *mail;
         int smtpstate;
         bool smtptls; // the server offered STARTTLS
+        bool stream; // a raw stream, its events those of a WebSocket
+        string bindhost; // the local address a stream connects from, empty for any
+        ENetAddress bindaddr;
 
         job() : method(HTTP_GET), maxsize(HTTP_INMEMORY), redirects(0), ws(false), gzip(false), file(NULL), pin(NULL), partial(NULL), numaddrs(0), curaddr(0), fp(NULL),
-            mail(NULL), smtpstate(SM_GREET), smtptls(false) { wskey[0] = '\0'; }
+            mail(NULL), smtpstate(SM_GREET), smtptls(false), stream(false) { wskey[0] = bindhost[0] = '\0'; bindaddr.host = ENET_HOST_ANY; bindaddr.port = 0; }
         ~job()
         {
             DELETEP(mail);
@@ -864,7 +867,7 @@ namespace httpnet
     {
         if(!c->fetch) return;
         event *e = new event;
-        e->type = c->fetch->ws ? EV_WSCLOSE : EV_FETCHED;
+        e->type = c->fetch->ws || c->fetch->stream ? EV_WSCLOSE : EV_FETCHED;
         e->id = c->id;
         e->code = 1006;
         bigstring msg;
@@ -1555,6 +1558,21 @@ namespace httpnet
     static bool parse(conn *c)
     {
         if(backlogged(c)) { c->held = true; return true; }
+        if(c->proto == PROTO_STREAM)
+        {
+            if(c->inpos < c->in.length())
+            {
+                event *e = new event;
+                e->type = EV_WSMESSAGE;
+                e->id = c->id;
+                e->opcode = WS_BINARY;
+                e->data.put(c->in.getbuf() + c->inpos, c->in.length() - c->inpos);
+                pushevent(e);
+            }
+            c->in.setsize(0);
+            c->inpos = 0;
+            return true;
+        }
         if(c->proto == PROTO_SMTP)
         {
             bool ok = parsesmtp(c);
@@ -1714,6 +1732,15 @@ namespace httpnet
     static void connected(conn *c)
     {
         c->state = CS_OPEN;
+        if(c->role == ROLE_CLIENT && c->fetch && c->fetch->stream)
+        {
+            c->proto = PROTO_STREAM;
+            event *e = new event;
+            e->type = EV_WSOPEN;
+            e->id = c->id;
+            pushevent(e);
+            return;
+        }
         if(c->role == ROLE_CLIENT && c->fetch && c->fetch->mail)
         {
             c->proto = PROTO_SMTP;
@@ -1757,6 +1784,7 @@ namespace httpnet
                 ENetAddress a;
                 a.port = f->url.port;
                 if(enet_address_set_host(&a, f->url.host) >= 0) f->addrs[f->numaddrs++] = a;
+                if(f->bindhost[0] && enet_address_set_host(&f->bindaddr, f->bindhost) < 0) f->numaddrs = 0;
                 t.result = f->numaddrs;
                 break;
             }
@@ -1798,6 +1826,7 @@ namespace httpnet
             c->ip = a.host;
             c->fd = enet_socket_create(ENET_SOCKET_TYPE_STREAM);
             if(c->fd == ENET_SOCKET_NULL) continue;
+            if(f->bindhost[0] && enet_socket_bind(c->fd, &f->bindaddr) < 0) { enet_socket_destroy(c->fd); c->fd = ENET_SOCKET_NULL; continue; }
             enet_socket_set_option(c->fd, ENET_SOCKOPT_NONBLOCK, 1);
             socknodelay(c->fd);
             if(enet_socket_connect(c->fd, &a) < 0) { enet_socket_destroy(c->fd); c->fd = ENET_SOCKET_NULL; continue; }
@@ -2055,7 +2084,7 @@ namespace httpnet
                         // a request trickled in a byte at a time still has to arrive in time
                         else if(!c->waiting && c->msgstart && netmillis - c->msgstart > uint(cfg.idletime)*2) { reject(c, 408); string addr; netlog("dropped %s, too slow sending a request", addrstr(c->ip, addr)); }
                     }
-                    else if(idle > uint(cfg.idletime)*2) { fetchfailed(c, "timed out waiting for %s", c->fetch ? c->fetch->url.host : "?"); c->closing = true; }
+                    else if(c->proto != PROTO_STREAM && idle > uint(cfg.idletime)*2) { fetchfailed(c, "timed out waiting for %s", c->fetch ? c->fetch->url.host : "?"); c->closing = true; }
                     break;
                 }
             }
@@ -2074,7 +2103,14 @@ namespace httpnet
             vector<command *> cmds;
             {
                 lock l(cmdlock);
-                if(quitting) break;
+                if(quitting)
+                {
+                    // what was sent just before stopping, such as an IRC QUIT, goes if it can without waiting
+                    loopvrev(commands) if(commands[i]->type == CMD_SEND) cmds.add(commands.remove(i)); // the rest stop() deletes
+                    loopvrev(cmds) docommand(cmds[i]);
+                    loopv(conns) if(conns[i]->state == CS_OPEN && conns[i]->fd != ENET_SOCKET_NULL && !conns[i]->busy && pending(conns[i])) flushconn(conns[i]);
+                    break;
+                }
                 cfg = sharedcfg;
                 if(barschanged) takebars();
                 loopv(commands) cmds.add(commands[i]);
@@ -2097,7 +2133,7 @@ namespace httpnet
                 if(t.type == TASK_RESOLVE)
                 {
                     if(!c->fetch) { c->closing = true; continue; }
-                    if(t.result <= 0) { fetchfailed(c, "unable to resolve %s", c->fetch->url.host); c->closing = true; continue; }
+                    if(t.result <= 0) { fetchfailed(c, "unable to resolve %s%s%s", c->fetch->url.host, c->fetch->bindhost[0] ? " or " : "", c->fetch->bindhost); c->closing = true; continue; }
                     tryconnect(c);
                 }
                 else handshakedone(c, t.result);
@@ -2206,7 +2242,7 @@ namespace httpnet
                         if(!readconn(c))
                         {
                             c->closing = true;
-                            if(c->role == ROLE_CLIENT && c->fetch && c->proto != PROTO_WS) fetchfailed(c, "connection to %s closed early", c->fetch->url.host);
+                            if(c->role == ROLE_CLIENT && c->fetch && c->proto != PROTO_WS) fetchfailed(c, c->proto == PROTO_STREAM ? "connection to %s closed" : "connection to %s closed early", c->fetch->url.host);
                             continue;
                         }
                         if(pending(c) && !flushconn(c)) { c->closing = true; discard(c); }
@@ -2375,6 +2411,25 @@ namespace httpnet
         j->body.put(f.reqbody.getbuf(), f.reqbody.length());
         if(f.file) j->file = newstring(f.file);
         if(f.pin) j->pin = newstring(f.pin);
+        command *c = new command;
+        c->type = CMD_FETCH;
+        c->id = id;
+        c->fetch = j;
+        pushcommand(c);
+        return true;
+    }
+
+    bool openstream(int id, const char *host, int port, bool tls, const char *pin, const char *bindhost)
+    {
+        if(!host || !*host || port <= 0 || port > 65535) return false;
+        job *j = new job;
+        j->stream = true;
+        j->url.tls = tls;
+        j->url.port = port;
+        copystring(j->url.host, host);
+        j->url.path = newstring("/");
+        if(pin && *pin) j->pin = newstring(pin);
+        if(bindhost) copystring(j->bindhost, bindhost);
         command *c = new command;
         c->type = CMD_FETCH;
         c->id = id;

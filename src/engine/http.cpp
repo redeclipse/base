@@ -267,7 +267,7 @@ namespace http
         int id;
         httpwscb fun;
         void *ctx;
-        bool client, open;
+        bool client, open, stream;
         uint heldip;
     };
 
@@ -769,6 +769,7 @@ namespace http
         sc.fun = r.ws;
         sc.ctx = r.ctx;
         sc.client = false;
+        sc.stream = false;
         sc.open = true;
         sc.heldip = req.proxied ? req.ip : 0;
         if(sc.heldip) proxyhold(sc.heldip);
@@ -1146,14 +1147,40 @@ namespace http
         sc.ctx = ctx;
         sc.client = true;
         sc.open = false;
+        sc.stream = false;
         sc.heldip = 0;
         return id;
+    }
+
+    int streamopen(const char *host, int port, bool tls, httpwscb fun, void *ctx, const char *pin, const char *bindhost)
+    {
+        if(!started) return -1;
+        int id = nextid();
+        if(!httpnet::openstream(id, host, port, tls, pin, bindhost)) return -1;
+        socketconn &sc = sockets.add();
+        sc.id = id;
+        sc.fun = fun;
+        sc.ctx = ctx;
+        sc.client = true;
+        sc.open = false;
+        sc.stream = true;
+        sc.heldip = 0;
+        return id;
+    }
+
+    bool streamsend(int id, const char *data, int len)
+    {
+        socketconn *sc = findsocket(id);
+        if(!sc || !sc->open || !sc->stream) return false;
+        if(len < 0) len = strlen(data);
+        if(len > 0) httpnet::send(id, data, len);
+        return true;
     }
 
     bool wssend(int id, const char *data, int len, int opcode)
     {
         socketconn *sc = findsocket(id);
-        if(!sc || !sc->open) return false;
+        if(!sc || !sc->open || sc->stream) return false;
         if(len < 0) len = strlen(data);
         vector<char> frame;
         httpnet::wsframe(frame, opcode, data, len, sc->client);
@@ -1168,7 +1195,7 @@ namespace http
         loopv(ids)
         {
             socketconn *sc = findsocket(ids[i]);
-            if(!sc || !sc->open) continue;
+            if(!sc || !sc->open || sc->stream) continue;
             if(sc->client) wssend(ids[i], data, len, opcode);
             else servers.add(ids[i]);
         }
