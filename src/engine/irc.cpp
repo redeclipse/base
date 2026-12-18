@@ -73,6 +73,7 @@ void ircestablish(ircnet *n)
     }
     n->state = IRC_WAIT;
     ircprintf(n, 4, NULL, "connecting to %s:[%d]%s..", n->serv, n->port, n->tls ? " with TLS" : "");
+    if(!n->tls && *n->pin) ircprintf(n, 4, NULL, "\fythe certificate pin isn't used without TLS, use irctls %s 1", n->name);
     if(!n->tls)
     {
         // not every IRC server offers TLS, so they still go, but whoever is on the path can read them
@@ -418,7 +419,18 @@ ICOMMAND(0, ircpin, "ss", (const char *name, const char *s),
     ircnet *n = ircfind(name);
     if(!n) { conoutf(colourred, "No such ircnet: %s", name); return; }
     if(!s || !*s) { ircprintf(n, 4, NULL, "current certificate pin is: %s", *n->pin ? n->pin : "<not set>"); return; }
-    copystring(n->pin, s);
+    // 64 hex digits, as sha256sum gives them, or with the colons openssl x509 -fingerprint puts between bytes
+    string pin = "";
+    int len = 0;
+    for(const char *p = s; *p; p++)
+    {
+        if(*p == ':') continue;
+        if(!isxdigit(uchar(*p)) || len >= 64) { len = -1; break; }
+        pin[len++] = tolower(uchar(*p));
+    }
+    if(len != 64) { ircprintf(n, 4, NULL, "\frnot a SHA-256 fingerprint: %s", s); return; }
+    pin[len] = '\0';
+    copystring(n->pin, pin);
 });
 ICOMMAND(0, ircconnect, "s", (const char *name),
 {
