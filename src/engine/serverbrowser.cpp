@@ -824,9 +824,10 @@ static void applylist(jsonvalue &v, bool secure)
         defformatstring(cmd, "setversion %d %d", ver->getint("main"), ver->getint("game"));
         execute(cmd);
     }
-    // the master's script only runs when the list came over TLS that checked out
+    // the master's script only runs when the list came over TLS that checked out, and only from the official master, as any other
+    // runs on its operator's word, who shouldn't get to run what they like on every player's game
     const char *script = v.getstr("script");
-    if(secure && script && *script)
+    if(secure && script && *script && !strcasecmp(serverlist.master, MASTER_HOST))
     {
         vector<char> buf;
         json::tocube(buf, script);
