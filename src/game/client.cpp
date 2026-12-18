@@ -1440,6 +1440,11 @@ namespace client
     {
         gameent *d = game::getclient(cn);
         if(!d || d == game::player1) return;
+        if(d->actortype != A_PLAYER) // a bot has the address of the player hosting it, who would be ignored with it
+        {
+            conoutf(colourred, "Cannot ignore %s: only players can be ignored", game::colourname(d));
+            return;
+        }
         if(!strcmp(d->hostip, "*"))
         {
             conoutf(colourred, "Cannot ignore %s: host information is private", game::colourname(d));
