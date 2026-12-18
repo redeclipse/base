@@ -2717,7 +2717,11 @@ namespace game
             return;
         }
         gameent *d = cn == INT_MIN ? focus : getclient(cn);
-        if(!d || d->isspectator()) return;
+        if(!d || d->isspectator())
+        {
+            conoutf(colourred, "Error: gibtest needs a player who isn't spectating");
+            return;
+        }
 
         bool obliterated = d->obliterated, headless = d->headless;
         static vector<gameent::collectlist> collects;
