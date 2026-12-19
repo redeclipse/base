@@ -972,6 +972,7 @@ extern void writeservercfg();
 // client
 extern char *connectname;
 extern int connectport, discmillis;
+extern bool discleanup;
 extern bool isvalidurl(char *href);
 extern void localservertoclient(int chan, ENetPacket *packet);
 extern bool connected(bool attempt = true, bool local = true);

@@ -532,7 +532,7 @@ namespace game
 
     int getprogresswait()
     {
-        if(discmillis) return PROGRESS_DISCONNECT;
+        if(discmillis || discleanup) return PROGRESS_DISCONNECT;
         if(maploading) return PROGRESS_MAPLOAD;
         if(mapsaving) return PROGRESS_MAPSAVE;
         if(client::needsmap || client::gettingmap) return PROGRESS_MAPDL;

@@ -5,6 +5,7 @@
 ENetHost *clienthost = NULL;
 ENetPeer *curpeer = NULL, *connpeer = NULL;
 int connmillis = 0, connattempts = 0, discmillis = 0;
+bool discleanup = false; // tearing down the game after a disconnect, so the loading screen says so
 
 bool multiplayer(bool msg)
 {
@@ -234,9 +235,11 @@ void disconnect(bool onlyclean, bool async)
     }
     if(cleanup)
     {
+        discleanup = true;
         client::gamedisconnect(onlyclean);
         localdisconnect();
         cdpi::clientdisconnect();
+        discleanup = false;
     }
     if(!onlyclean) localconnect(false);
 }
