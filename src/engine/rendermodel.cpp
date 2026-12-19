@@ -669,21 +669,23 @@ static struct mdlrecordstream
         while(staged.length()%4) staged.add(0);
     }
 
-    // uploads everything staged, returning the texel it starts at
-    int flush()
+    // uploads everything staged, returning false where it didn't all fit in what the hardware can hold, which drops the rest and
+    // forgets where every record already uploaded is, as some of those places were never written
+    bool flush()
     {
-        if(staged.empty()) return offset;
+        if(staged.empty()) return true;
         int n = staged.length()/4;
         reserve(n);
-        n = min(n, size - offset); // past what the hardware can hold, the rest are dropped
+        bool fits = n <= size - offset;
+        n = min(n, size - offset);
         glBindBuffer_(GL_TEXTURE_BUFFER, buf);
         glBufferSubData_(GL_TEXTURE_BUFFER, offset*16, n*16, staged.getbuf()); // cheaper than mapping for the few records a pass has, and never mixed with it, which makes drivers wait
         glBindBuffer_(GL_TEXTURE_BUFFER, 0);
         staged.setsize(0);
-        int first = offset;
         offset += n;
         viewused += n;
-        return first;
+        if(!fits) mdlrecordgen++;
+        return fits;
     }
 } mdlrecords;
 
@@ -1132,7 +1134,7 @@ static struct mdlinstancer
             r.list = mdlrecords.next();
             mdlrecords.addlist(lists.getbuf(), lists.length());
         }
-        mdlrecords.flush();
+        if(!mdlrecords.flush()) { pending.setsize(0); return; } // drawing them would read records past the end of the buffer
 
         model *m = NULL;
         GLenum cull = 0;
