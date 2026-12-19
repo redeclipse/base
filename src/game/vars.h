@@ -759,8 +759,8 @@ GVAR(IDF_GAMEMOD, 0, impulsepoundwait, 0, 0, VAR_MAX); // time after the moves i
 
 GVAR(IDF_GAMEMOD, 0, impulsejumpwaitmask, 0, 1<<IM_T_JUMP, IM_T_ACTION); // moves whose finish starts the wait before jumps
 GVAR(IDF_GAMEMOD, 0, impulseboostwaitmask, 0, 1<<IM_T_BOOST, IM_T_ACTION); // moves whose finish starts the wait before boosts
-GVAR(IDF_GAMEMOD, 0, impulsedashwaitmask, 0, (1<<IM_T_DASH)|(1<<IM_T_SLIDE), IM_T_ACTION); // moves whose finish starts the wait before dashes
-GVAR(IDF_GAMEMOD, 0, impulseslidewaitmask, 0, (1<<IM_T_DASH)|(1<<IM_T_SLIDE), IM_T_ACTION); // moves whose finish starts the wait before slides
+GVAR(IDF_GAMEMOD, 0, impulsedashwaitmask, 0, 1<<IM_T_DASH, IM_T_ACTION); // moves whose finish starts the wait before dashes
+GVAR(IDF_GAMEMOD, 0, impulseslidewaitmask, 0, 1<<IM_T_SLIDE, IM_T_ACTION); // moves whose finish starts the wait before slides
 GVAR(IDF_GAMEMOD, 0, impulselaunchwaitmask, 0, 1<<IM_T_LAUNCH, IM_T_ACTION); // moves whose finish starts the wait before launches
 GVAR(IDF_GAMEMOD, 0, impulsemeleewaitmask, 0, 1<<IM_T_MELEE, IM_T_ACTION); // moves whose finish starts the wait before melee
 GVAR(IDF_GAMEMOD, 0, impulsekickwaitmask, 0, 1<<IM_T_KICK, IM_T_ACTION); // moves whose finish starts the wait before kicks
