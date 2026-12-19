@@ -158,6 +158,7 @@ enum
 #define P_FX_LIFETIME_PARAM 0
 #define P_FX_BOUNCE_VEL_PARAM 0
 #define P_FX_HIT_ALIVE_PARAM 0
+#define P_FX_SECONDARY_PARAM 1 // 1 for a shot of secondary fire, on every effect of a weapon's shot
 
 enum
 {

@@ -135,6 +135,8 @@ namespace projs
             .setcolor(color)
             .setentity(pe);
 
+        if(proj.projtype == PROJ_SHOT && proj.weap >= 0) e.setparam(P_FX_SECONDARY_PARAM, WS(proj.flags) ? 1.0f : 0.0f);
+
         float param;
 
         switch(subtype)
