@@ -1431,6 +1431,8 @@ static partrenderer *parts[] =
     new quadrenderer("<grey>particles/splash", PT_PART|PT_BRIGHT|PT_RND4|PT_FLIP|PT_WIND),
     new quadrenderer("<comp:1,1,2>bubble", PT_HAZE|PT_PART|PT_RND4|PT_FLIP|PT_WIND),
     new quadrenderer("<comp:1,1,2>bubble", PT_SOFT|PT_PART|PT_RND4|PT_FLIP|PT_MATERIAL),
+    new quadrenderer("<comp:0,0.25,2>ring", PT_SOFT|PT_PART|PT_BRIGHT),
+    new quadrenderer("<comp:0,0.25,2>ring", PT_PART|PT_BRIGHT),
     &texts, &textontop,
     &explosions, &shockwaves, &shockballs, &glimmerballs, &lightnings, &lightzaps,
     &flares // must be done last!

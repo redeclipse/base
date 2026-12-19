@@ -312,6 +312,7 @@ enum
     en(um, Bubble Soft, BUBBLE_SOFT) en(um, Bubble, BUBBLE) \
     en(um, Splash Soft, SPLASH_SOFT) en(um, Splash, SPLASH) \
     en(um, Bubble Haze, BUBBLE_HAZE) en(um, Bubble Material, BUBBLE_MATERIAL) \
+    en(um, Ring Soft, RING_SOFT) en(um, Ring, RING) \
     en(um, Text, TEXT) en(um, Text Ontop, TEXT_ONTOP) \
     en(um, Explosion, EXPLOSION) en(um, Shockwave, SHOCKWAVE) en(um, Shockball, SHOCKBALL) en(um, Glimmery, GLIMMERY) \
     en(um, Lightning, LIGHTNING) en(um, Lightzap, LIGHTZAP) \
