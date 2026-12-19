@@ -1103,7 +1103,12 @@ static struct mdlinstancer
                     int before = mdlrecords.staged.length();
                     modelstate &state = inst.bm ? inst.bm->state : shadowmapmodelstate(inst.ent);
                     inst.m->collectinstance(batchedanim(state), &state, d);
-                    if(mdlrecords.staged.length() == before) memset((void *)&addmdlrecord(), 0, sizeof(mdlrecord)); // one that can't be drawn still takes its slot, so the rest stay where they're expected, and its size of 0 draws nothing
+                    if(mdlrecords.staged.length() == before)
+                    {   // one that can't be drawn still takes its slot, so the rest stay where they're expected, and its size of 0 draws nothing
+                        mdlrecord &empty = addmdlrecord();
+                        memset((void *)&empty, 0, sizeof(mdlrecord));
+                        empty.rotation[3] = SHRT_MAX; // the identity, as shaders normalize the rotation and a zero one gives NaN positions
+                    }
                     else if(hold >= 0) mapmodelheld[inst.ent].store(inst.m, hold, mdlrecords.last());
                 }
                 // where it'll be once uploaded, kept now so an instance a pass has more than once, like one in both a point light's cull groups, finds it
