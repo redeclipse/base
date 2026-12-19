@@ -402,7 +402,13 @@ GETMPV(hazescrolly, float);
 
 VAR(0, debughaze, 0, 0, 2);
 
+#define HAZE_REF_TANX 1.0f // the reference view the world haze ripples are sized by: a 90 degree field of view across a 16:9 screen
+#define HAZE_REF_TANY 0.5625f
+#define HAZE_REF_DIST_MIN 64.0f // nearest the ripples are sized at, where the haze starts at or near the camera
+
 HazeSurface hazesurf;
+
+VAR(IDF_PERSIST, hazereduce, 0, 1, 2); // how many times the haze bend buffers halve the view's size: 0 full, 1 half, 2 quarter
 
 void HazeSurface::checkformat(int &w, int &h, GLenum &f, GLenum &t, int &n)
 {
@@ -437,16 +443,26 @@ int HazeSurface::create(int w, int h, GLenum f, GLenum t, int count)
     bool restore = false;
     loopi(MAX)
     {
-        GLenum format = i == BEND ? GL_RGBA16F : f;
+        GLenum format = i == COPY ? f : (i == WEIGHT ? GL_RG16F : GL_RGBA16F);
+        int bw = i == COPY ? w : max(w>>hazereduce, 1), bh = i == COPY ? h : max(h>>hazereduce, 1);
         if(buffers.inrange(i))
         {
-            if(buffers[i]->check(w, h, format, t)) restore = true;
+            if(buffers[i]->check(bw, bh, format, t)) restore = true;
             continue;
         }
-        buffers.add(new RenderBuffer(w, h, format, t));
+        buffers.add(new RenderBuffer(bw, bh, format, t));
         restore = true;
     }
-    if(restore) glBindFramebuffer_(GL_FRAMEBUFFER, curfbo);
+    if(restore)
+    {
+        // the layers and their weights are drawn together, through the UNDER buffer's framebuffer
+        glBindFramebuffer_(GL_FRAMEBUFFER, buffers[UNDER]->fbo);
+        glFramebufferTexture2D_(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, t, buffers[OVER]->tex, 0);
+        glFramebufferTexture2D_(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, t, buffers[WEIGHT]->tex, 0);
+        static const GLenum drawbufs[3] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2 };
+        glDrawBuffers_(3, drawbufs);
+        glBindFramebuffer_(GL_FRAMEBUFFER, curfbo);
+    }
 
     return buffers.length();
 }
@@ -458,8 +474,8 @@ bool HazeSurface::prepare(bool layered)
     bool world = gethaze() != 0 && tex, parts = hashazeparticles();
     if(!world && !parts) return false;
 
-    glBindFramebuffer_(GL_FRAMEBUFFER, buffers[BEND]->fbo);
-    glViewport(0, 0, buffers[BEND]->width, buffers[BEND]->height);
+    glBindFramebuffer_(GL_FRAMEBUFFER, buffers[UNDER]->fbo);
+    glViewport(0, 0, buffers[UNDER]->width, buffers[UNDER]->height);
     glClearColor(0, 0, 0, 0);
     glClear(GL_COLOR_BUFFER_BIT);
 
@@ -475,6 +491,7 @@ bool HazeSurface::prepare(bool layered)
     else glBindTexture(GL_TEXTURE_RECTANGLE, gdepthtex);
     glActiveTexture_(GL_TEXTURE0);
     GLOBALPARAM(linearworldmatrix, linearworldmatrix);
+    GLOBALPARAMF(hazefragscale, float(buffers[COPY]->width)/buffers[UNDER]->width);
 
     if(world)
     {
@@ -484,6 +501,10 @@ bool HazeSurface::prepare(bool layered)
         GLOBALPARAMF(hazeparams, mindist, 1.0f/maxdist, 1.0f/margin, blend);
         float xscale = gethazescalex(), yscale = gethazescaley(), scroll = lastmillis/1000.0f, xscroll = gethazescrollx()*scroll, yscroll = gethazescrolly()*scroll;
         GLOBALPARAMF(hazetexgen, xscale, yscale, xscroll, yscroll);
+        // the ripples are sized in the world so that where the haze starts they look as they would spread over the screen
+        // at the reference view, and the far ones keep the size they have where the haze is full
+        float refdist = max(mindist, HAZE_REF_DIST_MIN);
+        GLOBALPARAMF(hazeworld, 1.0f/(refdist*HAZE_REF_TANX), 1.0f/(refdist*HAZE_REF_TANY), refdist, mindist + maxdist);
         settexture(tex);
         SETSHADER(hazebend);
         screenquad();
@@ -523,10 +544,11 @@ void HazeSurface::apply(bool over)
     glDisable(GL_BLEND);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
 
-    bindtex(BEND, 1);
+    bindtex(WEIGHT, 2);
+    bindtex(over ? OVER : UNDER, 1);
     bindtex(COPY, 0);
     SETSHADER(hazeapply);
-    LOCALPARAMF(hazeapplysel, over ? 0 : 1, over ? 1 : 0);
+    LOCALPARAMF(hazeapplysel, over ? 0 : 1, over ? 1 : 0, buffers[COPY]->height/HAZE_REF_HEIGHT, float(buffers[UNDER]->width)/buffers[COPY]->width);
     screenquad();
 
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);

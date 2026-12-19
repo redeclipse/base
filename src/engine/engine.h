@@ -1495,11 +1495,14 @@ extern float gethazemindist();
 extern float gethazemaxdist();
 extern float gethazeblend();
 
-// the haze buffer: COPY holds the scene to bend, BEND how far to bend it, in two layers split at the nearest transparent
-// surface, the bend behind it (xy) applied before the transparent layers and the bend in front of it (zw) after the scene
+// the haze buffer: COPY holds the scene to bend, and the rest how to bend it, in two layers split at the nearest transparent
+// surface, UNDER behind it applied before the transparent layers and OVER in front of it after the scene; each layer holds
+// two shifts, which the scene is seen through and averaged, weighted by how much haze lies there, and WEIGHT holds those
+// amounts, under (x) and over (y), so the bent scene is mixed over the sharp one by them; UNDER is drawn with all three
+#define HAZE_REF_HEIGHT 1080.0f // bends are measured in pixels at this view height and scaled to the real one
 struct HazeSurface : RenderSurface
 {
-    enum { COPY = 0, BEND, MAX };
+    enum { COPY = 0, UNDER, OVER, WEIGHT, MAX };
 
     Texture *tex = NULL;
     bool bending = false, under = false;

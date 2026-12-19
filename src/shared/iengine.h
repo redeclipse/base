@@ -322,7 +322,7 @@ ENUM_VAR(PART_LAST, PART_TEXT - 1);
 
 // how a haze particle bends what lies behind it unless it sets its own: how strongly, how large its ripple is and how fast
 // the ripple drifts, as a fraction of the haze texture a second; each can be set up to its limit
-#define PART_HAZE_REFRACT       2.0f
+#define PART_HAZE_REFRACT       3.0f
 #define PART_HAZE_REFRACT_MAX   10.0f
 #define PART_HAZE_SCALE         1.0f
 #define PART_HAZE_SCALE_MAX     4.0f
