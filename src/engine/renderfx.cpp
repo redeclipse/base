@@ -1343,8 +1343,8 @@ bool VisorSurface::render(int w, int h, GLenum f, GLenum t, int count)
 
                     if(wantvisor)
                     {
+                        GLOBALPARAMF(visorsize, vieww, viewh, 1.0f / vieww, 1.0f / viewh); // a global, as the shaders after it read, set before the shader takes it
                         SETSHADER(hudvisor);
-                        LOCALPARAMF(visorsize, vieww, viewh, 1.0f / vieww, 1.0f / viewh);
                         LOCALPARAMF(visorparams, visorcurve, 4.0f * visorcurve * viewh * viewh / float(vieww * vieww + viewh * viewh));
                         LOCALPARAMF(visorglow, wantglow ? visorglow : 0.0f, glowlevel, max(buffers[GLASS]->width >> glowlevel, 1), max(buffers[GLASS]->height >> glowlevel, 1));
                         LOCALPARAMF(visorglowfade, visorglowfade, max(glowlevel - 2, 0)); // coverage a quarter of the glow's width away
