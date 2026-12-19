@@ -3846,7 +3846,7 @@ namespace UI
 
             LOCALPARAMF(curmillis, uilastmillis / 1000.0f, uitotalmillis / 1000.0f, lastmillis / 1000.0f, totalmillis / 1000.0f);
             LOCALPARAMF(curticks, uiclockticks / 1000.0f, uiclockmillis / 1000.0f, getclockticks() / 1000.0f, getclockmillis() / 1000.0f);
-            LOCALPARAMF(viewsize, hudw * w, hudh * h, 1.0f / (hudw * w), 1.0f / (hudh * h));
+            LOCALPARAMF(uiviewsize, hudw * w, hudh * h, 1.0f / (hudw * w), 1.0f / (hudh * h));
             
             LOCALPARAMF(rendersize, sx, sy, w, h);
 
