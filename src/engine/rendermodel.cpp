@@ -605,6 +605,7 @@ static struct mdlrecordstream
 {
     GLuint buf = 0, tex = 0;
     int size = 0, offset = 0; // in texels
+    int texsize = 0; // the size of the storage the texture was last attached to
     int viewused = 0; // texels the view being drawn has uploaded
     vector<uint> staged; // records and lists to upload together, as the words of texels
 
@@ -612,7 +613,7 @@ static struct mdlrecordstream
     {
         if(tex) { glDeleteTextures(1, &tex); tex = 0; }
         if(buf) { glDeleteBuffers_(1, &buf); buf = 0; }
-        size = offset = 0;
+        size = offset = texsize = 0;
         mdlrecordgen++;
     }
 
@@ -623,12 +624,17 @@ static struct mdlrecordstream
         glBindBuffer_(GL_TEXTURE_BUFFER, buf);
         glBufferData_(GL_TEXTURE_BUFFER, size*16, NULL, GL_STREAM_DRAW);
         glBindBuffer_(GL_TEXTURE_BUFFER, 0);
-        // attached again with each new storage, rather than trusting every driver to see the new size of storage it already had
         if(!tex) glGenTextures(1, &tex);
-        glActiveTexture_(GL_TEXTURE0 + TEX_MDLRECORDS);
-        glBindTexture(GL_TEXTURE_BUFFER, tex);
-        glTexBuffer_(GL_TEXTURE_BUFFER, GL_RGBA32UI, buf);
-        glActiveTexture_(GL_TEXTURE0);
+        if(texsize != size)
+        {   // attached again when the storage changes size, rather than trusting every driver to see the new size of storage it already had
+            GLint active = GL_TEXTURE0;
+            glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
+            glActiveTexture_(GL_TEXTURE0 + TEX_MDLRECORDS);
+            glBindTexture(GL_TEXTURE_BUFFER, tex);
+            glTexBuffer_(GL_TEXTURE_BUFFER, GL_RGBA32UI, buf);
+            glActiveTexture_(active);
+            texsize = size;
+        }
         offset = 0;
         mdlrecordgen++;
     }
