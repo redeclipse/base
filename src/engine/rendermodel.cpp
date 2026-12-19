@@ -623,14 +623,12 @@ static struct mdlrecordstream
         glBindBuffer_(GL_TEXTURE_BUFFER, buf);
         glBufferData_(GL_TEXTURE_BUFFER, size*16, NULL, GL_STREAM_DRAW);
         glBindBuffer_(GL_TEXTURE_BUFFER, 0);
-        if(!tex)
-        {
-            glGenTextures(1, &tex);
-            glActiveTexture_(GL_TEXTURE0 + TEX_MDLRECORDS);
-            glBindTexture(GL_TEXTURE_BUFFER, tex);
-            glTexBuffer_(GL_TEXTURE_BUFFER, GL_RGBA32UI, buf);
-            glActiveTexture_(GL_TEXTURE0);
-        }
+        // attached again with each new storage, rather than trusting every driver to see the new size of storage it already had
+        if(!tex) glGenTextures(1, &tex);
+        glActiveTexture_(GL_TEXTURE0 + TEX_MDLRECORDS);
+        glBindTexture(GL_TEXTURE_BUFFER, tex);
+        glTexBuffer_(GL_TEXTURE_BUFFER, GL_RGBA32UI, buf);
+        glActiveTexture_(GL_TEXTURE0);
         offset = 0;
         mdlrecordgen++;
     }
