@@ -279,6 +279,22 @@ namespace projs
         h.vel = ivec(int(vel.x*DNF), int(vel.y*DNF), int(vel.z*DNF));
     }
 
+    static void dousepass(dynent *d, projent &proj, float radius)
+    { // a team mate the blast passes through by the team rules is put out by the server and nothing else, so it is told of them with no effect here
+        if(!gameent::is(d) || !proj.owner || !proj.local) return;
+        gameent *e = (gameent *)d;
+        if(!physics::douses(e, proj.owner, proj.weap, proj.flags)) return;
+        vec bottom = e->feetpos(), top = vec(e->o).addz(e->aboveeye);
+        float dist = closestpointcylinder(proj.o, bottom, top, e->radius).dist(proj.o);
+        if(dist > radius) return;
+        hitmsg &h = hits.add();
+        h.flags = HIT_FULL;
+        h.proj = 0;
+        h.target = e->clientnum;
+        h.dist = int(dist*DNF);
+        h.dir = h.vel = ivec(0, 0, 0);
+    }
+
     void projpush(projent *p, float dist = 0)
     {
         if(p->projtype != PROJ_SHOT || !p->owner) return;
@@ -2537,7 +2553,12 @@ namespace projs
                         loopj(numdyns)
                         {
                             dynent *f = game::iterdynents(j);
-                            if(!f || f->state != CS_ALIVE || !physics::issolid(f, &proj, true, false)) continue;
+                            if(!f || f->state != CS_ALIVE) continue;
+                            if(!physics::issolid(f, &proj, true, false))
+                            {
+                                if(radial) dousepass(f, proj, expl);
+                                continue;
+                            }
                             if(radial && radialeffect(f, proj, HIT_BURN, expl)) proj.lastradial = lastmillis;
                             if(proxim == 1 && !proj.beenused && f != oldstick && f->center().dist(proj.o) <= dist)
                             {
@@ -2573,7 +2594,12 @@ namespace projs
                         loopj(numdyns)
                         {
                             dynent *f = game::iterdynents(j, 1);
-                            if(!f || f->state != CS_ALIVE || !physics::issolid(f, &proj, false, false)) continue;
+                            if(!f || f->state != CS_ALIVE) continue;
+                            if(!physics::issolid(f, &proj, false, false))
+                            {
+                                dousepass(f, proj, expl);
+                                continue;
+                            }
                             radialeffect(f, proj, HIT_EXPLODE, expl);
                         }
 

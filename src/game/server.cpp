@@ -5549,7 +5549,11 @@ namespace server
                               size = rad > 0 ? (hflags&HIT_WAVE ? rad*WF(WK(flags), weap, wavepush, WS(flags)) : rad) : 0.f, dist = float(h.dist)/DNF;
                         if(m->state == CS_ALIVE && !m->protect(gamemillis, m_protect(gamemode, mutators)))
                         {
-                            if(m != ci && isghost(m, ci)) continue; // the shot passes through them
+                            if(m != ci && isghost(m, ci))
+                            { // the shot passes through them, only putting out what it removes on a team mate kept from it by the team rules
+                                if(!isghost(m, ci, false)) undoresiduals(m, weap, hflags);
+                                continue;
+                            }
                             int damage = calcdamage(ci, m, weap, hflags, rad, size, dist, skew, ci == m);
                             if(damage) dodamage(m, ci, damage, weap, hflags, fromweap, fromflags, 0, h.dir, h.vel, dist);
                         }

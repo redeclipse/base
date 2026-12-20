@@ -135,17 +135,8 @@ namespace ai
     static bool weapfights(int weap, bool alt) { return isweap(weap) && !weaptool(weap, alt); } // an action a bot fights with
     static bool fightalt(int weap, bool alt) { return weaptool(weap, alt) && weapfights(weap, !alt) ? !alt : alt; } // the action whose range a bot fights at: the other one while this is a tool
 
-    static int residuals(gameent *e)
-    { // the residual effects on this actor now, as bits
-        int r = 0;
-        if(e->burntime && e->burnfunc(lastmillis, e->burntime)) r |= WR(BURN);
-        if(e->bleedtime && e->bleedfunc(lastmillis, e->bleedtime)) r |= WR(BLEED);
-        if(e->shocktime && e->shockfunc(lastmillis, e->shocktime)) r |= WR(SHOCK);
-        if(e->corrodetime && e->corrodefunc(lastmillis, e->corrodetime)) r |= WR(CORRODE);
-        return r;
-    }
-
-    static bool undoes(gameent *e, int weap, bool alt) { return isweap(weap) && (WF(false, weap, residualundo, alt)&residuals(e)) != 0; } // this action would put out what's on them
+    static int residuals(gameent *e) { return e->residuals(lastmillis); }
+    static bool undoes(gameent *e, int weap, bool alt) { return e->undoes(lastmillis, weap, alt ? HIT_ALT : 0); } // this action would put out what's on them
 
     static float weapflight(int weap, bool alt, float scale, float *secs = NULL)
     { // how fast a shot flies, and for how long, charged by this much as firing works it out
@@ -2933,7 +2924,7 @@ namespace ai
                 int numdyns = game::numdynents();
                 loopi(numdyns) if((f = (gameent *)game::iterdynents(i)))
                 {
-                    if(f == d || !f->isalive() || !isfriendly(d, f) || physics::isghost(f, d, true) || !undoes(f, weap, alt) || !toolreach(d, weap, alt, f->o) || !cansee(d, d->o, f->o)) continue; // only those its shots can touch
+                    if(f == d || !f->isalive() || !isfriendly(d, f) || !undoes(f, weap, alt) || (physics::isghost(f, d, true) && !physics::douses(f, d, weap, alt ? HIT_ALT : 0)) || !toolreach(d, weap, alt, f->o) || !cansee(d, d->o, f->o)) continue; // only those its shots reach
                     float dist = d->o.dist(f->o);
                     if(bestdist >= 0 && dist >= bestdist) continue;
                     bool close = false;
