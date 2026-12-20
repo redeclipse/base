@@ -26,6 +26,7 @@ namespace ai
     #define AISHOVEREACH 96.f // about how far a tool's push carries someone, as far as a bot checks the floor behind them
     #define AIDOUSEWALL 32.f // how close a wall must be for a bot in the air to bounce a tool off it back at itself
     #define AICLOSECHECK 500 // how often a bot holding a weapon as a tool tries again to close in on an enemy past its reach
+    #define AICLEARAHEAD 1.5f // how many seconds of flight away a bot watches an incoming projectile it could clear
     #define AIWATERTRIES 3 // how many of the nearest deep enough waypoints a burning bot weighs by their routes
     #define AIDRIFTANGLE 5.f // how far its keys may move an actor off its way before it checks the floor along where they take it
 
@@ -2828,6 +2829,22 @@ namespace ai
         return safealong(getbottom(e).addz(JUMPMIN), dir, AISHOVEREACH);
     }
 
+    static float projblast(projent *p)
+    { // how far a projectile's explosion reaches
+        return max(WX(WK(p->flags), p->weap, radial, WS(p->flags), game::gamemode, game::mutators, p->curscale), p->radius);
+    }
+
+    static vec toolintercept(gameent *d, projent *p, int weap, bool alt, float &secs)
+    { // where a tool action meets a projectile in flight, solved as a lead on a moving target, and how soon
+        float speed = weapflight(weap, alt, weaprelease(weap, alt));
+        secs = 0;
+        if(speed <= 0) return p->o;
+        vec off = vec(p->o).sub(d->o);
+        secs = min(off.magnitude()/speed, LEADMAX);
+        loopi(LEADSOLVE) secs = min(vec(p->vel).mul(secs).add(off).magnitude()/speed, LEADMAX);
+        return vec(p->vel).mul(secs).add(p->o);
+    }
+
     static bool toolfind(gameent *d, aistate &b, int kind, int weap, bool alt, vec &at, int &key)
     { // a purpose for this tool action now, where to aim it and who or what it is for
         if(!weaptool(weap, alt) || !(A(d->actortype, abilities)&(1<<(alt ? A_A_SECONDARY : A_A_PRIMARY)))) return false;
@@ -2835,32 +2852,37 @@ namespace ai
         switch(kind)
         {
             case AI_U_CLEAR:
-            { // an enemy projectile it could see coming at the bot or a team mate beside it, the soonest to arrive
-                if(!(collide&IMPACT_SHOTS)) return false;
-                float speed = weapflight(weap, alt, weaprelease(weap, alt)), blast = WX(false, weap, radial, alt, game::gamemode, game::mutators, 1.f), best = -1;
-                int numdyns = game::numdynents(1);
+            { // an enemy projectile coming at the bot or a team mate beside it, seen early enough to meet it in reach, the soonest to arrive
+                if(!(collide&IMPACT_SHOTS) || (W2(weap, extinguish, alt) && isliquid(d->inmaterial&MATF_VOLUME))) return false;
+                float blast = WX(false, weap, radial, alt, game::gamemode, game::mutators, 1.f), maxdist = weapmaxdist(weap, alt), best = -1;
+                int numdyns = game::numdynents(1), numcheck = game::numdynents();
                 loopi(numdyns)
                 {
                     dynent *n = game::iterdynents(i, 1);
                     if(!n || !projent::is(n)) continue;
                     projent *p = (projent *)n;
-                    if(p->projtype != PROJ_SHOT || p->state == CS_DEAD || !(p->projcollide&COLLIDE_PROJ) || !p->owner || isfriendly(d, p->owner) || !isweap(p->weap)) continue;
-                    if(p->vel.squaredlen() < 1 || !toolreach(d, weap, alt, p->o) || !cansee(d, d->o, p->o)) continue;
-                    float r = max(WX(WK(p->flags), p->weap, radial, WS(p->flags), game::gamemode, game::mutators, p->curscale), p->radius);
-                    int numcheck = game::numdynents();
+                    if(p->projtype != PROJ_SHOT || p->state == CS_DEAD || p->stuck || !(p->projcollide&COLLIDE_PROJ) || !p->owner || isfriendly(d, p->owner) || !isweap(p->weap)) continue;
+                    float pspeed = p->vel.magnitude(), r = projblast(p), soonest = -1;
+                    if(pspeed < 1 || d->o.dist(p->o) > maxdist + pspeed*AICLEARAHEAD) continue; // not here soon enough to matter
                     loopj(numcheck)
                     {
                         gameent *t = (gameent *)game::iterdynents(j);
                         if(!t || !t->isalive() || (t != d && (!isfriendly(d, t) || physics::isghost(t, p->owner, true) || t->o.dist(d->o) > blast + t->radius))) continue;
                         vec rel = vec(t->center()).sub(p->o);
-                        float secs = rel.dot(p->vel)/p->vel.squaredlen();
-                        if(secs <= 0 || secs > LEADMAX || (best >= 0 && secs >= best)) continue;
+                        float secs = rel.dot(p->vel)/(pspeed*pspeed);
+                        if(secs <= 0 || secs > AICLEARAHEAD || (soonest >= 0 && secs >= soonest)) continue;
                         if(vec(p->vel).mul(secs).add(p->o).dist(t->center()) > r + t->radius + t->height*0.5f) continue; // passing by
-                        best = secs;
-                        at = p->o;
-                        if(speed > 0) at.add(vec(p->vel).mul(min(d->o.dist(p->o)/speed, LEADMAX)));
-                        key = p->seqid;
+                        soonest = secs;
                     }
+                    if(soonest < 0 || (best >= 0 && soonest >= best)) continue;
+                    float meetsecs = 0;
+                    vec meet = toolintercept(d, p, weap, alt, meetsecs);
+                    if(meetsecs >= soonest) continue; // it gets there first
+                    if(!toolreach(d, weap, alt, meet) && d->o.squaredist(meet) <= maxdist*maxdist) continue; // too close to meet without hurting itself
+                    if(!cansee(d, d->o, p->o)) continue;
+                    best = soonest;
+                    at = meet;
+                    key = p->seqid;
                 }
                 return best >= 0;
             }
@@ -3004,13 +3026,13 @@ namespace ai
     }
 
     static bool tooling(gameent *d, aistate &b, float &yaw, float &pitch, bool &firing)
-    { // with the tool in hand, turn to where the purpose is and fire once the aim is there
+    { // with the tool in hand, turn to where the purpose is and fire once the aim is there and it is in reach
         if(d->ai->toolkind < 0) return false;
-        int weap = d->ai->toolweap, key = -1;
-        bool alt = d->ai->toolalt != 0;
+        int weap = d->ai->toolweap, kind = d->ai->toolkind, key = -1;
+        bool alt = d->ai->toolalt != 0, gone = false;
         vec at;
-        if((d->ai->toolpress && (d->lastshoot >= d->ai->toolpress || lastmillis - d->ai->toolpress > 500)) || lastmillis - d->ai->toolstart > AITOOLWAIT ||
-           (!d->ai->toolpress && (!toolfind(d, b, d->ai->toolkind, weap, alt, at, key) || key*AI_U_MAX + d->ai->toolkind != d->ai->toolkey)))
+        if(!d->ai->toolpress) gone = !toolfind(d, b, kind, weap, alt, at, key) || key*AI_U_MAX + kind != d->ai->toolkey;
+        if(gone || (d->ai->toolpress && (d->lastshoot >= d->ai->toolpress || lastmillis - d->ai->toolpress > 500)) || lastmillis - d->ai->toolstart > AITOOLWAIT)
         { // used, given up on, or the purpose is gone
             d->ai->toolkind = d->ai->toolweap = -1;
             d->ai->toolpress = 0;
@@ -3019,10 +3041,11 @@ namespace ai
         if(d->weapselect != weap) return false;
         if(!d->ai->toolpress) d->ai->toolat = at;
         game::getyawpitch(d->o, d->ai->toolat, yaw, pitch);
-        float offyaw = yaw - d->yaw, dist = max(d->o.dist(d->ai->toolat), 1.f),
-              allow = max(atan2f(max(WX(false, weap, radial, alt, game::gamemode, game::mutators, 1.f), 1.f)*0.5f, dist)/RAD, 3.f);
+        bool projaim = kind == AI_U_CLEAR; // a projectile is far smaller than a body
+        float offyaw = yaw - d->yaw, dist = max(d->o.dist(d->ai->toolat), 1.f), blast = WX(false, weap, radial, alt, game::gamemode, game::mutators, 1.f),
+              allow = projaim ? max(atan2f(blast*0.5f + W2(weap, radius, alt) + 1, dist)/RAD, 0.25f) : max(atan2f(max(blast, 1.f)*0.5f, dist)/RAD, 3.f);
         offyaw -= 360*floorf((offyaw + 180)/360);
-        if(d->ai->toolpress || (fabs(offyaw) <= allow && fabs(pitch - d->pitch) <= allow && d->canshoot(weap, alt ? HIT_ALT : 0, m_weapon(d->actortype, game::gamemode, game::mutators), lastmillis, (1<<W_S_RELOAD))))
+        if(d->ai->toolpress || (fabs(offyaw) <= allow && fabs(pitch - d->pitch) <= allow && toolreach(d, weap, alt, d->ai->toolat) && d->canshoot(weap, alt ? HIT_ALT : 0, m_weapon(d->actortype, game::gamemode, game::mutators), lastmillis, (1<<W_S_RELOAD))))
         { // pressed just long enough to fire
             if(!d->ai->toolpress) d->ai->toolpress = lastmillis;
             if(lastmillis - d->ai->toolpress < 150)
