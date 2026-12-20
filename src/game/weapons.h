@@ -189,6 +189,13 @@ ENUM_DL(W_R);
 ENUM_VAR(W_R_ALL, (1<<W_R_BURN)|(1<<W_R_BLEED)|(1<<W_R_SHOCK)|(1<<W_R_CORRODE));
 #define WR(x) (1<<W_R_##x)
 
+#define AI_W_ENUM(en, um) \
+    en(um, PRIMARYTOOL) en(um, SECONDARYTOOL) en(um, MAX)
+ENUM_DL(AI_W); // what bots make of a weapon's actions, as bits of aiflags: a tool action is fired for a purpose, not to deal damage
+
+ENUM_VAR(AI_W_ALL, (1<<AI_W_PRIMARYTOOL)|(1<<AI_W_SECONDARYTOOL));
+#define AIW(x) (1<<AI_W_##x)
+
 struct shotmsg { int id; ivec pos; };
 struct hitmsg { int flags, proj, target, dist; ivec dir, vel; };
 
@@ -279,7 +286,7 @@ WPSVAR(IDF_GAMEMOD, 0, name, // keep this incase longname is too long
 );
 
 WPVAR(IDF_GAMEMOD, 0, aialtchance, 0, 100,
-    50,         100,        50,         50,         50,         50,         50,         50,         0,          0,          50,         50,         50,         0,          50,         50,         50,         0
+    50,         100,        50,         50,         50,         10,         50,         50,         0,          0,          50,         50,         50,         0,          50,         50,         50,         0
 );
 WPFVARM(IDF_GAMEMOD, 0, aidrift, 0, 90,
     0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       6.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,
@@ -288,6 +295,9 @@ WPFVARM(IDF_GAMEMOD, 0, aidrift, 0, 90,
 WPVARM(IDF_GAMEMOD, 0, aidrifttime, 1, VAR_MAX,
     1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,
     1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000
+);
+WPVAR(IDF_GAMEMOD, 0, aiflags, 0, AI_W_ALL,
+    0,          0,          0,          0,          0,          AIW(SECONDARYTOOL), 0,  0,          0,          0,          0,          0,          0,          0,          0,          0,          0,          0
 );
 WPFVARM(IDF_GAMEMOD, 0, aileadscale, 0, FVAR_MAX,
     1.0f,       1.0f,       1.0f,       1.0f,       1.0f,       1.0f,       1.0f,       1.0f,       1.0f,       1.0f,       1.0f,       1.0f,       1.0f,       1.0f,       1.0f,       1.0f,       1.0f,       1.0f,

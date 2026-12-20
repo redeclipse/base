@@ -21,6 +21,11 @@ namespace ai
     #define AILANDSTEP 16.f // how far apart the spots are along a dash, step or shortcut that an actor checks the floor under
     #define AILANDDROP 64.f // the furthest drop onto safe floor an actor will dash, jump or step off
     #define AISTEERDROP (JUMPMIN*3) // the furthest drop a shortcut an actor steers along may cross, so it never cuts through a pit
+    #define AITOOLCHECK 100 // how often a bot looks for a purpose to use a weapon as a tool for
+    #define AITOOLWAIT 1500 // how long a bot keeps trying to bring a weapon as a tool to bear before giving up
+    #define AISHOVEREACH 96.f // about how far a tool's push carries someone, as far as a bot checks the floor behind them
+    #define AIDOUSEWALL 32.f // how close a wall must be for a bot in the air to bounce a tool off it back at itself
+    #define AICLOSECHECK 500 // how often a bot holding a weapon as a tool tries again to close in on an enemy past its reach
     #define AIDRIFTANGLE 5.f // how far its keys may move an actor off its way before it checks the floor along where they take it
 
     static int playstart = 0;
@@ -125,6 +130,22 @@ namespace ai
 
     static bool weapswing(int weap, bool alt) { return weap == W_MELEE || WF(false, weap, collide, alt)&COLLIDE_LENGTH; } // hits with a swing rather than a shot
 
+    static bool weaptool(int weap, bool alt) { return isweap(weap) && W(weap, aiflags)&(alt ? AIW(SECONDARYTOOL) : AIW(PRIMARYTOOL)); } // a weapon as a tool: an action fired for a purpose, not to deal damage
+    static bool weapfights(int weap, bool alt) { return isweap(weap) && !weaptool(weap, alt); } // an action a bot fights with
+    static bool fightalt(int weap, bool alt) { return weaptool(weap, alt) && weapfights(weap, !alt) ? !alt : alt; } // the action whose range a bot fights at: the other one while this is a tool
+
+    static int residuals(gameent *e)
+    { // the residual effects on this actor now, as bits
+        int r = 0;
+        if(e->burntime && e->burnfunc(lastmillis, e->burntime)) r |= WR(BURN);
+        if(e->bleedtime && e->bleedfunc(lastmillis, e->bleedtime)) r |= WR(BLEED);
+        if(e->shocktime && e->shockfunc(lastmillis, e->shocktime)) r |= WR(SHOCK);
+        if(e->corrodetime && e->corrodefunc(lastmillis, e->corrodetime)) r |= WR(CORRODE);
+        return r;
+    }
+
+    static bool undoes(gameent *e, int weap, bool alt) { return isweap(weap) && (WF(false, weap, residualundo, alt)&residuals(e)) != 0; } // this action would put out what's on them
+
     static float weapflight(int weap, bool alt, float scale, float *secs = NULL)
     { // how fast a shot flies, and for how long, charged by this much as firing works it out
         int cooked = W2(weap, cooktime, alt) ? W2(weap, cooked, alt) : 0;
@@ -171,6 +192,13 @@ namespace ai
         if(!farend) return true;
         float maxdist = weapmaxdist(weap, alt);
         return dist <= maxdist*maxdist;
+    }
+
+    static bool pastfight(gameent *d, gameent *e)
+    { // holding a weapon one of whose actions is a tool, with the enemy past the reach of the other
+        int weap = d->weapselect;
+        if(!isweap(weap) || weaptool(weap, false) == weaptool(weap, true)) return false;
+        return !weaprange(d, weap, !weaptool(weap, true), d->o.squaredist(e->o));
     }
 
     bool isfriendly(gameent *d, gameent *e)
@@ -289,7 +317,16 @@ namespace ai
             int act = k ? AC_SECONDARY : AC_PRIMARY, other = k ? AC_PRIMARY : AC_SECONDARY;
             if(d->action[act] && (!d->action[other] || d->actiontime[act] > d->actiontime[other])) return k != 0;
         }
-        if(W2(weap, cooked, true)&W_C_ZOOM || !canshoot(d, e, true)) return false;
+        if(W2(weap, cooked, true)&W_C_ZOOM) return false;
+        if(weaptool(weap, false) != weaptool(weap, true))
+        { // a tool action is a plain attack only at the weapon's chance and never on someone it would help, otherwise the other action, even out of its reach, so the bot closes in
+            bool toolalt = weaptool(weap, true);
+            float chance = clamp(W(weap, aialtchance), 0, 100);
+            if(!toolalt) chance = 100 - chance;
+            bool use = canshoot(d, e, toolalt) && !undoes(e, weap, toolalt) && airoll(d, AI_R_ALT) < chance;
+            return use ? toolalt : !toolalt;
+        }
+        if(!canshoot(d, e, true)) return false;
 
         bool alt = true; // when only the secondary reaches
         if(canshoot(d, e, false))
@@ -1572,7 +1609,7 @@ namespace ai
                         return false; // get back to the objective
                     if(e->state == CS_ALIVE)
                     {
-                        bool alt = altfire(d, e);
+                        bool alt = fightalt(d->weapselect, altfire(d, e));
                         if(!(A(d->actortype, abilities)&(1<<A_A_MOVE)))
                         {
                             if(cansee(d, d->o, e->o, d->actortype >= A_ENEMY) || (e->clientnum == d->ai->enemy && d->ai->enemyseen && lastmillis - d->ai->enemyseen <= (d->skill * 30) + 1000))
@@ -2772,6 +2809,230 @@ namespace ai
         d->ai->coverlast = lastmillis;
     }
 
+    static bool toolreach(gameent *d, int weap, bool alt, const vec &pos)
+    { // within a tool action's reach, minding its own blast only when that would hurt the bot
+        if(W2(weap, extinguish, alt) && isliquid(d->inmaterial&MATF_VOLUME)) return false;
+        float dist = d->o.squaredist(pos), maxdist = weapmaxdist(weap, alt);
+        if(dist > maxdist*maxdist) return false;
+        if(G(damageself) && WF(false, weap, damageself, alt)*G(damageselfscale) != 0 && dist < weapmindist(weap, alt)*weapmindist(weap, alt)) return false;
+        return true;
+    }
+
+    static vec toolaim(gameent *d, gameent *e, int weap, bool alt)
+    { // where a tool action meets someone, at their feet when its blast is wider than they are tall, where they will be when it gets there
+        vec pos = WX(false, weap, radial, alt, game::gamemode, game::mutators, 1.f) > e->height && e->physstate >= PHYS_SLOPE ? e->feetpos() : e->center();
+        float speed = weapflight(weap, alt, weaprelease(weap, alt));
+        if(speed > 0) pos.add(vec(e->vel).mul(min(d->o.dist(pos)/speed, LEADMAX)));
+        return pos;
+    }
+
+    static bool toolsafe(gameent *e, const vec &dir)
+    { // whether someone shoved this way keeps to the floor
+        return safealong(getbottom(e).addz(JUMPMIN), dir, AISHOVEREACH);
+    }
+
+    static bool toolfind(gameent *d, aistate &b, int kind, int weap, bool alt, vec &at, int &key)
+    { // a purpose for this tool action now, where to aim it and who or what it is for
+        if(!weaptool(weap, alt) || !(A(d->actortype, abilities)&(1<<(alt ? A_A_SECONDARY : A_A_PRIMARY)))) return false;
+        int collide = WF(false, weap, collide, alt);
+        switch(kind)
+        {
+            case AI_U_CLEAR:
+            { // an enemy projectile it could see coming at the bot or a team mate beside it, the soonest to arrive
+                if(!(collide&IMPACT_SHOTS)) return false;
+                float speed = weapflight(weap, alt, weaprelease(weap, alt)), blast = WX(false, weap, radial, alt, game::gamemode, game::mutators, 1.f), best = -1;
+                int numdyns = game::numdynents(1);
+                loopi(numdyns)
+                {
+                    dynent *n = game::iterdynents(i, 1);
+                    if(!n || !projent::is(n)) continue;
+                    projent *p = (projent *)n;
+                    if(p->projtype != PROJ_SHOT || p->state == CS_DEAD || !(p->projcollide&COLLIDE_PROJ) || !p->owner || isfriendly(d, p->owner) || !isweap(p->weap)) continue;
+                    if(p->vel.squaredlen() < 1 || !toolreach(d, weap, alt, p->o) || !cansee(d, d->o, p->o)) continue;
+                    float r = max(WX(WK(p->flags), p->weap, radial, WS(p->flags), game::gamemode, game::mutators, p->curscale), p->radius);
+                    int numcheck = game::numdynents();
+                    loopj(numcheck)
+                    {
+                        gameent *t = (gameent *)game::iterdynents(j);
+                        if(!t || !t->isalive() || (t != d && (!isfriendly(d, t) || physics::isghost(t, p->owner, true) || t->o.dist(d->o) > blast + t->radius))) continue;
+                        vec rel = vec(t->center()).sub(p->o);
+                        float secs = rel.dot(p->vel)/p->vel.squaredlen();
+                        if(secs <= 0 || secs > LEADMAX || (best >= 0 && secs >= best)) continue;
+                        if(vec(p->vel).mul(secs).add(p->o).dist(t->center()) > r + t->radius + t->height*0.5f) continue; // passing by
+                        best = secs;
+                        at = p->o;
+                        if(speed > 0) at.add(vec(p->vel).mul(min(d->o.dist(p->o)/speed, LEADMAX)));
+                        key = p->seqid;
+                    }
+                }
+                return best >= 0;
+            }
+            case AI_U_DOUSESELF:
+            { // its own burning and the like, put out by bouncing the action back at itself off the floor, or off a wall close by in the air
+                if(!undoes(d, weap, alt) || !(collide&COLLIDE_OWNER) || !(collide&BOUNCE_GEOM)) return false;
+                key = d->clientnum;
+                if(d->physstate >= PHYS_SLOPE)
+                {
+                    at = d->feetpos();
+                    return true;
+                }
+                vec center = d->center();
+                float bestdist = AIDOUSEWALL;
+                bool found = false;
+                loopi(8)
+                {
+                    vec dir;
+                    vecfromyawpitch(d->yaw + i*45, 0, 1, 0, dir);
+                    float dist = raycube(center, dir, AIDOUSEWALL, RAY_CLIPMAT);
+                    if(dist >= bestdist || !safealong(getbottom(d).addz(JUMPMIN), vec(dir).neg(), AISHOVEREACH)) continue; // pushed off the wall, it lands safely
+                    bestdist = dist;
+                    at = dir.mul(dist).add(center);
+                    found = true;
+                }
+                return found;
+            }
+            case AI_U_SHOVE: case AI_U_OBJECTIVE:
+            { // an enemy in sight with a drop or something deadly behind them, or holding or carrying the objective, the closest
+                if(WF(false, weap, hitpush, alt) <= 0) return false;
+                vec taskpos;
+                float taskradius = 0, bestdist = -1;
+                bool task = kind == AI_U_OBJECTIVE && taskarea(d, b, taskpos, taskradius);
+                gameent *e = NULL;
+                int numdyns = game::numdynents();
+                loopi(numdyns) if((e = (gameent *)game::iterdynents(i)))
+                {
+                    if(!targetable(d, e, true) || physics::isghost(e, d, true) || !toolreach(d, weap, alt, e->o) || !cansee(d, d->o, e->o)) continue;
+                    float dist = d->o.dist(e->o);
+                    if(bestdist >= 0 && dist >= bestdist) continue;
+                    if(kind == AI_U_OBJECTIVE)
+                    {
+                        if(!physics::hasaffinity(e) && (!task || getbottom(e).dist(taskpos) > taskradius)) continue;
+                    }
+                    else
+                    {
+                        vec dir = vec(e->o).sub(d->o);
+                        dir.z = 0;
+                        if(dir.iszero() || toolsafe(e, dir.normalize())) continue;
+                    }
+                    bestdist = dist;
+                    at = toolaim(d, e, weap, alt);
+                    key = e->clientnum;
+                }
+                return bestdist >= 0;
+            }
+            case AI_U_DOUSE:
+            { // a team mate it would help, in sight, not in a close fight and clear of edges along the push, the closest
+                float bestdist = -1;
+                gameent *f = NULL, *g = NULL;
+                int numdyns = game::numdynents();
+                loopi(numdyns) if((f = (gameent *)game::iterdynents(i)))
+                {
+                    if(f == d || !f->isalive() || !isfriendly(d, f) || physics::isghost(f, d, true) || !undoes(f, weap, alt) || !toolreach(d, weap, alt, f->o) || !cansee(d, d->o, f->o)) continue; // only those its shots can touch
+                    float dist = d->o.dist(f->o);
+                    if(bestdist >= 0 && dist >= bestdist) continue;
+                    bool close = false;
+                    loopj(numdyns) if((g = (gameent *)game::iterdynents(j)) && g->isalive() && g->actortype < A_ENVIRONMENT && !isfriendly(f, g) && g->o.dist(f->o) < CLOSEDIST)
+                    {
+                        close = true;
+                        break;
+                    }
+                    if(close) continue;
+                    vec dir = vec(f->o).sub(d->o);
+                    dir.z = 0;
+                    if(!dir.iszero() && !toolsafe(f, dir.normalize())) continue;
+                    bestdist = dist;
+                    at = toolaim(d, f, weap, alt);
+                    key = f->clientnum;
+                }
+                return bestdist >= 0;
+            }
+            default: break;
+        }
+        return false;
+    }
+
+    static void plantool(gameent *d, aistate &b)
+    { // a purpose for a weapon as a tool, the first that comes up, noticed after a moment and taken by the skilled more often
+        if(d->ai->toolkind >= 0 || isweap(d->ai->throwweap) || lastmillis < d->ai->toolcheck || !(A(d->actortype, abilities)&(1<<A_A_MOVE))) return;
+        d->ai->toolcheck = lastmillis + AITOOLCHECK;
+        int sweap = m_weapon(d->actortype, game::gamemode, game::mutators), kind = -1, weap = -1, key = -1;
+        bool alt = false;
+        vec at(0, 0, 0);
+        for(int u = 0; u < AI_U_MAX && kind < 0; u++)
+        {
+            for(int w = 0; w < W_ALL && kind < 0; w++)
+            {
+                if(w != d->weapselect && (u != AI_U_DOUSESELF || !d->hasweap(w, sweap, 2))) continue; // only putting out its own burning is worth a switch
+                loopk(2) if(toolfind(d, b, u, w, k != 0, at, key))
+                {
+                    kind = u;
+                    weap = w;
+                    alt = k != 0;
+                    break;
+                }
+            }
+        }
+        if(kind < 0)
+        { // nothing to do, so the next chance is a fresh one
+            d->ai->toolseen = d->ai->toolskip = -1;
+            return;
+        }
+        key = key*AI_U_MAX + kind;
+        if(key == d->ai->toolskip) return; // passed up
+        if(key != d->ai->toolseen)
+        { // a new chance, noticed after the bot reacts to it, and missed now and then by the unskilled
+            d->ai->toolseen = key;
+            d->ai->toolnotice = lastmillis + reactdelay(d);
+            if(d->skill <= 100 && rnd(100) >= 50 + clamp(d->skill, 0, 100)/2)
+            {
+                d->ai->toolskip = key;
+                return;
+            }
+        }
+        if(lastmillis < d->ai->toolnotice) return;
+        d->ai->toolkind = kind;
+        d->ai->toolweap = weap;
+        d->ai->toolalt = alt ? 1 : 0;
+        d->ai->toolkey = key;
+        d->ai->toolat = at;
+        d->ai->toolstart = lastmillis;
+        d->ai->toolpress = 0;
+    }
+
+    static bool tooling(gameent *d, aistate &b, float &yaw, float &pitch, bool &firing)
+    { // with the tool in hand, turn to where the purpose is and fire once the aim is there
+        if(d->ai->toolkind < 0) return false;
+        int weap = d->ai->toolweap, key = -1;
+        bool alt = d->ai->toolalt != 0;
+        vec at;
+        if((d->ai->toolpress && (d->lastshoot >= d->ai->toolpress || lastmillis - d->ai->toolpress > 500)) || lastmillis - d->ai->toolstart > AITOOLWAIT ||
+           (!d->ai->toolpress && (!toolfind(d, b, d->ai->toolkind, weap, alt, at, key) || key*AI_U_MAX + d->ai->toolkind != d->ai->toolkey)))
+        { // used, given up on, or the purpose is gone
+            d->ai->toolkind = d->ai->toolweap = -1;
+            d->ai->toolpress = 0;
+            return false;
+        }
+        if(d->weapselect != weap) return false;
+        if(!d->ai->toolpress) d->ai->toolat = at;
+        game::getyawpitch(d->o, d->ai->toolat, yaw, pitch);
+        float offyaw = yaw - d->yaw, dist = max(d->o.dist(d->ai->toolat), 1.f),
+              allow = max(atan2f(max(WX(false, weap, radial, alt, game::gamemode, game::mutators, 1.f), 1.f)*0.5f, dist)/RAD, 3.f);
+        offyaw -= 360*floorf((offyaw + 180)/360);
+        if(d->ai->toolpress || (fabs(offyaw) <= allow && fabs(pitch - d->pitch) <= allow && d->canshoot(weap, alt ? HIT_ALT : 0, m_weapon(d->actortype, game::gamemode, game::mutators), lastmillis, (1<<W_S_RELOAD))))
+        { // pressed just long enough to fire
+            if(!d->ai->toolpress) d->ai->toolpress = lastmillis;
+            if(lastmillis - d->ai->toolpress < 150)
+            {
+                int act = alt ? AC_SECONDARY : AC_PRIMARY, other = alt ? AC_PRIMARY : AC_SECONDARY;
+                d->action[other] = false;
+                d->action[act] = true;
+                d->actiontime[act] = d->ai->toolpress;
+                firing = true;
+            }
+        }
+        return true;
+    }
+
     static void planthrow(gameent *d, aistate &b, gameent *e)
     { // now and then, a grenade at an enemy at middle range or where one just went out of sight, or a mine while guarding or hiding
         int every = A(d->actortype, aithrowtime), sweap = m_weapon(d->actortype, game::gamemode, game::mutators);
@@ -2954,6 +3215,7 @@ namespace ai
 
         listen(d);
         if(m_team(game::gamemode, game::mutators)) backup(d, b);
+        plantool(d, b);
 
         float frame = 1, lookyaw = d->ai->targyaw, lookpitch = d->ai->targpitch; // turning speeds up for a berserker, a prize carrier, close fights and haste
         bool looked = false;
@@ -3087,6 +3349,12 @@ namespace ai
                     d->ai->seenenemy = e->clientnum;
                     game::spot(d, e);
                 }
+                if(insight && !d->ai->dontmove && lastmillis >= d->ai->closemillis && b.type != AI_S_OVERRIDE && b.targtype != AI_T_AFFINITY && b.targtype != AI_T_COVER &&
+                   (b.type != AI_S_PURSUE || b.targtype != AI_T_ACTOR || b.target != e->clientnum) && pastfight(d, e))
+                { // closes in on an enemy past the reach of what it fights with, when the weapon's other action is a tool
+                    d->ai->closemillis = lastmillis + AICLOSECHECK;
+                    violence(d, b, e, 1);
+                }
                 bool reacting = d->ai->reactto == e->clientnum && lastmillis < d->ai->reactmillis;
                 bool aimable = insight || d->ai->seenenemy == e->clientnum; // never aim at an enemy the bot hasn't seen
                 float yaw = d->yaw, pitch = d->pitch;
@@ -3145,6 +3413,7 @@ namespace ai
                                  held = charging && weapholds(d->weapselect, alt) && d->weapstate[d->weapselect] == W_S_POWER, // letting go fires it short and wherever the aim has slipped to
                                  shoot = canshoot(d, e, alt, !held); // so a charge under way is held even once the enemy is past the weapon's range
                             if(charging && !weapholds(d->weapselect, alt)) shoot = false; // let go at once, as charging only shortens its life
+                            if(!weapfights(d->weapselect, false) && !weapfights(d->weapselect, true)) shoot = false; // a weapon that is only a tool isn't fought with
                             if(shoot && (held || hastarget(d, b, e, alt, insight, yaw, pitch)) && game::lockready(d, e))
                             {
                                 d->action[alt ? AC_SECONDARY : AC_PRIMARY] = true;
@@ -3161,7 +3430,7 @@ namespace ai
         }
         else occupied = false;
 
-        if(throwing(d, lookyaw, lookpitch, firing))
+        if(throwing(d, lookyaw, lookpitch, firing) || tooling(d, b, lookyaw, lookpitch, firing))
         {
             looked = true;
             tracking = -1;
@@ -3175,8 +3444,8 @@ namespace ai
         if(updatemovement(d, occupied))
         {
             strafe(d, ranged && b.acttype != AI_A_LOCKON);
-            if(foe && ranged && b.acttype != AI_A_LOCKON) keeprange(d, b, foe, foealt);
-            if(foe && b.acttype != AI_A_LOCKON) dodge(d, b, foe, foealt);
+            if(foe && ranged && b.acttype != AI_A_LOCKON) keeprange(d, b, foe, fightalt(d->weapselect, foealt));
+            if(foe && b.acttype != AI_A_LOCKON) dodge(d, b, foe, fightalt(d->weapselect, foealt));
             if(foe) retreat(d, b, foe);
             if(d->canimpulse(IM_T_JUMP) || d->canimpulse(IM_T_BOOST) || d->canimpulse(IM_T_KICK)) jumpto(d, b, d->ai->spot);
             if(d->ai->panicmillis == lastmillis && !d->action[AC_JUMP] && (d->ai->dodgeblunder || safecarry(d)))
@@ -3243,7 +3512,7 @@ namespace ai
         loopk(2)
         {
             float dist = e->o.squaredist(d->o);
-            if(weaprange(d, weap, k!=0, dist)) return true;
+            if(weapfights(weap, k!=0) && weaprange(d, weap, k!=0, dist)) return true;
         }
         return false;
     }
@@ -3256,7 +3525,7 @@ namespace ai
         {
             if(!d->hasweap(w, sweap, 2)) continue;
             float reach = e ? -1 : 0;
-            if(e) loopk(2) if(weaprange(d, w, k!=0, dist)) reach = max(reach, weapmaxdist(w, k!=0));
+            if(e) loopk(2) if(weapfights(w, k!=0) && weaprange(d, w, k!=0, dist)) reach = max(reach, weapmaxdist(w, k!=0));
             if(reach < 0) continue; // a rocket too close to fire safely, or the enemy out of reach
             if(best < 0 || reach < bestreach)
             {
@@ -3320,7 +3589,7 @@ namespace ai
         gameent *e = game::getclient(d->ai->enemy);
         if(e && !targetable(d, e)) e = NULL;
         if(!usedeploy && d->actortype != A_HAZARD && !firing) planthrow(d, b, e);
-        int super = usedeploy || d->actortype == A_HAZARD ? -1 : (isweap(d->ai->throwweap) ? d->ai->throwweap : superweap(d, e));
+        int super = usedeploy || d->actortype == A_HAZARD ? -1 : (isweap(d->ai->throwweap) ? d->ai->throwweap : (isweap(d->ai->toolweap) ? d->ai->toolweap : superweap(d, e)));
         bool thrown = (d->weapselect == W_GRENADE || d->weapselect == W_MINE) && d->weapselect != d->ai->throwweap; // put away once used
         if(d->actortype != A_HAZARD && !firing && (timepassed || ((thrown || (isweap(super) && super != d->weapselect)) && d->weapstate[d->weapselect] == W_S_IDLE)))
         { // a super weapon comes out as soon as the bot can switch, and stays out while it has ammo and reaches
@@ -3335,7 +3604,7 @@ namespace ai
                 {
                     if(!carried(d, w) || !hasweap(d, w)) continue;
                     float reach = -1;
-                    loopk(2) if(weaprange(d, w, k!=0, dist) && (!k || w != W_TRIDENT || !holdthrow(d, e))) reach = max(reach, weapmaxdist(w, k!=0));
+                    loopk(2) if(weapfights(w, k!=0) && weaprange(d, w, k!=0, dist) && (!k || w != W_TRIDENT || !holdthrow(d, e))) reach = max(reach, weapmaxdist(w, k!=0));
                     if(reach < 0) continue;
                     int order = d->loadweap.find(w);
                     if(order < 0) order = W_MAX;
