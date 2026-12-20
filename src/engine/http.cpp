@@ -998,12 +998,34 @@ namespace http
         fun(e, ctx);
     }
 
+    static httpfetch *inchunk = NULL; // the fetch whose onchunk is running, which cancel leaves for fetchdata to delete
+
+    static void fetchdata(httpnet::event &e)
+    {
+        loopv(fetches) if(fetches[i]->id == e.id)
+        {
+            httpfetch *f = fetches[i];
+            if(!f->onchunk) return;
+            if(e.msg)
+            {
+                f->status = e.msg->status;
+                f->headers.clear();
+                loopvj(e.msg->headers.list) f->headers.add(e.msg->headers.list[j].name, e.msg->headers.list[j].value);
+            }
+            inchunk = f;
+            f->onchunk(*f, e.msg ? NULL : e.data.getbuf(), e.msg ? 0 : e.data.length());
+            inchunk = NULL;
+            if(f->cancelled) delete f;
+            return;
+        }
+    }
+
     static void fetched(httpnet::event &e)
     {
         loopv(fetches) if(fetches[i]->id == e.id)
         {
             httpfetch *f = fetches.remove(i);
-            if(e.msg)
+            if(e.msg && !(f->onchunk && f->status)) // a chunked fetch has its head already
             {
                 f->status = e.msg->status;
                 loopvj(e.msg->headers.list) f->headers.add(e.msg->headers.list[j].name, e.msg->headers.list[j].value);
@@ -1051,6 +1073,7 @@ namespace http
                     break;
                 }
                 case httpnet::EV_FETCHED: fetched(e); break;
+                case httpnet::EV_FETCHDATA: fetchdata(e); break;
                 case httpnet::EV_LOG: if(e.error) conoutf(colourorange, "HTTP: %s", e.error); break;
                 case httpnet::EV_WSOPEN: socketevent(WSEV_OPEN, e.id, 0, 0, NULL, 0); break;
                 case httpnet::EV_WSMESSAGE: socketevent(WSEV_MESSAGE, e.id, e.opcode, 0, e.data.getbuf(), e.data.length()); break;
@@ -1125,7 +1148,9 @@ namespace http
     {
         loopv(fetches) if(fetches[i]->id == id)
         {
-            delete fetches.remove(i);
+            httpfetch *f = fetches.remove(i);
+            if(f == inchunk) f->cancelled = true; // its onchunk is running, fetchdata deletes it after
+            else delete f;
             httpnet::close(id);
             return true;
         }
@@ -1323,6 +1348,55 @@ namespace http
         sockets.setsize(0);
         proxyheld.clear();
     }
+}
+
+// lines end in CRLF, LF or CR alone; a blank line ends an event, one that starts with a colon is a comment, id and retry aren't used
+bool httpsse::feed(const char *buf, int len, httpssecb fun, void *ctx)
+{
+    loopi(len)
+    {
+        char c = buf[i];
+        if(lastcr && c == '\n') { lastcr = false; continue; } // the rest of a CRLF split between chunks
+        lastcr = c == '\r';
+        if(c != '\n' && c != '\r')
+        {
+            if(line.length() >= maxsize) return false;
+            line.add(c);
+            continue;
+        }
+        if(line.empty())
+        {
+            if(data.length())
+            {
+                data.pop(); // the line break after its last data line
+                data.add('\0');
+                fun(event[0] ? event : "message", data.getbuf(), data.length() - 1, ctx);
+            }
+            data.setsize(0);
+            event[0] = '\0';
+            continue;
+        }
+        int namelen = line.length(), vallen = 0;
+        const char *val = "";
+        loopj(line.length()) if(line[j] == ':')
+        {
+            namelen = j;
+            val = &line[j + 1];
+            vallen = line.length() - j - 1;
+            if(vallen && *val == ' ') { val++; vallen--; }
+            break;
+        }
+        if(!namelen) {} // a comment
+        else if(namelen == 4 && !memcmp(line.getbuf(), "data", 4))
+        {
+            if(data.length() + vallen + 1 > maxsize) return false;
+            data.put(val, vallen);
+            data.add('\n');
+        }
+        else if(namelen == 5 && !memcmp(line.getbuf(), "event", 5)) copystring(event, val, min(vallen + 1, int(sizeof(event))));
+        line.setsize(0);
+    }
+    return true;
 }
 
 // CubeScript access for anything but map script: none of these are Safe, so the Sandbox keeps them from maps

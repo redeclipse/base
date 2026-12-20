@@ -164,6 +164,7 @@ struct httpmail
 // an outgoing request, as handed back to its callback on the main thread
 struct httpfetch;
 typedef void (__cdecl *httpfetchcb)(httpfetch &f);
+typedef void (__cdecl *httpchunkcb)(httpfetch &f, const char *data, int len);
 struct httpfetch
 {
     int id, method, status, maxsize;
@@ -173,12 +174,30 @@ struct httpfetch
     httpheaders headers, reqheaders;
     vector<char> body, reqbody;
     httpfetchcb callback;
+    // set, the body comes here as it arrives instead of into body: first with no data once status and headers are in, then once for each piece;
+    // callback still ends it, with an empty body; the body is asked for without gzip, file is ignored and maxsize caps the whole of it
+    httpchunkcb onchunk;
     void *ctx;
     httpmail *mail; // set only by sendmail, so nothing given a URL can send mail
     bool samehost; // follow redirects only on the same scheme, host and port, for fetches from a host that isn't trusted to send us elsewhere
 
-    httpfetch() : id(-1), method(HTTP_GET), status(0), maxsize(HTTP_INMEMORY), idletime(0), cancelled(false), url(NULL), error(NULL), file(NULL), pin(NULL), callback(NULL), ctx(NULL), mail(NULL), samehost(false) {}
+    httpfetch() : id(-1), method(HTTP_GET), status(0), maxsize(HTTP_INMEMORY), idletime(0), cancelled(false), url(NULL), error(NULL), file(NULL), pin(NULL), callback(NULL), onchunk(NULL), ctx(NULL), mail(NULL), samehost(false) {}
     ~httpfetch() { DELETEA(url); DELETEA(error); DELETEA(file); DELETEA(pin); DELETEP(mail); }
+};
+
+// Server-Sent Events read from a chunked fetch: feed it each chunk and every complete event goes to fun, its type "message" unless it named one
+typedef void (__cdecl *httpssecb)(const char *event, const char *data, int len, void *ctx);
+struct httpsse
+{
+    vector<char> line, data;
+    string event;
+    bool lastcr;
+    int maxsize;
+
+    httpsse(int maxsize = 1<<20) : lastcr(false), maxsize(maxsize) { event[0] = '\0'; }
+
+    void reset() { line.setsize(0); data.setsize(0); event[0] = '\0'; lastcr = false; }
+    bool feed(const char *buf, int len, httpssecb fun, void *ctx); // false once a line or an event outgrows maxsize
 };
 
 // WebSocket events, for both connections this side opened and ones accepted by a socket route
@@ -295,7 +314,7 @@ namespace httpnet
         int maxconns, maxperaddr, maxheaders, maxline, maxbody, maxmessage, idletime, pingtime, handshakethreads, handshakerate, verbose, refusedreport;
     };
 
-    enum { EV_REQUEST = 0, EV_CLOSED, EV_FETCHED, EV_WSOPEN, EV_WSMESSAGE, EV_WSCLOSE, EV_LOG };
+    enum { EV_REQUEST = 0, EV_CLOSED, EV_FETCHED, EV_FETCHDATA, EV_WSOPEN, EV_WSMESSAGE, EV_WSCLOSE, EV_LOG }; // EV_FETCHDATA: a chunked fetch's head, as msg, or some of its body
     struct event
     {
         int type, id, code, opcode;
