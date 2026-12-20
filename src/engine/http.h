@@ -197,8 +197,10 @@ struct httpsse
 
     httpsse(int maxsize = 1<<20) : retry(-1), maxsize(maxsize), bom(0), lastcr(false) {}
 
-    void reset() { line.setsize(0); data.setsize(0); event.setsize(0); lastid.setsize(0); retry = -1; bom = 0; lastcr = false; }
+    void reset() { line.setsize(0); data.setsize(0); event.setsize(0); lastid.setsize(0); retry = -1; bom = 0; lastcr = false; } // before another stream; lastid goes too
     bool feed(const char *buf, int len, httpssecb fun, void *ctx); // false once a line or an event outgrows maxsize, or fun stopped it
+
+    // feed's own
     bool step(char c, httpssecb fun, void *ctx);
     bool dispatch(httpssecb fun, void *ctx);
 };
