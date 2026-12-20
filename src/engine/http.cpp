@@ -1492,53 +1492,82 @@ namespace http
     }
 }
 
-// lines end in CRLF, LF or CR alone; a blank line ends an event, one that starts with a colon is a comment, id and retry aren't used
+// a leading byte order mark is dropped; lines end in CRLF, LF or CR alone; a blank line ends an event and one that starts with a colon is a comment
 bool httpsse::feed(const char *buf, int len, httpssecb fun, void *ctx)
 {
+    static const uchar mark[3] = { 0xEF, 0xBB, 0xBF };
     loopi(len)
     {
-        char c = buf[i];
-        if(lastcr && c == '\n') { lastcr = false; continue; } // the rest of a CRLF split between chunks
-        lastcr = c == '\r';
-        if(c != '\n' && c != '\r')
+        if(bom < 3)
         {
-            if(line.length() >= maxsize) return false;
-            line.add(c);
-            continue;
+            if(uchar(buf[i]) == mark[bom]) { bom++; continue; }
+            int matched = bom; // part of a mark that turned out not to be one is the stream's own
+            bom = 3;
+            loopj(matched) if(!step(char(mark[j]), fun, ctx)) return false;
         }
-        if(line.empty())
-        {
-            if(data.length())
-            {
-                data.pop(); // the line break after its last data line
-                data.add('\0');
-                if(!fun(event[0] ? event : "message", data.getbuf(), data.length() - 1, ctx)) return false; // this reader may be gone
-            }
-            data.setsize(0);
-            event[0] = '\0';
-            continue;
-        }
-        int namelen = line.length(), vallen = 0;
-        const char *val = "";
-        loopj(line.length()) if(line[j] == ':')
-        {
-            namelen = j;
-            val = &line[j + 1];
-            vallen = line.length() - j - 1;
-            if(vallen && *val == ' ') { val++; vallen--; }
-            break;
-        }
-        if(!namelen) {} // a comment
-        else if(namelen == 4 && !memcmp(line.getbuf(), "data", 4))
-        {
-            if(data.length() + vallen + 1 > maxsize) return false;
-            data.put(val, vallen);
-            data.add('\n');
-        }
-        else if(namelen == 5 && !memcmp(line.getbuf(), "event", 5)) copystring(event, val, min(vallen + 1, int(sizeof(event))));
-        line.setsize(0);
+        if(!step(buf[i], fun, ctx)) return false; // this reader may be gone
     }
     return true;
+}
+
+// the event goes out from copies, with this reader already clear, as fun may free it or feed it more
+bool httpsse::dispatch(httpssecb fun, void *ctx)
+{
+    if(data.empty()) { event.setsize(0); return true; }
+    data.pop(); // the line break after its last data line
+    data.add('\0');
+    event.add('\0');
+    vector<char> d, e, id;
+    d.move(data);
+    e.move(event);
+    id.put(lastid.getbuf(), lastid.length()); // the last event ID stays for the events after
+    id.add('\0');
+    return fun(e.length() > 1 ? e.getbuf() : "message", d.getbuf(), d.length() - 1, id.getbuf(), ctx);
+}
+
+bool httpsse::step(char c, httpssecb fun, void *ctx)
+{
+    if(lastcr && c == '\n') { lastcr = false; return true; } // the rest of a CRLF, which may be split between chunks
+    lastcr = c == '\r';
+    if(c != '\n' && c != '\r')
+    {
+        if(line.length() >= maxsize) return false;
+        line.add(c);
+        return true;
+    }
+    if(line.empty()) return dispatch(fun, ctx);
+    int namelen = line.length(), vallen = 0;
+    const char *name = line.getbuf(), *val = "";
+    loopj(line.length()) if(line[j] == ':')
+    {
+        namelen = j;
+        val = &line[j + 1];
+        vallen = line.length() - j - 1;
+        if(vallen && *val == ' ') { val++; vallen--; }
+        break;
+    }
+    bool ok = true;
+    if(!namelen) {} // a comment
+    else if(namelen == 4 && !memcmp(name, "data", 4))
+    {
+        if(data.length() + vallen + 1 > maxsize) ok = false;
+        else { data.put(val, vallen); data.add('\n'); }
+    }
+    else if(namelen == 5 && !memcmp(name, "event", 5)) { event.setsize(0); event.put(val, vallen); }
+    else if(namelen == 2 && !memcmp(name, "id", 2)) { if(!memchr(val, '\0', vallen)) { lastid.setsize(0); lastid.put(val, vallen); } }
+    else if(namelen == 5 && !memcmp(name, "retry", 5))
+    {
+        bool digits = vallen > 0;
+        loopj(vallen) if(!isdigit(uchar(val[j]))) { digits = false; break; }
+        if(digits)
+        {
+            long long ms = 0;
+            loopj(vallen) ms = min(ms*10 + (val[j] - '0'), (long long)INT_MAX);
+            retry = int(ms);
+        }
+    }
+    line.setsize(0);
+    return ok;
 }
 
 // CubeScript access for anything but map script: none of these are Safe, so the Sandbox keeps them from maps

@@ -185,20 +185,22 @@ struct httpfetch
     ~httpfetch() { DELETEA(url); DELETEA(error); DELETEA(file); DELETEA(pin); DELETEP(mail); }
 };
 
-// Server-Sent Events read from a chunked fetch: feed it each chunk and every complete event goes to fun, its type "message" unless it named one;
-// fun returns false to stop feed at once, as it must when it cancels the fetch or frees what holds the reader
-typedef bool (__cdecl *httpssecb)(const char *event, const char *data, int len, void *ctx);
+// Server-Sent Events read from a chunked fetch, as the WHATWG HTML standard's event stream parsing has them: feed it each chunk and every complete
+// event goes to fun, its type "message" unless it named one, with the last event ID the stream set ("" for none); data is the UTF-8 as sent, unchecked;
+// fun returns false to stop feed at once, dropping the rest of that chunk, as it must when it cancels the fetch or frees what holds the reader
+typedef bool (__cdecl *httpssecb)(const char *event, const char *data, int len, const char *id, void *ctx);
 struct httpsse
 {
-    vector<char> line, data;
-    string event;
+    vector<char> line, data, event, lastid;
+    int retry, maxsize, bom; // retry: the last retry field's milliseconds, -1 for none; bom: how much of a leading byte order mark has been read, 3 once past it
     bool lastcr;
-    int maxsize;
 
-    httpsse(int maxsize = 1<<20) : lastcr(false), maxsize(maxsize) { event[0] = '\0'; }
+    httpsse(int maxsize = 1<<20) : retry(-1), maxsize(maxsize), bom(0), lastcr(false) {}
 
-    void reset() { line.setsize(0); data.setsize(0); event[0] = '\0'; lastcr = false; }
+    void reset() { line.setsize(0); data.setsize(0); event.setsize(0); lastid.setsize(0); retry = -1; bom = 0; lastcr = false; }
     bool feed(const char *buf, int len, httpssecb fun, void *ctx); // false once a line or an event outgrows maxsize, or fun stopped it
+    bool step(char c, httpssecb fun, void *ctx);
+    bool dispatch(httpssecb fun, void *ctx);
 };
 
 // a streamed answer's owner hears of the client going away, but not of its own replyend
