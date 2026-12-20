@@ -230,6 +230,7 @@ namespace http
     VARF(0, httphandshakerate, 1, 30, VAR_MAX, sync()); // TLS handshakes per address every ten seconds
     VARF(0, httprefusedreport, 0, 3600, 604800, sync()); // seconds between log lines counting connections refused for a ban or block, 0 never
     VAR(0, httpdefertime, 1000, 30000, VAR_MAX); // what a deferred answer may take unless its route asks for longer
+    VAR(0, httpstreamping, 1000, 15000, VAR_MAX); // how long a streamed text/event-stream answer goes quiet before a comment keeps it open
     VAR(0, httpallowinsecure, 0, 0, 1); // allow routes above Player over plain HTTP from anywhere
     SVAR(0, httpalloworigin, ""); // origins browsers may use the Web API from, empty allows any
 
@@ -262,6 +263,16 @@ namespace http
         ~deferral() { DELETEA(origin); if(heldip) proxyrelease(heldip); }
     };
 
+    // an answer whose body is still being sent, by the connection it goes out on
+    struct replystream
+    {
+        int id;
+        bool chunked, keepalive, sse;
+        httpstreamcb onclose;
+        void *ctx;
+        uint lastsend, heldip;
+    };
+
     struct socketconn
     {
         int id;
@@ -278,6 +289,7 @@ namespace http
     }
 
     static vector<deferral *> deferrals;
+    static vector<replystream> replystreams;
     static vector<httpfetch *> fetches;
     static vector<socketconn> sockets;
 
@@ -660,11 +672,17 @@ namespace http
         httpnet::setbarred(rules);
     }
 
-    static void sendreply(int conn, int method, bool keepalive, bool gzip, const char *origin, httpresponse &res, int flags = httpnet::SEND_DONE, int maxmessage = 0, bool cred = false)
+    enum { FRAME_LENGTH = 0, FRAME_CHUNKED, FRAME_CLOSE }; // FRAME_CHUNKED and FRAME_CLOSE send the head alone, its body to follow
+
+    static void sendreply(int conn, int method, bool keepalive, bool gzip, const char *origin, httpresponse &res, int flags = httpnet::SEND_DONE, int maxmessage = 0, bool cred = false, int framing = FRAME_LENGTH)
     {
         syncbars(); // before any answer, so one to a request that changed them can't be followed by a connection they should refuse
         corsheaders(res, origin, cred);
         securityheaders(res);
+        bool open = framing != FRAME_LENGTH && method != HTTP_HEAD; // a body to follow, so the request isn't done yet
+        if(framing != FRAME_LENGTH) gzip = false;
+        if(open) flags &= ~httpnet::SEND_DONE;
+        if(framing == FRAME_CLOSE) keepalive = false;
         if(gzip && res.body.length() > 1024 && !res.headers.find("Content-Encoding") && compressible(res) && gzipbody(res.body))
         {
             res.headers.set("Content-Encoding", "gzip");
@@ -687,7 +705,8 @@ namespace http
         }
         if(res.status != 101)
         {
-            if(res.status >= 200 && res.status != 204 && res.status != 304)
+            if(framing == FRAME_CHUNKED) buf.put("Transfer-Encoding: chunked\r\n", 28);
+            else if(framing == FRAME_LENGTH && res.status >= 200 && res.status != 204 && res.status != 304)
             {
                 defformatstring(len, "Content-Length: %d\r\n", res.body.length());
                 buf.put(len, strlen(len));
@@ -697,8 +716,8 @@ namespace http
         }
         else buf.put("Connection: Upgrade\r\n", 21); // RFC 6455 requires it, browsers fail the handshake without it
         buf.put("\r\n", 2);
-        if(method != HTTP_HEAD && res.status >= 200 && res.status != 204 && res.status != 304) buf.put(res.body.getbuf(), res.body.length());
-        if(!keepalive) flags |= httpnet::SEND_CLOSE;
+        if(framing == FRAME_LENGTH && method != HTTP_HEAD && res.status >= 200 && res.status != 204 && res.status != 304) buf.put(res.body.getbuf(), res.body.length());
+        if(!keepalive && !open) flags |= httpnet::SEND_CLOSE; // a stream closes once it ends
         httpnet::send(conn, buf.getbuf(), buf.length(), flags, maxmessage);
     }
 
@@ -741,6 +760,119 @@ namespace http
         if(req.proxied) { d->heldip = req.ip; proxyhold(req.ip); }
         deferrals.add(d);
         return d->id;
+    }
+
+    static replystream *findreply(int id)
+    {
+        loopv(replystreams) if(replystreams[i].id == id) return &replystreams[i];
+        return NULL;
+    }
+
+    int replystart(httprequest &req, httpresponse &res, httpstreamcb onclose, void *ctx)
+    {
+        res.deferred = true; // answered here, not by dispatch
+        if(req.reply != HTTP_REPLY_NET)
+        {
+            httpresponse err;
+            err.error(501, "a streamed answer can't go through the relay");
+            respond(req, err);
+            return -1;
+        }
+        if(res.status < 200 || res.status == 204 || res.status == 304)
+        {
+            res.body.setsize(0);
+            respond(req, res);
+            return -1;
+        }
+        if(req.method == HTTP_HEAD) // the head a GET would get, and nothing after it
+        {
+            if(httpverbose) conoutf(colourwhite, "HTTP %s %s %s -> %d", req.addr, methodnames[req.method], loggedpath(req.path), res.status);
+            sendreply(req.id, req.method, req.keepalive && !res.close, false, req.origin, res, httpnet::SEND_DONE, 0, req.credentialed, req.version >= 11 ? FRAME_CHUNKED : FRAME_CLOSE);
+            return -1;
+        }
+        if(httpverbose) conoutf(colourwhite, "HTTP %s %s %s -> %d streamed", req.addr, methodnames[req.method], loggedpath(req.path), res.status);
+        replystream &r = replystreams.add();
+        r.id = req.id;
+        r.chunked = req.version >= 11;
+        r.keepalive = req.keepalive && !res.close && r.chunked;
+        const char *type = res.headers.get("Content-Type");
+        r.sse = type && !strncasecmp(type, "text/event-stream", 17);
+        r.onclose = onclose;
+        r.ctx = ctx;
+        r.lastsend = totalmillis;
+        r.heldip = req.proxied ? req.ip : 0;
+        if(r.heldip) proxyhold(r.heldip);
+        vector<char> body;
+        body.put(res.body.getbuf(), res.body.length()); // whatever the head is sent with goes as the first chunk
+        res.body.setsize(0);
+        sendreply(req.id, req.method, r.keepalive, false, req.origin, res, 0, 0, req.credentialed, r.chunked ? FRAME_CHUNKED : FRAME_CLOSE);
+        if(body.length()) replysend(req.id, body.getbuf(), body.length());
+        return req.id;
+    }
+
+    bool replysend(int id, const char *data, int len)
+    {
+        replystream *r = findreply(id);
+        if(!r) return false;
+        if(len < 0) len = strlen(data);
+        if(!len) return true; // an empty chunk would end it
+        r->lastsend = totalmillis;
+        if(!r->chunked) { httpnet::send(id, data, len, 0); return true; }
+        vector<char> buf;
+        defformatstring(size, "%x\r\n", len);
+        buf.put(size, strlen(size));
+        buf.put(data, len);
+        buf.put("\r\n", 2);
+        httpnet::send(id, buf.getbuf(), buf.length(), 0);
+        return true;
+    }
+
+    bool replysse(int id, const char *event, const char *data, int len)
+    {
+        if(!findreply(id)) return false;
+        if(len < 0) len = data ? strlen(data) : 0;
+        vector<char> buf;
+        if(event && *event && !strpbrk(event, "\r\n"))
+        {
+            buf.put("event: ", 7);
+            buf.put(event, strlen(event));
+            buf.add('\n');
+        }
+        // each line of the data a data: line of its own, as a line break inside one would end it
+        const char *p = data ? data : "", *end = p + len;
+        for(;;)
+        {
+            const char *eol = p;
+            while(eol < end && *eol != '\n' && *eol != '\r') eol++;
+            buf.put("data: ", 6);
+            buf.put(p, eol - p);
+            buf.add('\n');
+            if(eol >= end) break;
+            if(*eol == '\r' && eol + 1 < end && eol[1] == '\n') eol++;
+            p = eol + 1;
+        }
+        buf.add('\n');
+        return replysend(id, buf.getbuf(), buf.length());
+    }
+
+    static void dropreply(int i)
+    {
+        if(replystreams[i].heldip) proxyrelease(replystreams[i].heldip);
+        replystreams.remove(i);
+    }
+
+    bool replyend(int id)
+    {
+        loopv(replystreams) if(replystreams[i].id == id)
+        {
+            replystream r = replystreams[i];
+            dropreply(i);
+            int flags = httpnet::SEND_DONE | (r.keepalive ? 0 : httpnet::SEND_CLOSE);
+            if(r.chunked) httpnet::send(id, "0\r\n\r\n", 5, flags);
+            else httpnet::send(id, "", 0, flags);
+            return true;
+        }
+        return false;
     }
 
     bool reply(int id, httpresponse &res)
@@ -1068,6 +1200,14 @@ namespace http
                 case httpnet::EV_CLOSED:
                 {
                     loopvjrev(deferrals) if(deferrals[j]->conn == e.id && deferrals[j]->reply == HTTP_REPLY_NET) delete deferrals.remove(j);
+                    loopvj(replystreams) if(replystreams[j].id == e.id)
+                    {
+                        httpstreamcb onclose = replystreams[j].onclose;
+                        void *ctx = replystreams[j].ctx;
+                        dropreply(j);
+                        if(onclose) onclose(e.id, ctx);
+                        break;
+                    }
                     // gone before the network thread took up the upgrade, so it closed as plain HTTP: the socket's owner is still told
                     if(findsocket(e.id)) socketevent(WSEV_CLOSE, e.id, 0, 1006, NULL, 0);
                     break;
@@ -1093,6 +1233,7 @@ namespace http
             res.error(504, "timed out waiting for an answer");
             reply(deferrals[i]->id, res);
         }
+        loopv(replystreams) if(replystreams[i].sse && totalmillis - replystreams[i].lastsend >= uint(httpstreamping)) replysend(replystreams[i].id, ": ping\n\n", 8);
     }
 
     httpfetch *newfetch(int method, const char *url, httpfetchcb callback, void *ctx)
@@ -1344,6 +1485,7 @@ namespace http
         started = false;
         boundport = 0;
         deferrals.deletecontents();
+        replystreams.setsize(0);
         fetches.deletecontents(); // no callbacks, nothing that made them is running any more
         sockets.setsize(0);
         proxyheld.clear();

@@ -39,6 +39,7 @@ All in `engine/http.h`:
 - A fetch fails once it has gone twice `httpidletime` without receiving a byte, from connecting to its last byte. `idletime` (milliseconds) sets that limit for one fetch, for an upstream that is slow to answer, such as an LLM provider loading a model.
 - `onchunk` takes the body as it arrives instead of in `body`. It runs on the main thread once with no data when the final status and headers are in (after any redirects), then with each piece as it comes; `callback` still ends the fetch, with an empty `body` and `error` set if it broke off part way. Such a fetch doesn't ask for gzip and ignores `file`, and `maxsize` caps its whole body. A reader that falls 256 KB behind holds the connection back through TCP rather than queueing more. `http::cancel` works from inside `onchunk`. `httpsse` reads Server-Sent Events from the pieces: `feed(data, len, fun, ctx)` calls `fun(event, data, len, ctx)` for each complete event, its type `message` unless it named one, and returns false once a line or an event outgrows its `maxsize`.
 - `http::addroute(method, pattern, minpriv, fun)` adds a route; `:name` matches one path segment and a final `*` the rest, read with `req.param()`. `req.var()` reads the query or a form body. A handler fills in the `httpresponse` (`res.json()`, `res.text()`, `res.error()`), or calls `res.defer()` and keeps the id from `http::deferred(req)` to answer later with `http::reply(id, res)`. `http::deferred(req, maxtime)` gives that one answer `maxtime` milliseconds instead of `httpdefertime` before it is answered 504.
+- `http::replystart(req, res, onclose, ctx)` answers with a stream instead: the status and headers in `res` go at once, chunked (or until the connection closes, for HTTP/1.0) and never gzipped, and the handler keeps the returned id for `http::replysend(id, data, len)`, `http::replysse(id, event, data, len)` (one Server-Sent Event, its data split into `data:` lines) and `http::replyend(id)`. `onclose` hears of the client going away, never of `replyend`. A streamed answer has no time limit; a `text/event-stream` one gets a `: ping` comment whenever `httpstreamping` passes without anything sent. It returns -1 having answered whole for a HEAD request (the head alone), a status with no body and a request the master relayed (501, as the relay carries whole answers).
 - `http::addsocket(pattern, minpriv, fun, ctx, maxmessage)` adds a route answered with a WebSocket. `http::wsopen(url, fun, ctx, pin)` opens one to elsewhere. Both report `WSEV_OPEN`, `WSEV_MESSAGE` and `WSEV_CLOSE` to `fun`, and `http::wssend`, `http::wsbroadcast` (encoded once for all) and `http::wsclose` take the connection id.
 - `jsonwriter` builds JSON text without a tree, taking the engine's own string encoding; `json::parse` and `jsonvalue` read it.
 
@@ -129,7 +130,7 @@ A bridge carries a server's chat to somewhere outside the game, such as that ser
 | Variable | Game server | Master | Meaning |
 |---|---|---|---|
 | `httpmaxconns` | 256 | 8192 | Open connections in total |
-| `httpmaxperaddr` | 16 | 16 | Open connections per address; behind a proxy, the WebSockets and deferred requests each client address holds (429 past it), as the proxy's own connections are held only by `httpmaxconns` |
+| `httpmaxperaddr` | 16 | 16 | Open connections per address; behind a proxy, the WebSockets, deferred requests and streamed answers each client address holds (429 past it), as the proxy's own connections are held only by `httpmaxconns` |
 | `httpmaxheaders` | 64 | 64 | Headers per request |
 | `httpmaxline` | 8 KB | 8 KB | Bytes per header line |
 | `httpmaxbody` | 1 MB | 1 MB | Request body (routes may raise it for JSON uploads) |
@@ -138,6 +139,7 @@ A bridge carries a server's chat to somewhere outside the game, such as that ser
 | `httppingtime` | 30 s | 30 s | WebSocket ping interval |
 | `httphandshakerate` | 30 | 30 | TLS handshakes per address every ten seconds |
 | `httpdefertime` | 30 s | 30 s | How long a deferred answer may take before 504, unless its route asks for longer |
+| `httpstreamping` | 15 s | 15 s | How long a streamed `text/event-stream` answer goes quiet before a comment keeps it open |
 | `httprelaycache` | | 2 s | How long anonymous relayed GETs are kept |
 | `httprelaycachemax` | | 3600 s | The longest a server's `Cache-Control` can keep one |
 | `httprelaycachesize` | | 32 MB | Bytes the relay cache may hold |

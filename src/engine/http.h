@@ -200,6 +200,9 @@ struct httpsse
     bool feed(const char *buf, int len, httpssecb fun, void *ctx); // false once a line or an event outgrows maxsize
 };
 
+// a streamed answer's owner hears of the client going away, but not of its own replyend
+typedef void (__cdecl *httpstreamcb)(int id, void *ctx);
+
 // WebSocket events, for both connections this side opened and ones accepted by a socket route
 enum { WSEV_OPEN = 0, WSEV_MESSAGE, WSEV_CLOSE };
 struct httpwsevent
@@ -246,6 +249,13 @@ namespace http
     extern void respond(httprequest &req, httpresponse &res);
     extern int deferred(httprequest &req, int maxtime = 0); // maxtime: milliseconds before it is answered 504, 0 for httpdefertime
     extern bool reply(int id, httpresponse &res);
+    // a streamed answer: res's status and headers go at once and the body follows as it's sent, chunked, or until the connection closes for HTTP/1.0;
+    // the id, or -1 when it was answered whole: a HEAD request, a status with no body, or a request the master relayed (501);
+    // text/event-stream answers get a comment every httpstreamping while nothing else goes, and none has a time limit
+    extern int replystart(httprequest &req, httpresponse &res, httpstreamcb onclose = NULL, void *ctx = NULL);
+    extern bool replysend(int id, const char *data, int len = -1);
+    extern bool replysse(int id, const char *event, const char *data, int len = -1); // one event, its data split into data: lines
+    extern bool replyend(int id);
     extern void (*relayreply)(void *relay, httpresponse &res); // set by a game server to answer requests the master relayed
     extern void (*peerhook)(httprequest &req, int status); // set by the master to hear of each request, with -1, each it refused, with the status, and 0 for a token that didn't check out
 
