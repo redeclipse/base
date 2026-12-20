@@ -350,12 +350,18 @@ namespace master
         if(!address || !port || !*port || port[strspn(port, "0123456789")]) { res.error(404, "no history for that server"); return; }
         int p = atoi(port);
         masterclient *own = NULL;
+        bool listed = false;
         loopv(masterclients)
         {
             masterclient &c = *masterclients[i];
-            if(c.listserver && c.port == p && c.address.host == req.ip && !strcmp(c.name, address) && reaped(c)) { own = &c; break; }
+            if(!c.listserver || c.port != p || strcmp(c.name, address)) continue;
+            if(c.address.host == req.ip && reaped(c)) own = &c;
+            if(showserver(c, req.ip, reaped(c) ? max(req.privilege, requestpriv(req)) : HTTP_PUBLIC)) listed = true;
         }
-        writehistory(req, res, findhistory(address, p), own);
+        // a server listed now but not yet recorded gets its empty history, and one the master has never known gets nothing
+        serverhistory *h = findhistory(address, p);
+        if(!h && !listed) { res.error(404, "no history for that server"); return; }
+        writehistory(req, res, h, own);
     }
 
     // GET /api/v1/history?days=N: the same for every listed server's players added together
