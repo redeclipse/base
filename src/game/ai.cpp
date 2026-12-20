@@ -27,7 +27,7 @@ namespace ai
     #define AIDOUSEWALL 32.f // how close a wall must be for a bot in the air to bounce a tool off it back at itself
     #define AICLOSECHECK 500 // how often a bot holding a weapon as a tool tries again to close in on an enemy past its reach
     #define AICLEARAHEAD 1.5f // how many seconds of flight away a bot watches an incoming projectile it could clear
-    #define AISTICKYSAFE 1.25f // how far past its blast a stuck explosive must be from the bot's side before the bot sets it off
+    #define AISTICKYSAFE 1.25f // how far past its blast, or the shot's, a stuck explosive must be from the bot's side before the bot sets it off
     #define AIWATERTRIES 3 // how many of the nearest deep enough waypoints a burning bot weighs by their routes
     #define AIDRIFTANGLE 5.f // how far its keys may move an actor off its way before it checks the floor along where they take it
 
@@ -2889,8 +2889,9 @@ namespace ai
                 return best >= 0;
             }
             case AI_U_STICKY:
-            { // an enemy explosive stuck to the world in sight, set off while none of the bot's side is in its blast, mid fight only when it catches an enemy, the nearest
-                if(!(collide&IMPACT_SHOTS)) return false;
+            { // an enemy explosive stuck to the world in sight, set off while none of the bot's side is in its blast or the shot's, mid fight only when it catches an enemy, the nearest
+                if(!(collide&IMPACT_SHOTS) || weap >= W_ITEM || W2(weap, cooked, alt)&W_C_ZOOM || weapholds(weap, alt)) return false; // a plain shot, not a thrown or super weapon or one that must zoom or charge
+                float own = WX(false, weap, radial, alt, game::gamemode, game::mutators, 1.f);
                 gameent *foe = d->ai->enemy >= 0 ? game::getclient(d->ai->enemy) : NULL;
                 bool fighting = foe && foe->isalive() && d->ai->enemyseen && lastmillis - d->ai->enemyseen < AITOOLWAIT;
                 float bestdist = -1;
@@ -2903,7 +2904,7 @@ namespace ai
                     if(p->projtype != PROJ_SHOT || p->state == CS_DEAD || !p->stuck || p->stick || !(p->projcollide&COLLIDE_PROJ) || !p->owner || isfriendly(d, p->owner) || !isweap(p->weap)) continue;
                     float dist = d->o.dist(p->o);
                     if((bestdist >= 0 && dist >= bestdist) || !toolreach(d, weap, alt, p->o)) continue;
-                    float r = projblast(p);
+                    float r = projblast(p), safe = max(r, own)*AISTICKYSAFE;
                     bool unsafe = false, catches = false;
                     loopj(numcheck)
                     {
@@ -2912,9 +2913,9 @@ namespace ai
                         float tdist = closestpointcylinder(p->o, t->feetpos(), vec(t->o).addz(t->aboveeye), t->radius).dist(p->o);
                         if(t == d || isfriendly(d, t))
                         {
-                            if(!physics::isghost(t, p->owner, true) && tdist <= r*AISTICKYSAFE) unsafe = true;
+                            if(tdist <= safe && (!physics::isghost(t, p->owner, true) || (own > 0 && t != d && !physics::isghost(t, d, true)))) unsafe = true;
                         }
-                        else if(tdist <= r) catches = true;
+                        else if(tdist <= r && !physics::isghost(t, p->owner, true)) catches = true;
                         if(unsafe) break;
                     }
                     if(unsafe || (fighting && !catches) || !cansee(d, d->o, p->o)) continue;
