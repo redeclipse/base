@@ -2948,6 +2948,13 @@ namespace ai
         return false;
     }
 
+    static bool toolready(gameent *d, int weap, bool alt)
+    { // whether the action can fire now, or once switched to, so the bot doesn't stand aiming a tool it can't use
+        int sweap = m_weapon(d->actortype, game::gamemode, game::mutators);
+        if(weap == d->weapselect) return d->canshoot(weap, alt ? HIT_ALT : 0, sweap, lastmillis, (1<<W_S_RELOAD));
+        return d->hasweap(weap, sweap) && d->getammo(weap, lastmillis) >= max(W2(weap, ammosub, alt), 1);
+    }
+
     static void plantool(gameent *d, aistate &b)
     { // a purpose for a weapon as a tool, the first that comes up, noticed after a moment and taken by the skilled more often
         if(d->ai->toolkind >= 0 || isweap(d->ai->throwweap) || lastmillis < d->ai->toolcheck || !(A(d->actortype, abilities)&(1<<A_A_MOVE))) return;
@@ -2960,7 +2967,7 @@ namespace ai
             for(int w = 0; w < W_ALL && kind < 0; w++)
             {
                 if(w != d->weapselect && (u != AI_U_DOUSESELF || !d->hasweap(w, sweap, 2))) continue; // only putting out its own burning is worth a switch
-                loopk(2) if(toolfind(d, b, u, w, k != 0, at, key))
+                loopk(2) if(toolready(d, w, k != 0) && toolfind(d, b, u, w, k != 0, at, key))
                 {
                     kind = u;
                     weap = w;
