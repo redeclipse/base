@@ -3409,7 +3409,7 @@ namespace ai
                     d->ai->seenenemy = e->clientnum;
                     game::spot(d, e);
                 }
-                if(insight && !d->ai->dontmove && lastmillis >= d->ai->closemillis && b.type != AI_S_OVERRIDE && b.targtype != AI_T_AFFINITY && b.targtype != AI_T_COVER && b.targtype != AI_T_WATER &&
+                if(insight && !d->ai->dontmove && lastmillis >= d->ai->closemillis && b.owner < 0 && b.type != AI_S_OVERRIDE && b.targtype != AI_T_AFFINITY && b.targtype != AI_T_COVER && b.targtype != AI_T_WATER &&
                    (b.type != AI_S_PURSUE || b.targtype != AI_T_ACTOR || b.target != e->clientnum) && pastfight(d, e))
                 { // closes in on an enemy past the reach of what it fights with, when the weapon's other action is a tool
                     d->ai->closemillis = lastmillis + AICLOSECHECK;
