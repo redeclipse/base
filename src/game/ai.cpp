@@ -27,6 +27,7 @@ namespace ai
     #define AIDOUSEWALL 32.f // how close a wall must be for a bot in the air to bounce a tool off it back at itself
     #define AICLOSECHECK 500 // how often a bot holding a weapon as a tool tries again to close in on an enemy past its reach
     #define AICLEARAHEAD 1.5f // how many seconds of flight away a bot watches an incoming projectile it could clear
+    #define AISTICKYSAFE 1.25f // how far past its blast a stuck explosive must be from the bot's side before the bot sets it off
     #define AIWATERTRIES 3 // how many of the nearest deep enough waypoints a burning bot weighs by their routes
     #define AIDRIFTANGLE 5.f // how far its keys may move an actor off its way before it checks the floor along where they take it
 
@@ -2847,7 +2848,8 @@ namespace ai
 
     static bool toolfind(gameent *d, aistate &b, int kind, int weap, bool alt, vec &at, int &key)
     { // a purpose for this tool action now, where to aim it and who or what it is for
-        if(!weaptool(weap, alt) || !(A(d->actortype, abilities)&(1<<(alt ? A_A_SECONDARY : A_A_PRIMARY)))) return false;
+        if(!(A(d->actortype, abilities)&(1<<(alt ? A_A_SECONDARY : A_A_PRIMARY)))) return false;
+        if(kind != AI_U_STICKY && !weaptool(weap, alt)) return false; // setting off a stuck explosive is for any action that hits shots
         int collide = WF(false, weap, collide, alt);
         switch(kind)
         {
@@ -2885,6 +2887,42 @@ namespace ai
                     key = p->seqid;
                 }
                 return best >= 0;
+            }
+            case AI_U_STICKY:
+            { // an enemy explosive stuck to the world in sight, set off while none of the bot's side is in its blast, mid fight only when it catches an enemy, the nearest
+                if(!(collide&IMPACT_SHOTS)) return false;
+                gameent *foe = d->ai->enemy >= 0 ? game::getclient(d->ai->enemy) : NULL;
+                bool fighting = foe && foe->isalive() && d->ai->enemyseen && lastmillis - d->ai->enemyseen < AITOOLWAIT;
+                float bestdist = -1;
+                int numdyns = game::numdynents(1), numcheck = game::numdynents();
+                loopi(numdyns)
+                {
+                    dynent *n = game::iterdynents(i, 1);
+                    if(!n || !projent::is(n)) continue;
+                    projent *p = (projent *)n;
+                    if(p->projtype != PROJ_SHOT || p->state == CS_DEAD || !p->stuck || p->stick || !(p->projcollide&COLLIDE_PROJ) || !p->owner || isfriendly(d, p->owner) || !isweap(p->weap)) continue;
+                    float dist = d->o.dist(p->o);
+                    if((bestdist >= 0 && dist >= bestdist) || !toolreach(d, weap, alt, p->o)) continue;
+                    float r = projblast(p);
+                    bool unsafe = false, catches = false;
+                    loopj(numcheck)
+                    {
+                        gameent *t = (gameent *)game::iterdynents(j);
+                        if(!t || !t->isalive() || t->actortype >= A_ENVIRONMENT) continue;
+                        float tdist = closestpointcylinder(p->o, t->feetpos(), vec(t->o).addz(t->aboveeye), t->radius).dist(p->o);
+                        if(t == d || isfriendly(d, t))
+                        {
+                            if(!physics::isghost(t, p->owner, true) && tdist <= r*AISTICKYSAFE) unsafe = true;
+                        }
+                        else if(tdist <= r) catches = true;
+                        if(unsafe) break;
+                    }
+                    if(unsafe || (fighting && !catches) || !cansee(d, d->o, p->o)) continue;
+                    bestdist = dist;
+                    at = p->o;
+                    key = p->seqid;
+                }
+                return bestdist >= 0;
             }
             case AI_U_DOUSESELF:
             { // its own burning and the like, put out by bouncing the action back at itself off the floor, or off a wall close by in the air
@@ -3041,7 +3079,7 @@ namespace ai
         if(d->weapselect != weap) return false;
         if(!d->ai->toolpress) d->ai->toolat = at;
         game::getyawpitch(d->o, d->ai->toolat, yaw, pitch);
-        bool projaim = kind == AI_U_CLEAR; // a projectile is far smaller than a body
+        bool projaim = kind == AI_U_CLEAR || kind == AI_U_STICKY; // a projectile is far smaller than a body
         float offyaw = yaw - d->yaw, dist = max(d->o.dist(d->ai->toolat), 1.f), blast = WX(false, weap, radial, alt, game::gamemode, game::mutators, 1.f),
               allow = projaim ? max(atan2f(blast*0.5f + W2(weap, radius, alt) + 1, dist)/RAD, 0.25f) : max(atan2f(max(blast, 1.f)*0.5f, dist)/RAD, 3.f);
         offyaw -= 360*floorf((offyaw + 180)/360);

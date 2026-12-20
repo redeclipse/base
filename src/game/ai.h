@@ -245,7 +245,7 @@ namespace ai
 
     const int NUMPREVNODES = 8;
 
-    enum { AI_U_CLEAR = 0, AI_U_DOUSESELF, AI_U_SHOVE, AI_U_OBJECTIVE, AI_U_DOUSE, AI_U_MAX }; // the purposes a bot uses a weapon as a tool for, first to last
+    enum { AI_U_CLEAR = 0, AI_U_DOUSESELF, AI_U_SHOVE, AI_U_OBJECTIVE, AI_U_DOUSE, AI_U_STICKY, AI_U_MAX }; // the purposes a bot uses a weapon as a tool for, first to last
     enum { AI_R_ALT = 0, AI_R_CARELESS, AI_R_TOPUP, AI_R_SWAP, AI_R_MAX }; // a bot's dice for its next shot
     enum { AI_P_AGGRESSION = 0, AI_P_RANGE, AI_P_STRAFE, AI_P_WATCH, AI_P_FLICK, AI_P_AGILITY, AI_P_OBJECTIVE, AI_P_TEAMWORK, AI_P_SCAVENGE, AI_P_PATIENCE, AI_P_COMPOSURE, AI_P_HEAD, AI_P_LEAD, AI_P_MAX }; // a bot's personality, each from 0 to 1
 
