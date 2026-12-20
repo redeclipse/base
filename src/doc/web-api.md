@@ -36,6 +36,7 @@ Out of scope: HTTP/2, and JSONP (CORS replaces it).
 All in `engine/http.h`:
 
 - `http::newfetch(method, url, callback, ctx)` makes an `httpfetch`. Set `reqheaders`, `reqbody`, `maxsize`, `file` (stream to that path) or `pin` (a certificate's SHA-256), then `http::submit(f)` returns an id for `http::cancel` and `http::fetchprogress`. The callback runs on the main thread with `status`, `headers`, `body` and `error` filled in. Whoever owns a pending request cancels it in their own cleanup, for example on map change or disconnect.
+- A fetch fails once it has gone twice `httpidletime` without receiving a byte, from connecting to its last byte. `idletime` (milliseconds) sets that limit for one fetch, for an upstream that is slow to answer, such as an LLM provider loading a model.
 - `http::addroute(method, pattern, minpriv, fun)` adds a route; `:name` matches one path segment and a final `*` the rest, read with `req.param()`. `req.var()` reads the query or a form body. A handler fills in the `httpresponse` (`res.json()`, `res.text()`, `res.error()`), or calls `res.defer()` and keeps the id from `http::deferred(req)` to answer later with `http::reply(id, res)`. `http::deferred(req, maxtime)` gives that one answer `maxtime` milliseconds instead of `httpdefertime` before it is answered 504.
 - `http::addsocket(pattern, minpriv, fun, ctx, maxmessage)` adds a route answered with a WebSocket. `http::wsopen(url, fun, ctx, pin)` opens one to elsewhere. Both report `WSEV_OPEN`, `WSEV_MESSAGE` and `WSEV_CLOSE` to `fun`, and `http::wssend`, `http::wsbroadcast` (encoded once for all) and `http::wsclose` take the connection id.
 - `jsonwriter` builds JSON text without a tree, taking the engine's own string encoding; `json::parse` and `jsonvalue` read it.
@@ -132,7 +133,7 @@ A bridge carries a server's chat to somewhere outside the game, such as that ser
 | `httpmaxline` | 8 KB | 8 KB | Bytes per header line |
 | `httpmaxbody` | 1 MB | 1 MB | Request body (routes may raise it for JSON uploads) |
 | `httpmaxmessage` | 16 MB | 4 KB from viewers | WebSocket message received |
-| `httpidletime` | 15 s | 15 s | HTTP idle timeout |
+| `httpidletime` | 15 s | 15 s | HTTP idle timeout; a fetch fails after twice this without a byte unless it sets its own `idletime` |
 | `httppingtime` | 30 s | 30 s | WebSocket ping interval |
 | `httphandshakerate` | 30 | 30 | TLS handshakes per address every ten seconds |
 | `httpdefertime` | 30 s | 30 s | How long a deferred answer may take before 504, unless its route asks for longer |

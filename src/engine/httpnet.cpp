@@ -169,11 +169,12 @@ namespace httpnet
         int smtpstate;
         bool smtptls; // the server offered STARTTLS
         bool stream; // a raw stream, its events those of a WebSocket
+        int idletime; // the longest silence allowed once connected, 0 for twice httpidletime
         string bindhost; // the local address a stream connects from, empty for any
         ENetAddress bindaddr;
 
         job() : method(HTTP_GET), maxsize(HTTP_INMEMORY), redirects(0), ws(false), gzip(false), samehost(false), inside(false), file(NULL), pin(NULL), partial(NULL), numaddrs(0), curaddr(0), fp(NULL),
-            mail(NULL), smtpstate(SM_GREET), smtptls(false), stream(false) { wskey[0] = bindhost[0] = '\0'; bindaddr.host = ENET_HOST_ANY; bindaddr.port = 0; }
+            mail(NULL), smtpstate(SM_GREET), smtptls(false), stream(false), idletime(0) { wskey[0] = bindhost[0] = '\0'; bindaddr.host = ENET_HOST_ANY; bindaddr.port = 0; }
         ~job()
         {
             DELETEP(mail);
@@ -1086,6 +1087,7 @@ namespace httpnet
                     nf->redirects = f->redirects + 1;
                     nf->samehost = f->samehost;
                     nf->inside = f->inside;
+                    nf->idletime = f->idletime;
                     nf->headers.copy(f->headers);
                     if(!samesite) // credentials are for the server they were meant for
                     {
@@ -2124,7 +2126,11 @@ namespace httpnet
                         // a request trickled in a byte at a time still has to arrive in time
                         else if(!c->waiting && c->msgstart && netmillis - c->msgstart > uint(cfg.idletime)*2) { reject(c, 408); string addr; netlog("dropped %s, too slow sending a request", addrstr(c->ip, addr)); }
                     }
-                    else if(c->proto != PROTO_STREAM && idle > uint(cfg.idletime)*2) { fetchfailed(c, "timed out waiting for %s", c->fetch ? c->fetch->url.host : "?"); c->closing = true; }
+                    else if(c->proto != PROTO_STREAM && idle > (c->fetch && c->fetch->idletime > 0 ? uint(c->fetch->idletime) : uint(cfg.idletime)*2))
+                    {
+                        fetchfailed(c, "timed out waiting for %s", c->fetch ? c->fetch->url.host : "?");
+                        c->closing = true;
+                    }
                     break;
                 }
             }
@@ -2452,6 +2458,7 @@ namespace httpnet
         if(f.file) j->file = newstring(f.file);
         if(f.pin) j->pin = newstring(f.pin);
         j->samehost = f.samehost;
+        j->idletime = f.idletime;
         command *c = new command;
         c->type = CMD_FETCH;
         c->id = id;
