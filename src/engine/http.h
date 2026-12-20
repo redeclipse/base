@@ -224,7 +224,7 @@ namespace http
     extern const vector<httproute> &routelist();
     extern void dispatch(httprequest &req);
     extern void respond(httprequest &req, httpresponse &res);
-    extern int deferred(httprequest &req);
+    extern int deferred(httprequest &req, int maxtime = 0); // maxtime: milliseconds before it is answered 504, 0 for httpdefertime
     extern bool reply(int id, httpresponse &res);
     extern void (*relayreply)(void *relay, httpresponse &res); // set by a game server to answer requests the master relayed
     extern void (*peerhook)(httprequest &req, int status); // set by the master to hear of each request, with -1, each it refused, with the status, and 0 for a token that didn't check out

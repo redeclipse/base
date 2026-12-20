@@ -229,7 +229,7 @@ namespace http
     VARF(0, httphandshakethreads, 0, 2, 16, sync());
     VARF(0, httphandshakerate, 1, 30, VAR_MAX, sync()); // TLS handshakes per address every ten seconds
     VARF(0, httprefusedreport, 0, 3600, 604800, sync()); // seconds between log lines counting connections refused for a ban or block, 0 never
-    VAR(0, httpdefertime, 1000, 30000, VAR_MAX);
+    VAR(0, httpdefertime, 1000, 30000, VAR_MAX); // what a deferred answer may take unless its route asks for longer
     VAR(0, httpallowinsecure, 0, 0, 1); // allow routes above Player over plain HTTP from anywhere
     SVAR(0, httpalloworigin, ""); // origins browsers may use the Web API from, empty allows any
 
@@ -256,9 +256,9 @@ namespace http
         bool keepalive, gzip, credentialed;
         char *origin;
         void *relay;
-        uint time, heldip; // heldip: the visitor behind a proxy it counts against, 0 for none
+        uint time, maxtime, heldip; // heldip: the visitor behind a proxy it counts against, 0 for none
 
-        deferral() : id(-1), conn(-1), reply(HTTP_REPLY_NET), method(HTTP_GET), keepalive(false), gzip(false), credentialed(false), origin(NULL), relay(NULL), time(0), heldip(0) {}
+        deferral() : id(-1), conn(-1), reply(HTTP_REPLY_NET), method(HTTP_GET), keepalive(false), gzip(false), credentialed(false), origin(NULL), relay(NULL), time(0), maxtime(0), heldip(0) {}
         ~deferral() { DELETEA(origin); if(heldip) proxyrelease(heldip); }
     };
 
@@ -724,7 +724,7 @@ namespace http
         }
     }
 
-    int deferred(httprequest &req)
+    int deferred(httprequest &req, int maxtime)
     {
         deferral *d = new deferral;
         d->id = lastdeferral = lastdeferral >= 0x3FFFFFFF ? 1 : lastdeferral + 1;
@@ -737,6 +737,7 @@ namespace http
         d->origin = req.origin ? newstring(req.origin) : NULL;
         d->relay = req.relay;
         d->time = totalmillis;
+        d->maxtime = max(maxtime, 0);
         if(req.proxied) { d->heldip = req.ip; proxyhold(req.ip); }
         deferrals.add(d);
         return d->id;
@@ -1063,7 +1064,7 @@ namespace http
             delete evs[i];
         }
         evs.setsize(0);
-        loopvrev(deferrals) if(totalmillis - deferrals[i]->time > uint(httpdefertime))
+        loopvrev(deferrals) if(totalmillis - deferrals[i]->time > (deferrals[i]->maxtime ? deferrals[i]->maxtime : uint(httpdefertime)))
         {
             httpresponse res;
             res.error(504, "timed out waiting for an answer");

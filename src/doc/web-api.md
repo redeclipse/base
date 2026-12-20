@@ -36,7 +36,7 @@ Out of scope: HTTP/2, and JSONP (CORS replaces it).
 All in `engine/http.h`:
 
 - `http::newfetch(method, url, callback, ctx)` makes an `httpfetch`. Set `reqheaders`, `reqbody`, `maxsize`, `file` (stream to that path) or `pin` (a certificate's SHA-256), then `http::submit(f)` returns an id for `http::cancel` and `http::fetchprogress`. The callback runs on the main thread with `status`, `headers`, `body` and `error` filled in. Whoever owns a pending request cancels it in their own cleanup, for example on map change or disconnect.
-- `http::addroute(method, pattern, minpriv, fun)` adds a route; `:name` matches one path segment and a final `*` the rest, read with `req.param()`. `req.var()` reads the query or a form body. A handler fills in the `httpresponse` (`res.json()`, `res.text()`, `res.error()`), or calls `res.defer()` and keeps the id from `http::deferred(req)` to answer later with `http::reply(id, res)`.
+- `http::addroute(method, pattern, minpriv, fun)` adds a route; `:name` matches one path segment and a final `*` the rest, read with `req.param()`. `req.var()` reads the query or a form body. A handler fills in the `httpresponse` (`res.json()`, `res.text()`, `res.error()`), or calls `res.defer()` and keeps the id from `http::deferred(req)` to answer later with `http::reply(id, res)`. `http::deferred(req, maxtime)` gives that one answer `maxtime` milliseconds instead of `httpdefertime` before it is answered 504.
 - `http::addsocket(pattern, minpriv, fun, ctx, maxmessage)` adds a route answered with a WebSocket. `http::wsopen(url, fun, ctx, pin)` opens one to elsewhere. Both report `WSEV_OPEN`, `WSEV_MESSAGE` and `WSEV_CLOSE` to `fun`, and `http::wssend`, `http::wsbroadcast` (encoded once for all) and `http::wsclose` take the connection id.
 - `jsonwriter` builds JSON text without a tree, taking the engine's own string encoding; `json::parse` and `jsonvalue` read it.
 
@@ -135,7 +135,7 @@ A bridge carries a server's chat to somewhere outside the game, such as that ser
 | `httpidletime` | 15 s | 15 s | HTTP idle timeout |
 | `httppingtime` | 30 s | 30 s | WebSocket ping interval |
 | `httphandshakerate` | 30 | 30 | TLS handshakes per address every ten seconds |
-| `httpdefertime` | 30 s | 30 s | How long a deferred answer may take before 504 |
+| `httpdefertime` | 30 s | 30 s | How long a deferred answer may take before 504, unless its route asks for longer |
 | `httprelaycache` | | 2 s | How long anonymous relayed GETs are kept |
 | `httprelaycachemax` | | 3600 s | The longest a server's `Cache-Control` can keep one |
 | `httprelaycachesize` | | 32 MB | Bytes the relay cache may hold |
