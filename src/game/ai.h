@@ -183,6 +183,7 @@ namespace ai
         AI_T_JUNK,
         AI_T_HOME,
         AI_T_COVER,
+        AI_T_WATER,
         AI_T_MAX
     };
 
@@ -266,7 +267,7 @@ namespace ai
             lastrun, lastaction, lastcheck, jumpseed, blocktime, blockseq, blocklast, lastmelee, lastturn, lastbottom, fleeseen,
             rollshot, rolls[AI_R_MAX], strafedir, strafemillis, lostmillis, lostnode, reactto, reactmillis, trackenemy,
             lookmillis, lookuntil, lookkind, glancemillis, dodgemillis, dodgeat, covernode, coverlast, covertry, fightenemy, fightstand, chaseenemy, chasing, steernode, steermillis, steered, steerlen, steerdest, throwweap, throwmillis, throwpress, throwstart, panicmillis, backupmillis, settlemillis, fidgetmillis, fidgetkind, fidgetuntil, alertmillis, alertlast, alerthurt, alertcheck, seenmillis, seenenemy, driftmillis, driftenemy,
-            toolkind, toolweap, toolalt, toolkey, toolseen, toolskip, toolnotice, toolcheck, toolstart, toolpress, closemillis;
+            toolkind, toolweap, toolalt, toolkey, toolseen, toolskip, toolnotice, toolcheck, toolstart, toolpress, waternode, waterburn, watercheck, closemillis;
         float targyaw, targpitch;
         bool dontmove, tryreset, dodgeblunder, fleeblunder;
         vector<ivec2> spots; // who this actor last spotted, and when
@@ -299,8 +300,8 @@ namespace ai
             steerdest = -1;
             coverlast = covertry = throwmillis = throwpress = throwstart = panicmillis = backupmillis = settlemillis = fidgetmillis = fidgetkind = fidgetuntil = 0;
             throwweap = -1;
-            toolkind = toolweap = toolkey = toolseen = toolskip = -1;
-            toolalt = toolnotice = toolcheck = toolstart = toolpress = closemillis = 0;
+            toolkind = toolweap = toolkey = toolseen = toolskip = waternode = -1;
+            toolalt = toolnotice = toolcheck = toolstart = toolpress = waterburn = watercheck = closemillis = 0;
             toolat = vec(0, 0, 0);
             lookmillis = lookuntil = lookkind = glancemillis = dodgemillis = dodgeat = alertmillis = alertlast = alerthurt = alertcheck = seenmillis = 0;
             loopk(2) turnvel[k] = trackvel[k] = tracklast[k] = 0;

@@ -26,6 +26,7 @@ namespace ai
     #define AISHOVEREACH 96.f // about how far a tool's push carries someone, as far as a bot checks the floor behind them
     #define AIDOUSEWALL 32.f // how close a wall must be for a bot in the air to bounce a tool off it back at itself
     #define AICLOSECHECK 500 // how often a bot holding a weapon as a tool tries again to close in on an enemy past its reach
+    #define AIWATERTRIES 3 // how many of the nearest deep enough waypoints a burning bot weighs by their routes
     #define AIDRIFTANGLE 5.f // how far its keys may move an actor off its way before it checks the floor along where they take it
 
     static int playstart = 0;
@@ -1395,7 +1396,7 @@ namespace ai
             if(d->state != CS_ALIVE || !iswaypoint(d->lastnode)) continue;
             aistate &b = d->ai->getstate();
             int sweap = m_weapon(d->actortype, game::gamemode, game::mutators);
-            if(b.type == AI_S_OVERRIDE || b.targtype == AI_T_AFFINITY || b.targtype == AI_T_COVER || d->ai->itemgoal >= 0) continue; // orders, objectives and cover come first
+            if(b.type == AI_S_OVERRIDE || b.targtype == AI_T_AFFINITY || b.targtype == AI_T_COVER || b.targtype == AI_T_WATER || d->ai->itemgoal >= 0) continue; // orders, objectives, cover and water come first
             if(!(A(d->actortype, abilities)&((1<<A_A_PRIMARY)|(1<<A_A_SECONDARY))) || d->hasweap(attr, sweap, 3) || !wantsweap(d, attr)) continue;
             if(rnd(1000) >= int(min(scavenge(d)*0.67f, 1.f)*1000)) continue; // not everyone fancies it
             float dist = d->o.dist(e.pos()), enemy = 1e16f;
@@ -1451,6 +1452,11 @@ namespace ai
             { // hide out of the enemy's sight until recovered, or for a while if it doesn't, then go back to what it was doing
                 if(!iswaypoint(b.target) || lastmillis - b.millis >= A(d->actortype, aicovertime)*patience(d) || d->health >= d->gethealth(game::gamemode, game::mutators)) return false;
                 return defense(d, b, waypoints[b.target].o, CLOSEDIST/2, 0, 0, AI_A_IDLE);
+            }
+            case AI_T_WATER:
+            { // into the water until the burning is out
+                if(!iswaypoint(b.target) || !(residuals(d)&WR(BURN))) return false;
+                return defense(d, b, waypoints[b.target].o, MINWPDIST, 0, 0, AI_A_IDLE);
             }
             case AI_T_ENTITY:
             {
@@ -2791,7 +2797,7 @@ namespace ai
     static void retreat(gameent *d, aistate &b, gameent *e)
     { // when hurt and losing to the enemy in sight, break away to cover or stand and fight, by a roll on aggression once per fight
         if(m_insta(game::gamemode, game::mutators) || A(d->actortype, aicoverrange) <= 0 || !(A(d->actortype, abilities)&(1<<A_A_MOVE)) || A(d->actortype, abilities)&(1<<A_A_KAMIKAZE)) return;
-        if(b.targtype == AI_T_AFFINITY || b.targtype == AI_T_COVER || b.type == AI_S_OVERRIDE || physics::hasaffinity(d)) return; // objectives and orders come first
+        if(b.targtype == AI_T_AFFINITY || b.targtype == AI_T_COVER || b.targtype == AI_T_WATER || b.type == AI_S_OVERRIDE || physics::hasaffinity(d)) return; // objectives, orders and water come first
         if(d->ai->covernode >= 0 || (d->ai->coverlast && lastmillis - d->ai->coverlast < A(d->actortype, aicovertime)*patience(d))) return;
         if(d->ai->covertry && lastmillis - d->ai->covertry < AICOVERRETRY) return; // the search is costly, so not every frame
         int hp = d->gethealth(game::gamemode, game::mutators);
@@ -3033,6 +3039,61 @@ namespace ai
         return true;
     }
 
+    static bool waterdeep(const vec &pos, float height)
+    { // whether standing on this spot puts enough of a body under water to put out burning
+        int mat = lookupmaterial(vec(pos).addz(height*WATERPHYS(extinguish, lookupmaterial(pos)) + 1));
+        return (mat&MATF_VOLUME) == MAT_WATER;
+    }
+
+    static void seekwater(gameent *d, aistate &b)
+    { // burning with no tool to put it out, head for water close enough to reach well before the burn ends, unless the objective comes first
+        if(d->ai->waternode >= 0 || b.targtype == AI_T_WATER || b.targtype == AI_T_AFFINITY || b.type == AI_S_OVERRIDE || physics::hasaffinity(d) || ontask(d, b)) return;
+        if(!(A(d->actortype, abilities)&(1<<A_A_MOVE)) || !(residuals(d)&WR(BURN)) || isliquid(d->inmaterial&MATF_VOLUME)) return;
+        if(d->ai->waterburn != d->lastres[W_R_BURN])
+        { // a fresh burn, thought of after the bot reacts to it
+            d->ai->waterburn = d->lastres[W_R_BURN];
+            d->ai->watercheck = lastmillis + reactdelay(d);
+        }
+        if(lastmillis < d->ai->watercheck) return;
+        d->ai->watercheck = lastmillis + 1000; // the search is costly, so not every frame
+        if(d->ai->toolkind == AI_U_DOUSESELF) return;
+        int sweap = m_weapon(d->actortype, game::gamemode, game::mutators), key;
+        vec at;
+        loopi(W_ALL) if(d->hasweap(i, sweap, 2)) loopk(2) if(toolfind(d, b, AI_U_DOUSESELF, i, k != 0, at, key)) return; // its tool will do
+        float left = (d->burntime - (lastmillis - d->lastres[W_R_BURN]))/1000.f, reach = max(d->speed, 1.f)*left*0.5f;
+        if(reach <= MINWPDIST) return;
+        static vector<int> candidates, path;
+        candidates.setsize(0);
+        vec bottom = getbottom(d);
+        findwaypointswithin(bottom, 0, reach, candidates);
+        int best = -1, tries = 0;
+        float bestdist = reach;
+        while(candidates.length() && tries < AIWATERTRIES)
+        { // the nearest few deep enough, by how far the way there is
+            int n = -1;
+            float close = 1e16f;
+            loopv(candidates) if(waterdeep(waypoints[candidates[i]].o, d->height))
+            {
+                float dist = waypoints[candidates[i]].o.squaredist(bottom);
+                if(n < 0 || dist < close)
+                {
+                    n = i;
+                    close = dist;
+                }
+            }
+            if(n < 0) break;
+            int node = candidates.removeunordered(n);
+            tries++;
+            float dist = routedist(d, node, path);
+            if(dist >= 0 && dist < bestdist)
+            {
+                best = node;
+                bestdist = dist;
+            }
+        }
+        if(best >= 0) d->ai->waternode = best;
+    }
+
     static void planthrow(gameent *d, aistate &b, gameent *e)
     { // now and then, a grenade at an enemy at middle range or where one just went out of sight, or a mine while guarding or hiding
         int every = A(d->actortype, aithrowtime), sweap = m_weapon(d->actortype, game::gamemode, game::mutators);
@@ -3216,6 +3277,7 @@ namespace ai
         listen(d);
         if(m_team(game::gamemode, game::mutators)) backup(d, b);
         plantool(d, b);
+        seekwater(d, b);
 
         float frame = 1, lookyaw = d->ai->targyaw, lookpitch = d->ai->targpitch; // turning speeds up for a berserker, a prize carrier, close fights and haste
         bool looked = false;
@@ -3349,7 +3411,7 @@ namespace ai
                     d->ai->seenenemy = e->clientnum;
                     game::spot(d, e);
                 }
-                if(insight && !d->ai->dontmove && lastmillis >= d->ai->closemillis && b.type != AI_S_OVERRIDE && b.targtype != AI_T_AFFINITY && b.targtype != AI_T_COVER &&
+                if(insight && !d->ai->dontmove && lastmillis >= d->ai->closemillis && b.type != AI_S_OVERRIDE && b.targtype != AI_T_AFFINITY && b.targtype != AI_T_COVER && b.targtype != AI_T_WATER &&
                    (b.type != AI_S_PURSUE || b.targtype != AI_T_ACTOR || b.target != e->clientnum) && pastfight(d, e))
                 { // closes in on an enemy past the reach of what it fights with, when the weapon's other action is a tool
                     d->ai->closemillis = lastmillis + AICLOSECHECK;
@@ -3871,6 +3933,12 @@ namespace ai
                 if(!makeroute(d, c, ((gameentity *)entities::ents[ent])->pos())) d->ai->removestate();
             }
         }
+        if(d->ai->waternode >= 0)
+        { // run for the water chosen while burning
+            aistate &c = d->ai->addstate(AI_S_DEFEND, AI_T_WATER, d->ai->waternode, AI_A_HASTE);
+            if(!makeroute(d, c, d->ai->waternode)) d->ai->removestate();
+            d->ai->waternode = -1;
+        }
         if(d->ai->covernode >= 0)
         { // run for the cover chosen while fighting
             aistate &c = d->ai->addstate(AI_S_DEFEND, AI_T_COVER, d->ai->covernode, AI_A_HASTE);
@@ -3954,7 +4022,7 @@ namespace ai
     const char *stnames[AI_S_MAX] = {
         "wait", "defend", "pursue", "interest", "override"
     }, *sttypes[AI_T_MAX+1] = {
-        "none", "node", "actor", "affinity", "entity", "drop", "junk", "home", "cover"
+        "none", "node", "actor", "affinity", "entity", "drop", "junk", "home", "cover", "water"
     }, *attypes[AI_A_MAX] = {
         "normal", "idle", "lockon", "protect", "haste"
     };
