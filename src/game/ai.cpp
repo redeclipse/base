@@ -3063,13 +3063,54 @@ namespace ai
         d->ai->toolpress = 0;
     }
 
+    static projent *toolproj(int seqid)
+    { // an enemy shot a bot has a purpose for, while it lasts
+        projent *p = projs::findprojseq(PROJ_SHOT, seqid);
+        return p && p->state != CS_DEAD ? p : NULL;
+    }
+
+    static bool toolfollow(gameent *d, vec &at)
+    { // where the purpose is now, without looking for it afresh, between the full checks
+        int kind = d->ai->toolkind, key = d->ai->toolkey/AI_U_MAX, weap = d->ai->toolweap;
+        bool alt = d->ai->toolalt != 0;
+        switch(kind)
+        {
+            case AI_U_CLEAR: case AI_U_STICKY:
+            {
+                projent *p = toolproj(key);
+                if(!p || (kind == AI_U_STICKY) != (p->stuck != 0)) return false;
+                float secs = 0;
+                at = kind == AI_U_STICKY ? p->o : toolintercept(d, p, weap, alt, secs);
+                return true;
+            }
+            case AI_U_DOUSESELF:
+                at = d->physstate >= PHYS_SLOPE ? d->feetpos() : d->ai->toolat;
+                return true;
+            default:
+            {
+                gameent *e = game::getclient(key);
+                if(!e || !e->isalive()) return false;
+                at = toolaim(d, e, weap, alt);
+                return true;
+            }
+        }
+    }
+
     static bool tooling(gameent *d, aistate &b, float &yaw, float &pitch, bool &firing)
     { // with the tool in hand, turn to where the purpose is and fire once the aim is there and it is in reach
         if(d->ai->toolkind < 0) return false;
         int weap = d->ai->toolweap, kind = d->ai->toolkind, key = -1;
         bool alt = d->ai->toolalt != 0, gone = false;
         vec at;
-        if(!d->ai->toolpress) gone = !toolfind(d, b, kind, weap, alt, at, key) || key*AI_U_MAX + kind != d->ai->toolkey;
+        if(!d->ai->toolpress)
+        { // the full check, with its sight and floor traces, only now and then
+            if(lastmillis >= d->ai->toolcheck)
+            {
+                d->ai->toolcheck = lastmillis + AITOOLCHECK;
+                gone = !toolfind(d, b, kind, weap, alt, at, key) || key*AI_U_MAX + kind != d->ai->toolkey;
+            }
+            else gone = !toolfollow(d, at);
+        }
         if(gone || (d->ai->toolpress && (d->lastshoot >= d->ai->toolpress || lastmillis - d->ai->toolpress > 500)) || lastmillis - d->ai->toolstart > AITOOLWAIT)
         { // used, given up on, or the purpose is gone
             d->ai->toolkind = d->ai->toolweap = -1;
