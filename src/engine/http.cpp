@@ -814,7 +814,7 @@ namespace http
     {
         replystream *r = findreply(id);
         if(!r) return false;
-        if(len < 0) len = strlen(data);
+        if(len < 0) len = data ? strlen(data) : 0;
         if(!len) return true; // an empty chunk would end it
         r->lastsend = totalmillis;
         if(!r->chunked) { httpnet::send(id, data, len, 0); return true; }
@@ -1512,7 +1512,7 @@ bool httpsse::feed(const char *buf, int len, httpssecb fun, void *ctx)
             {
                 data.pop(); // the line break after its last data line
                 data.add('\0');
-                fun(event[0] ? event : "message", data.getbuf(), data.length() - 1, ctx);
+                if(!fun(event[0] ? event : "message", data.getbuf(), data.length() - 1, ctx)) return false; // this reader may be gone
             }
             data.setsize(0);
             event[0] = '\0';

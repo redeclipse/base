@@ -185,8 +185,9 @@ struct httpfetch
     ~httpfetch() { DELETEA(url); DELETEA(error); DELETEA(file); DELETEA(pin); DELETEP(mail); }
 };
 
-// Server-Sent Events read from a chunked fetch: feed it each chunk and every complete event goes to fun, its type "message" unless it named one
-typedef void (__cdecl *httpssecb)(const char *event, const char *data, int len, void *ctx);
+// Server-Sent Events read from a chunked fetch: feed it each chunk and every complete event goes to fun, its type "message" unless it named one;
+// fun returns false to stop feed at once, as it must when it cancels the fetch or frees what holds the reader
+typedef bool (__cdecl *httpssecb)(const char *event, const char *data, int len, void *ctx);
 struct httpsse
 {
     vector<char> line, data;
@@ -197,7 +198,7 @@ struct httpsse
     httpsse(int maxsize = 1<<20) : lastcr(false), maxsize(maxsize) { event[0] = '\0'; }
 
     void reset() { line.setsize(0); data.setsize(0); event[0] = '\0'; lastcr = false; }
-    bool feed(const char *buf, int len, httpssecb fun, void *ctx); // false once a line or an event outgrows maxsize
+    bool feed(const char *buf, int len, httpssecb fun, void *ctx); // false once a line or an event outgrows maxsize, or fun stopped it
 };
 
 // a streamed answer's owner hears of the client going away, but not of its own replyend
