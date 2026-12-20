@@ -3045,13 +3045,18 @@ namespace ai
 
     static void seekwater(gameent *d, aistate &b)
     { // burning with no tool to put it out, head for water close enough to reach well before the burn ends, unless the objective comes first
-        if(d->ai->waternode >= 0 || b.targtype == AI_T_WATER || b.targtype == AI_T_AFFINITY || b.type == AI_S_OVERRIDE || physics::hasaffinity(d) || ontask(d, b)) return;
-        if(!(A(d->actortype, abilities)&(1<<A_A_MOVE)) || !(residuals(d)&WR(BURN)) || isliquid(d->inmaterial&MATF_VOLUME)) return;
-        if(d->ai->waterburn != d->lastres[W_R_BURN])
-        { // a fresh burn, thought of after the bot reacts to it
-            d->ai->waterburn = d->lastres[W_R_BURN];
+        if(!(residuals(d)&WR(BURN)))
+        {
+            d->ai->waterburn = 0;
+            return;
+        }
+        if(!d->ai->waterburn)
+        { // a fresh burn, thought of after the bot reacts to it, however often the flames catch it again
+            d->ai->waterburn = 1;
             d->ai->watercheck = lastmillis + reactdelay(d);
         }
+        if(d->ai->waternode >= 0 || b.targtype == AI_T_WATER || b.targtype == AI_T_AFFINITY || b.type == AI_S_OVERRIDE || physics::hasaffinity(d) || ontask(d, b)) return;
+        if(!(A(d->actortype, abilities)&(1<<A_A_MOVE)) || isliquid(d->inmaterial&MATF_VOLUME)) return;
         if(lastmillis < d->ai->watercheck) return;
         d->ai->watercheck = lastmillis + 1000; // the search is costly, so not every frame
         if(d->ai->toolkind == AI_U_DOUSESELF) return;
