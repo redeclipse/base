@@ -2927,8 +2927,8 @@ namespace ai
                     if(f == d || !f->isalive() || !isfriendly(d, f) || !undoes(f, weap, alt) || (physics::isghost(f, d, true) && !physics::douses(f, d, weap, alt ? HIT_ALT : 0)) || !toolreach(d, weap, alt, f->o) || !cansee(d, d->o, f->o)) continue; // only those its shots reach
                     float dist = d->o.dist(f->o);
                     if(bestdist >= 0 && dist >= bestdist) continue;
-                    bool close = false;
-                    loopj(numdyns) if((g = (gameent *)game::iterdynents(j)) && g->isalive() && g->actortype < A_ENVIRONMENT && !isfriendly(f, g) && g->o.dist(f->o) < CLOSEDIST)
+                    bool close = false, pushed = !physics::douses(f, d, weap, alt ? HIT_ALT : 0); // one the shot only puts out isn't shoved, so needn't be clear of a fight or an edge
+                    if(pushed) loopj(numdyns) if((g = (gameent *)game::iterdynents(j)) && g->isalive() && g->actortype < A_ENVIRONMENT && !isfriendly(f, g) && g->o.dist(f->o) < CLOSEDIST)
                     {
                         close = true;
                         break;
@@ -2936,7 +2936,7 @@ namespace ai
                     if(close) continue;
                     vec dir = vec(f->o).sub(d->o);
                     dir.z = 0;
-                    if(!dir.iszero() && !toolsafe(f, dir.normalize())) continue;
+                    if(pushed && !dir.iszero() && !toolsafe(f, dir.normalize())) continue;
                     bestdist = dist;
                     at = toolaim(d, f, weap, alt);
                     key = f->clientnum;
