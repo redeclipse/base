@@ -1347,8 +1347,6 @@ void mapsoundcull()
     if(noedit(true) || (nompedit && multiplayer())) return;
 
     int numslots = mapsounds.length();
-    if(!numslots) return;
-
     vector<extentity *> &ents = entities::getents();
 
     vector<bool> used;
