@@ -605,6 +605,7 @@ static struct mdlrecordstream
 {
     GLuint buf = 0, tex = 0;
     int size = 0, offset = 0; // in texels
+    int texsize = 0; // the size of the storage the texture was last attached to
     int viewused = 0; // texels the view being drawn has uploaded
     vector<uint> staged; // records and lists to upload together, as the words of texels
 
@@ -612,7 +613,7 @@ static struct mdlrecordstream
     {
         if(tex) { glDeleteTextures(1, &tex); tex = 0; }
         if(buf) { glDeleteBuffers_(1, &buf); buf = 0; }
-        size = offset = 0;
+        size = offset = texsize = 0;
         mdlrecordgen++;
     }
 
@@ -623,13 +624,16 @@ static struct mdlrecordstream
         glBindBuffer_(GL_TEXTURE_BUFFER, buf);
         glBufferData_(GL_TEXTURE_BUFFER, size*16, NULL, GL_STREAM_DRAW);
         glBindBuffer_(GL_TEXTURE_BUFFER, 0);
-        if(!tex)
-        {
-            glGenTextures(1, &tex);
+        if(!tex) glGenTextures(1, &tex);
+        if(texsize != size)
+        {   // attached again when the storage changes size, rather than trusting every driver to see the new size of storage it already had
+            GLint active = GL_TEXTURE0;
+            glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
             glActiveTexture_(GL_TEXTURE0 + TEX_MDLRECORDS);
             glBindTexture(GL_TEXTURE_BUFFER, tex);
             glTexBuffer_(GL_TEXTURE_BUFFER, GL_RGBA32UI, buf);
-            glActiveTexture_(GL_TEXTURE0);
+            glActiveTexture_(active);
+            texsize = size;
         }
         offset = 0;
         mdlrecordgen++;
@@ -671,21 +675,23 @@ static struct mdlrecordstream
         while(staged.length()%4) staged.add(0);
     }
 
-    // uploads everything staged, returning the texel it starts at
-    int flush()
+    // uploads everything staged, returning false where it didn't all fit in what the hardware can hold, which drops the rest and
+    // forgets where every record already uploaded is, as some of those places were never written
+    bool flush()
     {
-        if(staged.empty()) return offset;
+        if(staged.empty()) return true;
         int n = staged.length()/4;
         reserve(n);
-        n = min(n, size - offset); // past what the hardware can hold, the rest are dropped
+        bool fits = n <= size - offset;
+        n = min(n, size - offset);
         glBindBuffer_(GL_TEXTURE_BUFFER, buf);
         glBufferSubData_(GL_TEXTURE_BUFFER, offset*16, n*16, staged.getbuf()); // cheaper than mapping for the few records a pass has, and never mixed with it, which makes drivers wait
         glBindBuffer_(GL_TEXTURE_BUFFER, 0);
         staged.setsize(0);
-        int first = offset;
         offset += n;
         viewused += n;
-        return first;
+        if(!fits) mdlrecordgen++;
+        return fits;
     }
 } mdlrecords;
 
@@ -1105,7 +1111,12 @@ static struct mdlinstancer
                     int before = mdlrecords.staged.length();
                     modelstate &state = inst.bm ? inst.bm->state : shadowmapmodelstate(inst.ent);
                     inst.m->collectinstance(batchedanim(state), &state, d);
-                    if(mdlrecords.staged.length() == before) memset((void *)&addmdlrecord(), 0, sizeof(mdlrecord)); // one that can't be drawn still takes its slot, so the rest stay where they're expected, and its size of 0 draws nothing
+                    if(mdlrecords.staged.length() == before)
+                    {   // one that can't be drawn still takes its slot, so the rest stay where they're expected, and its size of 0 draws nothing
+                        mdlrecord &empty = addmdlrecord();
+                        memset((void *)&empty, 0, sizeof(mdlrecord));
+                        empty.rotation[3] = SHRT_MAX; // the identity, as shaders normalize the rotation and a zero one gives NaN positions
+                    }
                     else if(hold >= 0) mapmodelheld[inst.ent].store(inst.m, hold, mdlrecords.last());
                 }
                 // where it'll be once uploaded, kept now so an instance a pass has more than once, like one in both a point light's cull groups, finds it
@@ -1129,7 +1140,7 @@ static struct mdlinstancer
             r.list = mdlrecords.next();
             mdlrecords.addlist(lists.getbuf(), lists.length());
         }
-        mdlrecords.flush();
+        if(!mdlrecords.flush()) { pending.setsize(0); return; } // drawing them would read records past the end of the buffer
 
         model *m = NULL;
         GLenum cull = 0;

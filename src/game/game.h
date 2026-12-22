@@ -1276,6 +1276,18 @@ struct clientstate
     #define RESIDUAL(name, type, pulse) bool name##func(int millis, int len) { return len && lastres[W_R_##type] && millis-lastres[W_R_##type] <= len; }
     RESIDUALS
     #undef RESIDUAL
+
+    int residuals(int millis)
+    { // the residual effects on this actor now, as bits
+        int r = 0;
+        if(burnfunc(millis, burntime)) r |= WR(BURN);
+        if(bleedfunc(millis, bleedtime)) r |= WR(BLEED);
+        if(shockfunc(millis, shocktime)) r |= WR(SHOCK);
+        if(corrodefunc(millis, corrodetime)) r |= WR(CORRODE);
+        return r;
+    }
+
+    bool undoes(int millis, int weap, int flags) { return isweap(weap) && (WF(WK(flags), weap, residualundo, WS(flags))&residuals(millis)) != 0; } // a shot of this kind would put out something on this actor
 };
 
 
@@ -2896,7 +2908,8 @@ namespace physics
 {
     extern int smoothmove, smoothdist, physframetime, grabstyle, grabplayerstyle;
     extern float getdeathplane();
-    extern bool isghost(gameent *d, gameent *e, bool proj = false);
+    extern bool isghost(gameent *d, gameent *e, bool proj = false, bool team = true);
+    extern bool douses(gameent *d, gameent *e, int weap, int flags);
     extern bool sticktospecial(physent *d, bool parkour = true);
     extern float liquidmerge(physent *d, float from, float to);
     extern float coastfactor(float coast, float exponent);

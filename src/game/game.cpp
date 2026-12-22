@@ -532,7 +532,7 @@ namespace game
 
     int getprogresswait()
     {
-        if(discmillis) return PROGRESS_DISCONNECT;
+        if(discmillis || discleanup) return PROGRESS_DISCONNECT;
         if(maploading) return PROGRESS_MAPLOAD;
         if(mapsaving) return PROGRESS_MAPSAVE;
         if(client::needsmap || client::gettingmap) return PROGRESS_MAPDL;
@@ -941,6 +941,8 @@ namespace game
     FVAR(IDF_PERSIST, playerjoltdamage, 0, 1, 1);
     FVAR(IDF_PERSIST, playerjoltdamagemin, 0, 0.2f, 1);
     VAR(IDF_PERSIST, playerjoltdamagemax, 1, 50, VAR_MAX); // damage of a full jolt
+    FVAR(IDF_PERSIST, playerjoltpush, 0, 1, 1);
+    FVAR(IDF_PERSIST, playerjoltpushmax, 1, 150, FVAR_MAX); // push speed of a full jolt, added to the jolt of any damage
 
     #define JOLTVEL 1.8f // launch speed that peaks at a full jolt, in units of the spring's angular frequency
     #define JOLTSTEPS 100 // longest frame simulated, in one millisecond steps
@@ -2500,6 +2502,7 @@ namespace game
                     if(WF(WK(flags), weap, hitpush, WS(flags)) != 0 || WF(WK(flags), weap, hitvel, WS(flags)) != 0)
                     {
                         float amt = scale;
+                        vec pushed(0, 0, 0);
                         bool doquake = hitdealt(flags) && damage > 0;
                         if(d == v)
                         {
@@ -2525,6 +2528,7 @@ namespace game
                                 float extra = flags&HIT_WAVE || !hitdealt(flags) ? gladiatorextrawavepushscale : (d->health <= 0 ? gladiatorextradeadpushscale : gladiatorextrahitpushscale);
                                 modify *= d->gethealth(gamemode, mutators)/max(d->health, 1)*extra;
                             }
+                            pushed.add(vec(dir).mul(hit*modify));
                             d->vel.add(vec(dir).mul(hit*modify));
                             if(doquake) d->quake = min(d->quake+max(int(hit), 1), quakelimit);
                         }
@@ -2539,9 +2543,13 @@ namespace game
                                 float extra = flags&HIT_WAVE || !hitdealt(flags) ? gladiatorextrawavevelscale : (d->health <= 0 ? gladiatorextradeadvelscale : gladiatorextrahitvelscale);
                                 modify *= d->gethealth(gamemode, mutators)/max(d->health, 1)*extra;
                             }
+                            pushed.add(vec(vel).mul(hit*modify));
                             d->vel.add(vec(vel).mul(hit*modify));
                             if(doquake) d->quake = min(d->quake+max(int(hit), 1), quakelimit);
                         }
+
+                        float pushspeed = pushed.magnitude();
+                        if(pushspeed > 0) jolt(d, pushed.div(pushspeed), min(pushspeed / playerjoltpushmax, 1.0f) * playerjoltpush);
                     }
                 }
             }

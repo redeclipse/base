@@ -164,21 +164,49 @@ struct httpmail
 // an outgoing request, as handed back to its callback on the main thread
 struct httpfetch;
 typedef void (__cdecl *httpfetchcb)(httpfetch &f);
+typedef void (__cdecl *httpchunkcb)(httpfetch &f, const char *data, int len);
 struct httpfetch
 {
     int id, method, status, maxsize;
+    int idletime; // the longest silence allowed once connected, in milliseconds, 0 for twice httpidletime
     bool cancelled;
     char *url, *error, *file, *pin;
     httpheaders headers, reqheaders;
     vector<char> body, reqbody;
     httpfetchcb callback;
+    // set, the body comes here as it arrives instead of into body: first with no data once status and headers are in, then once for each piece;
+    // callback still ends it, with an empty body; the body is asked for without gzip, file is ignored and maxsize caps the whole of it
+    httpchunkcb onchunk;
     void *ctx;
     httpmail *mail; // set only by sendmail, so nothing given a URL can send mail
     bool samehost; // follow redirects only on the same scheme, host and port, for fetches from a host that isn't trusted to send us elsewhere
 
-    httpfetch() : id(-1), method(HTTP_GET), status(0), maxsize(HTTP_INMEMORY), cancelled(false), url(NULL), error(NULL), file(NULL), pin(NULL), callback(NULL), ctx(NULL), mail(NULL), samehost(false) {}
+    httpfetch() : id(-1), method(HTTP_GET), status(0), maxsize(HTTP_INMEMORY), idletime(0), cancelled(false), url(NULL), error(NULL), file(NULL), pin(NULL), callback(NULL), onchunk(NULL), ctx(NULL), mail(NULL), samehost(false) {}
     ~httpfetch() { DELETEA(url); DELETEA(error); DELETEA(file); DELETEA(pin); DELETEP(mail); }
 };
+
+// Server-Sent Events read from a chunked fetch, as the WHATWG HTML standard's event stream parsing has them: feed it each chunk and every complete
+// event goes to fun, its type "message" unless it named one, with the last event ID the stream set ("" for none); data is the UTF-8 as sent, unchecked;
+// fun returns false to stop feed at once, dropping the rest of that chunk, as it must when it cancels the fetch or frees what holds the reader
+typedef bool (__cdecl *httpssecb)(const char *event, const char *data, int len, const char *id, void *ctx);
+struct httpsse
+{
+    vector<char> line, data, event, lastid;
+    int retry, maxsize, bom; // retry: the last retry field's milliseconds, -1 for none; bom: how much of a leading byte order mark has been read, 3 once past it
+    bool lastcr;
+
+    httpsse(int maxsize = 1<<20) : retry(-1), maxsize(maxsize), bom(0), lastcr(false) {}
+
+    void reset() { line.setsize(0); data.setsize(0); event.setsize(0); lastid.setsize(0); retry = -1; bom = 0; lastcr = false; } // before another stream; lastid goes too
+    bool feed(const char *buf, int len, httpssecb fun, void *ctx); // false once a line or an event outgrows maxsize, or fun stopped it
+
+    // feed's own
+    bool step(char c, httpssecb fun, void *ctx);
+    bool dispatch(httpssecb fun, void *ctx);
+};
+
+// a streamed answer's owner hears of the client going away, but not of its own replyend
+typedef void (__cdecl *httpstreamcb)(int id, void *ctx);
 
 // WebSocket events, for both connections this side opened and ones accepted by a socket route
 enum { WSEV_OPEN = 0, WSEV_MESSAGE, WSEV_CLOSE };
@@ -224,8 +252,15 @@ namespace http
     extern const vector<httproute> &routelist();
     extern void dispatch(httprequest &req);
     extern void respond(httprequest &req, httpresponse &res);
-    extern int deferred(httprequest &req);
+    extern int deferred(httprequest &req, int maxtime = 0); // maxtime: milliseconds before it is answered 504, 0 for httpdefertime
     extern bool reply(int id, httpresponse &res);
+    // a streamed answer: res's status and headers go at once and the body follows as it's sent, chunked, or until the connection closes for HTTP/1.0;
+    // the id, or -1 when it was answered whole: a HEAD request, a status with no body, or a request the master relayed (501);
+    // text/event-stream answers get a comment every httpstreamping while nothing else goes, and none has a time limit
+    extern int replystart(httprequest &req, httpresponse &res, httpstreamcb onclose = NULL, void *ctx = NULL);
+    extern bool replysend(int id, const char *data, int len = -1);
+    extern bool replysse(int id, const char *event, const char *data, int len = -1); // one event, its data split into data: lines
+    extern bool replyend(int id);
     extern void (*relayreply)(void *relay, httpresponse &res); // set by a game server to answer requests the master relayed
     extern void (*peerhook)(httprequest &req, int status); // set by the master to hear of each request, with -1, each it refused, with the status, and 0 for a token that didn't check out
 
@@ -294,7 +329,7 @@ namespace httpnet
         int maxconns, maxperaddr, maxheaders, maxline, maxbody, maxmessage, idletime, pingtime, handshakethreads, handshakerate, verbose, refusedreport;
     };
 
-    enum { EV_REQUEST = 0, EV_CLOSED, EV_FETCHED, EV_WSOPEN, EV_WSMESSAGE, EV_WSCLOSE, EV_LOG };
+    enum { EV_REQUEST = 0, EV_CLOSED, EV_FETCHED, EV_FETCHDATA, EV_WSOPEN, EV_WSMESSAGE, EV_WSCLOSE, EV_LOG }; // EV_FETCHDATA: a chunked fetch's head, as msg, or some of its body
     struct event
     {
         int type, id, code, opcode;

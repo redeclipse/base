@@ -170,8 +170,8 @@ namespace physics
         return false;
     }
 
-    bool isghost(gameent *d, gameent *e, bool proj)
-    { // d is target, e is from
+    bool isghost(gameent *d, gameent *e, bool proj, bool team)
+    { // d is target, e is from, with team leaving out the team rules
         if(!e || (!proj && d == e)) return false;
         if(!(A(d->actortype, abilities)&(1<<A_A_DAMAGE))) return true;
         if(d->actortype < A_ENEMY && e->actortype < A_ENEMY && m_ghost(game::gamemode, game::mutators)) return true;
@@ -184,7 +184,7 @@ namespace physics
             default: if(!(A(e->actortype, collide)&(1<<A_C_ENEMIES))) return true; break;
         }
 
-        if(m_team(game::gamemode, game::mutators) && d->team == e->team && (proj || A(e->actortype, teamdamage)&(1<<A_T_GHOST)))
+        if(team && m_team(game::gamemode, game::mutators) && d->team == e->team && (proj || A(e->actortype, teamdamage)&(1<<A_T_GHOST)))
         {
             switch(d->actortype)
             {
@@ -195,6 +195,11 @@ namespace physics
         }
 
         return false;
+    }
+
+    bool douses(gameent *d, gameent *e, int weap, int flags)
+    { // a shot from e that passes through team mate d only by the team rules still puts out what it removes on them, and does nothing else to them
+        return e && d != e && isghost(d, e, true) && !isghost(d, e, true, false) && d->undoes(lastmillis, weap, flags);
     }
 
     bool issolid(physent *d, physent *e, bool esc, bool impact, bool reverse)

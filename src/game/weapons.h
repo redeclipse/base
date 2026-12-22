@@ -145,6 +145,7 @@ enum
     FX_P_MINE,
     FX_P_ROCKET,
     FX_P_TRIDENT,
+    FX_P_BLADE,
 
     // Misc projectiles
     FX_P_CASING,
@@ -158,6 +159,7 @@ enum
 #define P_FX_LIFETIME_PARAM 0
 #define P_FX_BOUNCE_VEL_PARAM 0
 #define P_FX_HIT_ALIVE_PARAM 0
+#define P_FX_SECONDARY_PARAM 1 // 1 for a shot of secondary fire, on every effect of a weapon's shot
 
 enum
 {
@@ -186,6 +188,13 @@ ENUM_DL(W_R);
 
 ENUM_VAR(W_R_ALL, (1<<W_R_BURN)|(1<<W_R_BLEED)|(1<<W_R_SHOCK)|(1<<W_R_CORRODE));
 #define WR(x) (1<<W_R_##x)
+
+#define AI_W_ENUM(en, um) \
+    en(um, PRIMARYTOOL) en(um, SECONDARYTOOL) en(um, MAX)
+ENUM_DL(AI_W); // what bots make of a weapon's actions, as bits of aiflags: a tool action is fired for a purpose, not to deal damage
+
+ENUM_VAR(AI_W_ALL, (1<<AI_W_PRIMARYTOOL)|(1<<AI_W_SECONDARYTOOL));
+#define AIW(x) (1<<AI_W_##x)
 
 struct shotmsg { int id; ivec pos; };
 struct hitmsg { int flags, proj, target, dist; ivec dir, vel; };
@@ -277,7 +286,7 @@ WPSVAR(IDF_GAMEMOD, 0, name, // keep this incase longname is too long
 );
 
 WPVAR(IDF_GAMEMOD, 0, aialtchance, 0, 100,
-    50,         100,        50,         50,         50,         50,         50,         50,         0,          0,          50,         50,         50,         0,          50,         50,         50,         0
+    50,         100,        50,         50,         50,         10,         50,         50,         0,          0,          50,         50,         50,         0,          50,         50,         50,         0
 );
 WPFVARM(IDF_GAMEMOD, 0, aidrift, 0, 90,
     0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       6.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,
@@ -286,6 +295,9 @@ WPFVARM(IDF_GAMEMOD, 0, aidrift, 0, 90,
 WPVARM(IDF_GAMEMOD, 0, aidrifttime, 1, VAR_MAX,
     1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,
     1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000
+);
+WPVAR(IDF_GAMEMOD, 0, aiflags, 0, AI_W_ALL,
+    0,          0,          0,          0,          0,          AIW(SECONDARYTOOL), 0,  0,          0,          0,          0,          0,          0,          0,          0,          0,          0,          0
 );
 WPFVARM(IDF_GAMEMOD, 0, aileadscale, 0, FVAR_MAX,
     1.0f,       1.0f,       1.0f,       1.0f,       1.0f,       1.0f,       1.0f,       1.0f,       1.0f,       1.0f,       1.0f,       1.0f,       1.0f,       1.0f,       1.0f,       1.0f,       1.0f,       1.0f,
@@ -767,10 +779,10 @@ WPVARK(IDF_GAMEMOD, 0, fxtype, FX_W_NONE, FX_W_TYPES-1,
     FX_W_NONE,  FX_W_NONE,   FX_W_NONE, FX_W_MUZZLE3,FX_W_MUZZLE5,FX_W_AIRBLAST,FX_W_PLASMA1,FX_W_ENERGY2,FX_W_BEAM2,FX_W_SPLASH2,FX_W_NONE, FX_W_NONE,FX_W_NONE,FX_W_MUZZLE6,FX_W_MUZZLE5,FX_W_NONE, FX_W_PLASMA1,FX_W_NONE
 );
 WPVARK(IDF_GAMEMOD, 0, fxtypeproj, FX_P_NONE, FX_P_TYPES-1,
-    FX_P_NONE,  FX_P_BULLET,FX_P_NONE,  FX_P_PELLET,  FX_P_BULLET,  FX_P_FLAME,   FX_P_PLASMA,FX_P_ENERGY,FX_P_BEAM,FX_P_ACID,FX_P_NONE,  FX_P_GRENADE,FX_P_MINE,FX_P_ROCKET,FX_P_BULLET,  FX_P_NONE,  FX_P_PLASMA,FX_P_NONE,
-    FX_P_NONE,  FX_P_NONE,  FX_P_NONE,  FX_P_FLAK,    FX_P_FLAK,    FX_P_AIRBLAST,FX_P_VORTEX,FX_P_ENERGY,FX_P_BEAM,FX_P_BLOB,FX_P_TRIDENT,FX_P_GRENADE,FX_P_MINE,FX_P_ROCKET,FX_P_FLAK,    FX_P_NONE,  FX_P_VORTEX,FX_P_NONE,
-    FX_P_NONE,  FX_P_BULLET,FX_P_NONE,  FX_P_PELLET,  FX_P_BULLET,  FX_P_FLAME,   FX_P_PLASMA,FX_P_ENERGY,FX_P_BEAM,FX_P_ACID,FX_P_NONE,  FX_P_GRENADE,FX_P_MINE,FX_P_ROCKET,FX_P_BULLET,  FX_P_NONE,  FX_P_PLASMA,FX_P_NONE,
-    FX_P_NONE,  FX_P_NONE,  FX_P_NONE,  FX_P_SHRAPNEL,FX_P_SHRAPNEL,FX_P_AIRBLAST,FX_P_VORTEX,FX_P_ENERGY,FX_P_BEAM,FX_P_BLOB,FX_P_NONE,  FX_P_GRENADE,FX_P_MINE,FX_P_ROCKET,FX_P_SHRAPNEL,FX_P_NONE,  FX_P_VORTEX,FX_P_NONE
+    FX_P_NONE,  FX_P_BULLET,FX_P_BLADE, FX_P_PELLET,  FX_P_BULLET,  FX_P_FLAME,   FX_P_PLASMA,FX_P_ENERGY,FX_P_BEAM,FX_P_ACID,FX_P_NONE,  FX_P_GRENADE,FX_P_MINE,FX_P_ROCKET,FX_P_BULLET,  FX_P_NONE,  FX_P_PLASMA,FX_P_NONE,
+    FX_P_NONE,  FX_P_NONE,  FX_P_BLADE, FX_P_FLAK,    FX_P_FLAK,    FX_P_AIRBLAST,FX_P_VORTEX,FX_P_ENERGY,FX_P_BEAM,FX_P_BLOB,FX_P_TRIDENT,FX_P_GRENADE,FX_P_MINE,FX_P_ROCKET,FX_P_FLAK,    FX_P_NONE,  FX_P_VORTEX,FX_P_NONE,
+    FX_P_NONE,  FX_P_BULLET,FX_P_BLADE, FX_P_PELLET,  FX_P_BULLET,  FX_P_FLAME,   FX_P_PLASMA,FX_P_ENERGY,FX_P_BEAM,FX_P_ACID,FX_P_NONE,  FX_P_GRENADE,FX_P_MINE,FX_P_ROCKET,FX_P_BULLET,  FX_P_NONE,  FX_P_PLASMA,FX_P_NONE,
+    FX_P_NONE,  FX_P_NONE,  FX_P_BLADE, FX_P_SHRAPNEL,FX_P_SHRAPNEL,FX_P_AIRBLAST,FX_P_VORTEX,FX_P_ENERGY,FX_P_BEAM,FX_P_BLOB,FX_P_NONE,  FX_P_GRENADE,FX_P_MINE,FX_P_ROCKET,FX_P_SHRAPNEL,FX_P_NONE,  FX_P_VORTEX,FX_P_NONE
 );
 WPVARM(IDF_GAMEMOD, 0, fxtypepower, FX_W_NONE, FX_W_TYPES-1,
     FX_W_NONE,  FX_W_NONE,  FX_W_NONE, FX_W_NONE,   FX_W_NONE,  FX_W_NONE,  FX_W_PLASMA_P,FX_W_ENERGY_P,FX_W_NONE,FX_W_ENERGY_P,FX_W_NONE, FX_W_NONE,FX_W_NONE,  FX_W_NONE,  FX_W_NONE,  FX_W_NONE, FX_W_PLASMA1, FX_W_NONE,

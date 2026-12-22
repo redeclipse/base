@@ -729,8 +729,8 @@ void setupmsbuffer(int w, int h)
         glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, msearlydepthtex);
         glTexImage2DMultisample_(GL_TEXTURE_2D_MULTISAMPLE, msaasamples, GL_RGB, w, h, GL_TRUE);
 
+        // colour alone: its copies sample the g-buffer's depth, which can't be attached while they do
         glFramebufferTexture2D_(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D_MULTISAMPLE, msearlydepthtex, 0);
-        bindmsdepth();
 
         if(glCheckFramebufferStatus_(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
             fatal("Failed allocating MSAA earlydepth buffer!");
@@ -879,8 +879,8 @@ void setupgbuffer()
 
         createtexture(earlydepthtex, gw, gh, NULL, 3, 0, GL_RGB, GL_TEXTURE_RECTANGLE);
 
+        // colour alone: its copies sample the g-buffer's depth, which can't be attached while they do
         glFramebufferTexture2D_(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_RECTANGLE, earlydepthtex, 0);
-        bindgdepth();
 
         if(glCheckFramebufferStatus_(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
             fatal("Failed allocating earlydepth buffer!");
@@ -5204,9 +5204,8 @@ FVAR(0, currentdepthscale, 1e-3f, 16, 1e3f);
 int transparentlayer = 0;
 
 void renderearlydepth()
-{
+{   // the early depth buffer has no depth of its own, so every pixel is copied, however near
     glBindFramebuffer_(GL_FRAMEBUFFER, msaalight ? msearlydepthfbo : earlydepthfbo);
-    glDepthMask(GL_FALSE);
 
     GLOBALPARAMF(currentdepthscale, 1.0f/currentdepthscale);
     SETSHADER(copydepth);
@@ -5218,7 +5217,6 @@ void renderearlydepth()
 
     screenquad();
 
-    glDepthMask(GL_TRUE);
     glBindFramebuffer_(GL_FRAMEBUFFER, msaalight ? mshdrfbo : hdrfbo);
 }
 

@@ -312,6 +312,7 @@ enum
     en(um, Bubble Soft, BUBBLE_SOFT) en(um, Bubble, BUBBLE) \
     en(um, Splash Soft, SPLASH_SOFT) en(um, Splash, SPLASH) \
     en(um, Bubble Haze, BUBBLE_HAZE) en(um, Bubble Material, BUBBLE_MATERIAL) \
+    en(um, Ring Soft, RING_SOFT) en(um, Ring, RING) \
     en(um, Text, TEXT) en(um, Text Ontop, TEXT_ONTOP) \
     en(um, Explosion, EXPLOSION) en(um, Shockwave, SHOCKWAVE) en(um, Shockball, SHOCKBALL) en(um, Glimmery, GLIMMERY) \
     en(um, Lightning, LIGHTNING) en(um, Lightzap, LIGHTZAP) \
@@ -322,7 +323,7 @@ ENUM_VAR(PART_LAST, PART_TEXT - 1);
 
 // how a haze particle bends what lies behind it unless it sets its own: how strongly, how large its ripple is and how fast
 // the ripple drifts, as a fraction of the haze texture a second; each can be set up to its limit
-#define PART_HAZE_REFRACT       2.0f
+#define PART_HAZE_REFRACT       3.0f
 #define PART_HAZE_REFRACT_MAX   10.0f
 #define PART_HAZE_SCALE         1.0f
 #define PART_HAZE_SCALE_MAX     4.0f

@@ -981,8 +981,16 @@ namespace UI
     #define WINSTYLE_ENUM(en, um) en(um, Normal, NORMAL) en(um, Tool Tip, TOOLTIP) en(um, Popup, POPUP) en(um, Crosshair, CROSSHAIR) en(um, Cursor, CURSOR) en(um, Max, MAX)
     ENUM_DLN(WINSTYLE);
 
+    struct WindowKey
+    {   // a key the window takes while it's showing, given again each time it's built
+        int code;
+        Code *action;
+        bool given;
+    };
+
     struct Window : Object
     {
+        vector<WindowKey> keys;
         char *name, *dyn;
         Code *contents, *onshow, *onhide, *vistest, *forcetest;
         bool exclusive, mapdef, spent, saved, menu, passthrough, persist, ontop, attached, visible, shown, discarded, culled, drawcalc;
@@ -1023,7 +1031,33 @@ namespace UI
             Code::release(onhide);
             Code::release(vistest);
             Code::release(forcetest);
+            loopv(keys) Code::release(keys[i].action);
             resetargs(true);
+        }
+
+        void setkey(int code, const char *action)
+        {
+            loopv(keys) if(keys[i].code == code)
+            {
+                WindowKey &k = keys[i];
+                if(!k.action || strcmp(k.action->body, action))
+                {   // compiled again only when the action changes, as it's given each time the window is built
+                    Code::release(k.action);
+                    k.action = Code::create(action, mapdef);
+                }
+                k.given = true;
+                return;
+            }
+            WindowKey &k = keys.add();
+            k.code = code;
+            k.action = Code::create(action, mapdef);
+            k.given = true;
+        }
+
+        WindowKey *getkey(int code)
+        {
+            loopv(keys) if(keys[i].code == code) return &keys[i];
+            return NULL;
         }
 
         static const char *typestr() { return "#Window"; }
@@ -1768,6 +1802,24 @@ namespace UI
 
     ICOMMANDVS(IDF_SAFE, uiname, window ? window->name : "")
 
+    // a key the window being built takes while it's showing and taking input, before the key's bind and after a focused text
+    // field: the action runs on its press and the release is kept from the bind too; given each time the window is built, the
+    // keys it stops giving go back to their binds; not escape, which closes UIs, or the mouse buttons
+    // 1:<keys, as named in keymap.cfg> 2:<action>
+    ICOMMAND(0, uikeypress, "ss", (char *names, char *action),
+    {
+        if(!window || window->mapdef) return;
+        vector<char *> list;
+        explodelist(names, list);
+        loopv(list)
+        {
+            int code = findkeycode(list[i]);
+            if(code <= 0 || code == SDLK_ESCAPE) conoutf(colourred, "UI %s cannot take key: %s", window->name, list[i]);
+            else window->setkey(code, action);
+        }
+        list.deletearrays();
+    });
+
     UIWINARG(allowinput, "b", int, 0, 2);
     UIWINARGB(exclusive);
     UIWINARGB(menu);
@@ -1934,6 +1986,17 @@ namespace UI
         void adjustchildren()
         {
             loopwindows(w, w->adjustlayout());
+        }
+
+        // the topmost window taking input that takes the key, see uikeypress
+        Window *findkey(int code)
+        {
+            loopwindowsrev(w,
+            {
+                if(w->mapdef || !w->allowinput || w->state&STATE_HIDDEN || !checkexclusive(w)) continue;
+                if(w->getkey(code)) return w;
+            });
+            return NULL;
         }
 
         #define DOSTATE(chkflags, func) \
@@ -2356,6 +2419,7 @@ namespace UI
         scriptscope scope(SCRIPT_UI, name);
         setargs();
         buildlevel = taglevel = -1;
+        loopv(keys) keys[i].given = false;
         if(contents && mapdef)
         {
             sandboxscope budget(SANDBOX_STEPS);
@@ -2363,6 +2427,11 @@ namespace UI
             if(budget.spent()) spend();
         }
         else if(contents) buildchildren(contents->code);
+        loopvrev(keys) if(!keys[i].given)
+        {   // keys no longer given this build go back to their binds
+            Code::release(keys[i].action);
+            keys.remove(i);
+        }
         allowinput = max(allowinput, proxinput); // map UIs take input while the player is close enough
         window = oldwindow;
     }
@@ -3846,7 +3915,7 @@ namespace UI
 
             LOCALPARAMF(curmillis, uilastmillis / 1000.0f, uitotalmillis / 1000.0f, lastmillis / 1000.0f, totalmillis / 1000.0f);
             LOCALPARAMF(curticks, uiclockticks / 1000.0f, uiclockmillis / 1000.0f, getclockticks() / 1000.0f, getclockmillis() / 1000.0f);
-            LOCALPARAMF(viewsize, hudw * w, hudh * h, 1.0f / (hudw * w), 1.0f / (hudh * h));
+            LOCALPARAMF(renderpixels, hudw * w, hudh * h, 1.0f / (hudw * w), 1.0f / (hudh * h));
             
             LOCALPARAMF(rendersize, sx, sy, w, h);
 
@@ -8331,6 +8400,13 @@ namespace UI
 
     bool keypress(int code, bool isdown)
     {
+        static vector<int> keystaken; // keys whose press a window took, see uikeypress, so their release doesn't reach the bind
+        if(!isdown && keystaken.find(code) >= 0)
+        {
+            keystaken.removeobj(code);
+            return true;
+        }
+
         if(textfocus && textfocus->handlekey(code, isdown)) return true;
 
         if(!pushsurface(surfaceinput)) return false;
@@ -8339,6 +8415,26 @@ namespace UI
         {
             popsurface();
             return true;
+        }
+
+        if(isdown && code > 0)
+        {
+            Window *w = surface->findkey(code);
+            if(w)
+            {
+                Code *action = Code::share(w->getkey(code)->action);
+                string name;
+                copystring(name, w->name);
+                popsurface();
+                if(keystaken.find(code) < 0) keystaken.add(code);
+                if(action)
+                {   // held on to, as the action may close the window or build it again
+                    scriptscope scope(SCRIPT_UI, name, "keypress");
+                    execute(action->code);
+                    Code::release(action);
+                }
+                return true;
+            }
         }
 
         int action = 0, hold = 0;

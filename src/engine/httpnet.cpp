@@ -169,11 +169,13 @@ namespace httpnet
         int smtpstate;
         bool smtptls; // the server offered STARTTLS
         bool stream; // a raw stream, its events those of a WebSocket
+        bool chunks, streaming; // chunks: the body goes to the main thread as it arrives; streaming: the final head came and its body is going so
+        int idletime; // the longest silence allowed once connected, 0 for twice httpidletime
         string bindhost; // the local address a stream connects from, empty for any
         ENetAddress bindaddr;
 
         job() : method(HTTP_GET), maxsize(HTTP_INMEMORY), redirects(0), ws(false), gzip(false), samehost(false), inside(false), file(NULL), pin(NULL), partial(NULL), numaddrs(0), curaddr(0), fp(NULL),
-            mail(NULL), smtpstate(SM_GREET), smtptls(false), stream(false) { wskey[0] = bindhost[0] = '\0'; bindaddr.host = ENET_HOST_ANY; bindaddr.port = 0; }
+            mail(NULL), smtpstate(SM_GREET), smtptls(false), stream(false), chunks(false), streaming(false), idletime(0) { wskey[0] = bindhost[0] = '\0'; bindaddr.host = ENET_HOST_ANY; bindaddr.port = 0; }
         ~job()
         {
             DELETEP(mail);
@@ -263,7 +265,7 @@ namespace httpnet
     static vector<event *> events;
     static vector<task> tasks, done;
     static hashtable<int, progressinfo> progresses;
-    static hashtable<int, int> streamunread; // under evlock: bytes a stream has handed the main thread that it hasn't taken yet
+    static hashtable<int, int> streamunread; // under evlock: bytes a stream or a chunked fetch has handed the main thread that it hasn't taken yet
     static config cfg, sharedcfg;
     static vector<barrule> bars, sharedbars; // bars: the network thread's, sharedbars under cmdlock
     static int numproxies = 0; // proxy rules in bars, so the common case of none costs nothing
@@ -403,7 +405,7 @@ namespace httpnet
         loopv(events)
         {
             event *e = events[i];
-            if(e->type == EV_WSMESSAGE && streamunread.numelems)
+            if((e->type == EV_WSMESSAGE || e->type == EV_FETCHDATA) && streamunread.numelems)
             {
                 int *unread = streamunread.access(e->id);
                 if(unread) *unread -= e->data.length();
@@ -812,13 +814,23 @@ namespace httpnet
     // a reader that has fallen behind isn't given more to answer until it catches up
     static bool backlogged(conn *c) { return c->role == ROLE_SERVER && c->queued > OUT_HOLD; }
 
-    // a stream whose reader has fallen behind waits, with its sender held back by TCP, rather than queueing without end
+    // a stream or chunked fetch whose reader has fallen behind waits, with its sender held back by TCP, rather than queueing without end
     static bool streamheld(conn *c)
     {
-        if(c->proto != PROTO_STREAM) return false;
+        if(c->proto != PROTO_STREAM && !(c->fetch && c->fetch->streaming)) return false;
         lock l(evlock);
         int *unread = streamunread.access(c->id);
         return unread && *unread > STREAM_HOLD;
+    }
+
+    // an event carrying bytes the main thread hasn't read yet, counted so streamheld can hold the connection back
+    static void pushunread(event *e)
+    {
+        lock l(evlock);
+        int *unread = streamunread.access(e->id);
+        if(unread) *unread += e->data.length();
+        else streamunread[e->id] = e->data.length(); // new entries aren't zeroed
+        events.add(e);
     }
 
     static void discard(conn *c)
@@ -984,10 +996,40 @@ namespace httpnet
         return true;
     }
 
+    // the head of a chunked fetch's final response, status and headers with no body, so the main thread knows what its chunks are
+    static void streamhead(conn *c, httpmessage *m)
+    {
+        httpmessage *h = new httpmessage;
+        h->version = m->version;
+        h->status = m->status;
+        loopv(m->headers.list) h->headers.add(m->headers.list[i].name, m->headers.list[i].value);
+        event *e = new event;
+        e->type = EV_FETCHDATA;
+        e->id = c->id;
+        e->msg = h;
+        pushevent(e);
+        c->fetch->streaming = true;
+    }
+
+    static void streamdata(conn *c, const char *data, int len)
+    {
+        if(len <= 0) return;
+        event *e = new event;
+        e->type = EV_FETCHDATA;
+        e->id = c->id;
+        e->data.put(data, len);
+        pushunread(e);
+    }
+
     static bool sinkbody(conn *c, const char *data, int len)
     {
         c->recvd += len;
-        if(c->fetch && c->fetch->fp)
+        if(c->fetch && c->fetch->streaming)
+        {
+            if(c->recvd > c->fetch->maxsize) { fetchfailed(c, "response from %s is over %d bytes", c->fetch->url.host, c->fetch->maxsize); return false; }
+            streamdata(c, data, len);
+        }
+        else if(c->fetch && c->fetch->fp)
         {
             if(c->recvd > c->fetch->maxsize) { fetchfailed(c, "response from %s is over %d bytes", c->fetch->url.host, c->fetch->maxsize); return false; }
             if(fwrite(data, 1, len, c->fetch->fp) != size_t(len)) { fetchfailed(c, "unable to write %s", c->fetch->file); return false; }
@@ -1086,6 +1128,8 @@ namespace httpnet
                     nf->redirects = f->redirects + 1;
                     nf->samehost = f->samehost;
                     nf->inside = f->inside;
+                    nf->chunks = f->chunks;
+                    nf->idletime = f->idletime;
                     nf->headers.copy(f->headers);
                     if(!samesite) // credentials are for the server they were meant for
                     {
@@ -1129,6 +1173,16 @@ namespace httpnet
             f->fp = NULL;
             m->file = f->partial;
             f->partial = NULL;
+        }
+        if(f->chunks)
+        {
+            // a redirect it couldn't follow was held whole, so it goes now as the chunks it would have been
+            if(!f->streaming)
+            {
+                streamhead(c, m);
+                streamdata(c, m->body.getbuf(), m->body.length());
+            }
+            m->body.setsize(0);
         }
         event *e = new event;
         e->type = EV_FETCHED;
@@ -1261,6 +1315,15 @@ namespace httpnet
         return true;
     }
 
+    // whether finished will follow this response elsewhere, so a chunked fetch holds its body rather than handing it on
+    static bool willredirect(conn *c)
+    {
+        httpmessage *m = c->msg;
+        if(m->status < 300 || m->status >= 400 || m->status == 304 || c->fetch->redirects >= HTTP_REDIRECTS || c->fetch->ws) return false;
+        const char *loc = m->headers.get("Location");
+        return loc && *loc;
+    }
+
     // returns false if the connection should close
     static bool parsehttp(conn *c)
     {
@@ -1308,6 +1371,7 @@ namespace httpnet
                         if(c->msg->status >= 100 && c->msg->status < 200) { DELETEP(c->msg); break; }
                     }
                     if(!beginbody(c)) { if(c->role == ROLE_SERVER) { reject(c, c->remaining > cfg.maxbody ? 413 : 400); return true; } return false; }
+                    if(c->role == ROLE_CLIENT && c->fetch && c->fetch->chunks && !willredirect(c)) streamhead(c, c->msg);
                     if(c->role == ROLE_SERVER && c->pstate != P_DONE && c->msg->headers.hastoken("Expect", "100-continue"))
                         queuestr(c, "HTTP/1.1 100 Continue\r\n\r\n");
                     break;
@@ -1723,7 +1787,7 @@ namespace httpnet
         else
         {
             req.put("Connection: close\r\n", 19);
-            if(!f->file && !f->headers.find("Accept-Encoding")) { req.put("Accept-Encoding: gzip\r\n", 23); f->gzip = true; }
+            if(!f->file && !f->chunks && !f->headers.find("Accept-Encoding")) { req.put("Accept-Encoding: gzip\r\n", 23); f->gzip = true; }
         }
         loopv(f->headers.list)
         {
@@ -2124,7 +2188,11 @@ namespace httpnet
                         // a request trickled in a byte at a time still has to arrive in time
                         else if(!c->waiting && c->msgstart && netmillis - c->msgstart > uint(cfg.idletime)*2) { reject(c, 408); string addr; netlog("dropped %s, too slow sending a request", addrstr(c->ip, addr)); }
                     }
-                    else if(c->proto != PROTO_STREAM && idle > uint(cfg.idletime)*2) { fetchfailed(c, "timed out waiting for %s", c->fetch ? c->fetch->url.host : "?"); c->closing = true; }
+                    else if(c->proto != PROTO_STREAM && idle > (c->fetch && c->fetch->idletime > 0 ? uint(c->fetch->idletime) : uint(cfg.idletime)*2) && !streamheld(c))
+                    {
+                        fetchfailed(c, "timed out waiting for %s", c->fetch ? c->fetch->url.host : "?");
+                        c->closing = true;
+                    }
                     break;
                 }
             }
@@ -2449,9 +2517,11 @@ namespace httpnet
         j->maxsize = maxsize;
         j->headers.copy(f.reqheaders);
         j->body.put(f.reqbody.getbuf(), f.reqbody.length());
-        if(f.file) j->file = newstring(f.file);
+        j->chunks = !ws && !f.mail && f.onchunk;
+        if(f.file && !j->chunks) j->file = newstring(f.file);
         if(f.pin) j->pin = newstring(f.pin);
         j->samehost = f.samehost;
+        j->idletime = f.idletime;
         command *c = new command;
         c->type = CMD_FETCH;
         c->id = id;

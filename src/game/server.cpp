@@ -4873,19 +4873,21 @@ namespace server
        if(clear) m->damagelog.shrink(0);
     }
 
-    bool isghost(clientinfo *d, clientinfo *e)
-    {
+    bool isghost(clientinfo *d, clientinfo *e, bool team = true)
+    { // d is target, e is from, as the clients judge a shot, with team leaving out the team rules
         if(!e) return false;
+        if(!(A(d->actortype, abilities)&(1<<A_A_DAMAGE))) return true;
         if(d->actortype < A_ENEMY && e->actortype < A_ENEMY && m_ghost(gamemode, mutators)) return true;
 
         switch(d->actortype)
         {
+            case A_JANITOR: if(G(janitorghost) && d->weapselect == W_MELEE) return true; break;
             case A_PLAYER: if(!(A(e->actortype, collide)&(1<<A_C_PLAYERS))) return true; break;
             case A_BOT: if(!(A(e->actortype, collide)&(1<<A_C_BOTS))) return true; break;
             default: if(!(A(e->actortype, collide)&(1<<A_C_ENEMIES))) return true; break;
         }
 
-        if(m_team(gamemode, mutators) && d->team == e->team) switch(d->actortype)
+        if(team && m_team(gamemode, mutators) && d->team == e->team) switch(d->actortype)
         {
             case A_PLAYER: if(!(A(e->actortype, teamdamage)&(1<<A_T_PLAYERS))) return true; break;
             case A_BOT: if(!(A(e->actortype, teamdamage)&(1<<A_T_BOTS))) return true; break;
@@ -4915,6 +4917,27 @@ namespace server
     GETMATVAR(water, extinguish, float)
     GETMATSCALE(water, extinguishscale)
 
+    void undoresiduals(clientinfo *m, int weap, int flags)
+    { // what a shot of this kind puts out on the actor it reaches
+        int undo = isweap(weap) ? WF(WK(flags), weap, residualundo, WS(flags)) : 0;
+        if(!undo) return;
+
+        if(undo&(1<<W_R_BURN) && m->burnfunc(gamemillis, m->burntime))
+        {
+            m->lastres[W_R_BURN] = m->lastrestime[W_R_BURN] = 0;
+            sendf(-1, 1, "ri3", N_SPHY, m->clientnum, SPHY_EXTINGUISH);
+        }
+
+        if(undo&(1<<W_R_BLEED) && m->bleedfunc(gamemillis, m->bleedtime))
+            m->lastres[W_R_BLEED] = m->lastrestime[W_R_BLEED] = 0;
+
+        if(undo&(1<<W_R_SHOCK) && m->shockfunc(gamemillis, m->shocktime))
+            m->lastres[W_R_SHOCK] = m->lastrestime[W_R_SHOCK] = 0;
+
+        if(undo&(1<<W_R_CORRODE) && m->corrodefunc(gamemillis, m->corrodetime))
+            m->lastres[W_R_CORRODE] = m->lastrestime[W_R_CORRODE] = 0;
+    }
+
     void dodamage(clientinfo *m, clientinfo *v, int damage, int weap, int flags, int fromweap, int fromflags, int material, const ivec &hitpush = ivec(0, 0, 0), const ivec &hitvel = ivec(0, 0, 0), float dist = 0, bool first = true)
     {
         int realdamage = damage, realflags = flags, nodamage = 0, hurt = 0, statweap = fromweap >= 0 ? fromweap : weap, statflags = fromweap >= 0 ? fromflags : flags;
@@ -4936,23 +4959,7 @@ namespace server
             else if(isghost(m, v)) nodamage++;
         }
 
-        if(isweap(weap) && WF(WK(flags), weap, residualundo, WS(flags)) != 0)
-        {
-            if(WF(WK(flags), weap, residualundo, WS(flags))&(1<<W_R_BURN) && m->burnfunc(gamemillis, m->burntime))
-            {
-                m->lastres[W_R_BURN] = m->lastrestime[W_R_BURN] = 0;
-                sendf(-1, 1, "ri3", N_SPHY, m->clientnum, SPHY_EXTINGUISH);
-            }
-
-            if(WF(WK(flags), weap, residualundo, WS(flags))&(1<<W_R_BLEED) && m->bleedfunc(gamemillis, m->bleedtime))
-                m->lastres[W_R_BLEED] = m->lastrestime[W_R_BLEED] = 0;
-
-            if(WF(WK(flags), weap, residualundo, WS(flags))&(1<<W_R_SHOCK) && m->shockfunc(gamemillis, m->shocktime))
-                m->lastres[W_R_SHOCK] = m->lastrestime[W_R_SHOCK] = 0;
-
-            if(WF(WK(flags), weap, residualundo, WS(flags))&(1<<W_R_CORRODE) && m->corrodefunc(gamemillis, m->corrodetime))
-                m->lastres[W_R_CORRODE] = m->lastrestime[W_R_CORRODE] = 0;
-        }
+        undoresiduals(m, weap, flags);
 
         if(nodamage || !hitdealt(realflags))
         {
@@ -5542,6 +5549,11 @@ namespace server
                               size = rad > 0 ? (hflags&HIT_WAVE ? rad*WF(WK(flags), weap, wavepush, WS(flags)) : rad) : 0.f, dist = float(h.dist)/DNF;
                         if(m->state == CS_ALIVE && !m->protect(gamemillis, m_protect(gamemode, mutators)))
                         {
+                            if(m != ci && isghost(m, ci))
+                            { // the shot passes through them, only putting out what it removes on a team mate kept from it by the team rules
+                                if(!isghost(m, ci, false)) undoresiduals(m, weap, hflags);
+                                continue;
+                            }
                             int damage = calcdamage(ci, m, weap, hflags, rad, size, dist, skew, ci == m);
                             if(damage) dodamage(m, ci, damage, weap, hflags, fromweap, fromflags, 0, h.dir, h.vel, dist);
                         }

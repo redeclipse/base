@@ -415,7 +415,7 @@ GlobalShaderParamState *getglobalparam(const char *name)
     {
         param = &globalparams[name];
         param->name = name;
-        memset(param->buf, -1, sizeof(param->buf));
+        memset(param->buf, 0, sizeof(param->buf)); // zero until first set, as shaders that flush it before then would draw with NaN floats and -1 indices
         param->version = -1;
         bindnewglobalparam(param);
     }

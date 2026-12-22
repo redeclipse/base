@@ -264,6 +264,16 @@ ui_button_action = [
 ]
 ```
 
+### Keys a UI takes
+`uikeypress <keys> <action>`, called while a window is built, has that window take the keys named (as in `config/keymap.cfg`) while it's showing and taking input. The action runs on the key's press instead of its bind, and the release is kept from the bind too. A focused text field still gets its keys first. Give the keys each time the window is built, only while they're wanted: those it stops giving go back to their binds at once. Escape and the mouse buttons can't be taken (use `uiescpress` and the click commands), and map UIs can't take keys.
+
+```cubescript
+// the arrows turn a wheel while it's on screen, and Return goes on, whatever they're bound to
+uikeypress "LEFT"              [mywheel_turn -1]
+uikeypress "RIGHT"             [mywheel_turn 1]
+uikeypress "RETURN KP_ENTER"   [mywizard_next]
+```
+
 ### UI Element Creation
 ```cubescript
 // Switch toggling one bit of a variable (gameui widgets, config/ui/game/widgets/)
