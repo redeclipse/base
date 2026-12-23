@@ -1301,10 +1301,10 @@ void remmapsound(int *index)
 
     loopv(soundsources) if(soundsources[i].flags&SND_MAP) soundsources[i].clear();
 
-    // the slots after it move down one, and entities on it take the one before
+    // the slots after it move down one, and entities on it play nothing rather than another slot's sound
     static vector<int> remap;
     remap.setsize(0);
-    loopv(mapsounds) remap.add(i && i >= *index ? i-1 : i);
+    loopv(mapsounds) remap.add(i == *index ? -1 : (i > *index ? i-1 : i));
     mapsounds.remove(*index);
     remapentslots(ET_SOUND, 0, remap);
 }
