@@ -683,11 +683,28 @@ extern bool haveselent();
 extern undoblock *copyundoents(undoblock *u);
 extern void pasteundoent(int idx, const entbase &ue, int *attrs, int numattrs);
 extern void pasteundoents(undoblock *u);
+struct entslotuse // what still refers to a slot: live entities, undo and redo records, and the copy buffers
+{
+    int ents;
+    bool history, copied;
+
+    entslotuse() : ents(0), history(false), copied(false) {}
+    bool used() const { return ents > 0 || history || copied; }
+    void add(const entslotuse &u) { ents += u.ents; history = history || u.history; copied = copied || u.copied; }
+};
+extern bool entslotlist(int type, int &offset, int &numslots);
+extern void findentslotuse(int type, vector<entslotuse> &use);
+extern bool noslotedit();
+extern bool entslotfree(int type, const char *what, int slot = -1, int last = -1);
+extern void remapentslots(int type, const vector<int> &remap);
+extern int cullentslots(int type, int from, int to, vector<int> &remap, int &held);
+extern void cullentslotsmsg(const char *what, int removed, int held);
 
 // octaedit
 extern int texpaneltimer;
 extern void cancelsel();
 extern void addundo(undoblock *u);
+extern void undoentslots(int type, int offset, const vector<int> *remap, vector<entslotuse> *use);
 extern void commitchanges(bool force = false);
 extern void changed(const ivec &bbmin, const ivec &bbmax, bool commit = true);
 extern void changed(const block3 &sel, bool commit = true);
