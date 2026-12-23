@@ -1313,7 +1313,8 @@ struct mapsoundold
 };
 
 // a map's config saves a slot's settings through floatstr, which needn't read back as exactly the float hand-written text gives
-static inline bool mapsoundparamsame(float a, float b) { return fabs(a - b) <= 1e-3f*max(1.f, max(fabs(a), fabs(b))); }
+#define MAPSOUNDPARAMEPS 1e-3f
+static inline bool mapsoundparamsame(float a, float b) { return fabs(a - b) <= MAPSOUNDPARAMEPS*max(1.f, max(fabs(a), fabs(b))); }
 
 static bool mapsoundsame(const soundslot &a, const mapsoundold &b)
 {
