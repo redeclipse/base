@@ -6306,6 +6306,7 @@ namespace UI
     struct TextField : Colored
     {
         enum { FLAG_MASKED = 1<<0, FLAG_TABS = 1<<1, FLAG_NOWRAP = 1<<2, FLAG_NOLINES = 1<<3 };
+        enum { ENDED_NONE = 0, ENDED_RETURN, ENDED_ESCAPE, ENDED_AWAY }; // how the field last let go of the keyboard
 
         TextBuffer ownbuf, &buf; // the console's field edits the console's buffer, every other its own
         ident *id;
@@ -6314,13 +6315,13 @@ namespace UI
         font *fieldfont;
         float fieldtextscale, scale, minw, minh, k, pad, wrapw, textw, texth, goalx;
         float rectx, recty, recth;
-        int flags, stype, lastbuild, clicks, lastclick, lastclickpos, caretmillis, revision, followed, pendingrows;
+        int flags, stype, lastbuild, clicks, lastclick, lastclickpos, caretmillis, revision, followed, pendingrows, endingby, ended, endedframe;
         bool area, multiline, immediate, canfocus, edited, pending, dragging, mapdef, pendingextend;
         Color selcolour, caretcolour;
         vector<char> display;
 
         TextField(TextBuffer *external = NULL) : buf(external ? *external : ownbuf), id(NULL), onchange(NULL), origval(NULL), fieldfont(NULL), fieldtextscale(1), scale(1), minw(0), minh(0), k(1), pad(0), wrapw(0), textw(0), texth(0), goalx(-1),
-            rectx(-1), recty(-1), recth(-1), flags(0), stype(-1), lastbuild(-1), clicks(0), lastclick(0), lastclickpos(-1), caretmillis(0), revision(0), followed(0), pendingrows(0),
+            rectx(-1), recty(-1), recth(-1), flags(0), stype(-1), lastbuild(-1), clicks(0), lastclick(0), lastclickpos(-1), caretmillis(0), revision(0), followed(0), pendingrows(0), endingby(ENDED_NONE), ended(ENDED_NONE), endedframe(-1),
             area(false), multiline(false), immediate(false), canfocus(true), edited(false), pending(false), dragging(false), mapdef(false), pendingextend(false),
             selcolour(0x4040C0), caretcolour(colourwhite) {}
 
@@ -6445,6 +6446,9 @@ namespace UI
             if(!isfocus()) return;
             textfocus = NULL;
             dragging = false;
+            ended = endingby != ENDED_NONE ? endingby : ENDED_AWAY;
+            endingby = ENDED_NONE;
+            endedframe = textbuildframe;
             buf.setcaret(buf.caret);
             if(!area)
             {   // show a line from its start again once it's done with
@@ -6790,13 +6794,15 @@ namespace UI
             switch(code)
             {
                 case SDLK_ESCAPE:
+                    endingby = ENDED_ESCAPE;
                     if(multiline) commit();
                     else cancel();
+                    endingby = ENDED_NONE;
                     break;
-                case SDLK_KP_ENTER: commit(); break;
+                case SDLK_KP_ENTER: endingby = ENDED_RETURN; commit(); endingby = ENDED_NONE; break;
                 case SDLK_RETURN:
                     if(multiline && !cmd) { if(buf.insert("\n", 1, TextBuffer::EDIT_OTHER, millis)) changed(); }
-                    else commit();
+                    else { endingby = ENDED_RETURN; commit(); endingby = ENDED_NONE; }
                     break;
                 case SDLK_TAB:
                     if(multiline && flags&FLAG_TABS) { if(shift ? buf.unindent(millis) : buf.indent(millis)) changed(); }
@@ -6844,6 +6850,9 @@ namespace UI
         }
 
         int count() const { return isfocus() ? buf.length() : -1; }
+
+        // how the field let go of the keyboard, given only in the build after it did
+        int endedhow() const { return endedframe >= 0 && endedframe == textbuildframe - 1 ? ended : ENDED_NONE; }
     };
 
     ICOMMAND(IDF_SAFE, uitextfield, "rfefiesii", (ident *var, float *minw, uint *onchange, float *scale, int *immediate, uint *children, char *keyfilter, int *limit, int *flags),
@@ -6901,6 +6910,7 @@ namespace UI
     UICMDT(TextField, textfield, setfocus, "", (), o->setfocus());
     UICMDT(TextField, textfield, setfocusable, "i", (int *focusable), o->setfocusable(*focusable != 0));
     UICMDT(TextField, textfield, getcount, "", (), intret(o->count()));
+    UICMDT(TextField, textfield, ended, "", (), intret(o->endedhow()));
     UICMDT(TextField, textfield, selectall, "", (), { if(o->isfocus()) { o->buf.selectall(); o->moved(); } });
     UICMDT(TextField, textfield, selcolour, "i", (int *c), o->selcolour = Color(*c));
     UICMDT(TextField, textfield, caretcolour, "i", (int *c), o->caretcolour = Color(*c));
