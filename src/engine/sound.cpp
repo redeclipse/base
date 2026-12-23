@@ -1294,18 +1294,18 @@ static void clearmapsoundslots()
     mapsounds.shrink(0);
 }
 
-// sound entities play nothing rather than whatever slot later takes their number
+static bool mapsoundedit() { return !noedit(true) && !(nompedit && multiplayer()); }
+
 void clearmapsounds()
 {
-    static vector<int> remap;
-    remap.setsize(0);
-    loopv(mapsounds) remap.add(-1);
+    intret(0);
+    if(!mapsoundedit() || !entslotfree(ET_SOUND, "map sound slot")) return;
     clearmapsoundslots();
-    remapentslots(ET_SOUND, 0, remap);
+    intret(1);
 }
 COMMAND(0, clearmapsounds, "");
 
-// what resetmapsounds keeps of a slot it replaces
+// what loadmapsounds keeps of a slot it replaces
 struct mapsoundold
 {
     char *name;
@@ -1323,10 +1323,13 @@ static bool mapsoundsame(const soundslot &a, const mapsoundold &b)
         mapsoundparamsame(a.rolloff, b.rolloff) && mapsoundparamsame(a.refdist, b.refdist) && mapsoundparamsame(a.maxdist, b.maxdist);
 }
 
-// replaces the map sound slots with those a file adds, each sound entity moving to the new slot for its file, preferring one with the same settings
-// over the first with that file, or playing nothing when there is none
-void resetmapsounds(char *file)
+// replaces the map sound slots with those a file adds, everything on a slot moving to the new slot for its file, preferring one with the same settings
+// over the first with that file; a slot in use whose file the new list lacks is kept after them, so nothing changes what it plays
+void loadmapsounds(char *file)
 {
+    if(!mapsoundedit()) return;
+    vector<entslotuse> use;
+    findentslotuse(ET_SOUND, use);
     vector<mapsoundold> old;
     loopv(mapsounds)
     {
@@ -1346,6 +1349,7 @@ void resetmapsounds(char *file)
 
     static vector<int> remap;
     remap.setsize(0);
+    int kept = 0;
     loopv(old)
     {
         int slot = -1;
@@ -1359,27 +1363,50 @@ void resetmapsounds(char *file)
                 break;
             }
         }
+        if(slot < 0 && use.inrange(i) && use[i].used())
+        {
+            const mapsoundold &o = old[i];
+            slot = addsound(NULL, o.name, o.gain, o.pitch, o.rolloff, o.refdist, o.maxdist, o.variants, mapsounds, o.streamed);
+            kept++;
+        }
         remap.add(slot);
         DELETEA(old[i].name);
     }
-    remapentslots(ET_SOUND, 0, remap);
+    remapentslots(ET_SOUND, remap);
+    if(kept) conoutf(colourwhite, "Kept %d map sound slot%s in use that %s doesn't have", kept, kept == 1 ? "" : "s", file);
 }
-COMMAND(0, resetmapsounds, "s");
+COMMAND(0, loadmapsounds, "s");
 
 void remmapsound(int *index)
 {
-    if(!mapsounds.inrange(*index)) return;
+    intret(0);
+    if(!mapsounds.inrange(*index) || !mapsoundedit() || !entslotfree(ET_SOUND, "map sound slot", *index)) return;
 
     loopv(soundsources) if(soundsources[i].flags&SND_MAP) soundsources[i].clear();
-
-    // the slots after it move down one, and entities on it play nothing rather than another slot's sound
     static vector<int> remap;
     remap.setsize(0);
     loopv(mapsounds) remap.add(i == *index ? -1 : (i > *index ? i-1 : i));
     mapsounds.remove(*index);
-    remapentslots(ET_SOUND, 0, remap);
+    remapentslots(ET_SOUND, remap);
+    intret(1);
 }
 COMMAND(0, remmapsound, "i");
+
+// removes the map sound slots from to to that nothing refers to, all of them without a range
+void mapsoundcull(int *from, int *to, int *numargs)
+{
+    if(!mapsoundedit()) return;
+    static vector<int> remap;
+    int held = 0, removed = cullentslots(ET_SOUND, *numargs > 0 ? *from : 0, *numargs > 1 ? *to : -1, remap, held);
+    if(removed)
+    {
+        loopv(soundsources) if(soundsources[i].flags&SND_MAP) soundsources[i].clear();
+        loopvrev(mapsounds) if(remap[i] < 0) mapsounds.remove(i);
+        remapentslots(ET_SOUND, remap);
+    }
+    cullentslotsmsg("map sound slot", removed, held);
+}
+COMMAND(0, mapsoundcull, "iiN");
 
 // a sample's whole buffer is only worth keeping while a slot that isn't streamed plays it
 static bool samplewhole(soundsample *sample)
@@ -1410,39 +1437,6 @@ void mapsoundstream(int *index, int *streamed, int *numargs)
 }
 COMMAND(0, mapsoundstream, "iiN");
 
-void mapsoundcull()
-{
-    if(noedit(true) || (nompedit && multiplayer())) return;
-
-    static vector<int> remap;
-    remap.setsize(0);
-    loopv(mapsounds) remap.add(-1);
-    vector<extentity *> &ents = entities::getents();
-    loopv(ents)
-    {
-        extentity &e = *ents[i];
-        if(e.flags&EF_VIRTUAL || e.type != ET_SOUND || !remap.inrange(e.attrs[0])) continue;
-        remap[e.attrs[0]] = 0;
-    }
-
-    int kept = 0, removed = 0;
-    loopv(remap)
-    {
-        if(remap[i] < 0) removed++;
-        else remap[i] = kept++;
-    }
-    if(!removed)
-    {
-        conoutf(colourwhite, "No unused map sound slots to remove");
-        return;
-    }
-
-    loopv(soundsources) if(soundsources[i].flags&SND_MAP) soundsources[i].clear();
-    loopvrev(mapsounds) if(remap[i] < 0) mapsounds.remove(i);
-    remapentslots(ET_SOUND, 0, remap);
-    conoutf(colourwhite, "Removed %d unused map sound slot%s", removed, removed == 1 ? "" : "s");
-}
-COMMAND(0, mapsoundcull, "");
 
 static inline bool sourcecmp(const soundsource *x, const soundsource *y) // sort with most likely to be culled first!
 {

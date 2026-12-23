@@ -1264,7 +1264,7 @@ struct undolist
 
 undolist undos, redos;
 
-static void remapundoents(undolist &list, int type, int attr, const vector<int> &remap)
+static void undoentslots(undolist &list, int type, int offset, const vector<int> *remap, vector<entslotuse> *use)
 {
     for(undoblock *u = list.first; u; u = u->next) if(u->numents)
     {
@@ -1272,17 +1272,19 @@ static void remapundoents(undolist &list, int type, int attr, const vector<int> 
         int *attrs = u->attrs();
         loopi(u->numents)
         {
-            if(ue[i].e.type == type && attr < ue[i].numattrs && remap.inrange(attrs[attr])) attrs[attr] = remap[attrs[attr]];
+            int slot = ue[i].e.type == type && ue[i].numattrs > 0 ? attrs[0] - offset : -1;
+            if(use && use->inrange(slot)) (*use)[slot].history = true;
+            if(remap && remap->inrange(slot) && (*remap)[slot] >= 0) attrs[0] = (*remap)[slot] + offset;
             attrs += ue[i].numattrs;
         }
     }
 }
 
-// entity records in the undo and redo lists keep the slot they referred to, see remapentslots
-void remapundoents(int type, int attr, const vector<int> &remap)
+// entity records in the undo and redo lists keep the slot they referred to, so they count as using it and follow it when it moves
+void undoentslots(int type, int offset, const vector<int> *remap, vector<entslotuse> *use)
 {
-    remapundoents(undos, type, attr, remap);
-    remapundoents(redos, type, attr, remap);
+    undoentslots(undos, type, offset, remap, use);
+    undoentslots(redos, type, offset, remap, use);
 }
 
 VAR(IDF_PERSIST, undomegs, 0, 128, 1024);                           // bounded by n megs, which undomegs<<20 keeps within an int

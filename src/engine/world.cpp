@@ -1157,38 +1157,142 @@ void entreplace()
 }
 COMMAND(0, entreplace, "");
 
-// after slots are removed or reordered, entities of type follow their slot at attr from remap's old index to its new one, or -1 for a removed slot
-// this reaches the world, the undo and redo records and both copy buffers, so none of them come back referring to another slot
-void remapentslots(int type, int attr, const vector<int> &remap)
+// entity types whose first attribute refers to a slot list by number, stored as the slot plus offset
+bool entslotlist(int type, int &offset, int &numslots)
 {
+    switch(type)
+    {
+        case ET_SOUND: offset = 0; numslots = mapsounds.length(); return true;
+        default: return false;
+    }
+}
+
+// the editor's copy of one entity, as entget gave it, and the slot it refers to
+static bool copiedentslot(int type, int offset, vector<char *> &fields, int &slot)
+{
+    const char *copied = getalias("entcopybuf");
+    if(!copied || !*copied) return false;
+    explodelist(copied, fields, MAXENTATTRS+1);
+    if(!fields.inrange(1) || entities::findtype(fields[0]) != type) return false;
+    slot = parseint(fields[1]) - offset;
+    return true;
+}
+
+// fills use with what refers to each of type's slots, which removing one must leave nothing referring to
+void findentslotuse(int type, vector<entslotuse> &use)
+{
+    int offset = 0, numslots = 0;
+    use.setsize(0);
+    if(!entslotlist(type, offset, numslots)) return;
+    loopi(numslots) use.add();
+
     vector<extentity *> &ents = entities::getents();
     loopv(ents)
     {
         extentity &e = *ents[i];
-        if(e.flags&EF_VIRTUAL || e.type != type || !e.attrs.inrange(attr) || !remap.inrange(e.attrs[attr])) continue;
-        e.attrs[attr] = remap[e.attrs[attr]];
+        if(e.flags&EF_VIRTUAL || e.type != type || e.attrs.empty()) continue;
+        int slot = e.attrs[0] - offset;
+        if(use.inrange(slot)) use[slot].ents++;
     }
     loopv(entcopybuf)
     {
         entity &e = entcopybuf[i];
-        if(e.type == type && e.attrs.inrange(attr) && remap.inrange(e.attrs[attr])) e.attrs[attr] = remap[e.attrs[attr]];
+        int slot = e.type == type && e.attrs.length() ? e.attrs[0] - offset : -1;
+        if(use.inrange(slot)) use[slot].copied = true;
     }
-    remapundoents(type, attr, remap);
-
-    const char *copied = getalias("entcopybuf"); // the editor's copy of one entity, as entget gave it
-    if(!copied || !*copied) return;
     vector<char *> fields;
-    explodelist(copied, fields, MAXENTATTRS+1);
-    int slot = fields.inrange(attr+1) ? parseint(fields[attr+1]) : -1;
-    if(remap.inrange(slot) && entities::findtype(fields[0]) == type)
+    int slot = -1;
+    if(copiedentslot(type, offset, fields, slot) && use.inrange(slot)) use[slot].copied = true;
+    fields.deletearrays();
+    undoentslots(type, offset, NULL, &use);
+}
+
+static void describeentslotuse(const entslotuse &u, char *buf, size_t len)
+{
+    const char *parts[3];
+    string ents;
+    int n = 0;
+    if(u.ents)
+    {
+        formatstring(ents, "%d %s", u.ents, u.ents == 1 ? "entity" : "entities");
+        parts[n++] = ents;
+    }
+    if(u.history) parts[n++] = "undo history";
+    if(u.copied) parts[n++] = "a copied entity";
+    buf[0] = '\0';
+    loopi(n)
+    {
+        if(i) concatstring(buf, i == n-1 ? " and " : ", ", len);
+        concatstring(buf, parts[i], len);
+    }
+}
+
+// whether nothing refers to slot, or to any of type's slots when slot is -1, saying what does and how to free it when something does
+bool entslotfree(int type, const char *what, int slot)
+{
+    vector<entslotuse> use;
+    findentslotuse(type, use);
+    entslotuse u;
+    if(slot >= 0) { if(use.inrange(slot)) u = use[slot]; }
+    else loopv(use) u.add(use[i]);
+    if(!u.used()) return true;
+
+    string desc, help = "";
+    describeentslotuse(u, desc, sizeof(desc));
+    const char *name = entities::findname(type);
+    int offset = 0, numslots = 0;
+    entslotlist(type, offset, numslots);
+    if(u.ents)
+    {
+        if(slot >= 0) formatstring(help, "; select them with: entfind %s %d", name, slot + offset);
+        else formatstring(help, "; select them with: entfind %s", name);
+    }
+    if(u.history) concatstring(help, "; clearundos frees undo history");
+    if(u.copied) concatstring(help, "; copying something else frees the copy");
+    if(slot >= 0) conoutf(colourred, "Can't remove %s %d: used by %s%s", what, slot, desc, help);
+    else conoutf(colourred, "Can't remove the %ss: used by %s%s", what, desc, help);
+    return false;
+}
+
+// after slots are removed or moved, everything that refers to one follows it from remap's old index to its new one
+// slots removed are -1, and nothing refers to them, as entslotfree and the culls leave those in use alone
+void remapentslots(int type, const vector<int> &remap)
+{
+    int offset = 0, numslots = 0;
+    if(!entslotlist(type, offset, numslots)) return;
+    bool changed = false;
+    vector<extentity *> &ents = entities::getents();
+    loopv(ents)
+    {
+        extentity &e = *ents[i];
+        if(e.flags&EF_VIRTUAL || e.type != type || e.attrs.empty()) continue;
+        int slot = e.attrs[0] - offset;
+        if(!remap.inrange(slot) || remap[slot] < 0 || remap[slot] == slot) continue;
+        removeentityedit(i);
+        e.attrs[0] = remap[slot] + offset;
+        addentityedit(i);
+        changed = true;
+    }
+    if(changed) clearshadowcache();
+    loopv(entcopybuf)
+    {
+        entity &e = entcopybuf[i];
+        int slot = e.type == type && e.attrs.length() ? e.attrs[0] - offset : -1;
+        if(remap.inrange(slot) && remap[slot] >= 0) e.attrs[0] = remap[slot] + offset;
+    }
+    undoentslots(type, offset, &remap, NULL);
+
+    vector<char *> fields;
+    int slot = -1;
+    if(copiedentslot(type, offset, fields, slot) && remap.inrange(slot) && remap[slot] >= 0)
     {
         vector<char> buf;
         loopv(fields)
         {
             if(i) buf.add(' ');
-            if(i == attr+1)
+            if(i == 1)
             {
-                defformatstring(num, "%d", remap[slot]);
+                defformatstring(num, "%d", remap[slot] + offset);
                 buf.put(num, strlen(num));
             }
             else buf.put(fields[i], strlen(fields[i]));
@@ -1198,6 +1302,47 @@ void remapentslots(int type, int attr, const vector<int> &remap)
     }
     fields.deletearrays();
 }
+
+// works out which of type's slots from to to nothing refers to, filling remap with each slot's index once those are gone or -1 for those going
+// held counts the slots kept only for undo history or a copied entity, which a cull says so the editor knows how to free them
+int cullentslots(int type, int from, int to, vector<int> &remap, int &held)
+{
+    vector<entslotuse> use;
+    findentslotuse(type, use);
+    from = clamp(from, 0, use.length());
+    to = to < 0 ? use.length()-1 : min(to, use.length()-1);
+    int removed = 0;
+    held = 0;
+    remap.setsize(0);
+    loopv(use)
+    {
+        bool cull = i >= from && i <= to && !use[i].used();
+        if(i >= from && i <= to && use[i].used() && !use[i].ents) held++;
+        remap.add(cull ? -1 : i - removed);
+        if(cull) removed++;
+    }
+    return removed;
+}
+
+void cullentslotsmsg(const char *what, int removed, int held)
+{
+    string kept = "";
+    if(held) formatstring(kept, ", keeping %d that only undo history or a copied entity uses", held);
+    if(removed) conoutf(colourwhite, "Removed %d unused %s%s%s", removed, what, removed == 1 ? "" : "s", kept);
+    else conoutf(colourwhite, "No unused %ss to remove%s", what, kept);
+}
+
+// what refers to a slot of an entity type, or to any of its slots when index is -1, as "entities history copied" for the editor
+ICOMMAND(0, entslotuse, "si", (char *name, int *index),
+{
+    vector<entslotuse> use;
+    findentslotuse(entities::findtype(name), use);
+    entslotuse u;
+    if(*index >= 0) { if(use.inrange(*index)) u = use[*index]; }
+    else loopv(use) u.add(use[i]);
+    defformatstring(s, "%d %d %d", u.ents, u.history ? 1 : 0, u.copied ? 1 : 0);
+    result(s);
+});
 
 static void addpastebox(vector<vec> &boxes, extentity &e)
 {
