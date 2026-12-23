@@ -1513,9 +1513,9 @@ namespace UI
             }
 
             if(surfacetype != SURFACE_WORLD)
-            {
-                hitx = cx;
-                hity = cy;
+            {   // the cursor stops right on the far edges of the screen, which count as its last pixels rather than outside it
+                hitx = min(cx, 1.0f - 0.5f/max(hudw, 1));
+                hity = min(cy, 1.0f - 0.5f/max(hudh, 1));
             }
             else calchit();
             cx = hitx * pw + px - x;
