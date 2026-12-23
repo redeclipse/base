@@ -1775,9 +1775,9 @@ bool emptymap(int scale, bool force, const char *mname, bool usecfg)    // main 
     clearmapvars();
     resetmap(!usecfg);
     setnames(mname);
-    setvar("mapscale", scale<10 ? 10 : (scale>16 ? 16 : scale), true, false, true);
-    setvar("mapsize", 1<<worldscale, true, false, true);
-    setvar("emptymap", 1, true, false, true);
+    worldscale = clamp(scale, 10, 16);
+    worldsize = 1<<worldscale;
+    _emptymap = 1;
 
     memcpy(hdr.head, "MAPZ", 4);
     hdr.version = MAPVERSION;
@@ -1892,12 +1892,6 @@ void mpshrinkmap(bool local)
 ICOMMAND(0, newmap, "is", (int *i, char *n), if(emptymap(*i, false, n)) game::newmap(::max(*i, 0), n));
 ICOMMAND(0, mapenlarge, "i", (int *n), if(enlargemap(*n!=0, false)) game::newmap(*n!=0 ? -2 : -1));
 ICOMMAND(0, shrinkmap, "", (), if(!noedit(true)) mpshrinkmap(true));
-ICOMMAND(0, mapsize, "", (void),
-{
-    int size = 0;
-    while(1<<size < worldsize) size++;
-    intret(size);
-});
 
 void mpeditent(int i, const vec &o, int type, attrvector &attr, bool local)
 {

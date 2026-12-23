@@ -1368,9 +1368,7 @@ bool load_world(const char *mname, int crc, int variant, stream *snapmap, const 
         lilswap(&newhdr.version, 2);
 
         clearmapvars();
-        setvar("mapscale", 0, true, false, true);
-        setvar("mapsize", 0, true, false, true);
-        setvar("emptymap", 0, true, false, true);
+        worldscale = worldsize = _emptymap = 0;
         if(memcmp(newhdr.head, "MAPZ", 4) == 0)
         {
             if(newhdr.version > MAPVERSION)
@@ -1616,8 +1614,8 @@ bool load_world(const char *mname, int crc, int variant, stream *snapmap, const 
 
         int ws = 0;
         while(1<<ws < hdr.worldsize) ws++;
-        setvar("mapsize", 1<<ws, true, false, true);
-        setvar("mapscale", ws, true, false, true);
+        worldscale = ws;
+        worldsize = 1<<ws;
 
         progress(0, "Loading entities..");
         vector<extentity *> &ents = entities::getents();

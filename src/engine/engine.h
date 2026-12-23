@@ -1129,7 +1129,7 @@ extern bool checkmapeffects(int fxlevel);
 // world
 extern vector<int> outsideents;
 extern int envmapradius;
-extern int worldscale, worldsize;
+extern int worldscale, worldsize, _emptymap;
 extern void entcancel();
 extern void entitiesinoctanodes();
 extern void freeoctaentities(cube &c);
