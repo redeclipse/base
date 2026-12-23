@@ -1288,12 +1288,47 @@ ICOMMAND(IDF_SAFE, mapsound, "sissi", (char *name, int *vol, char *maxrad, char 
     intret(addsoundcompat(NULL, name, *vol, *maxrad ? parseint(maxrad) : -1, *minrad ? parseint(minrad) : -1, *variants, mapsounds))
 );
 
-void clearmapsounds()
+static void clearmapsoundslots()
 {
     loopv(soundsources) if(soundsources[i].flags&SND_MAP) soundsources[i].clear();
     mapsounds.shrink(0);
 }
+
+// sound entities play nothing rather than whatever slot later takes their number
+void clearmapsounds()
+{
+    static vector<int> remap;
+    remap.setsize(0);
+    loopv(mapsounds) remap.add(-1);
+    clearmapsoundslots();
+    remapentslots(ET_SOUND, 0, remap);
+}
 COMMAND(0, clearmapsounds, "");
+
+// replaces the map sound slots with those a file adds, sound entities following their slot's file to the new slot for it, or playing nothing when there is none
+void resetmapsounds(char *file)
+{
+    vector<char *> names;
+    loopv(mapsounds) names.add(newstring(mapsounds[i].name ? mapsounds[i].name : ""));
+    clearmapsoundslots();
+    execfile(file);
+
+    static vector<int> remap;
+    remap.setsize(0);
+    loopv(names)
+    {
+        int slot = -1;
+        loopvj(mapsounds) if(mapsounds[j].name && !strcmp(mapsounds[j].name, names[i]))
+        {
+            slot = j;
+            break;
+        }
+        remap.add(slot);
+    }
+    names.deletearrays();
+    remapentslots(ET_SOUND, 0, remap);
+}
+COMMAND(0, resetmapsounds, "s");
 
 void remmapsound(int *index)
 {
