@@ -2170,7 +2170,35 @@ void resettextures(int n)
         delete vslots.pop();
     }
 }
-ICOMMAND(IDF_SAFE, texturereset, "i", (int *n), if(editmode || identflags&IDF_MAP) resettextures(*n););
+// a map's config cuts the list back as it loads, while in the editor no geometry may still use a slot it cuts
+static void texturereset(int *n)
+{
+    if(identflags&IDF_MAP) resettextures(*n);
+    else if(!noslotedit())
+    {
+        bool world = false, history = false, copied = false;
+        textureslotuse(max(*n, 0), world, history, copied);
+        if(world || history || copied)
+        {
+            const char *parts[3];
+            int num = 0;
+            if(world) parts[num++] = "geometry";
+            if(history) parts[num++] = "undo history";
+            if(copied) parts[num++] = "copied geometry";
+            string desc = "";
+            loopi(num)
+            {
+                if(i) concatstring(desc, i == num-1 ? " and " : ", ");
+                concatstring(desc, parts[i]);
+            }
+            conoutf(colourred, "Can't cut the textures back to %d: slots from there on are used by %s", *n, desc);
+            return;
+        }
+        resettextures(*n);
+        allchanged();
+    }
+}
+COMMAND(IDF_SAFE, texturereset, "i");
 
 void resetmaterials()
 {

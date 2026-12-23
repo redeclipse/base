@@ -704,6 +704,7 @@ extern void cullentslotsmsg(const char *what, int removed, int held);
 extern int texpaneltimer;
 extern void cancelsel();
 extern void addundo(undoblock *u);
+extern void textureslotuse(int from, bool &world, bool &history, bool &copied);
 extern void undoentslots(int type, int offset, const vector<int> *remap, vector<entslotuse> *use);
 extern void commitchanges(bool force = false);
 extern void changed(const ivec &bbmin, const ivec &bbmax, bool commit = true);

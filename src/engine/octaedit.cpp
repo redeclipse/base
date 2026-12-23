@@ -1287,6 +1287,41 @@ void undoentslots(int type, int offset, const vector<int> *remap, vector<entslot
     undoentslots(redos, type, offset, remap, use);
 }
 
+static bool vslotfrom(int index, int from)
+{
+    if(!vslots.inrange(index)) return false;
+    const VSlot &vs = *vslots[index];
+    if(vs.slot && vs.slot->index >= from) return true;
+    return (vs.layer && vslots.inrange(vs.layer) && vslots[vs.layer]->slot && vslots[vs.layer]->slot->index >= from) ||
+           (vs.detail && vslots.inrange(vs.detail) && vslots[vs.detail]->slot && vslots[vs.detail]->slot->index >= from);
+}
+
+static bool cubesuseslots(cube *c, int n, int from)
+{
+    loopi(n)
+    {
+        if(c[i].children)
+        {
+            if(cubesuseslots(c[i].children, 8, from)) return true;
+        }
+        else loopj(6) if(vslotfrom(c[i].texture[j], from)) return true;
+    }
+    return false;
+}
+
+extern vector<editinfo *> editinfos;
+
+// whether geometry uses texture slots from on, in the world, the undo and redo records or the copy buffers
+void textureslotuse(int from, bool &world, bool &history, bool &copied)
+{
+    world = cubesuseslots(worldroot, 8, from);
+    history = false;
+    loopi(2) for(undoblock *u = (i ? redos : undos).first; u && !history; u = u->next)
+        if(!u->numents && cubesuseslots(u->block()->c(), u->block()->size(), from)) history = true;
+    copied = false;
+    loopv(editinfos) if(!copied && editinfos[i]->copy && cubesuseslots(editinfos[i]->copy->c(), editinfos[i]->copy->size(), from)) copied = true;
+}
+
 VAR(IDF_PERSIST, undomegs, 0, 128, 1024);                           // bounded by n megs, which undomegs<<20 keeps within an int
 VARR(totalundos, 0);
 
