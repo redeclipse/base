@@ -216,6 +216,8 @@ static inline ident *addident(const ident &id)
         identinits->add(id);
         return NULL;
     }
+    // a second builtin of a name would be silently dropped, leaving whichever came first in static init order
+    if(idents.access(id.name)) fatal("Ident %s registered twice", id.name);
     ident &def = idents.access(id.name, id);
     def.index = identmap.length();
     return identmap.add(&def);
