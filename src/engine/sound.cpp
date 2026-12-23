@@ -1294,12 +1294,10 @@ static void clearmapsoundslots()
     mapsounds.shrink(0);
 }
 
-static bool mapsoundedit() { return !noedit(true) && !(nompedit && multiplayer()); }
-
 void clearmapsounds()
 {
     intret(0);
-    if(!mapsoundedit() || !entslotfree(ET_SOUND, "map sound slot")) return;
+    if(noslotedit() || !entslotfree(ET_SOUND, "map sound slot")) return;
     clearmapsoundslots();
     intret(1);
 }
@@ -1327,7 +1325,7 @@ static bool mapsoundsame(const soundslot &a, const mapsoundold &b)
 // over the first with that file; a slot in use whose file the new list lacks is kept after them, so nothing changes what it plays
 void loadmapsounds(char *file)
 {
-    if(!mapsoundedit()) return;
+    if(noslotedit()) return;
     vector<entslotuse> use;
     findentslotuse(ET_SOUND, use);
     vector<mapsoundold> old;
@@ -1380,7 +1378,7 @@ COMMAND(0, loadmapsounds, "s");
 void remmapsound(int *index)
 {
     intret(0);
-    if(!mapsounds.inrange(*index) || !mapsoundedit() || !entslotfree(ET_SOUND, "map sound slot", *index)) return;
+    if(!mapsounds.inrange(*index) || noslotedit() || !entslotfree(ET_SOUND, "map sound slot", *index)) return;
 
     loopv(soundsources) if(soundsources[i].flags&SND_MAP) soundsources[i].clear();
     static vector<int> remap;
@@ -1395,7 +1393,7 @@ COMMAND(0, remmapsound, "i");
 // removes the map sound slots from to to that nothing refers to, all of them without a range
 void mapsoundcull(int *from, int *to, int *numargs)
 {
-    if(!mapsoundedit()) return;
+    if(noslotedit()) return;
     static vector<int> remap;
     int held = 0, removed = cullentslots(ET_SOUND, *numargs > 0 ? *from : 0, *numargs > 1 ? *to : -1, remap, held);
     if(removed)

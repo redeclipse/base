@@ -1227,14 +1227,34 @@ static void describeentslotuse(const entslotuse &u, char *buf, size_t len)
     }
 }
 
-// whether nothing refers to slot, or to any of type's slots when slot is -1, saying what does and how to free it when something does
-bool entslotfree(int type, const char *what, int slot)
+// slot lists change only in edit mode, and online only when nompedit allows it
+bool noslotedit() { return noedit(true) || (nompedit && multiplayer()); }
+
+// what refers to slot, or to any of type's slots when slot is -1
+static entslotuse slotuse(const vector<entslotuse> &use, int slot)
+{
+    entslotuse u;
+    if(slot < 0) loopv(use) u.add(use[i]);
+    else if(use.inrange(slot)) u = use[slot];
+    return u;
+}
+
+// whether nothing refers to the slots from slot to last, or to any of type's slots when slot is -1, saying what holds the first one something does
+bool entslotfree(int type, const char *what, int slot, int last)
 {
     vector<entslotuse> use;
     findentslotuse(type, use);
     entslotuse u;
-    if(slot >= 0) { if(use.inrange(slot)) u = use[slot]; }
-    else loopv(use) u.add(use[i]);
+    if(slot < 0) u = slotuse(use, -1);
+    else for(int i = slot; i <= max(slot, last) && i < use.length(); i++)
+    {
+        u = use[i];
+        if(u.used())
+        {
+            slot = i;
+            break;
+        }
+    }
     if(!u.used()) return true;
 
     string desc, help = "";
@@ -1337,9 +1357,7 @@ ICOMMAND(0, entslotuse, "si", (char *name, int *index),
 {
     vector<entslotuse> use;
     findentslotuse(entities::findtype(name), use);
-    entslotuse u;
-    if(*index >= 0) { if(use.inrange(*index)) u = use[*index]; }
-    else loopv(use) u.add(use[i]);
+    entslotuse u = slotuse(use, *index);
     defformatstring(s, "%d %d %d", u.ents, u.history ? 1 : 0, u.copied ? 1 : 0);
     result(s);
 });

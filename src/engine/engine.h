@@ -694,7 +694,8 @@ struct entslotuse // what still refers to a slot: live entities, undo and redo r
 };
 extern bool entslotlist(int type, int &offset, int &numslots);
 extern void findentslotuse(int type, vector<entslotuse> &use);
-extern bool entslotfree(int type, const char *what, int slot = -1);
+extern bool noslotedit();
+extern bool entslotfree(int type, const char *what, int slot = -1, int last = -1);
 extern void remapentslots(int type, const vector<int> &remap);
 extern int cullentslots(int type, int from, int to, vector<int> &remap, int &held);
 extern void cullentslotsmsg(const char *what, int removed, int held);
