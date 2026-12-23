@@ -659,6 +659,7 @@ TVAR(IDF_PERSIST, backgroundtex, "<nocompress>textures/menubg", 3); // static fa
 #define BACKGROUNDLOGOMIDDLE    (-0.135f)
 #define BACKGROUNDLOGORIGHT     (BACKGROUNDECLIPSESIZE*(BACKGROUNDLOGOGAP + BACKGROUNDLOGOWIDTH)) // eclipse to the lettering's right edge
 #define BACKGROUNDLOGOCENTRE    (BACKGROUNDECLIPSESIZE*(BACKGROUNDLOGOGAP + BACKGROUNDLOGOWIDTH*0.5f)) // eclipse to the lettering's middle
+#define BACKGROUNDLOGOWHOLE     ((BACKGROUNDLOGORIGHT - BACKGROUNDECLIPSESIZE)*0.5f) // eclipse to the middle of it and the lettering together
 
 // where the lettering is within the 1292x560 logotext image
 #define BACKGROUNDLOGOIMGASPECT (1292/560.0f)
@@ -704,9 +705,9 @@ FVAR(0, backgroundx, -2, -0.38f, 2);
 FVAR(0, backgroundzoom, 0.1f, 1, 1);
 FVAR(0, backgroundspread, 0, 1, 1);
 FVAR(0, backgroundmiddle, 0, 0.5f, 1);
-// where the figures stand, which centring moves apart from the eclipse: their middle from the centre, and how far down they're kept
-// as the rest of the scene is raised
-FVAR(0, backgroundfigurex, -2, -0.38f, 2);
+// where the horizon dips lowest and the figures stand, which centring moves apart from the eclipse, and how far down the figures are
+// kept as centring raises the rest of the scene
+FVAR(0, backgroundhorizonx, -2, -0.38f, 2);
 FVAR(0, backgroundfiguredrop, 0, 0, 1);
 
 // the live scene, fed by the menu UI each frame
@@ -779,16 +780,17 @@ static void calcbackgroundlayout(float aspect)
           squeeze = ((middle - BACKGROUNDEDGEMARGIN)/backgroundzoom - BACKGROUNDFIGUREARMS)/BACKGROUNDFIGUREREACH;
     backgroundspread = clamp(squeeze, BACKGROUNDFIGURESPREAD, backgroundspread);
     backgroundx = max(middle, BACKGROUNDEDGEMARGIN + backgroundzoom*backgroundfigureside(backgroundspread)) - aspect*0.5f;
-    backgroundfigurex = backgroundx;
+    backgroundhorizonx = backgroundx;
     backgroundfiguredrop = 0;
     if(backgroundscene.centre > 0)
-    {   // blends to the figures in the middle of the screen with the lettering centred over them, raised to leave room for a heading
-        float b = backgroundscene.centre, side = 0;
+    {   // blends to the horizon and figures in the middle of the screen, the eclipse and lettering centred together over them, raised to
+        // leave room for a heading
+        float b = backgroundscene.centre;
         backgroundzoom = lerp(backgroundzoom, min(backgroundzoom, backgroundscene.centrezoom), b);
-        backgroundfigurex = lerp(backgroundx, 0.0f, b);
-        backgroundx = lerp(backgroundx, -BACKGROUNDLOGOCENTRE*backgroundzoom, b);
+        backgroundhorizonx = lerp(backgroundx, 0.0f, b);
+        backgroundx = lerp(backgroundx, -BACKGROUNDLOGOWHOLE*backgroundzoom, b);
         backgroundfiguredrop = backgroundscene.centrelift*b;
-        side = (aspect*0.5f - BACKGROUNDEDGEMARGIN)/backgroundzoom;
+        float side = (aspect*0.5f - BACKGROUNDEDGEMARGIN)/backgroundzoom;
         backgroundspread = lerp(backgroundspread, clamp((side - BACKGROUNDFIGUREARMS)/BACKGROUNDFIGUREREACH, BACKGROUNDFIGURESPREAD, 1.0f), b);
     }
     backgroundmiddle = 0.5f - BACKGROUNDLIFT*backgroundzoom - backgroundfiguredrop;
@@ -880,7 +882,7 @@ static void drawbackgroundscene(float aspect, float time, float level, int layer
     LOCALPARAMF(layer, layer);
     LOCALPARAMF(eclipse, backgroundx, BACKGROUNDECLIPSEY, BACKGROUNDECLIPSESIZE, BACKGROUNDECLIPSEOFFSET);
     LOCALPARAMF(sunsize, BACKGROUNDECLIPSESUN);
-    LOCALPARAMF(horizon, backgroundx, backgroundhorizony, backgroundhorizoncurve, BACKGROUNDHORIZONGLOW);
+    LOCALPARAMF(horizon, backgroundhorizonx, backgroundhorizony, backgroundhorizoncurve, BACKGROUNDHORIZONGLOW);
     LOCALPARAMF(beat, backgroundbeat);
     LOCALPARAMF(zoom, backgroundzoom);
     LOCALPARAMF(middle, backgroundmiddle);
