@@ -2199,7 +2199,17 @@ void resetdecals(int n)
     resetslotshader();
     decalslots.deletecontents(n);
 }
-ICOMMAND(IDF_SAFE, decalreset, "i", (int *n), if(editmode || identflags&IDF_MAP) resetdecals(*n););
+// a map's config cuts the list back as it loads, while in the editor nothing may still use a slot it cuts
+ICOMMAND(IDF_SAFE, decalreset, "i", (int *n),
+{
+    if(identflags&IDF_MAP) resetdecals(*n);
+    else if(!noslotedit())
+    {
+        if(*n < decalslots.length() && !entslotfree(ET_DECAL, "decal slot", max(*n, 0), decalslots.length()-1)) return;
+        resetdecals(*n);
+        allchanged();
+    }
+});
 
 static int compactedvslots = 0, compactvslotsprogress = 0, clonedvslots = 0;
 static bool markingvslots = false;
@@ -2221,34 +2231,54 @@ void clearslots()
     }
 }
 
-void removedecalslots(int *from, int *to)
+// drops the decal slots remap marks -1, the rest keeping their order, and moves decal entities to where their slot went
+static void dropdecalslots(const vector<int> &remap)
 {
-    *from = clamp(*from, 0, decalslots.length());
-
-    if(*to < 0) *to = decalslots.length() - 1;
-    else *to = clamp(*to, *from, decalslots.length());
-
-    int num = *to - *from + 1;
-
-    for(int i = *to; i >= *from; i--)
-    {
-        DecalSlot *ds = decalslots[i];
-        decalslots.remove(i);
-        delete ds;
-    }
-
-    // Correct entities that were previously using the removed decals
-    vector<extentity *> &ents = entities::getents();
-    loopv(ents)
-    {
-        extentity &e = *ents[i];
-        if(e.flags&EF_VIRTUAL) continue; // skip virtual entities
-        if(e.type == ET_DECAL && e.attrs[0] > *to) e.attrs[0] -= num;
-    }
-
+    defslot = NULL;
+    loopvrev(decalslots) if(remap.inrange(i) && remap[i] < 0) delete decalslots.remove(i);
+    loopv(decalslots) decalslots[i]->Slot::index = i;
+    remapentslots(ET_DECAL, remap);
     allchanged();
 }
-COMMAND(0, removedecalslots, "ii");
+
+// removes the decal slots from to to, -1 reaching the last, unless something uses one of them
+static bool removedecalrange(int from, int to)
+{
+    from = max(from, 0);
+    to = to < 0 ? decalslots.length()-1 : min(to, decalslots.length()-1);
+    if(from > to || noslotedit() || !entslotfree(ET_DECAL, "decal slot", from, to)) return false;
+    static vector<int> remap;
+    remap.setsize(0);
+    int num = to - from + 1;
+    loopv(decalslots) remap.add(i < from ? i : (i > to ? i - num : -1));
+    dropdecalslots(remap);
+    return true;
+}
+
+ICOMMAND(0, remdecal, "i", (int *index), intret(decalslots.inrange(*index) && removedecalrange(*index, *index) ? 1 : 0));
+ICOMMAND(0, removedecalslots, "ii", (int *from, int *to), intret(removedecalrange(*from, *to) ? 1 : 0));
+
+ICOMMAND(0, cleardecals, "", (),
+{
+    intret(0);
+    if(noslotedit() || !entslotfree(ET_DECAL, "decal slot")) return;
+    static vector<int> remap;
+    remap.setsize(0);
+    loopv(decalslots) remap.add(-1);
+    dropdecalslots(remap);
+    intret(1);
+});
+
+// removes the decal slots from to to that nothing uses, all of them without a range
+static void decalcull(int *from, int *to, int *numargs)
+{
+    if(noslotedit()) return;
+    static vector<int> remap;
+    int held = 0, removed = cullentslots(ET_DECAL, *numargs > 0 ? *from : 0, *numargs > 1 ? *to : -1, remap, held);
+    if(removed) dropdecalslots(remap);
+    cullentslotsmsg("decal slot", removed, held);
+}
+COMMAND(0, decalcull, "iiN");
 
 static void assignvslot(VSlot &vs);
 
