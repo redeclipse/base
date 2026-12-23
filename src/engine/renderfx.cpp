@@ -704,17 +704,22 @@ FVAR(0, backgroundx, -2, -0.38f, 2);
 FVAR(0, backgroundzoom, 0.1f, 1, 1);
 FVAR(0, backgroundspread, 0, 1, 1);
 FVAR(0, backgroundmiddle, 0, 0.5f, 1);
+// where the figures stand, which centring moves apart from the eclipse: their middle from the centre, and how far down they're kept
+// as the rest of the scene is raised
+FVAR(0, backgroundfigurex, -2, -0.38f, 2);
+FVAR(0, backgroundfiguredrop, 0, 0, 1);
 
 // the live scene, fed by the menu UI each frame
 static struct BackgroundScene
 {
     float menuleft, menushift, menuwidth; // where the main menu sits, from backgroundlayout
+    float centre, centrezoom, centrelift; // how far the scene is centred on the screen, the most it's zoomed then and how far it's raised
     vec4 figures[MAXBACKGROUNDFIGURES]; // x, y, height, fade
     bool drawn, live; // drawn by drawnoview this frame, and fading in or faded in over the baked still
     int fadelast;
     float fade; // how far the live scene has faded in
 
-    BackgroundScene() : menuleft(BACKGROUNDMENULEFT), menushift(BACKGROUNDMENUSHIFT), menuwidth(BACKGROUNDMENUWIDTH), drawn(false), live(false), fadelast(0), fade(0)
+    BackgroundScene() : menuleft(BACKGROUNDMENULEFT), menushift(BACKGROUNDMENUSHIFT), menuwidth(BACKGROUNDMENUWIDTH), centre(0), centrezoom(1), centrelift(0), drawn(false), live(false), fadelast(0), fade(0)
     {
         clearfigures();
     }
@@ -774,14 +779,29 @@ static void calcbackgroundlayout(float aspect)
           squeeze = ((middle - BACKGROUNDEDGEMARGIN)/backgroundzoom - BACKGROUNDFIGUREARMS)/BACKGROUNDFIGUREREACH;
     backgroundspread = clamp(squeeze, BACKGROUNDFIGURESPREAD, backgroundspread);
     backgroundx = max(middle, BACKGROUNDEDGEMARGIN + backgroundzoom*backgroundfigureside(backgroundspread)) - aspect*0.5f;
-    backgroundmiddle = 0.5f - BACKGROUNDLIFT*backgroundzoom;
+    backgroundfigurex = backgroundx;
+    backgroundfiguredrop = 0;
+    if(backgroundscene.centre > 0)
+    {   // blends to the figures in the middle of the screen with the lettering centred over them, raised to leave room for a heading
+        float b = backgroundscene.centre, side = 0;
+        backgroundzoom = lerp(backgroundzoom, min(backgroundzoom, backgroundscene.centrezoom), b);
+        backgroundfigurex = lerp(backgroundx, 0.0f, b);
+        backgroundx = lerp(backgroundx, -BACKGROUNDLOGOCENTRE*backgroundzoom, b);
+        backgroundfiguredrop = backgroundscene.centrelift*b;
+        side = (aspect*0.5f - BACKGROUNDEDGEMARGIN)/backgroundzoom;
+        backgroundspread = lerp(backgroundspread, clamp((side - BACKGROUNDFIGUREARMS)/BACKGROUNDFIGUREREACH, BACKGROUNDFIGURESPREAD, 1.0f), b);
+    }
+    backgroundmiddle = 0.5f - BACKGROUNDLIFT*backgroundzoom - backgroundfiguredrop;
 }
 
-ICOMMAND(0, backgroundlayout, "fff", (float *left, float *width, float *shift),
+ICOMMAND(0, backgroundlayout, "ffffff", (float *left, float *width, float *shift, float *centre, float *centrezoom, float *centrelift),
 {
     backgroundscene.menuleft = clamp(*left, 0.0f, 1.0f);
     backgroundscene.menuwidth = clamp(*width, 0.0f, 10.0f);
     backgroundscene.menushift = clamp(*shift, -10.0f, 10.0f);
+    backgroundscene.centre = clamp(*centre, 0.0f, 1.0f);
+    backgroundscene.centrezoom = *centrezoom > 0 ? clamp(*centrezoom, 0.1f, 1.0f) : 1.0f;
+    backgroundscene.centrelift = clamp(*centrelift, 0.0f, 0.5f);
     calcbackgroundlayout(hudw/float(hudh));
 });
 
