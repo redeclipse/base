@@ -989,7 +989,11 @@ char *svariable(const char *name, const char *cur, char **storage, identfun fun,
 
 #define GETVAR(id, vartype, name, retval) \
     ident *id = idents.access(name); \
-    if(!id || id->type!=vartype) return retval;
+    if(!id || id->type!=vartype) \
+    { \
+        conoutf(colourred, "Cannot set %s: %s %s variable", name, id ? "not" : "no such", vartype == ID_VAR ? "integer" : (vartype == ID_FVAR ? "float" : "string")); \
+        return retval; \
+    }
 
 int clampvar(ident *id, int val, int minval, int maxval, bool msg)
 {
