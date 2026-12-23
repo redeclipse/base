@@ -1300,16 +1300,13 @@ void remmapsound(int *index)
     if(!mapsounds.inrange(*index)) return;
 
     loopv(soundsources) if(soundsources[i].flags&SND_MAP) soundsources[i].clear();
-    mapsounds.remove(*index);
 
-    // Correct entities
-    vector<extentity *> &ents = entities::getents();
-    loopv(ents)
-    {
-        extentity &e = *ents[i];
-        if(e.flags&EF_VIRTUAL) continue; // skip virtual entities
-        if(e.type == ET_SOUND && e.attrs[0] && e.attrs[0] >= *index) e.attrs[0]--;
-    }
+    // the slots after it move down one, and entities on it take the one before
+    static vector<int> remap;
+    remap.setsize(0);
+    loopv(mapsounds) remap.add(i && i >= *index ? i-1 : i);
+    mapsounds.remove(*index);
+    remapentslots(ET_SOUND, 0, remap);
 }
 COMMAND(0, remmapsound, "i");
 

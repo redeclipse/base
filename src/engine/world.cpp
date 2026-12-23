@@ -1157,6 +1157,48 @@ void entreplace()
 }
 COMMAND(0, entreplace, "");
 
+// after slots are removed or reordered, entities of type follow their slot at attr from remap's old index to its new one, or -1 for a removed slot
+// this reaches the world, the undo and redo records and both copy buffers, so none of them come back referring to another slot
+void remapentslots(int type, int attr, const vector<int> &remap)
+{
+    vector<extentity *> &ents = entities::getents();
+    loopv(ents)
+    {
+        extentity &e = *ents[i];
+        if(e.flags&EF_VIRTUAL || e.type != type || !e.attrs.inrange(attr) || !remap.inrange(e.attrs[attr])) continue;
+        e.attrs[attr] = remap[e.attrs[attr]];
+    }
+    loopv(entcopybuf)
+    {
+        entity &e = entcopybuf[i];
+        if(e.type == type && e.attrs.inrange(attr) && remap.inrange(e.attrs[attr])) e.attrs[attr] = remap[e.attrs[attr]];
+    }
+    remapundoents(type, attr, remap);
+
+    const char *copied = getalias("entcopybuf"); // the editor's copy of one entity, as entget gave it
+    if(!copied || !*copied) return;
+    vector<char *> fields;
+    explodelist(copied, fields, MAXENTATTRS+1);
+    int slot = fields.inrange(attr+1) ? parseint(fields[attr+1]) : -1;
+    if(remap.inrange(slot) && entities::findtype(fields[0]) == type)
+    {
+        vector<char> buf;
+        loopv(fields)
+        {
+            if(i) buf.add(' ');
+            if(i == attr+1)
+            {
+                defformatstring(num, "%d", remap[slot]);
+                buf.put(num, strlen(num));
+            }
+            else buf.put(fields[i], strlen(fields[i]));
+        }
+        buf.add('\0');
+        alias("entcopybuf", buf.getbuf());
+    }
+    fields.deletearrays();
+}
+
 static void addpastebox(vector<vec> &boxes, extentity &e)
 {
     vec eo, es;

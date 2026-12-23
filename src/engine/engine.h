@@ -683,11 +683,13 @@ extern bool haveselent();
 extern undoblock *copyundoents(undoblock *u);
 extern void pasteundoent(int idx, const entbase &ue, int *attrs, int numattrs);
 extern void pasteundoents(undoblock *u);
+extern void remapentslots(int type, int attr, const vector<int> &remap);
 
 // octaedit
 extern int texpaneltimer;
 extern void cancelsel();
 extern void addundo(undoblock *u);
+extern void remapundoents(int type, int attr, const vector<int> &remap);
 extern void commitchanges(bool force = false);
 extern void changed(const ivec &bbmin, const ivec &bbmax, bool commit = true);
 extern void changed(const block3 &sel, bool commit = true);

@@ -1263,6 +1263,28 @@ struct undolist
 };
 
 undolist undos, redos;
+
+static void remapundoents(undolist &list, int type, int attr, const vector<int> &remap)
+{
+    for(undoblock *u = list.first; u; u = u->next) if(u->numents)
+    {
+        undoent *ue = u->ents();
+        int *attrs = u->attrs();
+        loopi(u->numents)
+        {
+            if(ue[i].e.type == type && attr < ue[i].numattrs && remap.inrange(attrs[attr])) attrs[attr] = remap[attrs[attr]];
+            attrs += ue[i].numattrs;
+        }
+    }
+}
+
+// entity records in the undo and redo lists keep the slot they referred to, see remapentslots
+void remapundoents(int type, int attr, const vector<int> &remap)
+{
+    remapundoents(undos, type, attr, remap);
+    remapundoents(redos, type, attr, remap);
+}
+
 VAR(IDF_PERSIST, undomegs, 0, 128, 1024);                           // bounded by n megs, which undomegs<<20 keeps within an int
 VARR(totalundos, 0);
 
