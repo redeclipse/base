@@ -2885,8 +2885,6 @@ namespace UI
     ICOMMAND(IDF_NOECHO|IDF_SAFE, uitopwindow, "b", (int *sf), SURFACEOP(*sf); result(s ? s->topname() : ""));
     ICOMMANDVS(IDF_SAFE, uitopname, surface ? surface->topname() : (surfaces[SURFACE_FOREGROUND] ? surfaces[SURFACE_FOREGROUND]->topname() : ""));
 
-    ICOMMANDVS(IDF_SAFE, uiname, window ? window->name : "")
-
     struct HorizontalList : Object
     {
         float space, subw;
