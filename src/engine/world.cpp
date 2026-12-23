@@ -1165,6 +1165,7 @@ bool entslotlist(int type, int &offset, int &numslots)
         case ET_SOUND: offset = 0; numslots = mapsounds.length(); return true;
         case ET_SOUNDENV: offset = 1; numslots = soundenvs.length(); return true;
         case ET_DECAL: offset = 0; numslots = decalslots.length(); return true;
+        case ET_MAPMODEL: offset = 0; numslots = mapmodels.length(); return true;
         default: return false;
     }
 }

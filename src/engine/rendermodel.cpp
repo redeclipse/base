@@ -430,7 +430,58 @@ void portmapmodels()
 
 COMMAND(IDF_SAFE, mapmodel, "s");
 ICOMMAND(IDF_SAFE, mmodel, "s", (char *name), mapmodel(name));
-ICOMMAND(IDF_SAFE, mapmodelreset, "i", (int *n), if((identflags&IDF_MAP) || editmode) resetmapmodels(*n));
+// a map's config cuts the list back as it loads, while in the editor nothing may still use a slot it cuts
+ICOMMAND(IDF_SAFE, mapmodelreset, "i", (int *n),
+{
+    if(identflags&IDF_MAP) resetmapmodels(*n);
+    else if(!noslotedit())
+    {
+        if(*n < mapmodels.length() && !entslotfree(ET_MAPMODEL, "map model slot", max(*n, 0), mapmodels.length()-1)) return;
+        resetmapmodels(*n);
+        allchanged();
+    }
+});
+
+// drops the map model slots remap marks -1, the rest keeping their order, and moves map model entities to where their slot went
+static void dropmapmodels(const vector<int> &remap)
+{
+    loopvrev(mapmodels) if(remap.inrange(i) && remap[i] < 0) mapmodels.remove(i);
+    remapentslots(ET_MAPMODEL, remap);
+    allchanged();
+}
+
+ICOMMAND(0, remmapmodel, "i", (int *index),
+{
+    intret(0);
+    if(!mapmodels.inrange(*index) || noslotedit() || !entslotfree(ET_MAPMODEL, "map model slot", *index)) return;
+    static vector<int> remap;
+    remap.setsize(0);
+    loopv(mapmodels) remap.add(i == *index ? -1 : (i > *index ? i-1 : i));
+    dropmapmodels(remap);
+    intret(1);
+});
+
+ICOMMAND(0, clearmapmodels, "", (),
+{
+    intret(0);
+    if(noslotedit() || !entslotfree(ET_MAPMODEL, "map model slot")) return;
+    static vector<int> remap;
+    remap.setsize(0);
+    loopv(mapmodels) remap.add(-1);
+    dropmapmodels(remap);
+    intret(1);
+});
+
+// removes the map model slots from to to that nothing uses, all of them without a range
+static void mapmodelcull(int *from, int *to, int *numargs)
+{
+    if(noslotedit()) return;
+    static vector<int> remap;
+    int held = 0, removed = cullentslots(ET_MAPMODEL, *numargs > 0 ? *from : 0, *numargs > 1 ? *to : -1, remap, held);
+    if(removed) dropmapmodels(remap);
+    cullentslotsmsg("map model slot", removed, held);
+}
+COMMAND(0, mapmodelcull, "iiN");
 ICOMMAND(IDF_SAFE, mapmodelindex, "s", (char *a),
 {
     if(!*a) intret(mapmodels.length());
