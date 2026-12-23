@@ -5554,7 +5554,6 @@ namespace client
     CLCOMMAND(strafe, intret(d->strafe));
     CLCOMMAND(physstate, intret(d->physstate));
     CLCOMMAND(turnside, intret(d->turnside));
-    CLCOMMAND(physstate, intret(d->physstate));
     CLCOMMAND(lastdeath, intret(d->lastdeath));
     CLCOMMAND(lastspawn, intret(d->lastspawn));
     CLCOMMAND(lastbuff, intret(d->lastbuff));
@@ -5606,7 +5605,6 @@ namespace client
     CLCOMMAND(totalfrags, intret(d->totalfrags));
     CLCOMMAND(totaldeaths, intret(d->totaldeaths));
     CLCOMMAND(balancescore, floatret(d->balancescore()));
-    CLCOMMAND(timeplayed, intret(d->updatetimeplayed()));
     CLCOMMAND(timeplayed, intret(d->updatetimeplayed()));
 
     CLCOMMAND(speed, floatret(d->speed));
