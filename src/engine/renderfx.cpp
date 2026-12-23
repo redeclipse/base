@@ -807,6 +807,9 @@ ICOMMAND(0, backgroundlayout, "ffffff", (float *left, float *width, float *shift
     calcbackgroundlayout(hudw/float(hudh));
 });
 
+// whether the live scene has finished dissolving in from the baked still, which only holds the scene as it's laid out beside the menu
+ICOMMAND(0, backgroundlive, "", (), intret(backgroundscene.live && backgroundscene.intro() <= 0 ? 1 : 0));
+
 ICOMMAND(0, backgroundeclipse, "", (),
 {
     vec e = calcbackgroundeclipse(hudw/float(hudh));
