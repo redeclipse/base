@@ -25,6 +25,8 @@ FVAR(IDF_PERSIST, footstepsoundmin, 0, 0, FVAR_MAX);
 SVAR(IDF_PERSIST, textfontdef, "titillium/clear");
 ```
 
+Variables and commands share one namespace, which includes the names macros build, such as the UI property commands (`ui` + object + property, so `UIARGTK(Text, text, scale, ...)` makes `uitextscale`) and `CLCOMMAND(name, ...)` making `getclient<name>`. Registering a name twice is a fatal error at startup, naming it, so a new command or variable must not take a name another already has in the same binary (a client and a dedicated server build are checked separately, so `#ifdef STANDALONE` pairs are fine). Setting a variable by name from C++ (`setvar`, `setfvar`, `setsvar`) prints an error when no variable of that type has the name; to set one of the engine's own globals, assign it directly.
+
 ### Weapon Definition Patterns (`src/game/weapdef.h`, `src/game/weapons.h`)
 ```cpp
 // Macros are defined in weapdef.h, the weapon variables themselves in weapons.h
