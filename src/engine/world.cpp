@@ -1163,6 +1163,7 @@ bool entslotlist(int type, int &offset, int &numslots)
     switch(type)
     {
         case ET_SOUND: offset = 0; numslots = mapsounds.length(); return true;
+        case ET_SOUNDENV: offset = 1; numslots = soundenvs.length(); return true;
         default: return false;
     }
 }

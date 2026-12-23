@@ -3113,11 +3113,50 @@ static void dupsoundenv(const char *name, const char *srcname)
 }
 ICOMMAND(IDF_SAFE, dupsoundenv, "ss", (char *name, char *srcname), dupsoundenv(name, srcname));
 
-ICOMMAND(0, remsoundenv, "s", (char *name),
+// zones hold the environment their entity named, so they look again once entities follow their environment to a new place
+static void remapsoundenvs(const vector<int> &remap)
 {
+    remapentslots(ET_SOUNDENV, remap);
+    loopv(envzones) if(envzones[i].ent) envzones[i].refreshfroment();
+}
+
+static void remsoundenv(char *name)
+{
+    intret(0);
     int index = findsoundenv(name);
-    if(index >= 0) soundenvs.remove(index);
-});
+    if(index < 0 || noslotedit() || !entslotfree(ET_SOUNDENV, "sound environment", index)) return;
+    static vector<int> remap;
+    remap.setsize(0);
+    loopv(soundenvs) remap.add(i == index ? -1 : (i > index ? i-1 : i));
+    soundenvs.remove(index);
+    remapsoundenvs(remap);
+    intret(1);
+}
+COMMAND(0, remsoundenv, "s");
+
+static void clearsoundenvs()
+{
+    intret(0);
+    if(noslotedit() || !entslotfree(ET_SOUNDENV, "sound environment")) return;
+    soundenvs.shrink(0);
+    intret(1);
+}
+COMMAND(0, clearsoundenvs, "");
+
+// removes the sound environments from to to that nothing uses, all of them without a range
+static void soundenvcull(int *from, int *to, int *numargs)
+{
+    if(noslotedit()) return;
+    static vector<int> remap;
+    int held = 0, removed = cullentslots(ET_SOUNDENV, *numargs > 0 ? *from : 0, *numargs > 1 ? *to : -1, remap, held);
+    if(removed)
+    {
+        loopvrev(soundenvs) if(remap[i] < 0) soundenvs.remove(i);
+        remapsoundenvs(remap);
+    }
+    cullentslotsmsg("sound environment", removed, held);
+}
+COMMAND(0, soundenvcull, "iiN");
 
 ICOMMAND(0, renamesoundenv, "ss", (char *oldname, char *newname),
 {
