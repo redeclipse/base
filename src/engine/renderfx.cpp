@@ -652,6 +652,7 @@ TVAR(IDF_PERSIST, backgroundtex, "<nocompress>textures/menubg", 3); // static fa
 #define BACKGROUNDECLIPSESUN    0.9f // sun size relative to the planet
 #define BACKGROUNDHORIZONGLOW   0.09f
 #define BACKGROUNDLIFT          0.05f // raises the scene to leave room for the lyrics under the figures
+#define BACKGROUNDECLIPSEAWAY   0.35f // how far above the top of the screen the eclipse is kept when it's left out, still lighting the scene
 
 // the lettering beside the eclipse, in planet radii, two radii tall and centred on the eclipse as a whole
 #define BACKGROUNDLOGOGAP       1.2f
@@ -872,10 +873,12 @@ static bool bindbackgroundnoise(bool precomputed)
 
 // layer 0 is the scene, 1 the fog over anything standing in it, 2 the mist around a figure; area is the part of the screen drawn over
 // the snapshot isn't precomputed, as the composites are only drawn for the view's aspect
-static void drawbackgroundscene(float aspect, float time, float level, int layer = 0, bool precomputed = true, int figure = 0, const vec4 &area = vec4(0, 0, 1, 1))
+// a loading screen leaves the eclipse out, as its own logo is already on the screen
+static void drawbackgroundscene(float aspect, float time, float level, int layer = 0, bool precomputed = true, int figure = 0, const vec4 &area = vec4(0, 0, 1, 1), bool eclipse = true)
 {
     bool usecomp = bindbackgroundnoise(precomputed);
-    vec4 letters = calcbackgroundlogo(vec(backgroundx, BACKGROUNDECLIPSEY, BACKGROUNDECLIPSESIZE)); // for the corona's flames to wisp off
+    float ey = eclipse ? BACKGROUNDECLIPSEY : -backgroundmiddle/backgroundzoom - BACKGROUNDECLIPSEAWAY;
+    vec4 letters = calcbackgroundlogo(vec(backgroundx, ey, BACKGROUNDECLIPSESIZE)); // for the corona's flames to wisp off
     hudbackgroundshader->set();
     LOCALPARAMF(scenefade, 1.0f - backgroundscene.intro());
     LOCALPARAMF(usecomp, usecomp ? 1 : 0);
@@ -883,7 +886,7 @@ static void drawbackgroundscene(float aspect, float time, float level, int layer
     LOCALPARAMF(aspect, aspect);
     LOCALPARAMF(level, level);
     LOCALPARAMF(layer, layer);
-    LOCALPARAMF(eclipse, backgroundx, BACKGROUNDECLIPSEY, BACKGROUNDECLIPSESIZE, BACKGROUNDECLIPSEOFFSET);
+    LOCALPARAMF(eclipse, backgroundx, ey, BACKGROUNDECLIPSESIZE, BACKGROUNDECLIPSEOFFSET);
     LOCALPARAMF(sunsize, BACKGROUNDECLIPSESUN);
     LOCALPARAMF(horizon, backgroundhorizonx, backgroundhorizony, backgroundhorizoncurve, BACKGROUNDHORIZONGLOW);
     LOCALPARAMF(beat, backgroundbeat);
@@ -1078,7 +1081,7 @@ bool VisorSurface::drawnoview()
         if(engineready && hudbackgroundshader && (backgroundscene.live || backgroundcompositesready()))
         {
             backgroundscene.fadein();
-            drawbackgroundscene(viewh / float(vieww), lastmillis / 1000.0f, level);
+            drawbackgroundscene(viewh / float(vieww), lastmillis / 1000.0f, level, 0, true, 0, vec4(0, 0, 1, 1), !progressing);
             backgroundscene.drawn = true;
 
             // dissolve from the baked still into the live scene, so nothing pops in
