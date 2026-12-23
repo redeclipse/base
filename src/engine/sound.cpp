@@ -1305,27 +1305,63 @@ void clearmapsounds()
 }
 COMMAND(0, clearmapsounds, "");
 
-// replaces the map sound slots with those a file adds, sound entities following their slot's file to the new slot for it, or playing nothing when there is none
+// what resetmapsounds keeps of a slot it replaces
+struct mapsoundold
+{
+    char *name;
+    int variants;
+    float gain, pitch, rolloff, refdist, maxdist;
+    bool streamed;
+};
+
+// a map's config saves a slot's settings through floatstr, which needn't read back as exactly the float hand-written text gives
+static inline bool mapsoundparamsame(float a, float b) { return fabs(a - b) <= 1e-3f*max(1.f, max(fabs(a), fabs(b))); }
+
+static bool mapsoundsame(const soundslot &a, const mapsoundold &b)
+{
+    return a.variants == b.variants && a.streamed == b.streamed && mapsoundparamsame(a.gain, b.gain) && mapsoundparamsame(a.pitch, b.pitch) &&
+        mapsoundparamsame(a.rolloff, b.rolloff) && mapsoundparamsame(a.refdist, b.refdist) && mapsoundparamsame(a.maxdist, b.maxdist);
+}
+
+// replaces the map sound slots with those a file adds, each sound entity moving to the new slot for its file, preferring one with the same settings
+// over the first with that file, or playing nothing when there is none
 void resetmapsounds(char *file)
 {
-    vector<char *> names;
-    loopv(mapsounds) names.add(newstring(mapsounds[i].name ? mapsounds[i].name : ""));
+    vector<mapsoundold> old;
+    loopv(mapsounds)
+    {
+        const soundslot &slot = mapsounds[i];
+        mapsoundold &o = old.add();
+        o.name = newstring(slot.name ? slot.name : "");
+        o.variants = slot.variants;
+        o.gain = slot.gain;
+        o.pitch = slot.pitch;
+        o.rolloff = slot.rolloff;
+        o.refdist = slot.refdist;
+        o.maxdist = slot.maxdist;
+        o.streamed = slot.streamed;
+    }
     clearmapsoundslots();
     execfile(file);
 
     static vector<int> remap;
     remap.setsize(0);
-    loopv(names)
+    loopv(old)
     {
         int slot = -1;
-        loopvj(mapsounds) if(mapsounds[j].name && !strcmp(mapsounds[j].name, names[i]))
+        loopvj(mapsounds)
         {
-            slot = j;
-            break;
+            if(!mapsounds[j].name || strcmp(mapsounds[j].name, old[i].name)) continue;
+            if(slot < 0) slot = j;
+            if(mapsoundsame(mapsounds[j], old[i]))
+            {
+                slot = j;
+                break;
+            }
         }
         remap.add(slot);
+        DELETEA(old[i].name);
     }
-    names.deletearrays();
     remapentslots(ET_SOUND, 0, remap);
 }
 COMMAND(0, resetmapsounds, "s");
