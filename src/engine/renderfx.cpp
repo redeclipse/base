@@ -716,12 +716,13 @@ static struct BackgroundScene
 {
     float menuleft, menushift, menuwidth; // where the main menu sits, from backgroundlayout
     float centre, centrezoom, centrelift; // how far the scene is centred on the screen, the most it's zoomed then and how far it's raised
+    int centreframe; // the frame the centring was last given in, as the menu stops giving it when it's hidden
     vec4 figures[MAXBACKGROUNDFIGURES]; // x, y, height, fade
     bool drawn, live; // drawn by drawnoview this frame, and fading in or faded in over the baked still
     int fadelast;
     float fade; // how far the live scene has faded in
 
-    BackgroundScene() : menuleft(BACKGROUNDMENULEFT), menushift(BACKGROUNDMENUSHIFT), menuwidth(BACKGROUNDMENUWIDTH), centre(0), centrezoom(1), centrelift(0), drawn(false), live(false), fadelast(0), fade(0)
+    BackgroundScene() : menuleft(BACKGROUNDMENULEFT), menushift(BACKGROUNDMENUSHIFT), menuwidth(BACKGROUNDMENUWIDTH), centre(0), centrezoom(1), centrelift(0), centreframe(-1), drawn(false), live(false), fadelast(0), fade(0)
     {
         clearfigures();
     }
@@ -805,6 +806,7 @@ ICOMMAND(0, backgroundlayout, "ffffff", (float *left, float *width, float *shift
     backgroundscene.centre = clamp(*centre, 0.0f, 1.0f);
     backgroundscene.centrezoom = *centrezoom > 0 ? clamp(*centrezoom, 0.1f, 1.0f) : 1.0f;
     backgroundscene.centrelift = clamp(*centrelift, 0.0f, 0.5f);
+    backgroundscene.centreframe = frameloops;
     calcbackgroundlayout(hudw/float(hudh));
 });
 
@@ -1069,6 +1071,13 @@ bool VisorSurface::drawnoview()
 
     config.reset();
     backgroundscene.drawn = false;
+
+    // the menu is built before this each frame, so centring it didn't give this frame was left by a menu that's since been hidden
+    if(backgroundscene.centre > 0 && backgroundscene.centreframe != frameloops)
+    {
+        backgroundscene.centre = 0;
+        calcbackgroundlayout(vieww/float(viewh));
+    }
 
     if(!engineready || !t || t == notexture)
     {
