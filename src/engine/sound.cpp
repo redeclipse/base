@@ -1343,32 +1343,33 @@ void mapsoundcull()
 {
     if(noedit(true) || (nompedit && multiplayer())) return;
 
-    int numslots = mapsounds.length();
+    static vector<int> remap;
+    remap.setsize(0);
+    loopv(mapsounds) remap.add(-1);
     vector<extentity *> &ents = entities::getents();
-
-    vector<bool> used;
-    loopi(numslots) used.add(false);
-
     loopv(ents)
     {
         extentity &e = *ents[i];
-        if(e.flags&EF_VIRTUAL) continue;
-        if(e.type == ET_SOUND && e.attrs[0] >= 0 && e.attrs[0] < numslots)
-            used[e.attrs[0]] = true;
+        if(e.flags&EF_VIRTUAL || e.type != ET_SOUND || !remap.inrange(e.attrs[0])) continue;
+        remap[e.attrs[0]] = 0;
     }
 
-    int removed = 0;
-    for(int i = numslots - 1; i >= 0; i--)
+    int kept = 0, removed = 0;
+    loopv(remap)
     {
-        if(!used[i])
-        {
-            remmapsound(&i);
-            removed++;
-        }
+        if(remap[i] < 0) removed++;
+        else remap[i] = kept++;
+    }
+    if(!removed)
+    {
+        conoutf(colourwhite, "No unused map sound slots to remove");
+        return;
     }
 
-    if(removed) conoutf(colourwhite, "Removed %d unused mapsound slot%s", removed, removed == 1 ? "" : "s");
-    else conoutf(colourwhite, "No unused mapsound slots found");
+    loopv(soundsources) if(soundsources[i].flags&SND_MAP) soundsources[i].clear();
+    loopvrev(mapsounds) if(remap[i] < 0) mapsounds.remove(i);
+    remapentslots(ET_SOUND, 0, remap);
+    conoutf(colourwhite, "Removed %d unused map sound slot%s", removed, removed == 1 ? "" : "s");
 }
 COMMAND(0, mapsoundcull, "");
 
