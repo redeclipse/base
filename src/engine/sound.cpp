@@ -1284,10 +1284,6 @@ ICOMMAND(IDF_SAFE, mapsound, "sgggggii", (char *name, float *gain, float *pitch,
     intret(addsound(NULL, name, *gain, *pitch, *rolloff, *refdist, *maxdist, *variants, mapsounds, *streamed != 0));
 );
 
-ICOMMAND(IDF_SAFE, mapsound, "sissi", (char *name, int *vol, char *maxrad, char *minrad, int *variants),
-    intret(addsoundcompat(NULL, name, *vol, *maxrad ? parseint(maxrad) : -1, *minrad ? parseint(minrad) : -1, *variants, mapsounds))
-);
-
 static void clearmapsoundslots()
 {
     loopv(soundsources) if(soundsources[i].flags&SND_MAP) soundsources[i].clear();
