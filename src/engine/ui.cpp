@@ -5357,7 +5357,6 @@ namespace UI
         }
     };
 
-    UIARGTK(Text, text, scale, "f", float, 0.f, FVAR_MAX, *val*uiscale*uitextscale);
     UIARGTK(Text, text, wrap, "f", float, FVAR_MIN, FVAR_MAX, *val >= 0 ? *val*uiscale : *val);
     UIARGTK(Text, text, limit, "f", float, FVAR_MIN, FVAR_MAX, *val >= 0 ? *val : *val*uiscale);
     UIARGT(Text, text, growth, "f", float, FVAR_MIN, FVAR_MAX);
