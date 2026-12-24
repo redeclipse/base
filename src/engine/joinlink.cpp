@@ -364,7 +364,7 @@ namespace joinlink
         if(len > sizeof(base)) base[0] = '\0';
 #else
         const char *cache = getenv("XDG_CACHE_HOME"), *home = getenv("HOME");
-        if(cache && *cache) copystring(base, cache);
+        if(cache && *cache == '/') copystring(base, cache); // a relative one is to be ignored, and would move as the game changes folder
         else if(home && *home) formatstring(base, "%s/.cache", home);
         if(base[0]) mkdir(base, 0700);
 #endif
