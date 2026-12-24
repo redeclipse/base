@@ -2007,6 +2007,7 @@ Texture *textureload(const char *name, int tclamp, bool mipit, bool msg, bool gc
     {
         // Strip GC flag with gc=false
         if(!gc && t->type&Texture::GC) t->type &= ~Texture::GC;
+        t->type &= ~Texture::TRANSIENT; // resetgl deletes a slot's texture, which whatever asks for it here can hold on to
         return t;
     }
 
