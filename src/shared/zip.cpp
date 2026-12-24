@@ -341,7 +341,12 @@ bool removezip(const char *name)
         conoutf(colourred, "Zip %s is not loaded", pname);
         return false;
     }
-    if(exists->openfiles)
+    int openfiles = 0;
+    {
+        ziplock lock(exists); // whichever thread closed the last file has to be done with the archive before it's deleted
+        openfiles = exists->openfiles;
+    }
+    if(openfiles)
     {
         conoutf(colourred, "Zip %s has open files", pname);
         return false;
