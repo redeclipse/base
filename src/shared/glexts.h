@@ -740,6 +740,10 @@ typedef void (APIENTRYP PFNGLTEXBUFFERPROC) (GLenum target, GLenum internalforma
 #endif
 extern PFNGLTEXBUFFERPROC glTexBuffer_;
 
+#ifndef GL_CLIP_DISTANCE0
+#define GL_CLIP_DISTANCE0                 0x3000
+#endif
+
 #ifndef GL_ARB_vertex_array_object
 #define GL_ARB_vertex_array_object 1
 #define GL_VERTEX_ARRAY_BINDING           0x85B5
