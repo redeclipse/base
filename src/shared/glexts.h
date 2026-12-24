@@ -733,6 +733,11 @@ typedef void (APIENTRYP PFNGLCOPYBUFFERSUBDATAPROC) (GLenum readTarget, GLenum w
 extern PFNGLDRAWARRAYSINSTANCEDPROC glDrawArraysInstanced_;
 extern PFNGLDRAWELEMENTSINSTANCEDPROC glDrawElementsInstanced_;
 
+#ifndef GL_TEXTURE_BUFFER
+#define GL_TEXTURE_BUFFER                 0x8C2A
+#define GL_MAX_TEXTURE_BUFFER_SIZE        0x8C2B
+typedef void (APIENTRYP PFNGLTEXBUFFERPROC) (GLenum target, GLenum internalformat, GLuint buffer);
+#endif
 extern PFNGLTEXBUFFERPROC glTexBuffer_;
 
 #ifndef GL_ARB_vertex_array_object
