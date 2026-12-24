@@ -2063,7 +2063,22 @@ void wanttexture(Texture *t)
     t->wanted = assetworld;
     if(!t->freed) return;
     assetrestored(t->name);
+
+    // it can be wanted in the middle of drawing something, which has other textures bound and its own viewport
+    GLint unit = GL_TEXTURE0, bound = 0, first = 0, view[4] = { 0, 0, 0, 0 };
+    glGetIntegerv(GL_VIEWPORT, view);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &unit);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+    glActiveTexture_(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &first);
+
     reloadtexture(t, assetphase::current != ASSETPHASE_PLAY); // a message is shown on the loading screen, which play has none of
+
+    glActiveTexture_(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, first);
+    glActiveTexture_(unit);
+    glBindTexture(GL_TEXTURE_2D, bound);
+    glViewport(view[0], view[1], view[2], view[3]);
 }
 
 // frees the pixels of every texture the world just loaded didn't ask for, returning how many; the texture itself stays, as
