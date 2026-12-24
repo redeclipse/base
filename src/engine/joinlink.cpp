@@ -42,7 +42,6 @@ namespace joinlink
         string startedas = ""; // the path the game was started with, for where the system can't say
 #ifndef __linux__
         int lock = -1;
-        bool nofolder = false;
 #endif
 #endif
         bool owner = false, waiting = false;
@@ -374,10 +373,7 @@ namespace joinlink
             formatstring(dir, "/tmp/%s-joinlink-%u", versionuname, uint(getuid()));
         mkdir(dir, 0700);
         struct stat info;
-        if(!lstat(dir, &info) && S_ISDIR(info.st_mode) && info.st_uid == getuid() && !(info.st_mode&(S_IRWXG|S_IRWXO))) return true;
-        if(!st.nofolder) conoutf(colouryellow, "Warning: %s isn't a folder only you can access, so this copy can't take %s links", dir, versionuname);
-        st.nofolder = true;
-        return false;
+        return !lstat(dir, &info) && S_ISDIR(info.st_mode) && info.st_uid == getuid() && !(info.st_mode&(S_IRWXG|S_IRWXO));
     }
 
     static socklen_t endpointname(sockaddr_un &addr)
@@ -745,6 +741,10 @@ namespace joinlink
             }
             SDL_Delay(20);
         }
+#if !defined(WIN32) && !defined(__linux__)
+        string dir;
+        if(!endpointdir(dir)) conoutf(colouryellow, "Warning: %s isn't a folder only you can access, so this copy can't take %s links", dir, versionuname);
+#endif
         st.waiting = true;
         st.lastclaim = totalmillis;
     }
