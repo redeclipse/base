@@ -1994,7 +1994,8 @@ Texture *outlinetexture(Texture *t)
     static hashtable<const char *, bool> found;
     bool *has = found.access(name);
     if(!has) has = &found.access(newstring(name), textureload(name, 3, true, false) != notexture);
-    return *has ? textureload(name, 3, true, false) : NULL;
+    Texture *o = *has ? textureload(name, 3, true, false) : NULL;
+    return o != notexture ? o : NULL;
 }
 
 Texture *textureload(const char *name, int tclamp, bool mipit, bool msg, bool gc)
@@ -2072,7 +2073,7 @@ bool wanttexture(Texture *t)
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &first);
 
     bool play = assetphase::current == ASSETPHASE_PLAY;
-    if(reloadtexture(t, !play)) assetrestored(t->name); // a message is shown on the loading screen, which play has none of
+    if(reloadtexture(t, !play) && t->id) assetrestored(t->name); // a message is shown on the loading screen, which play has none of
     else
     {   // what it needs may turn up later in a load, but looking for it every frame of play would be slow
         t->freed = true;
