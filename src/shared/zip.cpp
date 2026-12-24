@@ -59,15 +59,38 @@ struct ziparchive
     hashnameset<zipfile> files;
     int openfiles;
     zipstream *owner;
+#ifndef STANDALONE
+    SDL_mutex *mutex; // every stream reads through the one file, whichever thread it's on, so moving it and reading from it go together
+#endif
 
     ziparchive() : name(NULL), data(NULL), files(512), openfiles(0), owner(NULL)
     {
+#ifndef STANDALONE
+        mutex = SDL_CreateMutex();
+#endif
     }
     ~ziparchive()
     {
         DELETEA(name);
         if(data) { fclose(data); data = NULL; }
+#ifndef STANDALONE
+        SDL_DestroyMutex(mutex);
+#endif
     }
+};
+
+// holds an archive's file for as long as it's in scope, the server only reads archives from one thread
+struct ziplock
+{
+#ifndef STANDALONE
+    ziparchive *arch;
+
+    ziplock(ziparchive *arch) : arch(arch) { SDL_LockMutex(arch->mutex); }
+    ~ziplock() { SDL_UnlockMutex(arch->mutex); }
+#else
+    ziplock(ziparchive *arch) {}
+    ~ziplock() {}
+#endif
 };
 
 static bool findzipdirectory(FILE *f, zipdirectoryheader &hdr)
@@ -357,10 +380,18 @@ struct zipstream : stream
         close();
     }
 
+    // this stream's place in the archive moved without the file moving, so its next read has to seek
+    void disown()
+    {
+        ziplock lock(arch);
+        if(arch->owner == this) arch->owner = NULL;
+    }
+
     void readbuf(uint size = BUFSIZE)
     {
         if(!zfile.avail_in) zfile.next_in = (Bytef *)buf;
         size = min(size, uint(&buf[BUFSIZE] - &zfile.next_in[zfile.avail_in]));
+        ziplock lock(arch);
         if(arch->owner != this)
         {
             arch->owner = NULL;
@@ -375,6 +406,7 @@ struct zipstream : stream
 
     bool open(ziparchive *a, zipfile *f)
     {
+        ziplock lock(a);
         if(f->offset == ~0U)
         {
             ziplocalfileheader h;
@@ -408,7 +440,13 @@ struct zipstream : stream
     {
         stopreading();
         DELETEA(buf);
-        if(arch) { arch->owner = NULL; arch->openfiles--; arch = NULL; }
+        if(arch)
+        {
+            ziplock lock(arch);
+            if(arch->owner == this) arch->owner = NULL;
+            arch->openfiles--;
+        }
+        arch = NULL;
     }
 
     offset size() { return info->size; }
@@ -428,6 +466,7 @@ struct zipstream : stream
                 default: return false;
             }
             pos = clamp(pos, offset(info->offset), offset(info->offset + info->size));
+            ziplock lock(arch);
             arch->owner = NULL;
             if(fseek(arch->data, int(pos), SEEK_SET) < 0) return false;
             arch->owner = this;
@@ -451,7 +490,7 @@ struct zipstream : stream
             zfile.avail_in = 0;
             zfile.total_in = info->compressedsize;
             zfile.total_out = info->size;
-            arch->owner = NULL;
+            disown();
             ended = false;
             return true;
         }
@@ -467,7 +506,7 @@ struct zipstream : stream
             }
             else
             {
-                arch->owner = NULL;
+                disown();
                 zfile.avail_in = 0;
                 zfile.next_in = NULL;
                 reading = info->offset;
@@ -492,6 +531,7 @@ struct zipstream : stream
         if(reading == ~0U || !buf || !len) return 0;
         if(!info->compressedsize)
         {
+            ziplock lock(arch);
             if(arch->owner != this)
             {
                 arch->owner = NULL;
