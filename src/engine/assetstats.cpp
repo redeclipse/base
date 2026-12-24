@@ -215,22 +215,24 @@ static bool cardmemory(int &used, int &total)
 
 // system memory
 
-// what the process has in memory, or 0 if it isn't known
+// what the process has in memory, or 0 if it isn't known; what was swapped out is still the game's, and on a machine short of
+// memory it can be most of it, so none of these are only what's resident
 static size_t processmemory()
 {
 #if defined(WIN32)
-    struct memcounters { DWORD size, faults; SIZE_T peakworking, working, unused[6]; } counters; // PROCESS_MEMORY_COUNTERS
+    struct memcounters { DWORD size, faults; SIZE_T peakworking, working, pools[4], pagefile, peakpagefile, committed; } counters; // PROCESS_MEMORY_COUNTERS_EX
     typedef BOOL (WINAPI *meminfofunc)(HANDLE, memcounters *, DWORD);
     static meminfofunc meminfo = (meminfofunc)(void *)GetProcAddress(GetModuleHandleA("kernel32.dll"), "K32GetProcessMemoryInfo");
     memset(&counters, 0, sizeof(counters));
     counters.size = sizeof(counters);
-    return meminfo && meminfo(GetCurrentProcess(), &counters, sizeof(counters)) ? counters.working : 0;
+    return meminfo && meminfo(GetCurrentProcess(), &counters, sizeof(counters)) ? counters.committed : 0;
 #elif defined(__APPLE__)
-    mach_task_basic_info info;
-    mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
-    return task_info(mach_task_self(), MACH_TASK_BASIC_INFO, (task_info_t)&info, &count) == KERN_SUCCESS ? info.resident_size : 0;
+    // compressed memory is in this too, and so is some of what the GPU uses when it shares memory with the system
+    task_vm_info_data_t info;
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    memset(&info, 0, sizeof(info));
+    return task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count) == KERN_SUCCESS ? size_t(info.phys_footprint) : 0;
 #else
-    // what was swapped out is still the game's, and on a machine short of memory it can be most of it
     FILE *f = fopen("/proc/self/status", "r");
     if(!f) return 0;
     string line;
