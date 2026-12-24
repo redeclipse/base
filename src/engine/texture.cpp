@@ -2011,8 +2011,7 @@ Texture *textureload(const char *name, int tclamp, bool mipit, bool msg, bool gc
         // Strip GC flag with gc=false
         if(!gc && t->type&Texture::GC) t->type &= ~Texture::GC;
         t->type &= ~Texture::TRANSIENT; // resetgl deletes a slot's texture, which whatever asks for it here can hold on to
-        wanttexture(t);
-        return t;
+        return wanttexture(t) ? t : notexture;
     }
 
     // anything that doesn't say what it's loading an image for is the UI, the HUD or something like them
@@ -2057,12 +2056,12 @@ Texture *textureredirect(const char *name, int tclamp, bool mipit, bool msg, boo
     return t != notexture ? t : NULL;
 }
 
-// says the world being loaded or played uses a texture, bringing it back if a map change freed it
-void wanttexture(Texture *t)
+// says the world being loaded or played uses a texture, bringing it back if a map change freed it, or returning false if it can't
+bool wanttexture(Texture *t)
 {
     t->wanted = assetworld;
-    if(!t->freed) return;
-    assetrestored(t->name);
+    if(!t->freed) return true;
+    if(t->failed == assetworld) return false;
 
     // it can be wanted in the middle of drawing something, which has other textures bound and its own viewport
     GLint unit = GL_TEXTURE0, bound = 0, first = 0, view[4] = { 0, 0, 0, 0 };
@@ -2072,13 +2071,20 @@ void wanttexture(Texture *t)
     glActiveTexture_(GL_TEXTURE0);
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &first);
 
-    reloadtexture(t, assetphase::current != ASSETPHASE_PLAY); // a message is shown on the loading screen, which play has none of
+    bool play = assetphase::current == ASSETPHASE_PLAY;
+    if(reloadtexture(t, !play)) assetrestored(t->name); // a message is shown on the loading screen, which play has none of
+    else
+    {   // what it needs may turn up later in a load, but looking for it every frame of play would be slow
+        t->freed = true;
+        if(play) t->failed = assetworld;
+    }
 
     glActiveTexture_(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, first);
     glActiveTexture_(unit);
     glBindTexture(GL_TEXTURE_2D, bound);
     glViewport(view[0], view[1], view[2], view[3]);
+    return !t->freed;
 }
 
 // frees the pixels of every texture the world just loaded didn't ask for, returning how many; the texture itself stays, as
@@ -2106,7 +2112,7 @@ int freetextures()
 bool settexture(Texture *t)
 {
     if(!t) t = notexture;
-    if(t->freed) wanttexture(t);
+    if(t->freed && !wanttexture(t)) t = notexture;
     int ticks = getclockticks();
     if(t->used != ticks) t->used = ticks;
     glBindTexture(GL_TEXTURE_2D, t->id);
@@ -5102,8 +5108,7 @@ Texture *cubemaploadwildcard(Texture *t, const char *name, bool mipit, bool msg,
         {
             if(t->type&Texture::GC) t->type &= ~Texture::GC;
             if(!transient && t->type&Texture::TRANSIENT) t->type &= ~Texture::TRANSIENT;
-            wanttexture(t);
-            return t;
+            return wanttexture(t) ? t : NULL;
         }
     }
     assetowner owner(ASSET_SKY);
@@ -5558,7 +5563,7 @@ bool reloadtexture(const char *name)
 
 bool reloadtexture(Texture *t, bool msg)
 {
-    t->freed = false; // even if it can't be loaded, as it would be tried again every frame
+    t->freed = false;
     loopv(t->frames) if(t->frames[i]) return true;
     assetowner owner(t->owner);
     assetphase phase(t->phase, false);

@@ -597,10 +597,11 @@ struct Texture
     uchar *alphamask;
     int owner, phase; // what its memory was first counted as, so it stays that when reloaded
     int wanted; // the world it was last asked for in, see assetworld
+    int failed; // the world it couldn't be brought back in
     bool freed; // a map change freed its pixels, which come back when it's next wanted
 
 
-    Texture() : comp(NULL), args(NULL), used(0), frame(0), delay(0), last(0), rendered(0), canreduce(false), throb(false), mapdef(false), id(0), fbo(0), format(0), alphamask(NULL), owner(ASSET_OTHER), phase(ASSETPHASE_STARTUP), wanted(0), freed(false)
+    Texture() : comp(NULL), args(NULL), used(0), frame(0), delay(0), last(0), rendered(0), canreduce(false), throb(false), mapdef(false), id(0), fbo(0), format(0), alphamask(NULL), owner(ASSET_OTHER), phase(ASSETPHASE_STARTUP), wanted(0), failed(0), freed(false)
     {
         frames.shrink(0);
     }

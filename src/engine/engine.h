@@ -317,7 +317,7 @@ extern Texture *textureredirect(const char *name, int tclamp, bool mipit, bool m
 extern int texalign(const void *data, int w, int bpp);
 extern bool floatformat(GLenum format);
 extern void cleanuptexture(Texture *t);
-extern void wanttexture(Texture *t);
+extern bool wanttexture(Texture *t);
 extern int freetextures();
 extern uchar *loadalphamask(Texture *t);
 extern Texture *cubemapload(const char *name, bool mipit = true, bool msg = true, bool transient = false);

@@ -8832,8 +8832,7 @@ namespace UI
             if(!gc && t->type&Texture::GC) t->type &= ~Texture::GC;
             if(identflags&IDF_MAP) t->mapdef = true;
             popsurface();
-            wanttexture(t);
-            return t;
+            return wanttexture(t) ? t : notexture;
         }
 
         const char *cmds = NULL, *file = name;
