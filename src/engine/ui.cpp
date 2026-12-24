@@ -51,7 +51,7 @@ namespace UI
     {
         Texture *t = textureloaded(name);
 
-        if(!t)
+        if(!t || t->freed)
         {
             if(uiclockticks - lastthumbnail < uislotviewtime) t = textureload(uiloadtex, 0, true, false);
             else
@@ -8832,6 +8832,7 @@ namespace UI
             if(!gc && t->type&Texture::GC) t->type &= ~Texture::GC;
             if(identflags&IDF_MAP) t->mapdef = true;
             popsurface();
+            wanttexture(t);
             return t;
         }
 
@@ -8977,6 +8978,7 @@ namespace UI
             t->comp = newstring(cname);
             t->args = args ? newstring(args) : NULL;
         }
+        t->wanted = assetworld;
         t->type = Texture::IMAGE | Texture::COMPOSITE | Texture::ALPHA;
         if(identflags&IDF_MAP) t->mapdef = true; // stays set, a texture Map script shares with the user keeps its arguments
         t->tclamp = tclamp;
@@ -9030,7 +9032,7 @@ namespace UI
     {
         enumerate(textures, Texture, t,
         {
-            if(!(t.type&Texture::COMPOSITE)) continue;
+            if(!(t.type&Texture::COMPOSITE) || t.freed) continue;
             composite(t.name, t.tclamp, t.mipmap, true, t.type&Texture::GC, &t, true);
             t.rendered = 0;
         });

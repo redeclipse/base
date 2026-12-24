@@ -1368,6 +1368,7 @@ bool load_world(const char *mname, int crc, int variant, stream *snapmap, const 
         }
         lilswap(&newhdr.version, 2);
 
+        assetworld++;
         clearmapvars();
         worldscale = worldsize = _emptymap = 0;
         if(memcmp(newhdr.head, "MAPZ", 4) == 0)
@@ -1857,6 +1858,7 @@ bool load_world(const char *mname, int crc, int variant, stream *snapmap, const 
 
         progress(0, "Starting map..");
         game::startmap();
+        freeassets();
         maploading = 0;
         return true;
     }

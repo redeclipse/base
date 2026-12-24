@@ -273,6 +273,12 @@ struct animmodel : model
             if(shader && shader->standard) shader = NULL;
         }
 
+        void wanttextures()
+        {
+            Texture *texs[] = { tex, decal, masks, envmap, normalmap, mixer };
+            loopi(int(sizeof(texs)/sizeof(texs[0]))) if(texs[i]) wanttexture(texs[i]);
+        }
+
         void preloadBIH()
         {
             if(alphatested() && !tex->alphamask) loadalphamask(tex);
@@ -424,6 +430,7 @@ struct animmodel : model
 
             if(envmapped())
             {
+                if(envmap && envmap->freed) wanttexture(envmap);
                 GLuint emtex = envmap ? envmap->id : closestenvmaptex;
                 if(lastenvmaptex!=emtex)
                 {
@@ -1894,6 +1901,12 @@ struct animmodel : model
     {
         loopv(parts) parts[i]->preloadmeshes();
         loopv(lod) if(lod[i].m) lod[i].m->preloadmeshes();
+    }
+
+    void wanttextures()
+    {
+        loopv(parts) loopvj(parts[i]->skins) parts[i]->skins[j].wanttextures();
+        loopv(lod) if(lod[i].m) wantmodel(lod[i].m);
     }
 
     void setshader(Shader *shader)

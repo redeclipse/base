@@ -1772,6 +1772,9 @@ bool emptymap(int scale, bool force, const char *mname, bool usecfg)    // main 
         return false;
     }
 
+    // not play, so what it loads isn't counted against that
+    assetphase phase(assetphase::current == ASSETPHASE_STARTUP ? ASSETPHASE_STARTUP : ASSETPHASE_MAP);
+    assetworld++;
     clearmapvars();
     resetmap(!usecfg);
     setnames(mname);
@@ -1804,6 +1807,7 @@ bool emptymap(int scale, bool force, const char *mname, bool usecfg)    // main 
     allchanged(initing != INIT_QUIT);
     entities::initents(hdr.version, hdr.gameid, hdr.gamever);
     game::startmap(true);
+    freeassets();
 
     return true;
 }

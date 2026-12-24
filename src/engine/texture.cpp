@@ -1323,8 +1323,11 @@ static Texture *newtexture(Texture *t, const char *rname, ImageData &s, int tcla
         t->frame = 0;
     }
 
+    t->wanted = assetworld;
+    t->freed = false;
     t->tclamp = tclamp;
     t->mipmap = mipit;
+    t->canreduce = canreduce;
     t->type = Texture::IMAGE;
     if(gc) t->type |= Texture::GC;
     if(transient) t->type |= Texture::TRANSIENT;
@@ -2008,6 +2011,7 @@ Texture *textureload(const char *name, int tclamp, bool mipit, bool msg, bool gc
         // Strip GC flag with gc=false
         if(!gc && t->type&Texture::GC) t->type &= ~Texture::GC;
         t->type &= ~Texture::TRANSIENT; // resetgl deletes a slot's texture, which whatever asks for it here can hold on to
+        wanttexture(t);
         return t;
     }
 
@@ -2053,9 +2057,41 @@ Texture *textureredirect(const char *name, int tclamp, bool mipit, bool msg, boo
     return t != notexture ? t : NULL;
 }
 
+// says the world being loaded or played uses a texture, bringing it back if a map change freed it
+void wanttexture(Texture *t)
+{
+    t->wanted = assetworld;
+    if(!t->freed) return;
+    assetrestored(t->name);
+    reloadtexture(t);
+}
+
+// frees the pixels of every texture the world just loaded didn't ask for, returning how many; the texture itself stays, as
+// models, the UI and others hold on to it
+int freetextures()
+{
+    static int lastticks = 0;
+    int freed = 0;
+    enumerate(textures, Texture, t,
+    {
+        if(t.freed || t.wanted == assetworld || (t.frames.empty() && !t.id)) continue;
+        if(&t == notexture || &t == blanktexture || t.phase == ASSETPHASE_STARTUP || t.owner == ASSET_PARTICLE) continue;
+        // the UI and HUD only ask for an image as they need it, so what they've used since the last world was loaded stays
+        if(t.owner != ASSET_SLOT && t.owner != ASSET_SKIN && t.owner != ASSET_SKY && (t.wanted == assetworld-1 || t.used - lastticks >= 0)) continue;
+        if(verbose >= 2) conoutf(colourgrey, "Freeing texture: %s", t.name);
+        if(t.type&Texture::COMPOSITE) UI::removecomposite(&t);
+        t.cleanup();
+        t.freed = true;
+        freed++;
+    });
+    lastticks = getclockticks();
+    return freed;
+}
+
 bool settexture(Texture *t)
 {
     if(!t) t = notexture;
+    if(t->freed) wanttexture(t);
     int ticks = getclockticks();
     if(t->used != ticks) t->used = ticks;
     glBindTexture(GL_TEXTURE_2D, t->id);
@@ -4757,10 +4793,12 @@ void Slot::load(int index, Slot::Tex &t)
         }
     }
     key.add('\0');
-    t.t = textures.access(key.getbuf());
-    if(t.t)
+    Texture *old = textures.access(key.getbuf());
+    if(old && !old->freed)
     {
+        t.t = old;
         if(t.t->type&Texture::GC) t.t->type &= ~Texture::GC;
+        t.t->wanted = assetworld;
         return;
     }
     int compress = 0, tclamp = 0;
@@ -4799,7 +4837,8 @@ void Slot::load(int index, Slot::Tex &t)
             break;
     }
     if(!ts.compressed && shouldpremul(t.type)) texpremul(ts);
-    t.t = newtexture(NULL, key.getbuf(), ts, tclamp, true, true, true, compress, &anim);
+    if(old) assetrestored(old->name); // loaded here rather than by its name, which can't combine two images
+    t.t = newtexture(old, key.getbuf(), ts, tclamp, true, true, true, compress, &anim);
 }
 
 void Slot::load()
@@ -4973,7 +5012,11 @@ Texture *Slot::loadthumbnail()
     if(detail) addname(name, *detail->slot, detail->slot->sts[0], true, "<detail>");
     name.add('\0');
     Texture *t = textures.access(path(name.getbuf()));
-    if(t) thumbnail = t;
+    if(t && !t->freed)
+    {
+        t->wanted = assetworld;
+        thumbnail = t;
+    }
     else
     {
         ImageData s, g, l, d;
@@ -4981,6 +5024,7 @@ Texture *Slot::loadthumbnail()
         if(glow >= 0) texturedata(g, *this, sts[glow], false);
         if(layer) texturedata(l, *layer->slot, layer->slot->sts[0], false);
         if(detail) texturedata(d, *detail->slot, detail->slot->sts[0], false);
+        Texture *old = t;
         if(!s.data) t = thumbnail = notexture;
         else
         {
@@ -5005,7 +5049,7 @@ Texture *Slot::loadthumbnail()
                 blitthumbnail(s, d, 0, 0);
             }
             if(s.bpp < 3) forcergbimage(s);
-            t = newtexture(NULL, name.getbuf(), s, 0, false, false, true);
+            t = newtexture(old, name.getbuf(), s, 0, false, false, true);
             t->xs = xs;
             t->ys = ys;
             thumbnail = t;
@@ -5042,6 +5086,7 @@ Texture *cubemaploadwildcard(Texture *t, const char *name, bool mipit, bool msg,
         {
             if(t->type&Texture::GC) t->type &= ~Texture::GC;
             if(!transient && t->type&Texture::TRANSIENT) t->type &= ~Texture::TRANSIENT;
+            wanttexture(t);
             return t;
         }
     }
@@ -5082,6 +5127,7 @@ Texture *cubemaploadwildcard(Texture *t, const char *name, bool mipit, bool msg,
         t->phase = assetphase::current;
         t->name = key;
     }
+    t->wanted = assetworld;
     t->type = Texture::CUBEMAP;
     if(transient) t->type |= Texture::TRANSIENT;
     if(surface[0].compressed)
@@ -5408,7 +5454,11 @@ ushort closestenvmap(int orient, const ivec &co, int size)
 
 GLuint lookupenvmap(Slot &slot)
 {
-    loopv(slot.sts) if(slot.sts[i].type==TEX_ENVMAP && slot.sts[i].t) return slot.sts[i].t->id;
+    loopv(slot.sts) if(slot.sts[i].type==TEX_ENVMAP && slot.sts[i].t)
+    {
+        if(slot.sts[i].t->freed) wanttexture(slot.sts[i].t);
+        return slot.sts[i].t->id;
+    }
     return lookupskyenvmap();
 }
 
@@ -5492,6 +5542,7 @@ bool reloadtexture(const char *name)
 
 bool reloadtexture(Texture *t)
 {
+    t->freed = false; // even if it can't be loaded, as it would be tried again every frame
     loopv(t->frames) if(t->frames[i]) return true;
     assetowner owner(t->owner);
     assetphase phase(t->phase, false);
@@ -5508,12 +5559,12 @@ bool reloadtexture(Texture *t)
             int compress = 0;
             ImageData s;
             TextureAnim anim;
-            if(!texturedata(s, t->name, NULL, true, &compress, NULL, &anim) || !newtexture(t, NULL, s, t->tclamp, t->mipmap, false, false, compress, &anim)) return false;
+            if(!texturedata(s, t->name, NULL, true, &compress, NULL, &anim) || !newtexture(t, NULL, s, t->tclamp, t->mipmap, t->canreduce, (t->type&Texture::TRANSIENT) != 0, compress, &anim, (t->type&Texture::GC) != 0)) return false;
             break;
         }
 
         case Texture::CUBEMAP:
-            if(!cubemaploadwildcard(t, NULL, t->mipmap, true)) return false;
+            if(!cubemaploadwildcard(t, NULL, t->mipmap, true, (t->type&Texture::TRANSIENT) != 0)) return false;
             break;
     }
     return true;
@@ -5550,7 +5601,7 @@ void reloadtextures()
     enumerate(textures, Texture, tex,
     {
         loadprogress = float(++reloaded)/textures.numelems;
-        reloadtexture(&tex);
+        if(!tex.freed) reloadtexture(&tex);
     });
     loadprogress = 0;
 }

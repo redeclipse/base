@@ -692,11 +692,13 @@ struct mixer
             tptex = processtex(tpname);
             tpload = true;
         }
+        else if(tptex) wanttexture(tptex);
         if(fp && !fpload)
         {
             fptex = fpname && *fpname ? processtex(fpname) : tptex;
             fpload = true;
         }
+        else if(fp && fptex) wanttexture(fptex);
 
         return fp ? fptex : tptex;
     }

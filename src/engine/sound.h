@@ -160,6 +160,7 @@ struct soundsample
 };
 extern hashnameset<soundsample> soundsamples;
 extern size_t soundmemory();
+extern void freesounds();
 
 struct soundslot
 {

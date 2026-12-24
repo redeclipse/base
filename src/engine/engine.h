@@ -317,6 +317,8 @@ extern Texture *textureredirect(const char *name, int tclamp, bool mipit, bool m
 extern int texalign(const void *data, int w, int bpp);
 extern bool floatformat(GLenum format);
 extern void cleanuptexture(Texture *t);
+extern void wanttexture(Texture *t);
+extern int freetextures();
 extern uchar *loadalphamask(Texture *t);
 extern Texture *cubemapload(const char *name, bool mipit = true, bool msg = true, bool transient = false);
 extern void drawcubemap(int size, const vec &o, float yaw, float pitch, bool onlysky = false);
@@ -346,8 +348,11 @@ extern void initenvtexs();
 extern void genenvtexs();
 // assetstats
 extern int assetstats;
+extern int assetworld;
 extern void glmemclear();
 extern void assetframe();
+extern void freeassets();
+extern void assetrestored(const char *name);
 
 extern bool reloadtexture(Texture *t);
 extern bool reloadtexture(const char *name);
@@ -978,6 +983,7 @@ extern void renderlava();
 extern void renderlava(const materialsurface &m, Texture *tex, float scale);
 extern void renderdepthfog(int mat, float blend);
 extern void preloadwatershaders(bool force = false);
+extern void loadcaustics(bool force = false);
 
 // server
 extern void localclienttoserver(int chan, ENetPacket *);
@@ -1218,6 +1224,8 @@ extern void preloadusedmapmodels(bool msg = false, bool bih = false);
 extern int batchedshadowmodels(uint *sides);
 extern int batcheddynamicmodelbounds(int mask, vec &bbmin, vec &bbmax);
 extern void cleanupmodels();
+extern void wantmodel(model *m);
+extern void freemodels();
 extern void clearmodel(const char *name, bool msg);
 extern int showmapmodels;
 namespace modeledit { extern void update(); extern void built(); }

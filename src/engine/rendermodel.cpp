@@ -509,7 +509,9 @@ static void modelmissing(const char *name)
 // quiet models are optional, so not finding one isn't an error
 void preloadmodel(const char *name, bool quiet)
 {
-    if(!name || !name[0] || models.access(name) || failedmodels.find(name, NULL) || preloadmodels.htfind(name) >= 0) return;
+    if(!name || !name[0]) return;
+    model *m = models.find(name, NULL);
+    if((m && m->wanted == assetworld) || failedmodels.find(name, NULL) || preloadmodels.htfind(name) >= 0) return;
     preloadmodels.add(newstring(name));
     preloadquiet.add(quiet ? 1 : 0);
     preloadsteps.add(loadstepname());
@@ -607,7 +609,15 @@ model *loadmodel(const char *name, int i, bool msg, model *parent)
     }
     model **mm = models.access(name);
     model *m;
-    if(mm) m = *mm;
+    if(mm)
+    {
+        m = *mm;
+        if(m->wanted != assetworld)
+        {
+            if(msg) progress(loadprogress, "Loading model: %s", name);
+            wantmodel(m);
+        }
+    }
     else
     {
         if(!name[0] || loadingmodel || failedmodels.find(name, NULL)) return NULL;
@@ -637,6 +647,7 @@ model *loadmodel(const char *name, int i, bool msg, model *parent)
             return NULL;
         }
         models.access(m->name, m);
+        m->wanted = assetworld;
         m->loadlods(msg);
     }
     if(mapmodels.inrange(i) && !mapmodels[i].m) mapmodels[i].m = m;
@@ -814,6 +825,21 @@ void cleanupmodels()
 {
     enumerate(models, model *, m, m->cleanup());
     mdlrecords.cleanup();
+}
+
+// says the world being loaded or played uses a model already loaded, bringing back textures a map change freed
+void wantmodel(model *m)
+{
+    if(m->wanted == assetworld) return;
+    m->wanted = assetworld;
+    m->wanttextures();
+}
+
+// frees the buffers of every model the world just loaded didn't ask for, which are made again if it's drawn
+void freemodels()
+{
+    enumerate(models, model *, m, if(m->wanted != assetworld) m->cleanup());
+    enumerate(models, model *, m, if(m->wanted == assetworld) m->preloadmeshes()); // models can share meshes with one that was cleaned up
 }
 
 void clearmodel(const char *name, bool msg)

@@ -1,6 +1,9 @@
 // assetstats.cpp: what assets take in memory, what loading each map spent its time on, and loading that held up play
 
 #include "engine.h"
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 
 #ifdef __APPLE__
 #include <mach/mach.h>
@@ -20,6 +23,7 @@ extern bool hasext(const char *ext);
 
 int assetowner::current = ASSET_OTHER, assetphase::current = ASSETPHASE_STARTUP;
 bool assetphase::loaded = false;
+int assetworld = 1; // goes up with each world loaded, so what was asked for since can be told from what only an earlier one used
 
 static const char * const ownernames[ASSET_OWNERS] = { "Other", "Render targets", "Shadow maps and GI", "Map textures", "Model skins", "UI, HUD and images", "Particles and stains", "Sky and envmaps", "Model geometry", "World geometry" };
 static const char * const phasenames[ASSETPHASE_MAX] = { "Startup", "Map", "Preload", "Play" };
@@ -319,6 +323,14 @@ struct frameload
 };
 static frameload framelongest = { "", 0 }, frameshader = { "", 0 }; // the longest single load this frame
 
+// what the last world's load freed, and what turned out to be needed after all
+static struct freedassets
+{
+    int textures, restored;
+    size_t gpu;
+    bigstring names;
+} freed;
+
 static double ticksms(Uint64 ticks) { return double(ticks)*1000/SDL_GetPerformanceFrequency(); }
 
 // gives the time since the last call to what it was being spent on
@@ -420,6 +432,31 @@ void loadend()
     curload = NULL;
 }
 
+// frees what the world just loaded doesn't use, once everything loaded for it has been asked for
+void freeassets()
+{
+    if(!engineready) return;
+    loadstep step("Freeing the last map");
+    size_t before = gltotal.size;
+    freemodels();
+    freed.textures = freetextures();
+    freesounds();
+    freed.gpu = before - min(before, gltotal.size);
+#ifdef __GLIBC__
+    malloc_trim(0); // it keeps what's freed in the middle of its heap otherwise, which grows with each map
+#endif
+    freed.restored = 0;
+    freed.names[0] = '\0';
+}
+
+// a texture was freed and then wanted during play, so a load should have asked for it
+void assetrestored(const char *name)
+{
+    if(assetphase::current != ASSETPHASE_PLAY) return;
+    if(freed.restored++) concatstring(freed.names, ", ");
+    concatstring(freed.names, name);
+}
+
 static void reportload(loadrecord &l)
 {
     if(!l.total) return;
@@ -459,6 +496,9 @@ static void assetreport()
     if(m.process) conoutf(colourwhite, "  Uncounted: %.1f MiB", ASSETMIB(m.process) - ASSETMIB(m.counted()));
 
     loopi(2) reportload(loads[i]);
+
+    conoutf(colourwhite, "Freed by the last map change: %d textures, %.1f MiB of GPU memory", freed.textures, ASSETMIB(freed.gpu));
+    conoutf(colourwhite, "Loaded again during play: %d%s%s", freed.restored, freed.restored ? ": " : "", freed.names);
 
     if(plays.frames) conoutf(colourwhite, "Frames during play: median %d ms, 99%% within %d ms, worst %.0f ms", plays.timewithin(0.5f), plays.timewithin(0.99f), ticksms(plays.worsttime));
     conoutf(colourwhite, "Loading during play: %d frames, %d over %d ms, %.1f ms in total, worst %.2f ms (%s)", plays.frames, plays.slow, ASSETSLOWFRAME, ticksms(plays.total), ticksms(plays.worst), plays.worstname);

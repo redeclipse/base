@@ -1425,6 +1425,13 @@ static bool samplewhole(soundsample *sample)
     return !previewslot.streamed && previewslot.samples.find(sample) >= 0;
 }
 
+// frees the sounds only the last map used
+void freesounds()
+{
+    if(nosound) return;
+    enumerate(soundsamples, soundsample, s, if(s.valid() && !samplewhole(&s)) s.cleanup());
+}
+
 void mapsoundstream(int *index, int *streamed, int *numargs)
 {
     if(!mapsounds.inrange(*index)) return;

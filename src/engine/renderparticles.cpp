@@ -1465,6 +1465,7 @@ void initparticles()
         loadprogress = float(i+1)/(sizeof(parts)/sizeof(parts[0]));
         parts[i]->preload();
     }
+    if(!particletex) particletex = textureload(particlehazetex, 0, true, false);
     loadprogress = 0;
     orderparts();
 }
