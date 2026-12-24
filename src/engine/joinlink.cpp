@@ -39,6 +39,7 @@ namespace joinlink
         char msg[JOINLINK_MSGLEN];
 #else
         int listener = -1;
+        string startedas = ""; // the path the game was started with, for where the system can't say
 #ifndef __linux__
         int lock = -1;
         bool nofolder = false;
@@ -635,13 +636,17 @@ namespace joinlink
         int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PATHNAME, -1 };
 #endif
         size_t len = sizeof(exe);
-        return !sysctl(mib, 4, exe, &len, NULL, 0) && len > 1;
+        if(!sysctl(mib, 4, exe, &len, NULL, 0) && len > 1) return true;
 #else
         ssize_t len = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
-        if(len <= 0) return false;
-        exe[len] = '\0';
-        return true;
+        if(len > 0)
+        {
+            exe[len] = '\0';
+            return true;
+        }
 #endif
+        copystring(exe, st.startedas); // OpenBSD has neither
+        return exe[0] && !access(exe, X_OK);
     }
 
     // Writes a hidden desktop entry for this copy of the game and makes it the handler for the scheme
@@ -742,6 +747,16 @@ namespace joinlink
         }
         st.waiting = true;
         st.lastclaim = totalmillis;
+    }
+
+    // Called before the game changes folder, as the path it was started with can be relative to the one it began in
+    void init(const char *bin)
+    {
+#ifndef WIN32
+        char *full = bin && strchr(bin, '/') ? realpath(bin, NULL) : NULL;
+        if(full && strlen(full) < sizeof(st.startedas)) copystring(st.startedas, full);
+        free(full);
+#endif
     }
 
     // Hands a link to the running client, returning true when it took it

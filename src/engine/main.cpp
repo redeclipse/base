@@ -1328,6 +1328,8 @@ int main(int argc, char **argv)
     clocktime = mktime(gmtime(&currenttime));
     clockoffset = currenttime-clocktime;
 
+    joinlink::init(argv[0]);
+
     // a Join link goes to a game already open before anything else, so this process neither empties the log it shares
     // with that game nor spends time loading
     for(int i = 1; i < argc; i++) if(joinlink::islink(argv[i]))

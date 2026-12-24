@@ -48,6 +48,7 @@ namespace joinlink
     extern int islink(const char *s);
     extern bool validhost(const char *host, int len = -1);
     extern bool parse(const char *link, char *host, int &port);
+    extern void init(const char *bin);
     extern bool handoff(const char *host, int port);
     extern bool steamlaunch();
     extern void queue(const char *host, int port);
