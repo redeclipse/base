@@ -258,7 +258,7 @@ else
     ifneq (,$(findstring linux,$(PLATFORM)))
         BIN_SUFFIX = _linux
     else
-        ifneq (,$(findstring bsd,$(PLATFORM)))
+        ifneq (,$(findstring bsd,$(PLATFORM))$(findstring dragonfly,$(PLATFORM)))
             BIN_SUFFIX = _bsd
             ifneq (,$(findstring openbsd,$(PLATFORM)))
                 RMFLAGS = -f

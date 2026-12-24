@@ -30,7 +30,7 @@ redeclipse_setup() {
                     REDECLIPSE_SUFFIX="_macos"
                 fi
                 ;;
-            FreeBSD|NetBSD|OpenBSD)
+            FreeBSD|NetBSD|OpenBSD|DragonFly)
                 REDECLIPSE_SUFFIX="_bsd"
                 REDECLIPSE_TARGET="bsd"
                 # NetBSD's -m is the port, such as evbarm, rather than the processor
@@ -83,7 +83,7 @@ redeclipse_runit() {
         export REDECLIPSE_PWD
         cd "${REDECLIPSE_PATH}" || return 1
         case "${REDECLIPSE_SYSTEM}" in
-            Linux|FreeBSD|NetBSD|OpenBSD)
+            Linux|FreeBSD|NetBSD|OpenBSD|DragonFly)
                 export LD_LIBRARY_PATH="${REDECLIPSE_PATH}/bin/${REDECLIPSE_ARCH}:${LD_LIBRARY_PATH}"
                 ;;
             Darwin)
