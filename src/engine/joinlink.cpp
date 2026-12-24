@@ -41,6 +41,7 @@ namespace joinlink
         int listener = -1;
 #ifndef __linux__
         int lock = -1;
+        bool nofolder = false;
 #endif
 #endif
         bool owner = false, waiting = false;
@@ -356,21 +357,26 @@ namespace joinlink
     // Only Linux has abstract sockets, so elsewhere the endpoint is a socket file in a folder only this user can access
     static bool endpointdir(string &dir)
     {
-        string base;
+        string base = "";
 #ifdef __APPLE__
         size_t len = confstr(_CS_DARWIN_USER_CACHE_DIR, base, sizeof(base));
-        if(!len || len > sizeof(base)) return false;
+        if(len > sizeof(base)) base[0] = '\0';
 #else
         const char *cache = getenv("XDG_CACHE_HOME"), *home = getenv("HOME");
         if(cache && *cache) copystring(base, cache);
         else if(home && *home) formatstring(base, "%s/.cache", home);
-        else return false;
-        mkdir(base, 0700);
+        if(base[0]) mkdir(base, 0700);
 #endif
         formatstring(dir, "%s/%s-joinlink", base, versionuname);
+        // a socket's path has to be short, about 100 characters, so a longer one goes in the shared temporary folder
+        if(!base[0] || strlen(dir) + strlen("/socket") >= sizeof(sockaddr_un::sun_path))
+            formatstring(dir, "/tmp/%s-joinlink-%u", versionuname, uint(getuid()));
         mkdir(dir, 0700);
         struct stat info;
-        return !lstat(dir, &info) && S_ISDIR(info.st_mode) && info.st_uid == getuid() && !(info.st_mode&(S_IRWXG|S_IRWXO));
+        if(!lstat(dir, &info) && S_ISDIR(info.st_mode) && info.st_uid == getuid() && !(info.st_mode&(S_IRWXG|S_IRWXO))) return true;
+        if(!st.nofolder) conoutf(colouryellow, "Warning: %s isn't a folder only you can access, so this copy can't take %s links", dir, versionuname);
+        st.nofolder = true;
+        return false;
     }
 
     static socklen_t endpointname(sockaddr_un &addr)
