@@ -11,6 +11,10 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
+#ifdef __APPLE__
+#include <sys/file.h>
+#include <sys/stat.h>
+#endif
 #endif
 
 extern string homedir;
@@ -34,6 +38,9 @@ namespace joinlink
         char msg[JOINLINK_MSGLEN];
 #else
         int listener = -1;
+#ifdef __APPLE__
+        int lock = -1;
+#endif
 #endif
         bool owner = false, waiting = false;
         int lastclaim = 0;
@@ -344,6 +351,88 @@ namespace joinlink
             conoutf(colouryellow, "Warning: could not register %s:// links", versionuname);
     }
 #else
+#ifdef __APPLE__
+    // macOS has no abstract sockets, so the endpoint is a socket file in a folder only this user can access
+    static bool endpointdir(string &dir)
+    {
+        string base;
+        size_t len = confstr(_CS_DARWIN_USER_CACHE_DIR, base, sizeof(base));
+        if(!len || len > sizeof(base)) return false;
+        formatstring(dir, "%s/%s-joinlink", base, versionuname);
+        mkdir(dir, 0700);
+        struct stat info;
+        return !lstat(dir, &info) && S_ISDIR(info.st_mode) && info.st_uid == getuid() && !(info.st_mode&(S_IRWXG|S_IRWXO));
+    }
+
+    static socklen_t endpointname(sockaddr_un &addr)
+    {
+        memset(&addr, 0, sizeof(addr));
+        addr.sun_family = AF_UNIX;
+        string dir;
+        if(!endpointdir(dir)) return 0;
+        int len = snprintf(addr.sun_path, sizeof(addr.sun_path), "%s/socket", dir);
+        if(len < 0 || len >= int(sizeof(addr.sun_path))) return 0;
+        return socklen_t(offsetof(sockaddr_un, sun_path) + len + 1);
+    }
+
+    static bool setflags(int fd, bool nonblock)
+    {
+        int flags = fcntl(fd, F_GETFL), on = 1;
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on)); // the other end may have stopped waiting for its reply
+        return flags >= 0 && fcntl(fd, F_SETFL, nonblock ? flags|O_NONBLOCK : flags&~O_NONBLOCK) >= 0 && fcntl(fd, F_SETFD, FD_CLOEXEC) >= 0;
+    }
+
+    static int opensocket(bool nonblock)
+    {
+        int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+        if(fd >= 0 && !setflags(fd, nonblock))
+        {
+            close(fd);
+            return -1;
+        }
+        return fd;
+    }
+
+    static int acceptsocket(int listener)
+    {
+        int fd = accept(listener, NULL, NULL);
+        if(fd >= 0 && !setflags(fd, false)) // it starts with the listener's flags
+        {
+            close(fd);
+            return -1;
+        }
+        return fd;
+    }
+
+    static bool sameuser(int fd)
+    {
+        uid_t uid;
+        gid_t gid;
+        return !getpeereid(fd, &uid, &gid) && uid == getuid();
+    }
+
+    static void unlockendpoint()
+    {
+        if(st.lock >= 0) close(st.lock);
+        st.lock = -1;
+    }
+
+    // The owner holds a lock that goes away with its process, so with the lock taken, a socket file still there is from a crash
+    static bool lockendpoint(const sockaddr_un &addr)
+    {
+        string dir;
+        if(!endpointdir(dir)) return false;
+        defformatstring(path, "%s/lock", dir);
+        st.lock = ::open(path, O_RDWR|O_CREAT|O_CLOEXEC|O_NOFOLLOW, 0600);
+        if(st.lock < 0) return false;
+        if(flock(st.lock, LOCK_EX|LOCK_NB) || (unlink(addr.sun_path) && errno != ENOENT))
+        {
+            unlockendpoint();
+            return false;
+        }
+        return true;
+    }
+#else
     static socklen_t endpointname(sockaddr_un &addr)
     {
         memset(&addr, 0, sizeof(addr));
@@ -353,23 +442,37 @@ namespace joinlink
         return socklen_t(offsetof(sockaddr_un, sun_path) + 1 + len);
     }
 
+    static int opensocket(bool nonblock)
+    {
+        return socket(AF_UNIX, SOCK_STREAM|SOCK_CLOEXEC|(nonblock ? SOCK_NONBLOCK : 0), 0);
+    }
+
+    static int acceptsocket(int listener)
+    {
+        return accept4(listener, NULL, NULL, SOCK_CLOEXEC);
+    }
+
+    // abstract sockets have no file permissions, so anyone could take the name first or connect to it
+    static bool sameuser(int fd)
+    {
+        ucred cred;
+        socklen_t credlen = sizeof(cred);
+        return !getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &credlen) && cred.uid == getuid();
+    }
+#endif
+
     static bool send(const char *msg, int timeout)
     {
         sockaddr_un addr;
         socklen_t addrlen = endpointname(addr);
-        int fd = socket(AF_UNIX, SOCK_STREAM|SOCK_CLOEXEC, 0);
+        if(!addrlen) return false;
+        int fd = opensocket(false);
         if(fd < 0) return false;
         bool ok = false, connected = !connect(fd, (sockaddr *)&addr, addrlen);
-        if(connected)
+        if(connected && !sameuser(fd))
         {
-            // abstract sockets have no file permissions, so anyone could have taken the name first
-            ucred cred;
-            socklen_t credlen = sizeof(cred);
-            if(getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &credlen) || cred.uid != getuid())
-            {
-                conoutf(colourred, "Another user holds the endpoint for %s links, not sending them this one", versionuname);
-                connected = false;
-            }
+            conoutf(colourred, "Another user holds the endpoint for %s links, not sending them this one", versionuname);
+            connected = false;
         }
         if(connected)
         {
@@ -393,21 +496,30 @@ namespace joinlink
     {
         sockaddr_un addr;
         socklen_t addrlen = endpointname(addr);
-        int fd = socket(AF_UNIX, SOCK_STREAM|SOCK_CLOEXEC|SOCK_NONBLOCK, 0);
-        if(fd < 0) return false;
-        if(::bind(fd, (sockaddr *)&addr, addrlen) || listen(fd, 4))
+        if(!addrlen) return false;
+#ifdef __APPLE__
+        if(!lockendpoint(addr)) return false;
+#endif
+        int fd = opensocket(true);
+        if(fd >= 0 && !::bind(fd, (sockaddr *)&addr, addrlen) && !listen(fd, 4))
         {
-            close(fd);
-            return false;
+            st.listener = fd;
+            return true;
         }
-        st.listener = fd;
-        return true;
+        if(fd >= 0) close(fd);
+#ifdef __APPLE__
+        unlockendpoint();
+#endif
+        return false;
     }
 
     static void unbind()
     {
         if(st.listener >= 0) close(st.listener);
         st.listener = -1;
+#ifdef __APPLE__
+        unlockendpoint(); // the socket file stays, and whoever takes the lock next replaces it
+#endif
     }
 
     static void poll()
@@ -415,12 +527,9 @@ namespace joinlink
         if(st.listener < 0) return;
         for(;;)
         {
-            int fd = accept4(st.listener, NULL, NULL, SOCK_CLOEXEC);
+            int fd = acceptsocket(st.listener);
             if(fd < 0) break;
-            // abstract sockets have no file permissions, so only the same user may talk to it
-            ucred cred;
-            socklen_t credlen = sizeof(cred);
-            if(!getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &credlen) && cred.uid == getuid())
+            if(sameuser(fd))
             {
                 char msg[JOINLINK_MSGLEN];
                 int len = 0;
@@ -452,6 +561,10 @@ namespace joinlink
         }
     }
 
+#ifdef __APPLE__
+    // The app bundle's Info.plist registers the scheme, and a clicked link comes to the game as an SDL_DROPFILE event
+    static void registerscheme() {}
+#else
     // Escapes an argument for a desktop entry's Exec key: quoted for the command line, then backslashes doubled for the file
     static void execarg(vector<char> &buf, const char *arg)
     {
@@ -541,6 +654,7 @@ namespace joinlink
         spawn("xdg-mime", "default", desktop, mime);
     }
 #endif
+#endif
 
     static void release()
     {
@@ -616,7 +730,7 @@ namespace joinlink
         concatstring(url, "/");
 #if SDL_VERSION_ATLEAST(2, 0, 14)
         return SDL_OpenURL(url) == 0;
-#elif !defined(WIN32)
+#elif !defined(WIN32) && !defined(__APPLE__)
         spawn("xdg-open", url, NULL, NULL);
         return true;
 #else
