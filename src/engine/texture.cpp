@@ -4838,7 +4838,8 @@ void Slot::load(int index, Slot::Tex &t)
     }
     if(!ts.compressed && shouldpremul(t.type)) texpremul(ts);
     if(old) assetrestored(old->name); // loaded here rather than by its name, which can't combine two images
-    t.t = newtexture(old, key.getbuf(), ts, tclamp, true, true, true, compress, &anim);
+    // one that something else asked for by name first isn't the slot's to have deleted by resetgl
+    t.t = newtexture(old, key.getbuf(), ts, tclamp, true, true, !old || old->type&Texture::TRANSIENT, compress, &anim);
 }
 
 void Slot::load()
