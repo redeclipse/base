@@ -1248,6 +1248,7 @@ struct BlendBrush
 
     void gentex()
     {
+        assetowner owner(ASSET_IMAGE);
         if(!tex) glGenTextures(1, &tex);
         uchar *buf = new uchar[w*h];
         uchar *dst = buf, *src = data;
@@ -1353,6 +1354,7 @@ static int maxblendtexrows() { return max(min(hwtexsize, 1<<14), 1<<10); }
 // uploads what changed, remaking a texture when it has outgrown its rows
 static void uploadblendtextures()
 {
+    assetowner owner(ASSET_WORLD);
     int indexrows = (blendtex.numentries + BT_INDEX_WIDTH-1)/BT_INDEX_WIDTH, atlasrows = (blendtex.numtiles + BT_ATLAS_TILES-1)/BT_ATLAS_TILES;
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     if(!blendtex.indextex || indexrows > blendtex.indexrows)

@@ -505,6 +505,7 @@ void setupscreen(bool dogl = true)
     if(glcontext)
     {
         SDL_GL_DeleteContext(glcontext);
+        glmemclear();
         glcontext = NULL;
     }
     if(screen)
@@ -582,6 +583,7 @@ void setupscreen(bool dogl = true)
 
 void resetgl()
 {
+    assetphase phase(assetphase::current);
     clearchanges(CHANGE_GFX|CHANGE_SHADERS);
     progress(0, "Resetting OpenGL..");
 
@@ -1242,9 +1244,14 @@ void progress(float amt, const char *s, ...)
     identflags &= ~IDF_MAP;
     progressing = true;
 
-    updatetextures();
-    gl_drawnoview();
-    swapbuffers(false);
+    {
+        // what the loading screen loads for itself isn't what it's shown for
+        assetowner owner(ASSET_OTHER);
+        loadtimer timer(LOADTIME_SCREEN);
+        updatetextures();
+        gl_drawnoview();
+        swapbuffers(false);
+    }
 
     lastprogress = getclockticks();
 
@@ -1458,6 +1465,7 @@ int main(int argc, char **argv)
 #endif
 #endif
 
+    loadbegin(false);
     conoutf(colourwhite, "Loading GL..");
     gl_checkextensions();
     gl_init();
@@ -1487,7 +1495,7 @@ int main(int argc, char **argv)
     conoutf(colourwhite, "Loading config..");
     progress(0, "Loading config..");
     initing = INIT_LOAD;
-    rehash(false);
+    { loadstep step("Config and sounds"); rehash(false); }
     // apply the first run's settings, like the graphics preset, while still loading so they take effect as everything loads
     // rather than queueing changes that would reset and reload it all once it has
     if(shouldload && (firstrun || noconfigfile))
@@ -1512,10 +1520,9 @@ int main(int argc, char **argv)
         restoregamma();
         restorevsync();
         initgbuffer();
-        loadshaders();
-        preloadtextures();
-        initparticles();
-        initstains();
+        { loadstep step("Shaders"); loadshaders(); }
+        { loadstep step("Images"); preloadtextures(); }
+        { loadstep step("Particles and stains"); initparticles(); initstains(); }
 
         conoutf(colourwhite, "Loading main..");
         progress(0, "Loading main..");
@@ -1531,6 +1538,9 @@ int main(int argc, char **argv)
             scriptscope scope(SCRIPT_STARTUP);
             execute(initscript, true);
         }
+
+        loadend();
+        assetphase::current = ASSETPHASE_PLAY;
 
         for(frameloops = 0; ; frameloops = frameloops >= INT_MAX-1 ? MAXFPSHISTORY+1 : frameloops+1)
         {
@@ -1605,6 +1615,7 @@ int main(int argc, char **argv)
                 }
 
                 setcaption(game::gametitle(), game::gametext());
+                assetframe();
             }
         }
     }

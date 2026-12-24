@@ -458,6 +458,7 @@ struct animmodel : model
         }
 
         virtual void calcbb(vec &bbmin, vec &bbmax, const matrix4x3 &m) {}
+        virtual size_t memsize() const { return 0; }
 
         virtual void genBIH(BIH::mesh &m) {}
         void genBIH(skin &s, vector<BIH::mesh> &bih, const matrix4x3 &t)
@@ -652,11 +653,11 @@ struct animmodel : model
     struct meshgroup
     {
         meshgroup *next;
-        int shared;
+        int shared, mempass; // the last count of memory it was in
         char *name;
         vector<mesh *> meshes;
 
-        meshgroup() : next(NULL), shared(0), name(NULL)
+        meshgroup() : next(NULL), shared(0), mempass(0), name(NULL)
         {
         }
 
@@ -665,6 +666,11 @@ struct animmodel : model
             DELETEA(name);
             meshes.deletecontents();
             DELETEP(next);
+        }
+
+        virtual void countmem(modelmem &m)
+        {
+            loopv(meshes) m.meshes += meshes[i]->memsize();
         }
 
         virtual int findtag(const char *name) { return -1; }
@@ -1871,6 +1877,17 @@ struct animmodel : model
     {
         loopv(parts) parts[i]->preloadshaders();
         loopv(lod) if(lod[i].m) lod[i].m->preloadshaders();
+    }
+
+    void countmem(modelmem &m)
+    {
+        model::countmem(m);
+        loopv(parts) for(meshgroup *group = parts[i]->meshes; group; group = group->next)
+        {
+            if(group->mempass == m.pass) continue;
+            group->mempass = m.pass;
+            group->countmem(m);
+        }
     }
 
     void preloadmeshes()

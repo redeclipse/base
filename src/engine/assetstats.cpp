@@ -1,0 +1,551 @@
+// assetstats.cpp: what assets take in memory, what loading each map spent its time on, and loading that held up play
+
+#include "engine.h"
+
+#ifdef __APPLE__
+#include <mach/mach.h>
+#elif !defined(WIN32)
+#include <unistd.h>
+#endif
+
+#ifndef GL_TEXTURE_BINDING_RECTANGLE
+#define GL_TEXTURE_BINDING_RECTANGLE 0x84F6
+#endif
+#ifndef GL_TEXTURE_BINDING_2D_MULTISAMPLE
+#define GL_TEXTURE_BINDING_2D_MULTISAMPLE 0x9104
+#endif
+
+extern hashnameset<model *> models;
+extern bool hasext(const char *ext);
+
+int assetowner::current = ASSET_OTHER, assetphase::current = ASSETPHASE_STARTUP;
+bool assetphase::loaded = false;
+
+static const char * const ownernames[ASSET_OWNERS] = { "Other", "Render targets", "Shadow maps and GI", "Map textures", "Model skins", "UI, HUD and images", "Particles and stains", "Sky and envmaps", "Model geometry", "World geometry" };
+static const char * const phasenames[ASSETPHASE_MAX] = { "Startup", "Map", "Preload", "Play" };
+static const char * const timenames[LOADTIME_MAX] = { "none", "image", "upload", "model", "sound", "shader", "screen" };
+
+#define ASSETMIB(size) (double(size)/(1<<20))
+#define ASSETSLOWFRAME 4 // milliseconds of loading in one frame that count as slow
+#define ASSETSTATINTERVAL 1000 // milliseconds between updates of the readout
+#define ASSETFRAMETIMES 500 // frame times are counted by the millisecond up to this
+
+// GL memory
+
+struct glmem
+{
+    size_t faces[6]; // the size of each side of a cube map, everything else uses the first
+    uchar owner, phase;
+
+    glmem() : owner(ASSET_OTHER), phase(ASSETPHASE_STARTUP) { memset(faces, 0, sizeof(faces)); }
+
+    size_t size() const
+    {
+        size_t total = 0;
+        loopi(6) total += faces[i];
+        return total;
+    }
+};
+
+struct glmemcount
+{
+    size_t size;
+    int count;
+
+    void add(size_t n, int c) { size += n; count += c; }
+};
+
+GLuint glmembound[GLMEM_BINDINGS+1] = { 0 };
+
+static hashtable<GLuint, glmem> glmems[GLMEM_TYPES];
+static glmemcount glowners[ASSET_OWNERS] = { { 0, 0 } }, glphases[ASSETPHASE_MAX] = { { 0, 0 } }, gltotal = { 0, 0 };
+
+static void glmemadd(const glmem &m, bool add)
+{
+    size_t size = m.size();
+    if(add)
+    {
+        glowners[m.owner].add(size, 1);
+        glphases[m.phase].add(size, 1);
+        gltotal.add(size, 1);
+    }
+    else
+    {
+        glowners[m.owner].add(-size, -1);
+        glphases[m.phase].add(-size, -1);
+        gltotal.add(-size, -1);
+    }
+}
+
+// replaces the size of one side of an allocation, or adds to it for the levels of a texture after the first
+static void glmemset(int type, GLuint id, int face, size_t size, bool more = false, int owner = -1)
+{
+    if(!id) return;
+    glmem *m = glmems[type].access(id);
+    if(m)
+    {
+        if(!more && m->faces[face] == size) return; // streamed buffers are given fresh storage of the same size over and over
+        glmemadd(*m, false);
+    }
+    else
+    {
+        m = &glmems[type][id];
+        *m = glmem();
+        m->owner = owner >= 0 ? owner : assetowner::current;
+        m->phase = assetphase::current;
+        if(type == GLMEM_BUFFER && m->owner == ASSET_SKIN) m->owner = ASSET_MODEL;
+        else if(type == GLMEM_RENDERBUFFER && m->owner == ASSET_OTHER) m->owner = ASSET_TARGET;
+    }
+    m->faces[face] = more ? m->faces[face] + size : size;
+    glmemadd(*m, true);
+}
+
+void glmemfree(int type, int n, const GLuint *ids)
+{
+    loopi(n)
+    {
+        glmem *m = ids[i] ? glmems[type].access(ids[i]) : NULL;
+        if(!m) continue;
+        glmemadd(*m, false);
+        glmems[type].remove(ids[i]);
+    }
+}
+
+// everything goes with the context
+void glmemclear()
+{
+    loopi(GLMEM_TYPES) glmems[i].clear();
+    memset(glowners, 0, sizeof(glowners));
+    memset(glphases, 0, sizeof(glphases));
+    memset(&gltotal, 0, sizeof(gltotal));
+    memset(glmembound, 0, sizeof(glmembound));
+}
+
+// drivers keep three channel formats as four, and pick the block format for the generic compressed ones
+size_t glmemsize(GLenum format, int w, int h, int d)
+{
+    int bits = 32;
+    switch(format)
+    {
+        case GL_COMPRESSED_RED: case GL_COMPRESSED_RED_RGTC1: case GL_COMPRESSED_RGB: case GL_COMPRESSED_RGB_S3TC_DXT1_EXT: case GL_COMPRESSED_RGBA_S3TC_DXT1_EXT:
+        case GL_COMPRESSED_LUMINANCE: case GL_COMPRESSED_LUMINANCE_LATC1_EXT: case GL_COMPRESSED_ALPHA:
+            return size_t((w+3)/4)*((h+3)/4)*d*8;
+        case GL_COMPRESSED_RG: case GL_COMPRESSED_RG_RGTC2: case GL_COMPRESSED_RGBA: case GL_COMPRESSED_RGBA_S3TC_DXT3_EXT: case GL_COMPRESSED_RGBA_S3TC_DXT5_EXT:
+        case GL_COMPRESSED_LUMINANCE_ALPHA: case GL_COMPRESSED_LUMINANCE_ALPHA_LATC2_EXT:
+            return size_t((w+3)/4)*((h+3)/4)*d*16;
+
+        case GL_RED: case GL_R8: case GL_R3_G3_B2: case GL_ALPHA: case GL_ALPHA8: case GL_LUMINANCE: case GL_LUMINANCE8: case GL_STENCIL_INDEX8:
+        case GL_R8UI: case GL_R8I:
+            bits = 8; break;
+
+        case GL_RG: case GL_RG8: case GL_R16: case GL_R16F: case GL_RGB5: case GL_RGB565: case GL_RGBA4: case GL_RGB5_A1:
+        case GL_ALPHA16: case GL_LUMINANCE16: case GL_LUMINANCE_ALPHA: case GL_LUMINANCE8_ALPHA8: case GL_DEPTH_COMPONENT16:
+        case GL_RG8UI: case GL_RG8I: case GL_R16UI: case GL_R16I:
+            bits = 16; break;
+
+        case GL_RGB16: case GL_RGB16F: case GL_RGBA16: case GL_RGBA16F: case GL_RG32F:
+        case GL_RGB16UI: case GL_RGB16I: case GL_RGBA16UI: case GL_RGBA16I: case GL_RG32UI: case GL_RG32I:
+            bits = 64; break;
+
+        case GL_RGB32F: case GL_RGBA32F: case GL_RGB32UI: case GL_RGB32I: case GL_RGBA32UI: case GL_RGBA32I:
+            bits = 128; break;
+    }
+    return size_t(w)*h*d*bits/8;
+}
+
+static int glmemface(GLenum target)
+{
+    return target >= GL_TEXTURE_CUBE_MAP_POSITIVE_X && target <= GL_TEXTURE_CUBE_MAP_NEGATIVE_Z ? target - GL_TEXTURE_CUBE_MAP_POSITIVE_X : 0;
+}
+
+// the texture an allocation is for; these are rare enough to ask GL, which is always right about it
+static GLuint glmemtexture(GLenum target)
+{
+    GLint id = 0;
+    switch(target)
+    {
+        case GL_TEXTURE_2D: glGetIntegerv(GL_TEXTURE_BINDING_2D, &id); break;
+        case GL_TEXTURE_RECTANGLE: glGetIntegerv(GL_TEXTURE_BINDING_RECTANGLE, &id); break;
+        case GL_TEXTURE_3D: glGetIntegerv(GL_TEXTURE_BINDING_3D, &id); break;
+        case GL_TEXTURE_2D_MULTISAMPLE: glGetIntegerv(GL_TEXTURE_BINDING_2D_MULTISAMPLE, &id); break;
+        default: glGetIntegerv(GL_TEXTURE_BINDING_CUBE_MAP, &id); break;
+    }
+    return id;
+}
+
+void glmemimage(GLenum target, int level, size_t size)
+{
+    glmemset(GLMEM_TEXTURE, glmemtexture(target), glmemface(target), size, level > 0);
+}
+
+void glmemstorage(GLenum target, int levels, GLenum format, int w, int h)
+{
+    size_t size = 0;
+    loopi(levels) size += glmemsize(format, max(w>>i, 1), max(h>>i, 1));
+    GLuint id = glmemtexture(target);
+    loopi(target == GL_TEXTURE_CUBE_MAP ? 6 : 1) glmemset(GLMEM_TEXTURE, id, i, size);
+}
+
+void glmembuffer(GLenum target, size_t size)
+{
+    glmemset(GLMEM_BUFFER, glmembound[glmembinding(target)], 0, size);
+}
+
+void glmemrenderbuffer(int samples, GLenum format, int w, int h)
+{
+    GLint id = 0;
+    glGetIntegerv(GL_RENDERBUFFER_BINDING, &id);
+    glmemset(GLMEM_RENDERBUFFER, id, 0, glmemsize(format, w, h)*max(samples, 1));
+}
+
+// what the driver says of the whole card, other programs included, or false if it doesn't
+static bool cardmemory(int &used, int &total)
+{
+    static int supported = -1;
+    if(supported < 0) supported = hasext("GL_NVX_gpu_memory_info") ? 1 : 0;
+    if(!supported) return false;
+    GLint kb = 0, avail = 0;
+    glGetIntegerv(0x9048, &kb); // GL_GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEMORY_NVX
+    glGetIntegerv(0x9049, &avail); // GL_GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX
+    if(kb <= 0) return false;
+    total = kb/1024;
+    used = (kb - avail)/1024;
+    return true;
+}
+
+// system memory
+
+// what the process has in memory, or 0 if it isn't known
+static size_t processmemory()
+{
+#if defined(WIN32)
+    struct memcounters { DWORD size, faults; SIZE_T peakworking, working, unused[6]; } counters; // PROCESS_MEMORY_COUNTERS
+    typedef BOOL (WINAPI *meminfofunc)(HANDLE, memcounters *, DWORD);
+    static meminfofunc meminfo = (meminfofunc)(void *)GetProcAddress(GetModuleHandleA("kernel32.dll"), "K32GetProcessMemoryInfo");
+    memset(&counters, 0, sizeof(counters));
+    counters.size = sizeof(counters);
+    return meminfo && meminfo(GetCurrentProcess(), &counters, sizeof(counters)) ? counters.working : 0;
+#elif defined(__APPLE__)
+    mach_task_basic_info info;
+    mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+    return task_info(mach_task_self(), MACH_TASK_BASIC_INFO, (task_info_t)&info, &count) == KERN_SUCCESS ? info.resident_size : 0;
+#else
+    FILE *f = fopen("/proc/self/statm", "r");
+    if(!f) return 0;
+    unsigned long pages = 0, resident = 0;
+    int found = fscanf(f, "%lu %lu", &pages, &resident);
+    fclose(f);
+    return found == 2 ? size_t(resident)*sysconf(_SC_PAGESIZE) : 0;
+#endif
+}
+
+struct rammem
+{
+    size_t meshes, bih, masks, sounds, world, process;
+
+    size_t counted() const { return meshes + bih + masks + sounds + world; }
+};
+
+// counted from what's loaded when it's asked for, rather than as it comes and goes, so it can't drift
+static void countram(rammem &m)
+{
+    static int pass = 0;
+    modelmem mem(++pass);
+    enumerate(models, model *, mdl, mdl->countmem(mem));
+    m.meshes = mem.meshes;
+    m.bih = mem.bih;
+    m.masks = 0;
+    enumerate(textures, Texture, t, if(t.alphamask) m.masks += t.ys*((t.xs+7)/8));
+    m.sounds = soundmemory();
+    m.world = allocnodes*8*sizeof(cube) + cubeextmem + vbomem;
+    m.process = processmemory();
+}
+
+// load times
+
+struct loadstage
+{
+    const char *name;
+    Uint64 ticks[LOADTIME_MAX];
+    llong gpu, ram;
+};
+
+struct loadrecord
+{
+    const char *name;
+    vector<loadstage> stages;
+    Uint64 start, total, playable; // playable is when the first frame after it was shown
+    bool waiting; // for that frame
+
+    loadrecord(const char *name) : name(name), start(0), total(0), playable(0), waiting(false) {}
+};
+
+static loadrecord loads[2] = { loadrecord("Startup"), loadrecord("Map") };
+static loadrecord *curload = NULL, *lastload = NULL;
+static int curstage = -1, timekind = LOADTIME_NONE;
+static Uint64 timemark = 0, frameticks[LOADTIME_MAX] = { 0 };
+static size_t stagegpu = 0, stageram = 0;
+
+// loading during play since the map was loaded
+static struct playloads
+{
+    int frames, slow, slowshader;
+    Uint64 total, totalshader, worst, worstshader;
+    string worstname, worstshadername;
+    int times[ASSETFRAMETIMES+1];
+    Uint64 worsttime;
+
+    // how long the given fraction of frames took no longer than, in milliseconds
+    int timewithin(float amt) const
+    {
+        int need = int(ceilf(frames*amt)), found = 0;
+        loopi(ASSETFRAMETIMES+1) if((found += times[i]) >= need) return i;
+        return ASSETFRAMETIMES;
+    }
+} plays;
+
+struct frameload
+{
+    string name;
+    Uint64 ticks;
+};
+static frameload framelongest = { "", 0 }, frameshader = { "", 0 }; // the longest single load this frame
+
+static double ticksms(Uint64 ticks) { return double(ticks)*1000/SDL_GetPerformanceFrequency(); }
+
+// gives the time since the last call to what it was being spent on
+static void marktime()
+{
+    Uint64 now = SDL_GetPerformanceCounter();
+    if(timemark)
+    {
+        frameticks[timekind] += now - timemark;
+        if(curload && curload->stages.inrange(curstage)) curload->stages[curstage].ticks[timekind] += now - timemark;
+    }
+    timemark = now;
+}
+
+loadtimer::loadtimer(int kind, const char *name) : old(timekind), name(name)
+{
+    marktime();
+    timekind = kind;
+    start = timemark;
+}
+
+loadtimer::~loadtimer()
+{
+    marktime();
+    if(name && timekind != LOADTIME_SCREEN)
+    {
+        frameload &f = timekind == LOADTIME_SHADER ? frameshader : framelongest;
+        if(timemark - start > f.ticks)
+        {
+            f.ticks = timemark - start;
+            copystring(f.name, name);
+        }
+    }
+    timekind = old;
+}
+
+static void switchstage(int n)
+{
+    if(n == curstage) return;
+    marktime();
+    size_t ram = processmemory();
+    if(curload->stages.inrange(curstage))
+    {
+        loadstage &s = curload->stages[curstage];
+        s.gpu += llong(gltotal.size) - llong(stagegpu);
+        s.ram += llong(ram) - llong(stageram);
+    }
+    stagegpu = gltotal.size;
+    stageram = ram;
+    curstage = n;
+}
+
+loadstep::loadstep(const char *name) : old(curstage)
+{
+    if(!curload) return;
+    loopv(curload->stages) if(!strcmp(curload->stages[i].name, name)) { switchstage(i); return; }
+    loadstage &s = curload->stages.add();
+    memset(&s, 0, sizeof(s));
+    s.name = name;
+    switchstage(curload->stages.length()-1);
+}
+
+loadstep::~loadstep()
+{
+    if(curload) switchstage(old);
+}
+
+// models are queued while a step asks for them and loaded later
+const char *loadstepname()
+{
+    return curload && curload->stages.inrange(curstage) ? curload->stages[curstage].name : "";
+}
+
+void loadbegin(bool map)
+{
+    if(curload) loadend();
+    marktime();
+    curload = &loads[map ? 1 : 0];
+    curload->stages.setsize(0);
+    curload->start = timemark;
+    curload->total = curload->playable = 0;
+    curload->waiting = false;
+    curstage = -1;
+    loadstage &s = curload->stages.add(); // whatever no step covers
+    memset(&s, 0, sizeof(s));
+    s.name = "Everything else";
+    stagegpu = gltotal.size;
+    stageram = processmemory();
+    curstage = 0;
+}
+
+void loadend()
+{
+    if(!curload) return;
+    switchstage(-1);
+    curload->total = timemark - curload->start;
+    curload->waiting = true;
+    lastload = curload;
+    curload = NULL;
+}
+
+static void reportload(loadrecord &l)
+{
+    if(!l.total) return;
+    conoutf(colourwhite, "%s load: %.0f ms, first frame after %.0f ms", l.name, ticksms(l.total), ticksms(l.playable));
+    loopv(l.stages)
+    {
+        loadstage &s = l.stages[i];
+        Uint64 total = 0;
+        string kinds = "";
+        loopj(LOADTIME_MAX)
+        {
+            total += s.ticks[j];
+            if(j && ticksms(s.ticks[j]) >= 0.5) concformatstring(kinds, ", %s %.0f", timenames[j], ticksms(s.ticks[j]));
+        }
+        conoutf(colourwhite, "  %s: %.0f ms%s, GPU %+.1f MiB, RAM %+.1f MiB", s.name, ticksms(total), kinds, ASSETMIB(s.gpu), ASSETMIB(s.ram));
+    }
+}
+
+static void assetreport()
+{
+    marktime();
+    int used = 0, total = 0;
+    conoutf(colourwhite, "GPU memory: %.1f MiB in %d allocations", ASSETMIB(gltotal.size), gltotal.count);
+    loopi(ASSET_OWNERS) if(glowners[i].count) conoutf(colourwhite, "  %s: %.1f MiB in %d", ownernames[i], ASSETMIB(glowners[i].size), glowners[i].count);
+    conoutf(colourwhite, "GPU memory by when it was loaded:");
+    loopi(ASSETPHASE_MAX) conoutf(colourwhite, "  %s: %.1f MiB in %d", phasenames[i], ASSETMIB(glphases[i].size), glphases[i].count);
+    if(cardmemory(used, total)) conoutf(colourwhite, "GPU memory the driver reports: %d of %d MiB, with other programs", used, total);
+
+    rammem m;
+    countram(m);
+    conoutf(colourwhite, "System memory: %.1f MiB", ASSETMIB(m.process));
+    conoutf(colourwhite, "  Model meshes: %.1f MiB", ASSETMIB(m.meshes));
+    conoutf(colourwhite, "  Collision trees: %.1f MiB", ASSETMIB(m.bih));
+    conoutf(colourwhite, "  Alpha masks: %.1f MiB", ASSETMIB(m.masks));
+    conoutf(colourwhite, "  Sounds: %.1f MiB", ASSETMIB(m.sounds));
+    conoutf(colourwhite, "  World: %.1f MiB", ASSETMIB(m.world));
+    if(m.process) conoutf(colourwhite, "  Uncounted: %.1f MiB", ASSETMIB(m.process) - ASSETMIB(m.counted()));
+
+    loopi(2) reportload(loads[i]);
+
+    if(plays.frames) conoutf(colourwhite, "Frames during play: median %d ms, 99%% within %d ms, worst %.0f ms", plays.timewithin(0.5f), plays.timewithin(0.99f), ticksms(plays.worsttime));
+    conoutf(colourwhite, "Loading during play: %d frames, %d over %d ms, %.1f ms in total, worst %.2f ms (%s)", plays.frames, plays.slow, ASSETSLOWFRAME, ticksms(plays.total), ticksms(plays.worst), plays.worstname);
+    conoutf(colourwhite, "Shaders during play: %d over %d ms, %.1f ms in total, worst %.2f ms (%s)", plays.slowshader, ASSETSLOWFRAME, ticksms(plays.totalshader), ticksms(plays.worstshader), plays.worstshadername);
+}
+COMMAND(0, assetreport, "");
+
+// one row of the readout for each pair in the list
+static vector<char> statlist;
+
+static void addstat(const char *name, const char *value)
+{
+    if(statlist.length()) statlist.add(' ');
+    const char *esc = escapestring(name);
+    statlist.put(esc, strlen(esc));
+    statlist.add(' ');
+    esc = escapestring(value);
+    statlist.put(esc, strlen(esc));
+}
+
+static void addmem(const char *name, size_t size)
+{
+    string value;
+    formatstring(value, "%.0f MiB", ASSETMIB(size));
+    addstat(name, value);
+}
+
+VAR(0, assetstats, 0, 0, 1);
+
+static void getassetstats()
+{
+    static int lastupdate = 0;
+    if(statlist.empty() || totalmillis - lastupdate >= ASSETSTATINTERVAL)
+    {
+        lastupdate = totalmillis;
+        statlist.setsize(0);
+        addmem("GPU", gltotal.size);
+        loopi(ASSET_OWNERS) if(glowners[i].size >= 1<<20) addmem(ownernames[i], glowners[i].size);
+        rammem m;
+        countram(m);
+        addmem("RAM", m.process);
+        addmem("Model meshes", m.meshes + m.bih);
+        addmem("Alpha masks", m.masks);
+        addmem("Sounds", m.sounds);
+        addmem("World", m.world);
+        string value;
+        formatstring(value, "%.0f ms", ticksms(loads[1].playable));
+        addstat("Map load", value);
+        formatstring(value, "%.1f ms", ticksms(plays.worst));
+        addstat("Worst load in a frame", value);
+        formatstring(value, "%.1f ms", ticksms(plays.worstshader));
+        addstat("Worst shaders in a frame", value);
+        statlist.add('\0');
+        statlist.pop();
+    }
+    vector<char> out;
+    out.put(statlist.getbuf(), statlist.length());
+    out.add('\0');
+    result(out.getbuf());
+}
+COMMAND(0, getassetstats, "");
+
+// called once a frame has been shown
+void assetframe()
+{
+    static Uint64 lastframe = 0;
+    marktime();
+    if(lastload && lastload->waiting && renderedframe && (lastload != &loads[1] || !hasnoview()))
+    {
+        lastload->playable = timemark - lastload->start;
+        lastload->waiting = false;
+        if(lastload == &loads[1]) memset(&plays, 0, sizeof(plays));
+        if(assetstats) reportload(*lastload);
+    }
+    else if(!assetphase::loaded)
+    {
+        Uint64 total = 0, shader = frameticks[LOADTIME_SHADER];
+        loopi(LOADTIME_MAX) if(i != LOADTIME_NONE && i != LOADTIME_SHADER && i != LOADTIME_SCREEN) total += frameticks[i];
+        plays.frames++;
+        if(lastframe)
+        {
+            Uint64 time = timemark - lastframe;
+            plays.times[clamp(int(ticksms(time) + 0.5), 0, ASSETFRAMETIMES)]++;
+            plays.worsttime = max(plays.worsttime, time);
+        }
+        plays.total += total;
+        plays.totalshader += shader;
+        if(ticksms(total) > ASSETSLOWFRAME) plays.slow++;
+        if(ticksms(shader) > ASSETSLOWFRAME) plays.slowshader++;
+        if(total > plays.worst) { plays.worst = total; copystring(plays.worstname, framelongest.name); }
+        if(shader > plays.worstshader) { plays.worstshader = shader; copystring(plays.worstshadername, frameshader.name); }
+    }
+    lastframe = timemark;
+    assetphase::loaded = false;
+    memset(frameticks, 0, sizeof(frameticks));
+    framelongest.ticks = frameshader.ticks = 0;
+    framelongest.name[0] = frameshader.name[0] = '\0';
+}

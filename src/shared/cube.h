@@ -74,6 +74,7 @@
 
 #ifndef STANDALONE
 #include "glexts.h"
+#include "assetstats.h"
 #include "glemu.h"
 #else
 typedef enet_uint32 Uint32;

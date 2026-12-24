@@ -314,6 +314,7 @@ CLIENT_OBJS = \
     shared/tools.o \
     shared/zip.o \
     engine/aa.o \
+    engine/assetstats.o \
     engine/bih.o \
     engine/blend.o \
     engine/cdpi.o \
@@ -615,59 +616,66 @@ engine/engine.h.gch: engine/version.h shared/cube.h.gch
 shared/crypto.o: shared/cube.h shared/tools.h shared/command.h shared/enum.h
 shared/crypto.o: shared/geom.h shared/prop.h shared/ents.h engine/wind.h
 shared/crypto.o: engine/fx.h shared/glexts.h shared/glemu.h shared/iengine.h
-shared/crypto.o: shared/igame.h
+shared/crypto.o: shared/igame.h shared/assetstats.h
 shared/geom.o: shared/cube.h shared/tools.h shared/command.h shared/enum.h
 shared/geom.o: shared/geom.h shared/prop.h shared/ents.h engine/wind.h
 shared/geom.o: engine/fx.h shared/glexts.h shared/glemu.h shared/iengine.h
-shared/geom.o: shared/igame.h
+shared/geom.o: shared/igame.h shared/assetstats.h
 shared/glemu.o: shared/cube.h shared/tools.h shared/command.h shared/enum.h
 shared/glemu.o: shared/geom.h shared/prop.h shared/ents.h engine/wind.h
 shared/glemu.o: engine/fx.h shared/glexts.h shared/glemu.h shared/iengine.h
-shared/glemu.o: shared/igame.h
+shared/glemu.o: shared/igame.h shared/assetstats.h
 shared/prop.o: shared/cube.h shared/tools.h shared/command.h shared/enum.h
 shared/prop.o: shared/geom.h shared/prop.h shared/ents.h engine/wind.h
 shared/prop.o: engine/fx.h shared/glexts.h shared/glemu.h shared/iengine.h
-shared/prop.o: shared/igame.h
+shared/prop.o: shared/igame.h shared/assetstats.h
 shared/stream.o: shared/cube.h shared/tools.h shared/command.h shared/enum.h
 shared/stream.o: shared/geom.h shared/prop.h shared/ents.h engine/wind.h
 shared/stream.o: engine/fx.h shared/glexts.h shared/glemu.h shared/iengine.h
-shared/stream.o: shared/igame.h
+shared/stream.o: shared/igame.h shared/assetstats.h
 shared/tools.o: shared/cube.h shared/tools.h shared/command.h shared/enum.h
 shared/tools.o: shared/geom.h shared/prop.h shared/ents.h engine/wind.h
 shared/tools.o: engine/fx.h shared/glexts.h shared/glemu.h shared/iengine.h
-shared/tools.o: shared/igame.h
+shared/tools.o: shared/igame.h shared/assetstats.h
 shared/zip.o: shared/cube.h shared/tools.h shared/command.h shared/enum.h
 shared/zip.o: shared/geom.h shared/prop.h shared/ents.h engine/wind.h
 shared/zip.o: engine/fx.h shared/glexts.h shared/glemu.h shared/iengine.h
-shared/zip.o: shared/igame.h
+shared/zip.o: shared/igame.h shared/assetstats.h
 engine/aa.o: engine/engine.h engine/version.h shared/cube.h shared/tools.h
 engine/aa.o: shared/command.h shared/enum.h shared/geom.h shared/prop.h
 engine/aa.o: shared/ents.h engine/wind.h engine/fx.h shared/glexts.h
 engine/aa.o: shared/glemu.h shared/iengine.h shared/igame.h engine/json.h engine/http.h
 engine/aa.o: engine/irc.h engine/world.h engine/octa.h engine/light.h
 engine/aa.o: engine/texture.h engine/bih.h engine/model.h engine/sound.h
-engine/aa.o: engine/soundenvprop.h
+engine/aa.o: engine/soundenvprop.h shared/assetstats.h
+engine/assetstats.o: engine/engine.h engine/version.h shared/cube.h shared/tools.h
+engine/assetstats.o: shared/command.h shared/enum.h shared/geom.h shared/prop.h
+engine/assetstats.o: shared/ents.h engine/wind.h engine/fx.h shared/glexts.h
+engine/assetstats.o: shared/glemu.h shared/iengine.h shared/igame.h engine/json.h engine/http.h
+engine/assetstats.o: engine/irc.h engine/world.h engine/octa.h engine/light.h
+engine/assetstats.o: engine/texture.h engine/bih.h engine/model.h engine/sound.h
+engine/assetstats.o: engine/soundenvprop.h shared/assetstats.h
 engine/bih.o: engine/engine.h engine/version.h shared/cube.h shared/tools.h
 engine/bih.o: shared/command.h shared/enum.h shared/geom.h shared/prop.h
 engine/bih.o: shared/ents.h engine/wind.h engine/fx.h shared/glexts.h
 engine/bih.o: shared/glemu.h shared/iengine.h shared/igame.h engine/json.h engine/http.h
 engine/bih.o: engine/irc.h engine/world.h engine/octa.h engine/light.h
 engine/bih.o: engine/texture.h engine/bih.h engine/model.h engine/sound.h
-engine/bih.o: engine/soundenvprop.h
+engine/bih.o: engine/soundenvprop.h shared/assetstats.h
 engine/blend.o: engine/engine.h engine/version.h shared/cube.h shared/tools.h
 engine/blend.o: shared/command.h shared/enum.h shared/geom.h shared/prop.h
 engine/blend.o: shared/ents.h engine/wind.h engine/fx.h shared/glexts.h
 engine/blend.o: shared/glemu.h shared/iengine.h shared/igame.h engine/json.h engine/http.h
 engine/blend.o: engine/irc.h engine/world.h engine/octa.h engine/light.h
 engine/blend.o: engine/texture.h engine/bih.h engine/model.h engine/sound.h
-engine/blend.o: engine/soundenvprop.h
+engine/blend.o: engine/soundenvprop.h shared/assetstats.h
 engine/cdpi.o: engine/engine.h engine/version.h shared/cube.h shared/tools.h
 engine/cdpi.o: shared/command.h shared/enum.h shared/geom.h shared/prop.h
 engine/cdpi.o: shared/ents.h engine/wind.h engine/fx.h shared/glexts.h
 engine/cdpi.o: shared/glemu.h shared/iengine.h shared/igame.h engine/json.h engine/http.h
 engine/cdpi.o: engine/irc.h engine/world.h engine/octa.h engine/light.h
 engine/cdpi.o: engine/texture.h engine/bih.h engine/model.h engine/sound.h
-engine/cdpi.o: engine/soundenvprop.h
+engine/cdpi.o: engine/soundenvprop.h shared/assetstats.h
 engine/client.o: engine/engine.h engine/version.h shared/cube.h
 engine/client.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 engine/client.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -675,6 +683,7 @@ engine/client.o: shared/glexts.h shared/glemu.h shared/iengine.h
 engine/client.o: shared/igame.h engine/json.h engine/http.h engine/irc.h engine/world.h
 engine/client.o: engine/octa.h engine/light.h engine/texture.h engine/bih.h
 engine/client.o: engine/model.h engine/sound.h engine/soundenvprop.h
+engine/client.o: shared/assetstats.h
 engine/command.o: engine/engine.h engine/version.h shared/cube.h
 engine/command.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 engine/command.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -682,6 +691,7 @@ engine/command.o: shared/glexts.h shared/glemu.h shared/iengine.h
 engine/command.o: shared/igame.h engine/json.h engine/http.h engine/irc.h engine/world.h
 engine/command.o: engine/octa.h engine/light.h engine/texture.h engine/bih.h
 engine/command.o: engine/model.h engine/sound.h engine/soundenvprop.h
+engine/command.o: shared/assetstats.h
 engine/console.o: engine/engine.h engine/version.h shared/cube.h
 engine/console.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 engine/console.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -689,6 +699,7 @@ engine/console.o: shared/glexts.h shared/glemu.h shared/iengine.h
 engine/console.o: shared/igame.h engine/json.h engine/http.h engine/irc.h engine/world.h
 engine/console.o: engine/octa.h engine/light.h engine/texture.h engine/bih.h
 engine/console.o: engine/model.h engine/sound.h engine/soundenvprop.h
+engine/console.o: shared/assetstats.h
 engine/dynlight.o: engine/engine.h engine/version.h shared/cube.h
 engine/dynlight.o: shared/tools.h shared/command.h shared/enum.h
 engine/dynlight.o: shared/geom.h shared/prop.h shared/ents.h engine/wind.h
@@ -696,21 +707,21 @@ engine/dynlight.o: engine/fx.h shared/glexts.h shared/glemu.h
 engine/dynlight.o: shared/iengine.h shared/igame.h engine/json.h engine/http.h engine/irc.h
 engine/dynlight.o: engine/world.h engine/octa.h engine/light.h
 engine/dynlight.o: engine/texture.h engine/bih.h engine/model.h
-engine/dynlight.o: engine/sound.h engine/soundenvprop.h
+engine/dynlight.o: engine/sound.h engine/soundenvprop.h shared/assetstats.h
 engine/fx.o: shared/cube.h shared/tools.h shared/command.h shared/enum.h
 engine/fx.o: shared/geom.h shared/prop.h shared/ents.h engine/wind.h
 engine/fx.o: engine/fx.h shared/glexts.h shared/glemu.h shared/iengine.h
 engine/fx.o: shared/igame.h engine/engine.h engine/version.h engine/json.h engine/http.h
 engine/fx.o: engine/irc.h engine/world.h engine/octa.h engine/light.h
 engine/fx.o: engine/texture.h engine/bih.h engine/model.h engine/sound.h
-engine/fx.o: engine/soundenvprop.h
+engine/fx.o: engine/soundenvprop.h shared/assetstats.h
 engine/fxemit.o: shared/cube.h shared/tools.h shared/command.h shared/enum.h
 engine/fxemit.o: shared/geom.h shared/prop.h shared/ents.h engine/wind.h
 engine/fxemit.o: engine/fx.h shared/glexts.h shared/glemu.h shared/iengine.h
 engine/fxemit.o: shared/igame.h engine/engine.h engine/version.h
 engine/fxemit.o: engine/json.h engine/http.h engine/irc.h engine/world.h engine/octa.h
 engine/fxemit.o: engine/light.h engine/texture.h engine/bih.h engine/model.h
-engine/fxemit.o: engine/sound.h engine/soundenvprop.h
+engine/fxemit.o: engine/sound.h engine/soundenvprop.h shared/assetstats.h
 engine/fxprop.o: shared/cube.h shared/tools.h shared/command.h shared/enum.h
 engine/fxprop.o: shared/geom.h shared/prop.h shared/ents.h engine/wind.h
 engine/fxprop.o: engine/fx.h shared/glexts.h shared/glemu.h shared/iengine.h
@@ -718,48 +729,49 @@ engine/fxprop.o: shared/igame.h engine/engine.h engine/version.h
 engine/fxprop.o: engine/json.h engine/http.h engine/irc.h engine/world.h engine/octa.h
 engine/fxprop.o: engine/light.h engine/texture.h engine/bih.h engine/model.h
 engine/fxprop.o: engine/sound.h engine/soundenvprop.h engine/fxprop.h
+engine/fxprop.o: shared/assetstats.h
 engine/grass.o: engine/engine.h engine/version.h shared/cube.h shared/tools.h
 engine/grass.o: shared/command.h shared/enum.h shared/geom.h shared/prop.h
 engine/grass.o: shared/ents.h engine/wind.h engine/fx.h shared/glexts.h
 engine/grass.o: shared/glemu.h shared/iengine.h shared/igame.h engine/json.h engine/http.h
 engine/grass.o: engine/irc.h engine/world.h engine/octa.h engine/light.h
 engine/grass.o: engine/texture.h engine/bih.h engine/model.h engine/sound.h
-engine/grass.o: engine/soundenvprop.h
+engine/grass.o: engine/soundenvprop.h shared/assetstats.h
 engine/http.o: engine/engine.h engine/version.h shared/cube.h shared/tools.h
 engine/http.o: shared/command.h shared/enum.h shared/geom.h shared/prop.h
 engine/http.o: shared/ents.h engine/wind.h engine/fx.h shared/glexts.h
 engine/http.o: shared/glemu.h shared/iengine.h shared/igame.h engine/json.h engine/http.h
 engine/http.o: engine/irc.h engine/world.h engine/octa.h engine/light.h
 engine/http.o: engine/texture.h engine/bih.h engine/model.h engine/sound.h
-engine/http.o: engine/soundenvprop.h
+engine/http.o: engine/soundenvprop.h shared/assetstats.h
 engine/htmlpage.o: engine/engine.h engine/version.h shared/cube.h shared/tools.h
 engine/htmlpage.o: shared/command.h shared/enum.h shared/geom.h shared/prop.h
 engine/htmlpage.o: shared/ents.h engine/wind.h engine/fx.h shared/glexts.h
 engine/htmlpage.o: shared/glemu.h shared/iengine.h shared/igame.h engine/json.h engine/http.h
 engine/htmlpage.o: engine/irc.h engine/world.h engine/octa.h engine/light.h
 engine/htmlpage.o: engine/texture.h engine/bih.h engine/model.h engine/sound.h
-engine/htmlpage.o: engine/soundenvprop.h
+engine/htmlpage.o: engine/soundenvprop.h shared/assetstats.h
 engine/httpnet.o: engine/engine.h engine/version.h shared/cube.h shared/tools.h
 engine/httpnet.o: shared/command.h shared/enum.h shared/geom.h shared/prop.h
 engine/httpnet.o: shared/ents.h engine/wind.h engine/fx.h shared/glexts.h
 engine/httpnet.o: shared/glemu.h shared/iengine.h shared/igame.h engine/json.h engine/http.h
 engine/httpnet.o: engine/irc.h engine/world.h engine/octa.h engine/light.h
 engine/httpnet.o: engine/texture.h engine/bih.h engine/model.h engine/sound.h
-engine/httpnet.o: engine/soundenvprop.h
+engine/httpnet.o: engine/soundenvprop.h shared/assetstats.h
 engine/json.o: engine/engine.h engine/version.h shared/cube.h shared/tools.h
 engine/json.o: shared/command.h shared/enum.h shared/geom.h shared/prop.h
 engine/json.o: shared/ents.h engine/wind.h engine/fx.h shared/glexts.h
 engine/json.o: shared/glemu.h shared/iengine.h shared/igame.h engine/json.h engine/http.h
 engine/json.o: engine/irc.h engine/world.h engine/octa.h engine/light.h
 engine/json.o: engine/texture.h engine/bih.h engine/model.h engine/sound.h
-engine/json.o: engine/soundenvprop.h
+engine/json.o: engine/soundenvprop.h shared/assetstats.h
 engine/irc.o: engine/engine.h engine/version.h shared/cube.h shared/tools.h
 engine/irc.o: shared/command.h shared/enum.h shared/geom.h shared/prop.h
 engine/irc.o: shared/ents.h engine/wind.h engine/fx.h shared/glexts.h
 engine/irc.o: shared/glemu.h shared/iengine.h shared/igame.h engine/json.h engine/http.h
 engine/irc.o: engine/irc.h engine/world.h engine/octa.h engine/light.h
 engine/irc.o: engine/texture.h engine/bih.h engine/model.h engine/sound.h
-engine/irc.o: engine/soundenvprop.h
+engine/irc.o: engine/soundenvprop.h shared/assetstats.h
 engine/docs.o: engine/engine.h engine/version.h shared/cube.h shared/tools.h
 engine/docs.o: shared/command.h shared/enum.h shared/geom.h shared/prop.h
 engine/docs.o: shared/ents.h engine/wind.h engine/fx.h shared/glexts.h
@@ -767,27 +779,28 @@ engine/docs.o: shared/glemu.h shared/iengine.h shared/igame.h engine/json.h engi
 engine/docs.o: engine/world.h engine/octa.h engine/light.h
 engine/docs.o: engine/texture.h engine/bih.h engine/model.h engine/sound.h
 engine/docs.o: engine/soundenvprop.h support/md4c/md4c.h support/md4c/entity.h
+engine/docs.o: shared/assetstats.h
 engine/joinlink.o: engine/engine.h engine/version.h shared/cube.h shared/tools.h
 engine/joinlink.o: shared/command.h shared/enum.h shared/geom.h shared/prop.h
 engine/joinlink.o: shared/ents.h engine/wind.h engine/fx.h shared/glexts.h
 engine/joinlink.o: shared/glemu.h shared/iengine.h shared/igame.h engine/json.h engine/http.h
 engine/joinlink.o: engine/world.h engine/octa.h engine/light.h
 engine/joinlink.o: engine/texture.h engine/bih.h engine/model.h engine/sound.h
-engine/joinlink.o: engine/soundenvprop.h
+engine/joinlink.o: engine/soundenvprop.h shared/assetstats.h
 engine/light.o: engine/engine.h engine/version.h shared/cube.h shared/tools.h
 engine/light.o: shared/command.h shared/enum.h shared/geom.h shared/prop.h
 engine/light.o: shared/ents.h engine/wind.h engine/fx.h shared/glexts.h
 engine/light.o: shared/glemu.h shared/iengine.h shared/igame.h engine/json.h engine/http.h
 engine/light.o: engine/irc.h engine/world.h engine/octa.h engine/light.h
 engine/light.o: engine/texture.h engine/bih.h engine/model.h engine/sound.h
-engine/light.o: engine/soundenvprop.h
+engine/light.o: engine/soundenvprop.h shared/assetstats.h
 engine/main.o: engine/engine.h engine/version.h shared/cube.h shared/tools.h
 engine/main.o: shared/command.h shared/enum.h shared/geom.h shared/prop.h
 engine/main.o: shared/ents.h engine/wind.h engine/fx.h shared/glexts.h
 engine/main.o: shared/glemu.h shared/iengine.h shared/igame.h engine/json.h engine/http.h
 engine/main.o: engine/irc.h engine/world.h engine/octa.h engine/light.h
 engine/main.o: engine/texture.h engine/bih.h engine/model.h engine/sound.h
-engine/main.o: engine/soundenvprop.h
+engine/main.o: engine/soundenvprop.h shared/assetstats.h
 master/accounts.o: engine/engine.h engine/version.h shared/cube.h
 master/accounts.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 master/accounts.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -795,6 +808,7 @@ master/accounts.o: shared/glexts.h shared/glemu.h shared/iengine.h
 master/accounts.o: shared/igame.h engine/json.h engine/http.h engine/irc.h engine/world.h
 master/accounts.o: engine/octa.h engine/light.h engine/texture.h engine/bih.h
 master/accounts.o: engine/model.h engine/sound.h engine/soundenvprop.h master/master.h
+master/accounts.o: shared/assetstats.h
 master/admin.o: engine/engine.h engine/version.h shared/cube.h
 master/admin.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 master/admin.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -802,6 +816,7 @@ master/admin.o: shared/glexts.h shared/glemu.h shared/iengine.h
 master/admin.o: shared/igame.h engine/json.h engine/http.h engine/irc.h engine/world.h
 master/admin.o: engine/octa.h engine/light.h engine/texture.h engine/bih.h
 master/admin.o: engine/model.h engine/sound.h engine/soundenvprop.h master/master.h
+master/admin.o: shared/assetstats.h
 master/files.o: engine/engine.h engine/version.h shared/cube.h
 master/files.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 master/files.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -809,6 +824,7 @@ master/files.o: shared/glexts.h shared/glemu.h shared/iengine.h
 master/files.o: shared/igame.h engine/json.h engine/http.h engine/irc.h engine/world.h
 master/files.o: engine/octa.h engine/light.h engine/texture.h engine/bih.h
 master/files.o: engine/model.h engine/sound.h engine/soundenvprop.h master/master.h
+master/files.o: shared/assetstats.h
 master/link.o: engine/engine.h engine/version.h shared/cube.h
 master/link.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 master/link.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -816,6 +832,7 @@ master/link.o: shared/glexts.h shared/glemu.h shared/iengine.h
 master/link.o: shared/igame.h engine/json.h engine/http.h engine/irc.h engine/world.h
 master/link.o: engine/octa.h engine/light.h engine/texture.h engine/bih.h
 master/link.o: engine/model.h engine/sound.h engine/soundenvprop.h master/master.h
+master/link.o: shared/assetstats.h
 master/mail.o: engine/engine.h engine/version.h shared/cube.h
 master/mail.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 master/mail.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -823,6 +840,7 @@ master/mail.o: shared/glexts.h shared/glemu.h shared/iengine.h
 master/mail.o: shared/igame.h engine/json.h engine/http.h engine/irc.h engine/world.h
 master/mail.o: engine/octa.h engine/light.h engine/texture.h engine/bih.h
 master/mail.o: engine/model.h engine/sound.h engine/soundenvprop.h master/master.h
+master/mail.o: shared/assetstats.h
 master/master.o: engine/engine.h engine/version.h shared/cube.h
 master/master.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 master/master.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -830,6 +848,7 @@ master/master.o: shared/glexts.h shared/glemu.h shared/iengine.h
 master/master.o: shared/igame.h engine/json.h engine/http.h engine/irc.h engine/world.h
 master/master.o: engine/octa.h engine/light.h engine/texture.h engine/bih.h
 master/master.o: engine/model.h engine/sound.h engine/soundenvprop.h master/master.h
+master/master.o: shared/assetstats.h
 master/queue.o: engine/engine.h engine/version.h shared/cube.h
 master/queue.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 master/queue.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -837,6 +856,7 @@ master/queue.o: shared/glexts.h shared/glemu.h shared/iengine.h
 master/queue.o: shared/igame.h engine/json.h engine/http.h engine/irc.h engine/world.h
 master/queue.o: engine/octa.h engine/light.h engine/texture.h engine/bih.h
 master/queue.o: engine/model.h engine/sound.h engine/soundenvprop.h master/master.h
+master/queue.o: shared/assetstats.h
 master/relay.o: engine/engine.h engine/version.h shared/cube.h
 master/relay.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 master/relay.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -844,6 +864,7 @@ master/relay.o: shared/glexts.h shared/glemu.h shared/iengine.h
 master/relay.o: shared/igame.h engine/json.h engine/http.h engine/irc.h engine/world.h
 master/relay.o: engine/octa.h engine/light.h engine/texture.h engine/bih.h
 master/relay.o: engine/model.h engine/sound.h engine/soundenvprop.h master/master.h
+master/relay.o: shared/assetstats.h
 master/peers.o: engine/engine.h engine/version.h shared/cube.h
 master/peers.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 master/peers.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -851,6 +872,7 @@ master/peers.o: shared/glexts.h shared/glemu.h shared/iengine.h
 master/peers.o: shared/igame.h engine/json.h engine/http.h engine/irc.h engine/world.h
 master/peers.o: engine/octa.h engine/light.h engine/texture.h engine/bih.h
 master/peers.o: engine/model.h engine/sound.h engine/soundenvprop.h master/master.h
+master/peers.o: shared/assetstats.h
 master/shield.o: engine/engine.h engine/version.h shared/cube.h
 master/shield.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 master/shield.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -858,6 +880,7 @@ master/shield.o: shared/glexts.h shared/glemu.h shared/iengine.h
 master/shield.o: shared/igame.h engine/json.h engine/http.h engine/irc.h engine/world.h
 master/shield.o: engine/octa.h engine/light.h engine/texture.h engine/bih.h
 master/shield.o: engine/model.h engine/sound.h engine/soundenvprop.h master/master.h
+master/shield.o: shared/assetstats.h
 master/signin.o: engine/engine.h engine/version.h shared/cube.h
 master/signin.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 master/signin.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -865,6 +888,7 @@ master/signin.o: shared/glexts.h shared/glemu.h shared/iengine.h
 master/signin.o: shared/igame.h engine/json.h engine/http.h engine/irc.h engine/world.h
 master/signin.o: engine/octa.h engine/light.h engine/texture.h engine/bih.h
 master/signin.o: engine/model.h engine/sound.h engine/soundenvprop.h master/master.h
+master/signin.o: shared/assetstats.h
 engine/material.o: engine/engine.h engine/version.h shared/cube.h
 engine/material.o: shared/tools.h shared/command.h shared/enum.h
 engine/material.o: shared/geom.h shared/prop.h shared/ents.h engine/wind.h
@@ -872,21 +896,21 @@ engine/material.o: engine/fx.h shared/glexts.h shared/glemu.h
 engine/material.o: shared/iengine.h shared/igame.h engine/json.h engine/http.h engine/irc.h
 engine/material.o: engine/world.h engine/octa.h engine/light.h
 engine/material.o: engine/texture.h engine/bih.h engine/model.h
-engine/material.o: engine/sound.h engine/soundenvprop.h
+engine/material.o: engine/sound.h engine/soundenvprop.h shared/assetstats.h
 engine/mcube.o: engine/engine.h engine/version.h engine/mcube.h shared/cube.h shared/tools.h
 engine/mcube.o: shared/command.h shared/enum.h shared/geom.h shared/prop.h
 engine/mcube.o: shared/ents.h engine/wind.h engine/fx.h shared/glexts.h
 engine/mcube.o: shared/glemu.h shared/iengine.h shared/igame.h engine/json.h engine/http.h
 engine/mcube.o: engine/irc.h engine/world.h engine/octa.h engine/light.h
 engine/mcube.o: engine/texture.h engine/bih.h engine/model.h engine/sound.h
-engine/mcube.o: engine/soundenvprop.h
+engine/mcube.o: engine/soundenvprop.h shared/assetstats.h
 engine/menus.o: engine/engine.h engine/version.h shared/cube.h shared/tools.h
 engine/menus.o: shared/command.h shared/enum.h shared/geom.h shared/prop.h
 engine/menus.o: shared/ents.h engine/wind.h engine/fx.h shared/glexts.h
 engine/menus.o: shared/glemu.h shared/iengine.h shared/igame.h engine/json.h engine/http.h
 engine/menus.o: engine/irc.h engine/world.h engine/octa.h engine/light.h
 engine/menus.o: engine/texture.h engine/bih.h engine/model.h engine/sound.h
-engine/menus.o: engine/soundenvprop.h
+engine/menus.o: engine/soundenvprop.h shared/assetstats.h
 engine/movie.o: engine/engine.h engine/version.h shared/cube.h shared/tools.h
 engine/movie.o: shared/command.h shared/enum.h shared/geom.h shared/prop.h
 engine/movie.o: shared/ents.h engine/wind.h engine/fx.h shared/glexts.h
@@ -901,7 +925,7 @@ engine/movie.o: support/vpx/vpx_integer.h support/vpx/vpx_ext_ratectrl.h
 engine/movie.o: support/vpx/vpx_tpl.h support/vpx/vp8cx.h support/vpx/vp8.h
 engine/movie.o: support/svt-av1/EbSvtAv1Enc.h support/svt-av1/EbSvtAv1.h
 engine/movie.o: support/svt-av1/EbSvtAv1Formats.h support/svt-av1/EbConfigMacros.h
-engine/movie.o: support/svt-av1/EbDebugMacros.h
+engine/movie.o: support/svt-av1/EbDebugMacros.h shared/assetstats.h
 engine/normal.o: engine/engine.h engine/version.h shared/cube.h
 engine/normal.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 engine/normal.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -909,13 +933,14 @@ engine/normal.o: shared/glexts.h shared/glemu.h shared/iengine.h
 engine/normal.o: shared/igame.h engine/json.h engine/http.h engine/irc.h engine/world.h
 engine/normal.o: engine/octa.h engine/light.h engine/texture.h engine/bih.h
 engine/normal.o: engine/model.h engine/sound.h engine/soundenvprop.h
+engine/normal.o: shared/assetstats.h
 engine/octa.o: engine/engine.h engine/version.h shared/cube.h shared/tools.h
 engine/octa.o: shared/command.h shared/enum.h shared/geom.h shared/prop.h
 engine/octa.o: shared/ents.h engine/wind.h engine/fx.h shared/glexts.h
 engine/octa.o: shared/glemu.h shared/iengine.h shared/igame.h engine/json.h engine/http.h
 engine/octa.o: engine/irc.h engine/world.h engine/octa.h engine/light.h
 engine/octa.o: engine/texture.h engine/bih.h engine/model.h engine/sound.h
-engine/octa.o: engine/soundenvprop.h
+engine/octa.o: engine/soundenvprop.h shared/assetstats.h
 engine/octaedit.o: engine/engine.h engine/version.h shared/cube.h
 engine/octaedit.o: shared/tools.h shared/command.h shared/enum.h
 engine/octaedit.o: shared/geom.h shared/prop.h shared/ents.h engine/wind.h
@@ -923,7 +948,7 @@ engine/octaedit.o: engine/fx.h shared/glexts.h shared/glemu.h
 engine/octaedit.o: shared/iengine.h shared/igame.h engine/json.h engine/http.h engine/irc.h
 engine/octaedit.o: engine/world.h engine/octa.h engine/light.h
 engine/octaedit.o: engine/texture.h engine/bih.h engine/model.h
-engine/octaedit.o: engine/sound.h engine/soundenvprop.h
+engine/octaedit.o: engine/sound.h engine/soundenvprop.h shared/assetstats.h
 engine/octarender.o: engine/engine.h engine/version.h shared/cube.h
 engine/octarender.o: shared/tools.h shared/command.h shared/enum.h
 engine/octarender.o: shared/geom.h shared/prop.h shared/ents.h engine/wind.h
@@ -931,7 +956,7 @@ engine/octarender.o: engine/fx.h shared/glexts.h shared/glemu.h
 engine/octarender.o: shared/iengine.h shared/igame.h engine/json.h engine/http.h
 engine/octarender.o: engine/irc.h engine/world.h engine/octa.h engine/light.h
 engine/octarender.o: engine/texture.h engine/bih.h engine/model.h
-engine/octarender.o: engine/sound.h engine/soundenvprop.h
+engine/octarender.o: engine/sound.h engine/soundenvprop.h shared/assetstats.h
 engine/physics.o: engine/engine.h engine/version.h shared/cube.h
 engine/physics.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 engine/physics.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -939,14 +964,14 @@ engine/physics.o: shared/glexts.h shared/glemu.h shared/iengine.h
 engine/physics.o: shared/igame.h engine/json.h engine/http.h engine/irc.h engine/world.h
 engine/physics.o: engine/octa.h engine/light.h engine/texture.h engine/bih.h
 engine/physics.o: engine/model.h engine/sound.h engine/soundenvprop.h
-engine/physics.o: engine/mpr.h
+engine/physics.o: engine/mpr.h shared/assetstats.h
 engine/pvs.o: engine/engine.h engine/version.h shared/cube.h shared/tools.h
 engine/pvs.o: shared/command.h shared/enum.h shared/geom.h shared/prop.h
 engine/pvs.o: shared/ents.h engine/wind.h engine/fx.h shared/glexts.h
 engine/pvs.o: shared/glemu.h shared/iengine.h shared/igame.h engine/json.h engine/http.h
 engine/pvs.o: engine/irc.h engine/world.h engine/octa.h engine/light.h
 engine/pvs.o: engine/texture.h engine/bih.h engine/model.h engine/sound.h
-engine/pvs.o: engine/soundenvprop.h
+engine/pvs.o: engine/soundenvprop.h shared/assetstats.h
 engine/renderlights.o: engine/engine.h engine/version.h shared/cube.h
 engine/renderlights.o: shared/tools.h shared/command.h shared/enum.h
 engine/renderlights.o: shared/geom.h shared/prop.h shared/ents.h
@@ -955,7 +980,7 @@ engine/renderlights.o: shared/glemu.h shared/iengine.h shared/igame.h
 engine/renderlights.o: engine/json.h engine/http.h engine/irc.h engine/world.h
 engine/renderlights.o: engine/octa.h engine/light.h engine/texture.h
 engine/renderlights.o: engine/bih.h engine/model.h engine/sound.h
-engine/renderlights.o: engine/soundenvprop.h
+engine/renderlights.o: engine/soundenvprop.h shared/assetstats.h
 engine/renderfx.o: engine/engine.h engine/version.h shared/cube.h
 engine/renderfx.o: shared/tools.h shared/command.h shared/enum.h
 engine/renderfx.o: shared/geom.h shared/prop.h shared/ents.h engine/wind.h
@@ -963,7 +988,7 @@ engine/renderfx.o: engine/fx.h shared/glexts.h shared/glemu.h
 engine/renderfx.o: shared/iengine.h shared/igame.h engine/json.h engine/http.h engine/irc.h
 engine/renderfx.o: engine/world.h engine/octa.h engine/light.h
 engine/renderfx.o: engine/texture.h engine/bih.h engine/model.h
-engine/renderfx.o: engine/sound.h engine/soundenvprop.h
+engine/renderfx.o: engine/sound.h engine/soundenvprop.h shared/assetstats.h
 engine/rendergl.o: engine/engine.h engine/version.h shared/cube.h
 engine/rendergl.o: shared/tools.h shared/command.h shared/enum.h
 engine/rendergl.o: shared/geom.h shared/prop.h shared/ents.h engine/wind.h
@@ -971,7 +996,7 @@ engine/rendergl.o: engine/fx.h shared/glexts.h shared/glemu.h
 engine/rendergl.o: shared/iengine.h shared/igame.h engine/json.h engine/http.h engine/irc.h
 engine/rendergl.o: engine/world.h engine/octa.h engine/light.h
 engine/rendergl.o: engine/texture.h engine/bih.h engine/model.h
-engine/rendergl.o: engine/sound.h engine/soundenvprop.h
+engine/rendergl.o: engine/sound.h engine/soundenvprop.h shared/assetstats.h
 engine/rendermodel.o: engine/engine.h engine/version.h shared/cube.h
 engine/rendermodel.o: shared/tools.h shared/command.h shared/enum.h
 engine/rendermodel.o: shared/geom.h shared/prop.h shared/ents.h engine/wind.h
@@ -983,7 +1008,7 @@ engine/rendermodel.o: engine/model.h engine/sound.h engine/soundenvprop.h
 engine/rendermodel.o: engine/ragdoll.h engine/animmodel.h engine/vertmodel.h
 engine/rendermodel.o: engine/skelmodel.h engine/hitzone.h engine/md2.h
 engine/rendermodel.o: engine/md3.h engine/md5.h engine/obj.h engine/smd.h
-engine/rendermodel.o: engine/iqm.h
+engine/rendermodel.o: engine/iqm.h shared/assetstats.h
 engine/renderparticles.o: engine/engine.h engine/version.h shared/cube.h
 engine/renderparticles.o: shared/tools.h shared/command.h shared/enum.h
 engine/renderparticles.o: shared/geom.h shared/prop.h shared/ents.h
@@ -994,6 +1019,7 @@ engine/renderparticles.o: engine/octa.h engine/light.h engine/texture.h
 engine/renderparticles.o: engine/bih.h engine/model.h engine/sound.h
 engine/renderparticles.o: engine/soundenvprop.h engine/explosion.h
 engine/renderparticles.o: engine/lensflare.h engine/lightning.h
+engine/renderparticles.o: shared/assetstats.h
 engine/rendersky.o: engine/engine.h engine/version.h shared/cube.h
 engine/rendersky.o: shared/tools.h shared/command.h shared/enum.h
 engine/rendersky.o: shared/geom.h shared/prop.h shared/ents.h engine/wind.h
@@ -1001,7 +1027,7 @@ engine/rendersky.o: engine/fx.h shared/glexts.h shared/glemu.h
 engine/rendersky.o: shared/iengine.h shared/igame.h engine/json.h engine/http.h
 engine/rendersky.o: engine/irc.h engine/world.h engine/octa.h engine/light.h
 engine/rendersky.o: engine/texture.h engine/bih.h engine/model.h
-engine/rendersky.o: engine/sound.h engine/soundenvprop.h
+engine/rendersky.o: engine/sound.h engine/soundenvprop.h shared/assetstats.h
 engine/rendertext.o: engine/engine.h engine/version.h shared/cube.h
 engine/rendertext.o: shared/tools.h shared/command.h shared/enum.h
 engine/rendertext.o: shared/geom.h shared/prop.h shared/ents.h engine/wind.h
@@ -1009,7 +1035,7 @@ engine/rendertext.o: engine/fx.h shared/glexts.h shared/glemu.h
 engine/rendertext.o: shared/iengine.h shared/igame.h engine/json.h engine/http.h
 engine/rendertext.o: engine/irc.h engine/world.h engine/octa.h engine/light.h
 engine/rendertext.o: engine/texture.h engine/bih.h engine/model.h
-engine/rendertext.o: engine/sound.h engine/soundenvprop.h
+engine/rendertext.o: engine/sound.h engine/soundenvprop.h shared/assetstats.h
 engine/renderva.o: engine/engine.h engine/version.h shared/cube.h
 engine/renderva.o: shared/tools.h shared/command.h shared/enum.h
 engine/renderva.o: shared/geom.h shared/prop.h shared/ents.h engine/wind.h
@@ -1017,7 +1043,7 @@ engine/renderva.o: engine/fx.h shared/glexts.h shared/glemu.h
 engine/renderva.o: shared/iengine.h shared/igame.h engine/json.h engine/http.h engine/irc.h
 engine/renderva.o: engine/world.h engine/octa.h engine/light.h
 engine/renderva.o: engine/texture.h engine/bih.h engine/model.h
-engine/renderva.o: engine/sound.h engine/soundenvprop.h
+engine/renderva.o: engine/sound.h engine/soundenvprop.h shared/assetstats.h
 engine/server.o: engine/engine.h engine/version.h shared/cube.h
 engine/server.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 engine/server.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -1025,6 +1051,7 @@ engine/server.o: shared/glexts.h shared/glemu.h shared/iengine.h
 engine/server.o: shared/igame.h engine/json.h engine/http.h engine/irc.h engine/world.h
 engine/server.o: engine/octa.h engine/light.h engine/texture.h engine/bih.h
 engine/server.o: engine/model.h engine/sound.h engine/soundenvprop.h
+engine/server.o: shared/assetstats.h
 engine/serverbrowser.o: engine/engine.h engine/version.h shared/cube.h
 engine/serverbrowser.o: shared/tools.h shared/command.h shared/enum.h
 engine/serverbrowser.o: shared/geom.h shared/prop.h shared/ents.h
@@ -1033,7 +1060,7 @@ engine/serverbrowser.o: shared/glemu.h shared/iengine.h shared/igame.h
 engine/serverbrowser.o: engine/json.h engine/http.h engine/irc.h engine/world.h
 engine/serverbrowser.o: engine/octa.h engine/light.h engine/texture.h
 engine/serverbrowser.o: engine/bih.h engine/model.h engine/sound.h
-engine/serverbrowser.o: engine/soundenvprop.h
+engine/serverbrowser.o: engine/soundenvprop.h shared/assetstats.h
 engine/shader.o: engine/engine.h engine/version.h shared/cube.h
 engine/shader.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 engine/shader.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -1041,20 +1068,21 @@ engine/shader.o: shared/glexts.h shared/glemu.h shared/iengine.h
 engine/shader.o: shared/igame.h engine/json.h engine/http.h engine/irc.h engine/world.h
 engine/shader.o: engine/octa.h engine/light.h engine/texture.h engine/bih.h
 engine/shader.o: engine/model.h engine/sound.h engine/soundenvprop.h
+engine/shader.o: shared/assetstats.h
 engine/sound.o: engine/engine.h engine/version.h shared/cube.h shared/tools.h
 engine/sound.o: shared/command.h shared/enum.h shared/geom.h shared/prop.h
 engine/sound.o: shared/ents.h engine/wind.h engine/fx.h shared/glexts.h
 engine/sound.o: shared/glemu.h shared/iengine.h shared/igame.h engine/json.h engine/http.h
 engine/sound.o: engine/irc.h engine/world.h engine/octa.h engine/light.h
 engine/sound.o: engine/texture.h engine/bih.h engine/model.h engine/sound.h
-engine/sound.o: engine/soundenvprop.h
+engine/sound.o: engine/soundenvprop.h shared/assetstats.h
 engine/stain.o: engine/engine.h engine/version.h shared/cube.h shared/tools.h
 engine/stain.o: shared/command.h shared/enum.h shared/geom.h shared/prop.h
 engine/stain.o: shared/ents.h engine/wind.h engine/fx.h shared/glexts.h
 engine/stain.o: shared/glemu.h shared/iengine.h shared/igame.h engine/json.h engine/http.h
 engine/stain.o: engine/irc.h engine/world.h engine/octa.h engine/light.h
 engine/stain.o: engine/texture.h engine/bih.h engine/model.h engine/sound.h
-engine/stain.o: engine/soundenvprop.h
+engine/stain.o: engine/soundenvprop.h shared/assetstats.h
 engine/textbuffer.o: shared/cube.h shared/tools.h shared/command.h engine/textbuffer.h
 engine/texture.o: engine/engine.h engine/version.h shared/cube.h
 engine/texture.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
@@ -1063,27 +1091,28 @@ engine/texture.o: shared/glexts.h shared/glemu.h shared/iengine.h
 engine/texture.o: shared/igame.h engine/json.h engine/http.h engine/irc.h engine/world.h
 engine/texture.o: engine/octa.h engine/light.h engine/texture.h engine/bih.h
 engine/texture.o: engine/model.h engine/sound.h engine/soundenvprop.h
+engine/texture.o: shared/assetstats.h
 engine/ui.o: engine/engine.h engine/version.h shared/cube.h shared/tools.h
 engine/ui.o: shared/command.h shared/enum.h shared/geom.h shared/prop.h
 engine/ui.o: shared/ents.h engine/wind.h engine/fx.h shared/glexts.h
 engine/ui.o: shared/glemu.h shared/iengine.h shared/igame.h engine/json.h engine/http.h
 engine/ui.o: engine/irc.h engine/world.h engine/octa.h engine/light.h
 engine/ui.o: engine/texture.h engine/bih.h engine/model.h engine/sound.h
-engine/ui.o: engine/soundenvprop.h engine/textbuffer.h
+engine/ui.o: engine/soundenvprop.h engine/textbuffer.h shared/assetstats.h
 engine/water.o: engine/engine.h engine/version.h shared/cube.h shared/tools.h
 engine/water.o: shared/command.h shared/enum.h shared/geom.h shared/prop.h
 engine/water.o: shared/ents.h engine/wind.h engine/fx.h shared/glexts.h
 engine/water.o: shared/glemu.h shared/iengine.h shared/igame.h engine/json.h engine/http.h
 engine/water.o: engine/irc.h engine/world.h engine/octa.h engine/light.h
 engine/water.o: engine/texture.h engine/bih.h engine/model.h engine/sound.h
-engine/water.o: engine/soundenvprop.h
+engine/water.o: engine/soundenvprop.h shared/assetstats.h
 engine/world.o: engine/engine.h engine/version.h shared/cube.h shared/tools.h
 engine/world.o: shared/command.h shared/enum.h shared/geom.h shared/prop.h
 engine/world.o: shared/ents.h engine/wind.h engine/fx.h shared/glexts.h
 engine/world.o: shared/glemu.h shared/iengine.h shared/igame.h engine/json.h engine/http.h
 engine/world.o: engine/irc.h engine/world.h engine/octa.h engine/light.h
 engine/world.o: engine/texture.h engine/bih.h engine/model.h engine/sound.h
-engine/world.o: engine/soundenvprop.h
+engine/world.o: engine/soundenvprop.h shared/assetstats.h
 engine/worldio.o: engine/engine.h engine/version.h shared/cube.h
 engine/worldio.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 engine/worldio.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -1091,13 +1120,14 @@ engine/worldio.o: shared/glexts.h shared/glemu.h shared/iengine.h
 engine/worldio.o: shared/igame.h engine/json.h engine/http.h engine/irc.h engine/world.h
 engine/worldio.o: engine/octa.h engine/light.h engine/texture.h engine/bih.h
 engine/worldio.o: engine/model.h engine/sound.h engine/soundenvprop.h
+engine/worldio.o: shared/assetstats.h
 engine/wind.o: engine/engine.h engine/version.h shared/cube.h shared/tools.h
 engine/wind.o: shared/command.h shared/enum.h shared/geom.h shared/prop.h
 engine/wind.o: shared/ents.h engine/wind.h engine/fx.h shared/glexts.h
 engine/wind.o: shared/glemu.h shared/iengine.h shared/igame.h engine/json.h engine/http.h
 engine/wind.o: engine/irc.h engine/world.h engine/octa.h engine/light.h
 engine/wind.o: engine/texture.h engine/bih.h engine/model.h engine/sound.h
-engine/wind.o: engine/soundenvprop.h
+engine/wind.o: engine/soundenvprop.h shared/assetstats.h
 game/ai.o: game/game.h game/gamelog.h engine/engine.h engine/version.h shared/cube.h
 game/ai.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 game/ai.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -1107,7 +1137,7 @@ game/ai.o: engine/light.h engine/texture.h engine/bih.h engine/model.h
 game/ai.o: engine/sound.h engine/soundenvprop.h game/gamemode.h
 game/ai.o: game/weapons.h game/weapdef.h game/player.h game/teamdef.h
 game/ai.o: game/playerdef.h game/vars.h game/ai.h game/capture.h
-game/ai.o: game/defend.h game/bomber.h
+game/ai.o: game/defend.h game/bomber.h shared/assetstats.h
 game/client.o: game/game.h game/gamelog.h engine/engine.h engine/version.h shared/cube.h
 game/client.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 game/client.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -1117,7 +1147,7 @@ game/client.o: engine/light.h engine/texture.h engine/bih.h engine/model.h
 game/client.o: engine/sound.h engine/soundenvprop.h game/gamemode.h
 game/client.o: game/weapons.h game/weapdef.h game/player.h game/teamdef.h
 game/client.o: game/playerdef.h game/vars.h game/ai.h game/capture.h
-game/client.o: game/defend.h game/bomber.h
+game/client.o: game/defend.h game/bomber.h shared/assetstats.h
 game/capture.o: game/game.h game/gamelog.h engine/engine.h engine/version.h shared/cube.h
 game/capture.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 game/capture.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -1127,7 +1157,7 @@ game/capture.o: engine/octa.h engine/light.h engine/texture.h engine/bih.h
 game/capture.o: engine/model.h engine/sound.h engine/soundenvprop.h
 game/capture.o: game/gamemode.h game/weapons.h game/weapdef.h game/player.h
 game/capture.o: game/teamdef.h game/playerdef.h game/vars.h game/ai.h
-game/capture.o: game/capture.h game/defend.h game/bomber.h
+game/capture.o: game/capture.h game/defend.h game/bomber.h shared/assetstats.h
 game/defend.o: game/game.h game/gamelog.h engine/engine.h engine/version.h shared/cube.h
 game/defend.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 game/defend.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -1137,7 +1167,7 @@ game/defend.o: engine/light.h engine/texture.h engine/bih.h engine/model.h
 game/defend.o: engine/sound.h engine/soundenvprop.h game/gamemode.h
 game/defend.o: game/weapons.h game/weapdef.h game/player.h game/teamdef.h
 game/defend.o: game/playerdef.h game/vars.h game/ai.h game/capture.h
-game/defend.o: game/defend.h game/bomber.h
+game/defend.o: game/defend.h game/bomber.h shared/assetstats.h
 game/bomber.o: game/game.h game/gamelog.h engine/engine.h engine/version.h shared/cube.h
 game/bomber.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 game/bomber.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -1147,7 +1177,7 @@ game/bomber.o: engine/light.h engine/texture.h engine/bih.h engine/model.h
 game/bomber.o: engine/sound.h engine/soundenvprop.h game/gamemode.h
 game/bomber.o: game/weapons.h game/weapdef.h game/player.h game/teamdef.h
 game/bomber.o: game/playerdef.h game/vars.h game/ai.h game/capture.h
-game/bomber.o: game/defend.h game/bomber.h
+game/bomber.o: game/defend.h game/bomber.h shared/assetstats.h
 game/entities.o: game/game.h game/gamelog.h engine/engine.h engine/version.h shared/cube.h
 game/entities.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 game/entities.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -1157,7 +1187,7 @@ game/entities.o: engine/octa.h engine/light.h engine/texture.h engine/bih.h
 game/entities.o: engine/model.h engine/sound.h engine/soundenvprop.h
 game/entities.o: game/gamemode.h game/weapons.h game/weapdef.h game/player.h
 game/entities.o: game/teamdef.h game/playerdef.h game/vars.h game/ai.h
-game/entities.o: game/capture.h game/defend.h game/bomber.h
+game/entities.o: game/capture.h game/defend.h game/bomber.h shared/assetstats.h
 game/game.o: game/game.h game/gamelog.h engine/engine.h engine/version.h shared/cube.h
 game/game.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 game/game.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -1167,7 +1197,7 @@ game/game.o: engine/light.h engine/texture.h engine/bih.h engine/model.h
 game/game.o: engine/sound.h engine/soundenvprop.h game/gamemode.h
 game/game.o: game/weapons.h game/weapdef.h game/player.h game/teamdef.h
 game/game.o: game/playerdef.h game/vars.h game/ai.h game/capture.h
-game/game.o: game/defend.h game/bomber.h
+game/game.o: game/defend.h game/bomber.h shared/assetstats.h
 game/hud.o: game/game.h game/gamelog.h engine/engine.h engine/version.h shared/cube.h
 game/hud.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 game/hud.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -1177,7 +1207,7 @@ game/hud.o: engine/light.h engine/texture.h engine/bih.h engine/model.h
 game/hud.o: engine/sound.h engine/soundenvprop.h game/gamemode.h
 game/hud.o: game/weapons.h game/weapdef.h game/player.h game/teamdef.h
 game/hud.o: game/playerdef.h game/vars.h game/ai.h game/capture.h
-game/hud.o: game/defend.h game/bomber.h
+game/hud.o: game/defend.h game/bomber.h shared/assetstats.h
 game/physics.o: game/game.h game/gamelog.h engine/engine.h engine/version.h shared/cube.h
 game/physics.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 game/physics.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -1187,7 +1217,7 @@ game/physics.o: engine/octa.h engine/light.h engine/texture.h engine/bih.h
 game/physics.o: engine/model.h engine/sound.h engine/soundenvprop.h
 game/physics.o: game/gamemode.h game/weapons.h game/weapdef.h game/player.h
 game/physics.o: game/teamdef.h game/playerdef.h game/vars.h game/ai.h
-game/physics.o: game/capture.h game/defend.h game/bomber.h
+game/physics.o: game/capture.h game/defend.h game/bomber.h shared/assetstats.h
 game/projs.o: game/game.h game/gamelog.h engine/engine.h engine/version.h shared/cube.h
 game/projs.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 game/projs.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -1197,7 +1227,7 @@ game/projs.o: engine/light.h engine/texture.h engine/bih.h engine/model.h
 game/projs.o: engine/sound.h engine/soundenvprop.h game/gamemode.h
 game/projs.o: game/weapons.h game/weapdef.h game/player.h game/teamdef.h
 game/projs.o: game/playerdef.h game/vars.h game/ai.h game/capture.h
-game/projs.o: game/defend.h game/bomber.h
+game/projs.o: game/defend.h game/bomber.h shared/assetstats.h
 game/scoreboard.o: game/game.h game/gamelog.h engine/engine.h engine/version.h shared/cube.h
 game/scoreboard.o: shared/tools.h shared/command.h shared/enum.h
 game/scoreboard.o: shared/geom.h shared/prop.h shared/ents.h engine/wind.h
@@ -1208,7 +1238,7 @@ game/scoreboard.o: engine/texture.h engine/bih.h engine/model.h
 game/scoreboard.o: engine/sound.h engine/soundenvprop.h game/gamemode.h
 game/scoreboard.o: game/weapons.h game/weapdef.h game/player.h game/teamdef.h
 game/scoreboard.o: game/playerdef.h game/vars.h game/ai.h game/capture.h
-game/scoreboard.o: game/defend.h game/bomber.h
+game/scoreboard.o: game/defend.h game/bomber.h shared/assetstats.h
 game/spectv.o: game/game.h game/gamelog.h engine/engine.h engine/version.h shared/cube.h
 game/spectv.o: shared/tools.h shared/command.h shared/enum.h
 game/spectv.o: shared/geom.h shared/prop.h shared/ents.h engine/wind.h
@@ -1219,7 +1249,7 @@ game/spectv.o: engine/texture.h engine/bih.h engine/model.h
 game/spectv.o: engine/sound.h engine/soundenvprop.h game/gamemode.h
 game/spectv.o: game/weapons.h game/weapdef.h game/player.h game/teamdef.h
 game/spectv.o: game/playerdef.h game/vars.h game/ai.h game/capture.h
-game/spectv.o: game/defend.h game/bomber.h
+game/spectv.o: game/defend.h game/bomber.h shared/assetstats.h
 game/server.o: game/game.h game/gamelog.h engine/engine.h engine/version.h shared/cube.h
 game/server.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 game/server.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -1232,7 +1262,7 @@ game/server.o: game/playerdef.h game/vars.h game/ai.h game/capture.h
 game/server.o: game/defend.h game/bomber.h game/auth.h game/capturemode.h
 game/server.o: game/defendmode.h game/bombermode.h game/duelmut.h
 game/server.o: game/aiman.h
-game/server.o: game/webapi.h
+game/server.o: game/webapi.h shared/assetstats.h
 game/waypoint.o: game/game.h game/gamelog.h engine/engine.h engine/version.h shared/cube.h
 game/waypoint.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 game/waypoint.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -1242,7 +1272,7 @@ game/waypoint.o: engine/octa.h engine/light.h engine/texture.h engine/bih.h
 game/waypoint.o: engine/model.h engine/sound.h engine/soundenvprop.h
 game/waypoint.o: game/gamemode.h game/weapons.h game/weapdef.h game/player.h
 game/waypoint.o: game/teamdef.h game/playerdef.h game/vars.h game/ai.h
-game/waypoint.o: game/capture.h game/defend.h game/bomber.h
+game/waypoint.o: game/capture.h game/defend.h game/bomber.h shared/assetstats.h
 game/weapons.o: game/game.h game/gamelog.h engine/engine.h engine/version.h shared/cube.h
 game/weapons.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 game/weapons.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -1252,7 +1282,7 @@ game/weapons.o: engine/octa.h engine/light.h engine/texture.h engine/bih.h
 game/weapons.o: engine/model.h engine/sound.h engine/soundenvprop.h
 game/weapons.o: game/gamemode.h game/weapons.h game/weapdef.h game/player.h
 game/weapons.o: game/teamdef.h game/playerdef.h game/vars.h game/ai.h
-game/weapons.o: game/capture.h game/defend.h game/bomber.h
+game/weapons.o: game/capture.h game/defend.h game/bomber.h shared/assetstats.h
 
 shared/crypto-standalone.o: shared/cube.h shared/tools.h shared/command.h
 shared/crypto-standalone.o: shared/enum.h shared/geom.h shared/prop.h
@@ -1405,7 +1435,7 @@ game/server-standalone.o: game/webapi.h
 shared/cube.h.gch: shared/tools.h shared/command.h shared/enum.h
 shared/cube.h.gch: shared/geom.h shared/prop.h shared/ents.h engine/wind.h
 shared/cube.h.gch: engine/fx.h shared/glexts.h shared/glemu.h
-shared/cube.h.gch: shared/iengine.h shared/igame.h
+shared/cube.h.gch: shared/iengine.h shared/igame.h shared/assetstats.h
 engine/engine.h.gch: engine/version.h shared/cube.h shared/tools.h
 engine/engine.h.gch: shared/command.h shared/enum.h shared/geom.h
 engine/engine.h.gch: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -1413,4 +1443,4 @@ engine/engine.h.gch: shared/glexts.h shared/glemu.h shared/iengine.h
 engine/engine.h.gch: shared/igame.h engine/json.h engine/http.h engine/irc.h engine/world.h
 engine/engine.h.gch: engine/octa.h engine/light.h engine/texture.h
 engine/engine.h.gch: engine/bih.h engine/model.h engine/sound.h
-engine/engine.h.gch: engine/soundenvprop.h
+engine/engine.h.gch: engine/soundenvprop.h shared/assetstats.h

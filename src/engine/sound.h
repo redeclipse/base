@@ -159,6 +159,7 @@ struct soundsample
     bool valid(bool streamed = false);
 };
 extern hashnameset<soundsample> soundsamples;
+extern size_t soundmemory();
 
 struct soundslot
 {

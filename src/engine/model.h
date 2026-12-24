@@ -80,6 +80,7 @@ struct model
     virtual void preloadshaders() {}
     virtual void preloadmeshes() {}
     virtual void cleanup() {}
+    virtual void countmem(modelmem &m) { if(bih) m.bih += bih->memsize(); }
 
     virtual void startrender() {}
     virtual void endrender() {}

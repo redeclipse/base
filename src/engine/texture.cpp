@@ -1176,6 +1176,7 @@ void createtexture(int tnum, int w, int h, const void *pixels, int tclamp, int f
     GLenum target = textarget(subtarget), type = textype(component, format);
     if(!pw) pw = w;
     if(!ph) ph = h;
+    assetowner owner(!pixels && assetowner::current == ASSET_OTHER ? int(ASSET_TARGET) : assetowner::current);
     int tw = w, th = h;
     bool mipmap = filter > 1;
     if(resize && pixels)
@@ -1310,10 +1311,13 @@ bool floatformat(GLenum format)
 
 static Texture *newtexture(Texture *t, const char *rname, ImageData &s, int tclamp = 0, bool mipit = true, bool canreduce = false, bool transient = false, int compress = 0, TextureAnim *anim = NULL, bool gc = false)
 {
+    loadtimer timer(LOADTIME_UPLOAD, t ? t->name : rname);
     if(!t)
     {
         char *key = newstring(rname);
         t = &textures[key];
+        t->owner = assetowner::current;
+        t->phase = assetphase::current;
         t->name = key;
         t->frames.shrink(0);
         t->frame = 0;
@@ -1762,6 +1766,7 @@ static bool texturedata(ImageData &d, const char *tname, Slot::Tex *tex = NULL, 
 
     if(!file) { if(msg) conoutf(colourred, "Could not load texture: %s", tname); return false; }
 
+    loadtimer timer(LOADTIME_IMAGE, file);
     if(msg) progress(loadprogress, "Loading texture: %s", file);
 
     int flen = strlen(file);
@@ -2005,6 +2010,8 @@ Texture *textureload(const char *name, int tclamp, bool mipit, bool msg, bool gc
         return t;
     }
 
+    // anything that doesn't say what it's loading an image for is the UI, the HUD or something like them
+    assetowner owner(assetowner::current == ASSET_OTHER ? int(ASSET_IMAGE) : assetowner::current);
     int compress = 0;
     ImageData s;
     TextureAnim anim;
@@ -4728,6 +4735,7 @@ void portslots()
 
 void Slot::load(int index, Slot::Tex &t)
 {
+    assetowner owner(ASSET_SLOT);
     if(!strncmp(t.name, "<comp", 5))
     {
         t.t = UI::composite(t.name, 0, true, true, false);
@@ -4795,6 +4803,7 @@ void Slot::load(int index, Slot::Tex &t)
 
 void Slot::load()
 {
+    loadstep step("Map textures");
     linkslotshader(*this);
 
     loopv(sts)
@@ -5035,6 +5044,7 @@ Texture *cubemaploadwildcard(Texture *t, const char *name, bool mipit, bool msg,
             return t;
         }
     }
+    assetowner owner(ASSET_SKY);
     char *wildcard = strchr(tname, '*');
     ImageData surface[6];
     string sname;
@@ -5067,6 +5077,8 @@ Texture *cubemaploadwildcard(Texture *t, const char *name, bool mipit, bool msg,
     {
         char *key = newstring(tname);
         t = &textures[key];
+        t->owner = assetowner::current;
+        t->phase = assetphase::current;
         t->name = key;
     }
     t->type = Texture::CUBEMAP;
@@ -5097,6 +5109,7 @@ Texture *cubemaploadwildcard(Texture *t, const char *name, bool mipit, bool msg,
             case GL_RGB: component = hasES2 ? GL_RGB565 : GL_RGB5; break;
         }
     }
+    loadtimer timer(LOADTIME_UPLOAD, t->name);
     if(t->frames.empty()) t->frames.add(0);
     glGenTextures(1, &t->frames[0]);
     loopi(6)
@@ -5178,6 +5191,7 @@ GLuint genenvmap(const vec &o, int esize, int aasize, int blur, bool onlysky)
     while(rendersize > sizelimit) rendersize /= 2;
     int texsize = min(rendersize, 1<<esize);
     if(!aasize) rendersize = texsize;
+    assetowner owner(ASSET_SKY);
     if(!emtex[0]) glGenTextures(2, emtex);
     if(!emfbo[0]) glGenFramebuffers_(3, emfbo);
     if(emtexsize != texsize)
@@ -5478,6 +5492,8 @@ bool reloadtexture(const char *name)
 bool reloadtexture(Texture *t)
 {
     loopv(t->frames) if(t->frames[i]) return true;
+    assetowner owner(t->owner);
+    assetphase phase(t->phase);
     switch(t->type&Texture::TYPE)
     {
         case Texture::IMAGE:

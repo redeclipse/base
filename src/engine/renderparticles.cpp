@@ -182,6 +182,7 @@ struct partrenderer
 
     virtual void preload()
     {
+        assetowner owner(ASSET_PARTICLE);
         if(texname && !tex) tex = textureload(texname, texclamp);
     }
 
@@ -1086,6 +1087,7 @@ struct varenderer : partrenderer
 
         genverts();
 
+        assetowner owner(ASSET_PARTICLE);
         if(!vbo) glGenBuffers_(1, &vbo);
         gle::bindvbo(vbo);
         glBufferData_(GL_ARRAY_BUFFER, maxparts*4*sizeof(partvert), NULL, GL_STREAM_DRAW);

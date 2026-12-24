@@ -117,6 +117,7 @@ struct stainbuffer
     {
         if(startvert == endvert) return;
 
+        assetowner owner(ASSET_PARTICLE);
         if(!vbo) { glGenBuffers_(1, &vbo); dirty = true; }
         gle::bindvbo(vbo);
 
@@ -217,6 +218,7 @@ struct stainrenderer
 
     void preload()
     {
+        assetowner owner(ASSET_PARTICLE);
         tex = textureload(texname, 3);
     }
 

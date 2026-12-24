@@ -343,6 +343,11 @@ extern GLuint lookupenvmap(Slot &slot);
 extern GLuint entityenvmap(int id);
 extern void initenvtexs();
 extern void genenvtexs();
+// assetstats
+extern int assetstats;
+extern void glmemclear();
+extern void assetframe();
+
 extern bool reloadtexture(Texture *t);
 extern bool reloadtexture(const char *name);
 extern void setuptexcompress();

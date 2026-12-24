@@ -4,6 +4,7 @@ Texture *sky[6] = { 0, 0, 0, 0, 0, 0 }, *clouds[6] = { 0, 0, 0, 0, 0, 0 };
 
 void loadsky(const char *basename, Texture *texs[6])
 {
+    assetowner owner(ASSET_SKY);
     const char *wildcard = strchr(basename, '*');
     loopi(6)
     {
@@ -31,6 +32,7 @@ Texture *cloudoverlay = NULL, *envoverlay = NULL, *cloudcylinderoverlay = NULL, 
 
 Texture *loadskyoverlay(const char *basename)
 {
+    assetowner owner(ASSET_SKY);
     Texture *t = textureload(basename, 0, true, false);
     if(t == notexture) conoutf(colourred, "Could not load sky overlay texture %s", basename);
     return t;

@@ -497,6 +497,7 @@ ICOMMAND(IDF_SAFE, mapmodelindex, "s", (char *a),
 hashnameset<model *> models;
 vector<const char *> preloadmodels;
 vector<uchar> preloadquiet;
+static vector<const char *> preloadsteps; // the step of the load each was asked for in, which its time goes to
 hashset<char *> failedmodels;
 
 // a required model that couldn't load, noted for fileredirectmissing when its folder is gone rather than broken
@@ -511,6 +512,7 @@ void preloadmodel(const char *name, bool quiet)
     if(!name || !name[0] || models.access(name) || failedmodels.find(name, NULL) || preloadmodels.htfind(name) >= 0) return;
     preloadmodels.add(newstring(name));
     preloadquiet.add(quiet ? 1 : 0);
+    preloadsteps.add(loadstepname());
 }
 
 int modelanimlength(const char *name, int anim, dynent *d, int basetime)
@@ -524,6 +526,7 @@ void flushpreloadedmodels(bool msg)
 {
     loopv(preloadmodels)
     {
+        loadstep step(preloadsteps[i]);
         loadprogress = float(i+1)/preloadmodels.length();
         model *m = loadmodel(preloadmodels[i], -1, msg);
         if(!m)
@@ -540,6 +543,7 @@ void flushpreloadedmodels(bool msg)
     }
     preloadmodels.deletearrays();
     preloadquiet.setsize(0);
+    preloadsteps.setsize(0);
     loadprogress = 0;
 }
 
@@ -613,6 +617,8 @@ model *loadmodel(const char *name, int i, bool msg, model *parent)
             failedmodels.add(newstring(name));
             return NULL;
         }
+        assetowner owner(ASSET_SKIN);
+        loadtimer timer(LOADTIME_MODEL, name);
         loopi(NUMMODELTYPES)
         {
             if(msg) progress(loadprogress, "Loading model: %s", name);
@@ -671,6 +677,7 @@ static struct mdlrecordstream
     // gives the buffer new storage
     void orphan()
     {
+        assetowner owner(ASSET_MODEL);
         if(!buf) glGenBuffers_(1, &buf);
         glBindBuffer_(GL_TEXTURE_BUFFER, buf);
         glBufferData_(GL_TEXTURE_BUFFER, size*16, NULL, GL_STREAM_DRAW);

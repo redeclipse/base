@@ -190,6 +190,8 @@ struct skelmodel : animmodel
             DELETEA(vcolors);
         }
 
+        size_t memsize() const { return numverts*(sizeof(vert) + (vcolors ? sizeof(bvec4) : 0)) + numtris*sizeof(tri); }
+
         int addblendcombo(const blendcombo &c)
         {
             maxweights = max(maxweights, c.size());
@@ -460,6 +462,7 @@ struct skelmodel : animmodel
         boneinfo *bones;
         int numbones, numinterpbones, numgpubones, numframes;
         dualquat *framebones;
+        int mempass;
         vector<skelanimspec> skelanims;
         vector<tag> tags;
         vector<antipode> antipodes;
@@ -472,7 +475,7 @@ struct skelmodel : animmodel
         vector<skelcacheentry> skelcache;
         hashtable<GLuint, int> blendoffsets;
 
-        skeleton() : name(NULL), shared(0), bones(NULL), numbones(0), numinterpbones(0), numgpubones(0), numframes(0), framebones(NULL), ragdoll(NULL), usegpuskel(false), blendoffsets(32)
+        skeleton() : name(NULL), shared(0), bones(NULL), numbones(0), numinterpbones(0), numgpubones(0), numframes(0), framebones(NULL), mempass(0), ragdoll(NULL), usegpuskel(false), blendoffsets(32)
         {
         }
 
@@ -1205,8 +1208,20 @@ struct skelmodel : animmodel
 
         virtual skelanimspec *loadanim(const char *filename) { return NULL; }
 
+        void countmem(modelmem &m)
+        {
+            meshgroup::countmem(m);
+            m.meshes += blendcombos.length()*sizeof(blendcombo);
+            if(vdata) m.meshes += vlen*vertsize;
+            if(!skel || skel->mempass == m.pass) return;
+            skel->mempass = m.pass;
+            m.meshes += skel->numbones*(sizeof(boneinfo) + skel->numframes*sizeof(dualquat));
+        }
+
         void genvbo(vbocacheentry &vc)
         {
+            assetowner owner(ASSET_MODEL);
+            loadtimer timer(LOADTIME_MODEL, name);
             if(!vc.vbuf) glGenBuffers_(1, &vc.vbuf);
             if(ebuf) return;
 

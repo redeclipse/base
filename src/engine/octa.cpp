@@ -18,10 +18,14 @@ static struct emptycube : cube
 
 cube *worldroot = newcubes(F_SOLID);
 int allocnodes = 0;
+size_t cubeextmem = 0;
+
+static inline size_t cubeextsize(int maxverts) { return sizeof(cubeext) + maxverts*sizeof(vertinfo); }
 
 cubeext *growcubeext(cubeext *old, int maxverts)
 {
-    cubeext *ext = (cubeext *)new uchar[sizeof(cubeext) + maxverts*sizeof(vertinfo)];
+    cubeext *ext = (cubeext *)new uchar[cubeextsize(maxverts)];
+    cubeextmem += cubeextsize(maxverts);
     if(old)
     {
         ext->va = old->va;
@@ -43,7 +47,11 @@ void setcubeext(cube &c, cubeext *ext)
     cubeext *old = c.ext;
     if(old == ext) return;
     c.ext = ext;
-    if(old) delete[] (uchar *)old;
+    if(old)
+    {
+        cubeextmem -= cubeextsize(old->maxverts);
+        delete[] (uchar *)old;
+    }
 }
 
 cubeext *newcubeext(cube &c, int maxverts, bool init)
@@ -100,6 +108,7 @@ void freecubeext(cube &c)
 {
     if(c.ext)
     {
+        cubeextmem -= cubeextsize(c.ext->maxverts);
         delete[] (uchar *)c.ext;
         c.ext = NULL;
     }

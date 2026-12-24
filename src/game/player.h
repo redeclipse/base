@@ -684,6 +684,7 @@ struct mixer
 
     Texture *loadtex(bool fp)
     {
+        assetowner owner(ASSET_SKIN);
         if(!engineready) return fp ? fptex : tptex;
 
         if(!tpload)

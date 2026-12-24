@@ -3044,22 +3044,29 @@ namespace game
 
     void preload()
     {
+        assetphase phase(ASSETPHASE_PRELOAD);
         ai::preload();
-        weapons::preload();
-        projs::preload();
-        loopv(mixers) loopj(2) mixers[i].loadtex(j!=0);
-        vanitypreload();
-        if(m_edit(gamemode) || m_capture(gamemode)) capture::preload();
-        if(m_edit(gamemode) || m_defend(gamemode)) defend::preload();
-        if(m_edit(gamemode) || m_bomber(gamemode)) bomber::preload();
-        loopi(A_MAX)
+        { loadstep step("Weapons"); weapons::preload(); }
+        { loadstep step("Projectiles"); projs::preload(); }
+        { loadstep step("Mixers"); loopv(mixers) loopj(2) mixers[i].loadtex(j!=0); }
+        { loadstep step("Vanities"); vanitypreload(); }
         {
-            if(actors[i].isplayer)
+            loadstep step("Mode props");
+            if(m_edit(gamemode) || m_capture(gamemode)) capture::preload();
+            if(m_edit(gamemode) || m_defend(gamemode)) defend::preload();
+            if(m_edit(gamemode) || m_bomber(gamemode)) bomber::preload();
+        }
+        {
+            loadstep step("Actors");
+            loopi(A_MAX)
             {
-                loopj(PLAYERTYPES) loopk(3) preloadmodel(playertypes[j][k]);
-                continue;
+                if(actors[i].isplayer)
+                {
+                    loopj(PLAYERTYPES) loopk(3) preloadmodel(playertypes[j][k]);
+                    continue;
+                }
+                preloadmodel(actors[i].mdl);
             }
-            preloadmodel(actors[i].mdl);
         }
 
         flushpreloadedmodels();

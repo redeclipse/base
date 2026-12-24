@@ -8912,6 +8912,8 @@ namespace UI
 
         if(msg) progress(0, "Compositing texture: %s (%s)", cname, args && *args ? args : "-");
         if(compositedebug) conoutf(colourwhite, "Compositing texture: %s (%s)", cname, args && *args ? args : "-");
+        assetowner owner(assetowner::current == ASSET_OTHER ? int(ASSET_IMAGE) : assetowner::current);
+        loadtimer timer(LOADTIME_UPLOAD, name);
 
         Window *w = surface->windows.find(cname, NULL);
         if(!w)
@@ -8969,6 +8971,8 @@ namespace UI
         {
             char *key = newstring(name);
             t = &textures[key];
+            t->owner = assetowner::current;
+            t->phase = assetphase::current;
             t->name = key;
             t->comp = newstring(cname);
             t->args = args ? newstring(args) : NULL;
@@ -9090,6 +9094,7 @@ namespace UI
             {
                 if(!t->format) t->format = compformat();
                 glGenTextures(1, &t->id);
+                assetowner owner(ASSET_IMAGE);
                 createtexture(t->id, t->w, t->w, NULL, t->tclamp, t->mipmap ? 3 : 0, t->format, GL_TEXTURE_2D, 0, 0, 0, true, t->format, true);
                 created = true;
             }

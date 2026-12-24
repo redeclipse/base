@@ -570,6 +570,7 @@ static void setupbladeshapes()
             shape.numverts[l][k] = verts;
         }
     }
+    assetowner owner(ASSET_WORLD);
     glGenBuffers_(1, &bladevbo);
     gle::bindvbo(bladevbo);
     glBufferData_(GL_ARRAY_BUFFER, verts.length()*sizeof(vec2), verts.getbuf(), GL_STATIC_DRAW);
@@ -618,6 +619,7 @@ static void setupblades()
         headverts[GRASSHEADVERTS + i*GRASSHEADLEAFVERTS + j][0] = j;
         headverts[GRASSHEADVERTS + i*GRASSHEADLEAFVERTS + j][1] = GRASSHEADRINGS + 2 + i;
     }
+    assetowner owner(ASSET_WORLD);
     glGenBuffers_(1, &headvbo);
     gle::bindvbo(headvbo);
     glBufferData_(GL_ARRAY_BUFFER, sizeof(headverts), headverts, GL_STATIC_DRAW);
@@ -696,6 +698,7 @@ struct grassmap
         ivec2 neworigin(int(floorf(pos.x/scale)) - size/2, int(floorf(pos.y/scale)) - size/2);
         if(!tex)
         {
+            assetowner owner(ASSET_WORLD);
             glGenTextures(1, &tex);
             glBindTexture(GL_TEXTURE_2D, tex);
             setuptexparameters(tex, NULL, 0, 0, GL_RGBA16, GL_TEXTURE_2D);
@@ -823,6 +826,7 @@ static void bindgrasspulses()
             int c = pulsecols[i][j];
             colours[i][j][0] = c>>16; colours[i][j][1] = (c>>8)&0xFF; colours[i][j][2] = c&0xFF; colours[i][j][3] = 0xFF;
         }
+        assetowner owner(ASSET_WORLD);
         glGenTextures(1, &grasspulsetex);
         glBindTexture(GL_TEXTURE_2D, grasspulsetex);
         setuptexparameters(grasspulsetex, NULL, 0, 0, GL_RGBA8, GL_TEXTURE_2D);
@@ -1310,6 +1314,7 @@ static void genbatches()
     memcpy((void *)data.pad((numheads + GRASSHEADLISTMAX + 3)/4), list.getbuf(), (numheads + GRASSHEADLISTMAX + 3)/4*sizeof(vec4));
     list.setsize(numheads);
 
+    assetowner owner(ASSET_WORLD);
     glGenBuffers_(1, &batches.buf);
     glBindBuffer_(GL_UNIFORM_BUFFER, batches.buf);
     glBufferData_(GL_UNIFORM_BUFFER, data.length()*sizeof(vec4), data.getbuf(), GL_STATIC_DRAW);

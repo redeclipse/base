@@ -1479,6 +1479,7 @@ void clearrhshaders()
 
 void setupradiancehints()
 {
+    assetowner owner(ASSET_SHADOW);
     GLenum rhformat = rhprec >= 1 ? GL_RGBA16F : GL_RGBA8;
 
     loopi(!rhrect && rhcache ? 8 : 4)
@@ -1876,6 +1877,7 @@ extern int smdepthprec, smsize;
 
 void setupshadowatlas()
 {
+    assetowner owner(ASSET_SHADOW);
     int size = min((1<<smsize), hwtexsize);
     shadowatlaspacker.resize(size, size);
 

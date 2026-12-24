@@ -1354,6 +1354,7 @@ bool load_world(const char *mname, int crc, int variant, stream *snapmap, const 
             conoutf(colourred, "Not found: %s", mapfile);
             continue;
         }
+        maploadscope load;
 
         bool samegame = true;
         int lightmaps = 0;
@@ -1807,8 +1808,11 @@ bool load_world(const char *mname, int crc, int variant, stream *snapmap, const 
         int oldflags = identflags;
         identflags |= IDF_MAP;
         defformatstring(cfgname, "%s.cfg", mapname);
-        if(snapcfg) execute(snapcfg);
-        else if(!execfile(cfgname, false)) LIFTMAP(execfile("config/map/default.cfg"));
+        {
+            loadstep step("Map config");
+            if(snapcfg) execute(snapcfg);
+            else if(!execfile(cfgname, false)) LIFTMAP(execfile("config/map/default.cfg"));
+        }
         bakegrassimport();
 
         progress(0, "Initialising materials..");
@@ -1825,7 +1829,10 @@ bool load_world(const char *mname, int crc, int variant, stream *snapmap, const 
         splitmaptitle();
 
         progress(0, "Preloading map models..");
-        preloadusedmapmodels(true);
+        {
+            loadstep step("Map models");
+            preloadusedmapmodels(true);
+        }
         conoutf(colourwhite, "Loaded %s (\fs%s\fS by \fs%s\fS) v.%d:%d(r%d) [0x%.8x] in %.1fs", mapname, *maptitle ? maptitle : "Untitled", *mapauthor ? mapauthor : "Unknown", hdr.version, hdr.gamever, hdr.revision, mapcrc, (getclockticks()-loadingstart)/1000.0f);
 
         progress(0, "Checking map..");
@@ -1837,10 +1844,16 @@ bool load_world(const char *mname, int crc, int variant, stream *snapmap, const 
         entitiesinoctanodes();
         updateworldcols();
         initlights();
-        allchanged(true);
+        {
+            loadstep step("World geometry");
+            allchanged(true);
+        }
 
         progress(0, "Preloading textures..");
-        preloadtextures(IDF_GAMEPRELOAD);
+        {
+            loadstep step("Images");
+            preloadtextures(IDF_GAMEPRELOAD);
+        }
 
         progress(0, "Starting map..");
         game::startmap();

@@ -1123,6 +1123,19 @@ void smartmusic(int type, bool init)
 }
 ICOMMAND(0, smartmusic, "i", (int *a), smartmusic(*a));
 
+// streamed sounds are read as they play, so they hold next to nothing
+size_t soundmemory()
+{
+    size_t total = 0;
+    enumerate(soundsamples, soundsample, s,
+    {
+        ALint size = 0;
+        if(s.valid()) alGetBufferi(s.buffer, AL_SIZE, &size);
+        total += size;
+    });
+    return total;
+}
+
 static soundsample *loadsoundsample(const char *name, bool streamed = false)
 {
     soundsample *sample = NULL;
@@ -1136,6 +1149,7 @@ static soundsample *loadsoundsample(const char *name, bool streamed = false)
 
     if(sample->valid(streamed)) return sample;
 
+    loadtimer timer(LOADTIME_SOUND, name);
     string buf;
     int passes = redirectpasses();
     loopj(passes) loopi(SOUND_FDRS) loopk(SOUND_EXTS)
@@ -2287,6 +2301,7 @@ ALenum soundsource::setup(soundsample *s)
 {
     if(!s->valid(slot->streamed)) return AL_NO_ERROR;
 
+    loadtimer timer(LOADTIME_SOUND, slot->streamed ? s->name : NULL);
     SOUNDERROR();
     if(alIsSource(source))
     {

@@ -39,6 +39,11 @@ struct vertmodel : animmodel
             DELETEA(vcolors);
         }
 
+        size_t memsize() const
+        {
+            return numverts*(((vertmeshgroup *)group)->numframes*sizeof(vert) + sizeof(tcvert) + (vcolors ? sizeof(bvec4) : 0)) + numtris*sizeof(tri);
+        }
+
         void smoothnorms(float limit = 0, bool areaweight = true)
         {
             if(((vertmeshgroup *)group)->numframes == 1) mesh::smoothnorms(verts, numverts, tris, numtris, limit, areaweight);
@@ -308,8 +313,16 @@ struct vertmodel : animmodel
             matrix = matrix4(tag);
         }
 
+        void countmem(modelmem &m)
+        {
+            meshgroup::countmem(m);
+            if(vdata) m.meshes += vlen*vertsize;
+        }
+
         void genvbo(vbocacheentry &vc)
         {
+            assetowner owner(ASSET_MODEL);
+            loadtimer timer(LOADTIME_MODEL, name);
             if(!vc.vbuf) glGenBuffers_(1, &vc.vbuf);
             if(ebuf) return;
 

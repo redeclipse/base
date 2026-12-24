@@ -3665,6 +3665,7 @@ VARF(0, smmesh, 0, 1, 1, { if(!smmesh) clearshadowmeshes(); });
 
 void genshadowmeshes(bool loading)
 {
+    assetowner owner(ASSET_WORLD);
     clearshadowmeshes();
     if(!smmesh) return;
 

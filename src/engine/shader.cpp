@@ -639,6 +639,7 @@ void Shader::bindprograms()
 
 bool Shader::compile()
 {
+    loadtimer timer(LOADTIME_SHADER, name);
     if(!vsstr) vsobj = !reusevs || reusevs->invalid() ? 0 : reusevs->vsobj;
     else compileglslshader(*this, GL_VERTEX_SHADER,   vsobj, vsstr, name, dbgshader || !variantshader);
     if(!psstr) psobj = !reuseps || reuseps->invalid() ? 0 : reuseps->psobj;
@@ -971,6 +972,7 @@ void Shader::force()
 {
     if(!deferred() || !defer) return;
 
+    loadtimer timer(LOADTIME_SHADER, name);
     char *cmd = defer;
     defer = NULL;
     bool wasstandard = standardshaders, wasforcing = forceshaders;
