@@ -1519,11 +1519,24 @@ namespace docs
                     continue;
                 }
                 float sp = !line.empty() && t.space ? spacewidth(fs, t.style) : 0;
-                if(!line.empty() && t.space && x + sp + e.w > avail + slack)
+                if(!line.empty() && t.space)
                 {
-                    y += placeline(fs, x0, x1, y, false);
-                    x = 0;
-                    sp = 0;
+                    float runw = e.w;
+                    for(int j = i + 1; j < end; j++)
+                    {
+                        const item &nt = p->items[j];
+                        if(nt.type == I_BREAK || nt.space) break;
+                        entry ne;
+                        measure(fs, nt, avail, ne);
+                        if(nt.type == I_IMAGE && !ne.tex) continue;
+                        runw += ne.w;
+                    }
+                    if(x + sp + runw > avail + slack)
+                    {
+                        y += placeline(fs, x0, x1, y, false);
+                        x = 0;
+                        sp = 0;
+                    }
                 }
                 line.add(e);
                 x += sp + e.w;
