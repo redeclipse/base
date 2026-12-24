@@ -57,7 +57,8 @@ struct assetphase
     static bool loaded; // something other than playing has happened this frame
     int old;
 
-    assetphase(int phase) : old(current) { current = phase; loaded = true; }
+    // reloading one asset can be part of playing, which load is false for
+    assetphase(int phase, bool load = true) : old(current) { current = phase; if(load) loaded = true; }
     ~assetphase() { current = old; }
 };
 

@@ -5493,7 +5493,7 @@ bool reloadtexture(Texture *t)
 {
     loopv(t->frames) if(t->frames[i]) return true;
     assetowner owner(t->owner);
-    assetphase phase(t->phase);
+    assetphase phase(t->phase, false);
     switch(t->type&Texture::TYPE)
     {
         case Texture::IMAGE:
