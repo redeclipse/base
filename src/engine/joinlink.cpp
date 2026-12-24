@@ -554,7 +554,9 @@ namespace joinlink
                 msg[len] = '\0';
                 char *nl = strchr(msg, '\n');
                 if(nl) *nl = '\0';
-                if(handle(msg))
+                // a sender that stopped waiting has started a game of its own for the link, so joining too would put both on the server
+                bool gone = ::poll(&p, 1, 0) > 0 && p.revents&POLLHUP;
+                if((!gone || strncmp(msg, "join ", 5)) && handle(msg))
                 {
                     sendbytes(fd, "ok\n", 3);
                     if(st.waiting)
