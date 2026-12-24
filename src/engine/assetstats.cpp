@@ -371,7 +371,7 @@ static void switchstage(int n)
 
 loadstep::loadstep(const char *name) : old(curstage)
 {
-    if(!curload) return;
+    if(!curload || !*name) return; // a model asked for outside of any load has no step
     loopv(curload->stages) if(!strcmp(curload->stages[i].name, name)) { switchstage(i); return; }
     loadstage &s = curload->stages.add();
     memset(&s, 0, sizeof(s));
