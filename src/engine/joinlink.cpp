@@ -355,6 +355,13 @@ namespace joinlink
 #else
 #ifndef __linux__
     // Only Linux has abstract sockets, so elsewhere the endpoint is a socket file in a folder only this user can access
+    static bool privatedir(const char *dir)
+    {
+        mkdir(dir, 0700);
+        struct stat info;
+        return !lstat(dir, &info) && S_ISDIR(info.st_mode) && info.st_uid == getuid() && !(info.st_mode&(S_IRWXG|S_IRWXO)) && !access(dir, W_OK|X_OK);
+    }
+
     static bool endpointdir(string &dir)
     {
         string base = "";
@@ -368,12 +375,11 @@ namespace joinlink
         if(base[0]) mkdir(base, 0700);
 #endif
         formatstring(dir, "%s/%s-joinlink", base, versionuname);
-        // a socket's path has to be short, about 100 characters, so a longer one goes in the shared temporary folder
-        if(!base[0] || strlen(dir) + strlen("/socket") >= sizeof(sockaddr_un::sun_path))
-            formatstring(dir, "/tmp/%s-joinlink-%u", versionuname, uint(getuid()));
-        mkdir(dir, 0700);
-        struct stat info;
-        return !lstat(dir, &info) && S_ISDIR(info.st_mode) && info.st_uid == getuid() && !(info.st_mode&(S_IRWXG|S_IRWXO));
+        // a socket's path has to be short, about 100 characters, so for a longer one, or a folder that can't be used, it goes in the shared
+        // temporary folder
+        if(base[0] && strlen(dir) + strlen("/socket") < sizeof(sockaddr_un::sun_path) && privatedir(dir)) return true;
+        formatstring(dir, "/tmp/%s-joinlink-%u", versionuname, uint(getuid()));
+        return privatedir(dir);
     }
 
     static socklen_t endpointname(sockaddr_un &addr)
@@ -743,7 +749,7 @@ namespace joinlink
         }
 #if !defined(WIN32) && !defined(__linux__)
         string dir;
-        if(!endpointdir(dir)) conoutf(colouryellow, "Warning: %s isn't a folder only you can access, so this copy can't take %s links", dir, versionuname);
+        if(!endpointdir(dir)) conoutf(colouryellow, "Warning: neither your cache folder nor %s can be used, so this copy can't take %s links", dir, versionuname);
 #endif
         st.waiting = true;
         st.lastclaim = totalmillis;
