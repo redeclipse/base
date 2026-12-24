@@ -378,7 +378,7 @@ namespace joinlink
     static bool setflags(int fd, bool nonblock)
     {
         int flags = fcntl(fd, F_GETFL), on = 1;
-        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on)); // the other end may have stopped waiting for its reply
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
         return flags >= 0 && fcntl(fd, F_SETFL, nonblock ? flags|O_NONBLOCK : flags&~O_NONBLOCK) >= 0 && fcntl(fd, F_SETFD, FD_CLOEXEC) >= 0;
     }
 
@@ -461,6 +461,16 @@ namespace joinlink
     }
 #endif
 
+    // The other end may have stopped waiting, which mustn't raise SIGPIPE, as that ends the game
+    static bool sendbytes(int fd, const char *buf, size_t len)
+    {
+#ifdef __APPLE__
+        return write(fd, buf, len) == ssize_t(len); // SO_NOSIGPIPE is set on the socket
+#else
+        return ::send(fd, buf, len, MSG_NOSIGNAL) == ssize_t(len);
+#endif
+    }
+
     static bool send(const char *msg, int timeout)
     {
         sockaddr_un addr;
@@ -477,8 +487,7 @@ namespace joinlink
         if(connected)
         {
             defformatstring(line, "%s\n", msg);
-            size_t len = strlen(line);
-            if(write(fd, line, len) == ssize_t(len))
+            if(sendbytes(fd, line, strlen(line)))
             {
                 pollfd p = { fd, POLLIN, 0 };
                 if(::poll(&p, 1, timeout) > 0)
@@ -547,7 +556,7 @@ namespace joinlink
                 if(nl) *nl = '\0';
                 if(handle(msg))
                 {
-                    if(write(fd, "ok\n", 3) < 0) {}
+                    sendbytes(fd, "ok\n", 3);
                     if(st.waiting)
                     {
                         close(fd);
