@@ -153,6 +153,10 @@ endif
 override INCLUDES += -Isupport/mbedtls/include
 TLS_OBJS = $(patsubst %.c,%.o,$(wildcard support/mbedtls/library/*.c))
 TLS_CFLAGS = -O2 $(filter-out -ffast-math,$(CFLAGS)) $(SYS_FLAGS) -Isupport/mbedtls/include -Isupport/mbedtls/library
+ifneq (,$(findstring freebsd,$(PLATFORM)))
+    # it asks for POSIX only, which hides explicit_bzero() in FreeBSD's strings.h unless that's included first
+    support/mbedtls/library/platform_util.o: TLS_CFLAGS += -include strings.h
+endif
 
 # md4c (the Markdown parser for the docs) is built from support/md4c, client only
 MD_OBJS = support/md4c/md4c.o support/md4c/entity.o

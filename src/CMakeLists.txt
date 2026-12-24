@@ -82,6 +82,10 @@ set(GAME_LIBS enet PkgConfig::ZLIB Threads::Threads)
 file(GLOB TLS_SOURCES CONFIGURE_DEPENDS support/mbedtls/library/*.c)
 add_library(mbedtls STATIC ${TLS_SOURCES})
 target_compile_options(mbedtls PRIVATE -O2)
+if(CMAKE_SYSTEM_NAME MATCHES "FreeBSD")
+    # it asks for POSIX only, which hides explicit_bzero() in FreeBSD's strings.h unless that's included first
+    set_source_files_properties(support/mbedtls/library/platform_util.c PROPERTIES COMPILE_OPTIONS "-include;strings.h")
+endif()
 target_include_directories(mbedtls PUBLIC support/mbedtls/include PRIVATE support/mbedtls/library)
 list(APPEND GAME_LIBS mbedtls)
 
