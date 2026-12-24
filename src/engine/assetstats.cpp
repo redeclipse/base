@@ -230,12 +230,18 @@ static size_t processmemory()
     mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
     return task_info(mach_task_self(), MACH_TASK_BASIC_INFO, (task_info_t)&info, &count) == KERN_SUCCESS ? info.resident_size : 0;
 #else
-    FILE *f = fopen("/proc/self/statm", "r");
+    // what was swapped out is still the game's, and on a machine short of memory it can be most of it
+    FILE *f = fopen("/proc/self/status", "r");
     if(!f) return 0;
-    unsigned long pages = 0, resident = 0;
-    int found = fscanf(f, "%lu %lu", &pages, &resident);
+    string line;
+    unsigned long resident = 0, swapped = 0;
+    while(fgets(line, sizeof(line), f))
+    {
+        sscanf(line, "VmRSS: %lu", &resident);
+        sscanf(line, "VmSwap: %lu", &swapped);
+    }
     fclose(f);
-    return found == 2 ? size_t(resident)*sysconf(_SC_PAGESIZE) : 0;
+    return (size_t(resident) + swapped)<<10;
 #endif
 }
 
