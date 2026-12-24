@@ -11,9 +11,10 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
-#ifdef __APPLE__
 #include <sys/file.h>
 #include <sys/stat.h>
+#if defined(__FreeBSD__) || defined(__DragonFly__) || defined(__NetBSD__)
+#include <sys/sysctl.h>
 #endif
 #endif
 
@@ -38,7 +39,7 @@ namespace joinlink
         char msg[JOINLINK_MSGLEN];
 #else
         int listener = -1;
-#ifdef __APPLE__
+#ifndef __linux__
         int lock = -1;
 #endif
 #endif
@@ -351,13 +352,21 @@ namespace joinlink
             conoutf(colouryellow, "Warning: could not register %s:// links", versionuname);
     }
 #else
-#ifdef __APPLE__
-    // macOS has no abstract sockets, so the endpoint is a socket file in a folder only this user can access
+#ifndef __linux__
+    // Only Linux has abstract sockets, so elsewhere the endpoint is a socket file in a folder only this user can access
     static bool endpointdir(string &dir)
     {
         string base;
+#ifdef __APPLE__
         size_t len = confstr(_CS_DARWIN_USER_CACHE_DIR, base, sizeof(base));
         if(!len || len > sizeof(base)) return false;
+#else
+        const char *cache = getenv("XDG_CACHE_HOME"), *home = getenv("HOME");
+        if(cache && *cache) copystring(base, cache);
+        else if(home && *home) formatstring(base, "%s/.cache", home);
+        else return false;
+        mkdir(base, 0700);
+#endif
         formatstring(dir, "%s/%s-joinlink", base, versionuname);
         mkdir(dir, 0700);
         struct stat info;
@@ -377,8 +386,11 @@ namespace joinlink
 
     static bool setflags(int fd, bool nonblock)
     {
-        int flags = fcntl(fd, F_GETFL), on = 1;
+        int flags = fcntl(fd, F_GETFL);
+#ifdef __APPLE__
+        int on = 1;
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
+#endif
         return flags >= 0 && fcntl(fd, F_SETFL, nonblock ? flags|O_NONBLOCK : flags&~O_NONBLOCK) >= 0 && fcntl(fd, F_SETFD, FD_CLOEXEC) >= 0;
     }
 
@@ -506,7 +518,7 @@ namespace joinlink
         sockaddr_un addr;
         socklen_t addrlen = endpointname(addr);
         if(!addrlen) return false;
-#ifdef __APPLE__
+#ifndef __linux__
         if(!lockendpoint(addr)) return false;
 #endif
         int fd = opensocket(true);
@@ -516,7 +528,7 @@ namespace joinlink
             return true;
         }
         if(fd >= 0) close(fd);
-#ifdef __APPLE__
+#ifndef __linux__
         unlockendpoint();
 #endif
         return false;
@@ -526,7 +538,7 @@ namespace joinlink
     {
         if(st.listener >= 0) close(st.listener);
         st.listener = -1;
-#ifdef __APPLE__
+#ifndef __linux__
         unlockendpoint(); // the socket file stays, and whoever takes the lock next replaces it
 #endif
     }
@@ -607,6 +619,25 @@ namespace joinlink
         else if(pid > 0) waitpid(pid, NULL, 0);
     }
 
+    // Where this copy's binary is, which not every system can say
+    static bool exepath(string &exe)
+    {
+#if defined(__FreeBSD__) || defined(__DragonFly__) || defined(__NetBSD__)
+#ifdef __NetBSD__
+        int mib[4] = { CTL_KERN, KERN_PROC_ARGS, -1, KERN_PROC_PATHNAME };
+#else
+        int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PATHNAME, -1 };
+#endif
+        size_t len = sizeof(exe);
+        return !sysctl(mib, 4, exe, &len, NULL, 0) && len > 1;
+#else
+        ssize_t len = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+        if(len <= 0) return false;
+        exe[len] = '\0';
+        return true;
+#endif
+    }
+
     // Writes a hidden desktop entry for this copy of the game and makes it the handler for the scheme
     static void registerscheme()
     {
@@ -621,9 +652,6 @@ namespace joinlink
         if(access(dir, W_OK)) return;
 
         string exe = "", script, cwd = "";
-        ssize_t len = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
-        if(len <= 0) return;
-        exe[len] = '\0';
         if(!getcwd(cwd, sizeof(cwd))) return;
         string hdir;
         if(homedir[0] == '/') copystring(hdir, homedir);
@@ -636,7 +664,8 @@ namespace joinlink
         // a portable copy goes through its script, which finds its libraries; a system install's binary uses the system's
         formatstring(script, "%s/%s.sh", cwd, versionuname);
         if(!access(script, X_OK)) execarg(exec, script);
-        else execarg(exec, exe);
+        else if(exepath(exe)) execarg(exec, exe);
+        else return;
         exec.add(' ');
         execarg(exec, homearg);
         exec.put(" %u", 3);
