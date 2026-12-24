@@ -2063,7 +2063,7 @@ void wanttexture(Texture *t)
     t->wanted = assetworld;
     if(!t->freed) return;
     assetrestored(t->name);
-    reloadtexture(t);
+    reloadtexture(t, assetphase::current != ASSETPHASE_PLAY); // a message is shown on the loading screen, which play has none of
 }
 
 // frees the pixels of every texture the world just loaded didn't ask for, returning how many; the texture itself stays, as
@@ -5540,7 +5540,7 @@ bool reloadtexture(const char *name)
     return true;
 }
 
-bool reloadtexture(Texture *t)
+bool reloadtexture(Texture *t, bool msg)
 {
     t->freed = false; // even if it can't be loaded, as it would be tried again every frame
     loopv(t->frames) if(t->frames[i]) return true;
@@ -5552,19 +5552,19 @@ bool reloadtexture(Texture *t)
         {
             if(t->type&Texture::COMPOSITE)
             {
-                if(!UI::composite(t->name, t->tclamp, t->mipmap, true, t->type&Texture::GC, t, true)) return false;
+                if(!UI::composite(t->name, t->tclamp, t->mipmap, msg, t->type&Texture::GC, t, true)) return false;
                 t->rendered = 0;
                 break;
             }
             int compress = 0;
             ImageData s;
             TextureAnim anim;
-            if(!texturedata(s, t->name, NULL, true, &compress, NULL, &anim) || !newtexture(t, NULL, s, t->tclamp, t->mipmap, t->canreduce, (t->type&Texture::TRANSIENT) != 0, compress, &anim, (t->type&Texture::GC) != 0)) return false;
+            if(!texturedata(s, t->name, NULL, msg, &compress, NULL, &anim) || !newtexture(t, NULL, s, t->tclamp, t->mipmap, t->canreduce, (t->type&Texture::TRANSIENT) != 0, compress, &anim, (t->type&Texture::GC) != 0)) return false;
             break;
         }
 
         case Texture::CUBEMAP:
-            if(!cubemaploadwildcard(t, NULL, t->mipmap, true, (t->type&Texture::TRANSIENT) != 0)) return false;
+            if(!cubemaploadwildcard(t, NULL, t->mipmap, msg, (t->type&Texture::TRANSIENT) != 0)) return false;
             break;
     }
     return true;

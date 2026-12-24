@@ -354,7 +354,7 @@ extern void assetframe();
 extern void freeassets();
 extern void assetrestored(const char *name);
 
-extern bool reloadtexture(Texture *t);
+extern bool reloadtexture(Texture *t, bool msg = true);
 extern bool reloadtexture(const char *name);
 extern void setuptexcompress();
 extern void resetmaterials();
