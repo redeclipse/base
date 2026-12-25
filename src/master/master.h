@@ -507,6 +507,7 @@ namespace master
     extern void cleanuplinks();
     extern void setuplinks();
     extern void routediscordlookup(httprequest &req, httpresponse &res);
+    extern void routesteamlookup(httprequest &req, httpresponse &res);
 }
 
 #endif

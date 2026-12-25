@@ -1148,6 +1148,7 @@ namespace master
     void setupaccounts()
     {
         http::addroute(HTTP_GET, ACCOUNT_PATH "/discord/:id", HTTP_PUBLIC, routediscordlookup);
+        http::addroute(HTTP_GET, ACCOUNT_PATH "/steam/:id", HTTP_PUBLIC, routesteamlookup);
         http::addroute(HTTP_POST, ACCOUNT_PATH "/email/confirm", HTTP_PUBLIC, routeemailconfirm);
         http::addroute(HTTP_POST, ACCOUNT_PATH "/email/cancel", HTTP_PUBLIC, routeemailcancel);
         http::addroute(HTTP_POST, ACCOUNT_PATH "/reset", HTTP_PUBLIC, routereset);
