@@ -85,27 +85,32 @@ private:
 
     SDL_mutex *mutex;
     SDL_cond *wake[2], *done; // for each kind of worker, and for the main thread
-    vector<entry> jobs;
+    // a low priority worker can be paused at any point, so what it does with the lock held can't take longer the more jobs wait
+    vector<entry> queue; // a heap, the next to run first
+    vector<entry> jobs; // those a worker has started
     vector<worker *> workers[2]; // normal and low priority
     int playworkers, loadworkers, applying;
     SDL_atomic_t alive;
-    int idle[2], dead; // workers asleep, and cancelled jobs still in the list
+    int idle[2], dead; // workers asleep, and cancelled ones still in jobs
     bool loading, closing;
     size_t held, maxbytes;
     uint lastid;
 
     int allowed(bool low) const;
-    int find(uint id) const;
-    int next(int state) const;
+    static bool before(const entry &a, const entry &b) { return a.priority != b.priority ? a.priority > b.priority : a.id < b.id; }
+    static int find(const vector<entry> &list, uint id);
+    void sift(int n);
+    entry unqueue(int n);
+    int nextfinished() const;
     bool fits(const entry &e) const { return !held || held + e.job->bytes <= maxbytes; }
     void startworkers();
     void wakeworkers(bool all = true);
     void markdead(entry &e);
     void remove(int n);
-    void runjob(uint id);
+    void runjob(int n);
     bool applyjob(uint id);
     bool manned() const;
-    int left() const { return jobs.length() - dead; } // that haven't been cancelled
+    int left() const { return queue.length() + jobs.length() - dead; } // that haven't been cancelled
     bool step(bool wait);
     void drop(vector<assetjob *> &gone);
     static int workerloop(void *data);

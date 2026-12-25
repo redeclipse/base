@@ -43,28 +43,53 @@ int jobpool::allowed(bool low) const
     return low ? playworkers : (loading ? max(loadworkers - playworkers, 0) : 0);
 }
 
-int jobpool::find(uint id) const
+int jobpool::find(const vector<entry> &list, uint id)
 {
-    loopv(jobs) if(jobs[i].id == id) return i;
+    loopv(list) if(list[i].id == id) return i;
     return -1;
 }
 
+// puts a queued job where it belongs in the heap; vector's own functions compare floats, which can't tell large ids apart
+void jobpool::sift(int n)
+{
+    while(n > 0)
+    {
+        int parent = (n - 1)/2;
+        if(!before(queue[n], queue[parent])) break;
+        swap(queue[n], queue[parent]);
+        n = parent;
+    }
+    for(;;)
+    {
+        int first = n;
+        loopi(2)
+        {
+            int child = 2*n + 1 + i;
+            if(child < queue.length() && before(queue[child], queue[first])) first = child;
+        }
+        if(first == n) break;
+        swap(queue[n], queue[first]);
+        n = first;
+    }
+}
+
+jobpool::entry jobpool::unqueue(int n)
+{
+    entry e = queue[n];
+    queue.removeunordered(n);
+    if(n < queue.length()) sift(n);
+    return e;
+}
+
 // one that is partly applied comes before any other
-int jobpool::next(int state) const
+int jobpool::nextfinished() const
 {
     int best = -1;
     loopv(jobs)
     {
         const entry &e = jobs[i];
-        if(e.state != state) continue;
-        if(best >= 0)
-        {
-            const entry &b = jobs[best];
-            if(e.started != b.started) { if(b.started) continue; }
-            else if(e.priority != b.priority) { if(e.priority < b.priority) continue; }
-            else if(e.id > b.id) continue;
-        }
-        best = i;
+        if(e.state != FINISHED) continue;
+        if(best < 0 || (e.started != jobs[best].started ? e.started : before(e, jobs[best]))) best = i;
     }
     return best;
 }
@@ -77,15 +102,14 @@ int jobpool::workerloop(void *data)
     joblock lock(p.mutex);
     while(!p.closing)
     {
-        int n = w.index < p.allowed(w.low) ? p.next(QUEUED) : -1;
         // the first in line waits for room rather than being passed by smaller ones for as long as they keep coming
-        if(n < 0 || !p.fits(p.jobs[n]))
+        if(w.index >= p.allowed(w.low) || p.queue.empty() || !p.fits(p.queue[0]))
         {
             p.idle[w.low]++;
             SDL_CondWait(p.wake[w.low], p.mutex);
             p.idle[w.low]--;
         }
-        else p.runjob(p.jobs[n].id);
+        else p.runjob(0);
     }
     SDL_CondBroadcast(p.done);
     SDL_AtomicAdd(&p.alive, -1);
@@ -141,7 +165,7 @@ void jobpool::setworkers(int play, int load)
     joblock lock(mutex);
     playworkers = max(play, 0);
     loadworkers = max(load, playworkers);
-    if(jobs.length()) startworkers();
+    if(queue.length()) startworkers();
     wakeworkers();
 }
 
@@ -150,7 +174,7 @@ void jobpool::setloading(bool on)
     joblock lock(mutex);
     if(loading == on) return;
     loading = on;
-    if(jobs.length()) startworkers();
+    if(queue.length()) startworkers();
     wakeworkers();
 }
 
@@ -171,7 +195,7 @@ uint jobpool::submit(assetjob *job, int kind, int priority)
         return 0;
     }
     if(!++lastid) ++lastid;
-    entry &e = jobs.add();
+    entry &e = queue.add();
     e.job = job;
     e.bytes = 0;
     e.id = lastid;
@@ -179,6 +203,7 @@ uint jobpool::submit(assetjob *job, int kind, int priority)
     e.kind = kind;
     e.state = QUEUED;
     e.started = false;
+    sift(queue.length()-1);
     startworkers();
     wakeworkers(false);
     return lastid;
@@ -187,37 +212,46 @@ uint jobpool::submit(assetjob *job, int kind, int priority)
 bool jobpool::setpriority(uint id, int priority)
 {
     joblock lock(mutex);
-    int n = find(id);
+    int n = find(queue, id);
+    if(n >= 0)
+    {
+        if(queue[n].priority == priority) return true;
+        queue[n].priority = priority;
+        sift(n);
+        wakeworkers(); // it, or one it was ahead of, may fit where the first in line didn't
+        return true;
+    }
+    n = find(jobs, id);
     if(n < 0) return false;
-    if(jobs[n].priority == priority) return true;
     jobs[n].priority = priority;
-    if(jobs[n].state == QUEUED) wakeworkers(); // it, or one it was ahead of, may fit where the first in line didn't
     return true;
 }
 
 bool jobpool::pending(uint id)
 {
     joblock lock(mutex);
-    int n = find(id);
+    if(find(queue, id) >= 0) return true;
+    int n = find(jobs, id);
     return n >= 0 && !jobs[n].job->cancelled();
 }
 
-// called with the lock held, which it lets go of in the meantime
-void jobpool::runjob(uint id)
+// runs a queued job; called with the lock held, which it lets go of in the meantime
+void jobpool::runjob(int n)
 {
-    entry &e = jobs[find(id)];
-    assetjob *job = e.job;
+    entry e = unqueue(n);
     e.state = RUNNING;
-    e.bytes = job->bytes;
+    e.bytes = e.job->bytes;
     held += e.bytes;
+    jobs.add(e);
     SDL_UnlockMutex(mutex);
-    job->run();
+    e.job->run();
     SDL_LockMutex(mutex);
-    entry &f = jobs[find(id)]; // others have come and gone
-    if(job->bytes < f.bytes) wakeworkers();
-    held += job->bytes;
+    entry &f = jobs[find(jobs, e.id)]; // others have come and gone
+    size_t bytes = e.job->bytes;
+    if(bytes < f.bytes) wakeworkers();
+    held += bytes;
     held -= f.bytes;
-    f.bytes = job->bytes;
+    f.bytes = bytes;
     f.state = FINISHED;
     SDL_CondBroadcast(done);
 }
@@ -229,7 +263,7 @@ void jobpool::drop(vector<assetjob *> &gone)
     loopvrev(jobs)
     {
         entry &e = jobs[i];
-        if(!e.job->cancelled() || e.state == RUNNING || e.state == APPLYING) continue;
+        if(!e.job->cancelled() || e.state != FINISHED) continue;
         gone.add(e.job);
         remove(i);
     }
@@ -242,11 +276,22 @@ bool jobpool::cancel(uint id)
     assetjob *job = NULL;
     {
         joblock lock(mutex);
-        int n = find(id);
-        if(n < 0 || jobs[n].job->cancelled()) return false;
-        job = jobs[n].job;
-        markdead(jobs[n]);
-        drop(gone);
+        int n = find(queue, id);
+        if(n >= 0)
+        {
+            job = unqueue(n).job;
+            SDL_AtomicSet(&job->stopping, 1);
+            gone.add(job);
+            wakeworkers(); // the next in line may fit where this one didn't
+        }
+        else
+        {
+            n = find(jobs, id);
+            if(n < 0 || jobs[n].job->cancelled()) return false;
+            job = jobs[n].job;
+            markdead(jobs[n]);
+            drop(gone);
+        }
     }
     job->dropped();
     gone.deletecontents();
@@ -258,6 +303,21 @@ void jobpool::cancelall(int kind)
     vector<assetjob *> told, gone;
     {
         joblock lock(mutex);
+        vector<entry> kept;
+        loopv(queue)
+        {
+            if(kind >= 0 && queue[i].kind != kind) { kept.add(queue[i]); continue; }
+            SDL_AtomicSet(&queue[i].job->stopping, 1);
+            told.add(queue[i].job);
+            gone.add(queue[i].job);
+        }
+        queue.setsize(0);
+        loopv(kept)
+        {
+            queue.add(kept[i]);
+            sift(i);
+        }
+        if(gone.length()) wakeworkers();
         loopv(jobs) if((kind < 0 || jobs[i].kind == kind) && !jobs[i].job->cancelled())
         {
             markdead(jobs[i]);
@@ -275,7 +335,7 @@ bool jobpool::applyjob(uint id)
     assetjob *job = NULL;
     {
         joblock lock(mutex);
-        int n = find(id);
+        int n = find(jobs, id);
         if(n < 0) return false; // deleting one that was cancelled can cancel others
         entry &e = jobs[n];
         e.state = APPLYING;
@@ -287,7 +347,7 @@ bool jobpool::applyjob(uint id)
     applying--;
     {
         joblock lock(mutex);
-        int n = find(id);
+        int n = find(jobs, id);
         entry &e = jobs[n];
         if(!finished && !job->cancelled())
         {
@@ -317,15 +377,12 @@ bool jobpool::step(bool wait)
     {
         joblock lock(mutex);
         drop(gone);
-        int n = next(FINISHED);
+        int n = nextfinished();
         if(n >= 0) id = jobs[n].id;
-        else if(!manned())
+        else if(queue.length() && !manned())
         {
-            if((n = next(QUEUED)) >= 0)
-            {
-                id = jobs[n].id;
-                runjob(id);
-            }
+            id = queue[0].id;
+            runjob(0);
         }
         if(!id && wait && left()) SDL_CondWaitTimeout(done, mutex, 1);
     }
@@ -362,13 +419,17 @@ bool jobpool::finish(uint id)
     {
         {
             joblock lock(mutex);
-            int n = find(id);
-            if(n < 0 || jobs[n].job->cancelled() || jobs[n].state == APPLYING) return false;
-            if(jobs[n].state == QUEUED) runjob(id);
-            else if(jobs[n].state == RUNNING)
+            int n = find(queue, id);
+            if(n >= 0) runjob(n);
+            else
             {
-                SDL_CondWait(done, mutex);
-                continue;
+                n = find(jobs, id);
+                if(n < 0 || jobs[n].job->cancelled() || jobs[n].state == APPLYING) return false;
+                if(jobs[n].state == RUNNING)
+                {
+                    SDL_CondWait(done, mutex);
+                    continue;
+                }
             }
         }
         if(applyjob(id)) return true;
@@ -412,10 +473,10 @@ bool jobpool::shutdown(int millis)
 void jobpool::getstats(jobstats &s)
 {
     joblock lock(mutex);
-    s.queued = s.running = s.finished = 0;
+    s.queued = queue.length();
+    s.running = s.finished = 0;
     loopv(jobs) switch(jobs[i].state)
     {
-        case QUEUED: s.queued++; break;
         case RUNNING: s.running++; break;
         default: s.finished++; break;
     }

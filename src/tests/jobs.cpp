@@ -98,6 +98,23 @@ namespace
         static const int expected[] = { 4, 1, 3, 5, 0, 2 };
         JOBCHECK(order.length() == 6);
         loopi(6) JOBCHECK(order[i] == expected[i]);
+        // and with many, moved about and some cancelled, still by priority and then age
+        blocker c(p);
+        vector<uint> ids;
+        order.setsize(0);
+        loopi(200) ids.add(p.submit(new testjob(i, &order), JOB_TEXTURE, (i*37)%7));
+        for(int i = 0; i < 200; i += 3) p.setpriority(ids[i], i%5);
+        for(int i = 1; i < 200; i += 10) p.cancel(ids[i]);
+        c.go();
+        waitfinished(p, 181);
+        p.finishall();
+        JOBCHECK(order.length() == 180);
+        #define TESTPRIORITY(n) ((n)%3 ? ((n)*37)%7 : (n)%5)
+        loopi(179)
+        {
+            int a = order[i], b = order[i+1];
+            JOBCHECK(TESTPRIORITY(a) > TESTPRIORITY(b) || (TESTPRIORITY(a) == TESTPRIORITY(b) && a < b));
+        }
         JOBCHECK(!p.pending(last) && !p.setpriority(last, 1) && !p.cancel(last) && !p.finish(last));
         JOBCHECK(p.shutdown(5000));
     }
