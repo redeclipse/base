@@ -144,19 +144,31 @@ void checkimagecolour(const char *file, const imagecolour &c)
 static bool imagechecksum(const char *file, uint &checksum)
 {
     assetfile f;
-    return f.find(file, 0, 2) && f.checksum(checksum); // the first of two passes doesn't follow redirects
+    return f.find(file, 0, 2) && f.checksum(checksum); // without following redirects
 }
 
 static bool makeimagecolour(const char *file, imagecolour &c)
 {
+    int warn = imagecolourwarn;
+    imagecolourwarn = 0; // the caller has its own use for the line
     ImageData d;
-    return imagechecksum(file, c.checksum) && loadimagedata(file, d) && averagecolour(d, c.colour);
+    bool made = imagechecksum(file, c.checksum) && loadimagedata(file, d) && averagecolour(d, c.colour);
+    imagecolourwarn = warn;
+    return made;
+}
+
+// where the game's own copy of an image is, as the home folder can have another in its place
+static const char *contentfile(const char *file)
+{
+    static string s;
+    formatstring(s, "%s/%s", datapackage, file);
+    return s;
 }
 
 ICOMMANDN(0, imagecolourline, imagecolourline_, "s", (char *file),
 {
     imagecolour c;
-    if(!makeimagecolour(file, c))
+    if(!makeimagecolour(contentfile(file), c) && !makeimagecolour(file, c))
     {
         conoutf(colourred, "Could not load texture: %s", file);
         return;
@@ -226,7 +238,7 @@ static int checkimagecolours(const char *pack, bool msg)
         there.add(images[i]);
         imagecolour *c = getimagecolour(images[i]);
         uint checksum = 0;
-        if(c && imagechecksum(images[i], checksum) && c->checksum == checksum) continue;
+        if(c && imagechecksum(contentfile(images[i]), checksum) && c->checksum == checksum) continue;
         count++;
         if(msg) conoutf(colouryellow, "%s: %s", c ? "Changed" : "Not listed", images[i]);
     }
@@ -276,8 +288,8 @@ static bool writeimagecolours(const char *pack)
         progress(i/float(images.length()), "Averaging image colours: %s", pack);
         uint checksum = 0;
         imagecolour *old = getimagecolour(images[i]), c;
-        if(old && imagechecksum(images[i], checksum) && old->checksum == checksum) c = *old;
-        else if(makeimagecolour(images[i], c))
+        if(old && imagechecksum(contentfile(images[i]), checksum) && old->checksum == checksum) c = *old;
+        else if(makeimagecolour(contentfile(images[i]), c))
         {
             setimagecolour(images[i], c);
             made++;
