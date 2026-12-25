@@ -2735,7 +2735,6 @@ bool requesttexture(Texture *t, int priority)
     if(!t || t == notexture) return true;
     if(priority > REQUEST_MAP && priority < REQUEST_SEEN) t->asked = getclockticks();
     if(!texturequeue::allowed()) return true;
-    if(t->freed && priority <= REQUEST_MAP && overbudget) return false; // it would only be freed again before it's seen
     if(t->freed)
     {
         bool limited = priority < REQUEST_SEEN && !assetsloading.scopes;
@@ -3054,12 +3053,12 @@ bool wanttexture(Texture *t)
 
     // it can be wanted in the middle of drawing something, which has other textures bound and its own viewport
     texturestate state;
-    if(reloadtexture(t, !play) && (t->id || t->loading)) 
+    if(reloadtexture(t, !play) && (t->id || t->loading)) // a message is shown on the loading screen, which play has none of
     {
         if(t->evicted) assetreloaded();
         else if(t->owner != ASSET_SKIN) assetrestored(t->name);
         t->evicted = false;
-    } // a message is shown on the loading screen, which play has none of
+    }
     else
     {   // what it needs may turn up later in a load, but looking for it every frame of play would be slow
         t->freed = true;
@@ -3245,8 +3244,6 @@ int evicttextures(bool &done)
     done = true;
     enumerate(textures, Texture, t,
     {
-        // what the map asked for that hasn't been seen can wait until it is
-        if(t.loading && !t.blurry && !t.needed && t.priority == REQUEST_MAP && ticks - t.used >= EVICTIDLE) canceltexture(&t);
         int size = evictsize(t, ticks);
         if(size < 0) continue;
         evictable &e = evict.add();

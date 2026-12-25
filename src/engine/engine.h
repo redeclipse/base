@@ -364,7 +364,6 @@ extern void assetframe();
 extern void freeassets();
 extern void assetrestored(const char *name);
 extern void assetreloaded();
-extern bool overbudget;
 extern bool budgetexcess();
 extern void nextassetworld();
 extern void updateassetworkers();

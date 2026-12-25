@@ -287,7 +287,7 @@ struct memorybudget
 };
 static memorybudget budget;
 
-bool overbudget = false; // when last checked
+static bool overbudget = false; // when last checked
 static bool budgetstuck = false; // and there was nothing left to free
 static size_t budgetram = 0;
 static int evictions = 0, reloads = 0; // since the world was loaded
