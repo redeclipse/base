@@ -7,7 +7,7 @@ VAR(0, imagecolourwarn, 0, 0, 1); // prints the line to list for each image load
 
 extern char *datapackage;
 
-static hashtable<const char *, imagecolour> imagecolours; // by path, without any commands
+static hashtable<const char *, imagecolour> imagecolours(1<<13); // by path, without any commands
 
 static void setimagecolour(const char *file, const imagecolour &c)
 {
@@ -69,6 +69,15 @@ bool averagecolour(const ImageData &d, bvec4 &colour)
     return true;
 }
 
+static bool imagethere(const char *file)
+{
+    int prev = startredirectpass(0, 2); // the first of two passes doesn't follow redirects
+    const char *found = findfile(file, "rb");
+    bool there = found && fileexists(found, "r");
+    endredirectpass(prev);
+    return there;
+}
+
 // the colour of an image with its commands, looked for as loadsurface does, false if it isn't listed
 bool findimagecolour(const char *name, bvec4 &colour)
 {
@@ -83,13 +92,14 @@ bool findimagecolour(const char *name, bvec4 &colour)
     }
     if(!*file) return false;
     imagecolour *c = NULL;
-    loopj(2)
+    loopj(3)
     {
         loopi(sizeof(exts)/sizeof(exts[0]))
         {
             defformatstring(full, "%s%s", file, exts[i]);
             string replacement;
             if(!j) c = getimagecolour(full);
+            else if(j < 2) { if(imagethere(full)) return false; } // redirects are only for what's gone
             else if(findredirect(full, replacement)) c = getimagecolour(replacement);
             if(c) break;
         }
