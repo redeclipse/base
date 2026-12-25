@@ -313,7 +313,7 @@ void startburst()
 {
     burst.on = !burst.played;
     burst.trim = true;
-    burst.start = totalmillis;
+    burst.start = getclockticks(); // not totalmillis, which stands still during a load
     setloadpace();
 }
 
@@ -323,7 +323,7 @@ bool playstarted() { return burst.played; }
 void updateassetjobs()
 {
     if(game::startedplay()) burst.played = true;
-    if(burst.on && (burst.played || (!assetsloading.remaining() && totalmillis - burst.start > BURSTTIME)))
+    if(burst.on && (burst.played || (!assetsloading.remaining() && int(getclockticks()) - burst.start > BURSTTIME)))
     {
         if(!assetsloading.left[JOB_TEXTURE]) burst.trim = false; // it's been done, or there was nothing to do it for, and it shouldn't come up later in a match
         burst.on = false;
