@@ -1422,6 +1422,7 @@ struct teximage
     void build()
     {
         if(!s.data || s.compressed || levels) return;
+        if(kind == TEXKIND_NORMAL && s.bpp > 2) keepblue();
         int fw = animated() ? anim.w : s.w, fh = animated() ? anim.h : s.h;
         resizetexture(fw, fh, mipit, canreduce, GL_TEXTURE_2D, compress, w, h, sizing);
         frames = animated() ? anim.count : 1;
@@ -1438,6 +1439,20 @@ struct teximage
         }
         choosepacking();
         if(packing.mode) loopi(frames) levels[i].pack(packing);
+    }
+
+    // shaders take a blue of 0 to mean the normal map doesn't have it, so one that does can't have any
+    void keepblue()
+    {
+        loop(y, s.h)
+        {
+            uchar *blue = &s.data[size_t(y)*s.pitch + 2];
+            loop(x, s.w)
+            {
+                if(!*blue) *blue = 1;
+                blue += s.bpp;
+            }
+        }
     }
 
     void choosepacking()
