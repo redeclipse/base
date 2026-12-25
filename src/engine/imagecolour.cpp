@@ -218,19 +218,25 @@ static void listimages(const char *dir, vector<char *> &images)
 // one pack, or all of them
 static void listpacks(const char *pack, vector<char *> &packs)
 {
-    if(*pack) { packs.add(newstring(pack)); return; }
+    if(*pack)
+    {
+        char *name = newstring(pack);
+        for(size_t len = strlen(name); len && (name[len-1] == '/' || name[len-1] == '\\'); len--) name[len-1] = '\0';
+        packs.add(path(name));
+        return;
+    }
     listcontent(datapackage, NULL, packs, LIST_DIRS);
     loopvrev(packs) if(packs[i][0] == '.') delete[] packs.remove(i);
     packs.sort(sortnames);
 }
 
-// what in a pack's list is missing, old or for an image that's gone, returning how many
+// what in a pack's list is missing, old or for an image that's gone, returning how many, or -1 if it has no images or list
 static int checkimagecolours(const char *pack, bool msg)
 {
     vector<char *> images;
     listimages(pack, images);
     images.sort(sortnames);
-    int count = 0;
+    int count = 0, listed = 0;
     hashset<const char *> there;
     loopv(images)
     {
@@ -246,12 +252,15 @@ static int checkimagecolours(const char *pack, bool msg)
     enumeratekt(imagecolours, const char *, name, imagecolour, c,
     {
         (void)c;
-        if(strncmp(name, pack, len) || name[len] != PATHDIV || there.access(name)) continue;
+        if(strncmp(name, pack, len) || name[len] != PATHDIV) continue;
+        listed++;
+        if(there.access(name)) continue;
         count++;
         if(msg) conoutf(colouryellow, "Gone: %s", name);
     });
+    bool found = listed || !images.empty();
     images.deletearrays();
-    return count;
+    return found ? count : -1;
 }
 
 ICOMMAND(0, imagecolourcheck, "s", (char *pack),
@@ -259,11 +268,19 @@ ICOMMAND(0, imagecolourcheck, "s", (char *pack),
     vector<char *> packs;
     listpacks(pack, packs);
     int count = 0;
-    loopv(packs) count += checkimagecolours(packs[i], true);
+    int found = 0;
+    loopv(packs)
+    {
+        int n = checkimagecolours(packs[i], true);
+        if(n < 0) continue;
+        count += n;
+        found++;
+    }
     packs.deletearrays();
-    if(count) conoutf(colouryellow, "%d image colour%s to update", count, count != 1 ? "s" : "");
+    if(!found) conoutf(colourred, "No images in %s", *pack ? pack : datapackage);
+    else if(count) conoutf(colouryellow, "%d image colour%s to update", count, count != 1 ? "s" : "");
     else conoutf(colourgreen, "All image colours are up to date");
-    intret(count);
+    intret(found ? count : -1);
 });
 
 // writes a pack's list to the home folder, away from where it would be used instead of the pack's own, keeping what is still right
@@ -271,7 +288,11 @@ static bool writeimagecolours(const char *pack)
 {
     vector<char *> images;
     listimages(pack, images);
-    if(images.empty()) return true;
+    if(images.empty())
+    {
+        conoutf(colourred, "No images in %s", pack);
+        return false;
+    }
     images.sort(sortnames);
     defformatstring(fname, "colours/%s.cfg", pack);
     stream *f = openutf8file(path(fname), "w");
