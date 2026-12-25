@@ -989,6 +989,15 @@ int fademusic(int dir, bool fast)
 
 ICOMMAND(0, fademusic, "ii", (int *n, int *f), fademusic(*n, *f != 0));
 
+static float musiclevel = 1; // the volume for the music thread, only used with its mutex held
+
+// call with music_mutex held
+static void updatemusiclevel()
+{
+    musiclevel = soundmusicvolume() * lerp(1.0f, musicduckfactor, soundduckstate);
+    if(musiccontext == MUSIC_GAME || musiccontext == MUSIC_EDIT) musiclevel *= 1.0f - musicyield * musicyieldstate;
+}
+
 bool playmusic(const char *name, bool looping)
 {
     if(nosound) return false;
@@ -996,6 +1005,7 @@ bool playmusic(const char *name, bool looping)
     if(!name || !*name) return false;
 
     SDL_LockMutex(music_mutex);
+    updatemusiclevel();
     string buf;
     int passes = redirectpasses();
     loopj(passes) loopi(SOUND_MDRS) loopk(SOUND_EXTS)
@@ -1579,10 +1589,11 @@ void updatesounds()
 
     SDL_LockMutex(music_mutex);
     bool hasmusic = music != NULL;
-    bool musicvalid = music && music->valid();
+    bool musicvalid = music && music->valid(), stopping = musicstopping;
+    updatemusiclevel();
     SDL_UnlockMutex(music_mutex);
 
-    if(!musicvalid || (hasmusic && (musicstopping || nosound || !soundmastervol || soundmusicvolume() <= 0 || !playingmusic())))
+    if(!musicvalid || (hasmusic && (stopping || nosound || !soundmastervol || soundmusicvolume() <= 0 || !playingmusic())))
         stopmusic();
 
     game::updatemusic();
@@ -2830,8 +2841,7 @@ bool musicstream::updategain()
         return false;
     }
 
-    gain = soundmusicvolume() * lerp(1.0f, musicduckfactor, soundduckstate);
-    if(musiccontext == MUSIC_GAME || musiccontext == MUSIC_EDIT) gain *= 1.0f - musicyield * musicyieldstate;
+    gain = musiclevel;
 
     if(fademillis)
     {
