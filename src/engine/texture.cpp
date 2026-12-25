@@ -2442,6 +2442,8 @@ bool texload::loadnow(bool msg)
 bool texturequeue::on = false;
 int texturequeue::denied = 0;
 
+uint pendingtexture = 0; // the job of the last texture that was wanted before it was there
+
 struct texjob : assetjob
 {
     Texture *t;
@@ -2600,7 +2602,6 @@ bool texturequeue::allowed()
     return !denied && !assetsync && !assetsloading.scopes && assetphase::current == ASSETPHASE_PLAY && !recorder::isrecording();
 }
 
-uint pendingtexture = 0; // the job of the last texture that was wanted before it was there
 
 // asks for a texture that's about to be drawn, true if it isn't there yet and can be left out for now
 bool texturepending(Texture *t)
@@ -2708,6 +2709,7 @@ Texture *textureload(const char *name, int tclamp, bool mipit, bool msg, bool gc
             finishtexture(t);
             if(texturebroken(t)) return notexture;
         }
+        if(t->loading) pendingtexture = t->loading;
         return t;
     }
 
@@ -2725,6 +2727,7 @@ Texture *textureload(const char *name, int tclamp, bool mipit, bool msg, bool gc
             setuptexture(t, tclamp, mipit, false, false, gc, kind);
             queuetexture(t, load, msg);
             if(texturebroken(t)) return notexture; // one with no size to go by was finished there and then
+            if(t->loading) pendingtexture = t->loading;
             if(msg && assetsloading.scopes) progress(loadprogress, "Loading texture: %s", tname);
             return t;
         }

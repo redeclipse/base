@@ -9130,8 +9130,6 @@ namespace UI
 
             hudw = hudh = t->w;
             glViewport(0, 0, hudw, hudh);
-            glClearColor(0, 0, 0, 0);
-            glClear(GL_COLOR_BUFFER_BIT);
             surfaceformat = formatcomp(t->format);
 
             pendingtexture = 0;
@@ -9142,15 +9140,21 @@ namespace UI
                 compmapdef = t->mapdef;
 
                 surface->show(w);
-                surface->build();
-                surface->render();
-                if(pendingtexture && !t->rendered)
-                { // empty until it's whole
+                surface->build(); // which asks for its images
+                bool keep = pendingtexture && t->rendered && !created; // what it has stays until they're there
+                if(!keep)
+                {
                     glClearColor(0, 0, 0, 0);
                     glClear(GL_COLOR_BUFFER_BIT);
+                    surface->render();
+                    if(pendingtexture && !t->rendered)
+                    { // empty until it's whole
+                        glClearColor(0, 0, 0, 0);
+                        glClear(GL_COLOR_BUFFER_BIT);
+                    }
                 }
 
-                if(t->mipmap)
+                if(t->mipmap && !keep)
                 {
                     glActiveTexture_(GL_TEXTURE0);
                     glBindTexture(GL_TEXTURE_2D, t->id);
@@ -9160,6 +9164,11 @@ namespace UI
                 surface->hide(w);
                 compmapdef = false;
                 loopvj(uiargs) uiargs[j]->flags &= ~IDF_MAP;
+            }
+            else
+            {
+                glClearColor(0, 0, 0, 0);
+                glClear(GL_COLOR_BUFFER_BIT);
             }
 
             // keep the cadence by carrying over how late this update was
