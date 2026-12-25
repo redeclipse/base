@@ -6,6 +6,7 @@
 #include "engine.h"
 #include "SDL_image.h"
 #include "opus/opus.h"
+#define VPX_DISABLE_CTRL_TYPECHECKS 1 // its checking functions call libvpx, which isn't linked, and stay in without optimisation
 #include "vpx/vpx_encoder.h"
 #include "vpx/vp8cx.h"
 #include "svt-av1/EbSvtAv1Enc.h"
