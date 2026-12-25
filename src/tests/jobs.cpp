@@ -260,6 +260,18 @@ namespace
         loopi(24) { testjob *j = new testjob(i); j->delay = 5; p.submit(j, JOB_TEXTURE); }
         p.finishall();
         JOBCHECK(SDL_AtomicGet(&mostrunning) > 1 && SDL_AtomicGet(&mostrunning) <= 4);
+        // with a limit lowered below what was started, a new job still reaches one that may take it
+        p.setloading(false);
+        p.setworkers(4, 4);
+        loopi(8) p.submit(new testjob(i), JOB_TEXTURE);
+        p.finishall();
+        p.setworkers(1, 1);
+        loopi(50)
+        {
+            p.submit(new testjob(i), JOB_TEXTURE);
+            waitfinished(p, 1);
+            p.update(1000);
+        }
         p.setworkers(0, 0);
         p.submit(new testjob(0), JOB_TEXTURE);
         p.finishall();

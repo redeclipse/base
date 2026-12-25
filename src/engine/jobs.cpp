@@ -18,10 +18,14 @@ static double millissince(Uint64 start)
     return double(SDL_GetPerformanceCounter() - start)*1000/SDL_GetPerformanceFrequency();
 }
 
-jobpool::jobpool() : playworkers(0), loadworkers(0), alive(0), applying(0), loading(false), closing(false), held(0), maxbytes(JOBMAXBYTES), lastid(0)
+jobpool::jobpool() : playworkers(0), loadworkers(0), alive(0), applying(0), dead(0), loading(false), closing(false), held(0), maxbytes(JOBMAXBYTES), lastid(0)
 {
     mutex = SDL_CreateMutex();
-    wake = SDL_CreateCond();
+    loopi(2)
+    {
+        wake[i] = SDL_CreateCond();
+        idle[i] = 0;
+    }
     done = SDL_CreateCond();
 }
 
@@ -29,7 +33,7 @@ jobpool::jobpool() : playworkers(0), loadworkers(0), alive(0), applying(0), load
 jobpool::~jobpool()
 {
     SDL_DestroyCond(done);
-    SDL_DestroyCond(wake);
+    loopi(2) SDL_DestroyCond(wake[i]);
     SDL_DestroyMutex(mutex);
 }
 
@@ -74,12 +78,41 @@ int jobpool::workerloop(void *data)
     {
         int n = w.index < p.allowed(w.low) ? p.next(QUEUED) : -1;
         // the first in line waits for room rather than being passed by smaller ones for as long as they keep coming
-        if(n < 0 || !p.fits(p.jobs[n])) SDL_CondWait(p.wake, p.mutex);
+        if(n < 0 || !p.fits(p.jobs[n]))
+        {
+            p.idle[w.low]++;
+            SDL_CondWait(p.wake[w.low], p.mutex);
+            p.idle[w.low]--;
+        }
         else p.runjob(p.jobs[n].id);
     }
     p.alive--;
     SDL_CondBroadcast(p.done);
     return 0;
+}
+
+// all of them when room was made, as several jobs may fit in it, or one of each kind for one new job
+void jobpool::wakeworkers(bool all)
+{
+    loopi(2) if(idle[i] && allowed(i != 0) > 0)
+    {
+        // the one a signal reaches could be past the limit, once that has been lowered
+        if(all || allowed(i != 0) < workers[i].length()) SDL_CondBroadcast(wake[i]);
+        else SDL_CondSignal(wake[i]);
+    }
+}
+
+void jobpool::markdead(entry &e)
+{
+    SDL_AtomicSet(&e.job->stopping, 1);
+    dead++;
+}
+
+void jobpool::remove(int n)
+{
+    if(jobs[n].job->cancelled()) dead--;
+    held -= jobs[n].bytes;
+    jobs.removeunordered(n);
 }
 
 void jobpool::startworkers()
@@ -108,7 +141,7 @@ void jobpool::setworkers(int play, int load)
     playworkers = max(play, 0);
     loadworkers = max(load, playworkers);
     if(jobs.length()) startworkers();
-    SDL_CondBroadcast(wake);
+    wakeworkers();
 }
 
 void jobpool::setloading(bool on)
@@ -117,14 +150,14 @@ void jobpool::setloading(bool on)
     if(loading == on) return;
     loading = on;
     if(jobs.length()) startworkers();
-    SDL_CondBroadcast(wake);
+    wakeworkers();
 }
 
 void jobpool::setmaxbytes(size_t size)
 {
     joblock lock(mutex);
     maxbytes = size;
-    SDL_CondBroadcast(wake);
+    wakeworkers();
 }
 
 uint jobpool::submit(assetjob *job, int kind, int priority)
@@ -146,7 +179,7 @@ uint jobpool::submit(assetjob *job, int kind, int priority)
     e.state = QUEUED;
     e.started = false;
     startworkers();
-    SDL_CondBroadcast(wake); // signalling could wake one that isn't allowed to run now
+    wakeworkers(false);
     return lastid;
 }
 
@@ -155,8 +188,9 @@ bool jobpool::setpriority(uint id, int priority)
     joblock lock(mutex);
     int n = find(id);
     if(n < 0) return false;
+    if(jobs[n].priority == priority) return true;
     jobs[n].priority = priority;
-    SDL_CondBroadcast(wake); // it may fit where the one it passed didn't
+    if(jobs[n].state == QUEUED) wakeworkers(); // it, or one it was ahead of, may fit where the first in line didn't
     return true;
 }
 
@@ -179,26 +213,26 @@ void jobpool::runjob(uint id)
     job->run();
     SDL_LockMutex(mutex);
     entry &f = jobs[find(id)]; // others have come and gone
+    if(job->bytes < f.bytes) wakeworkers();
     held += job->bytes;
     held -= f.bytes;
     f.bytes = job->bytes;
     f.state = FINISHED;
     SDL_CondBroadcast(done);
-    SDL_CondBroadcast(wake); // it may have turned out smaller
 }
 
 // takes out what was cancelled, which is safe to delete once no worker has it
 void jobpool::drop(vector<assetjob *> &gone)
 {
+    if(!dead) return;
     loopvrev(jobs)
     {
         entry &e = jobs[i];
         if(!e.job->cancelled() || e.state == RUNNING || e.state == APPLYING) continue;
-        held -= e.bytes;
         gone.add(e.job);
-        jobs.removeunordered(i);
+        remove(i);
     }
-    if(gone.length()) SDL_CondBroadcast(wake);
+    if(gone.length()) wakeworkers();
 }
 
 bool jobpool::cancel(uint id)
@@ -210,7 +244,7 @@ bool jobpool::cancel(uint id)
         int n = find(id);
         if(n < 0 || jobs[n].job->cancelled()) return false;
         job = jobs[n].job;
-        SDL_AtomicSet(&job->stopping, 1);
+        markdead(jobs[n]);
         drop(gone);
     }
     job->dropped();
@@ -225,7 +259,7 @@ void jobpool::cancelall(int kind)
         joblock lock(mutex);
         loopv(jobs) if((kind < 0 || jobs[i].kind == kind) && !jobs[i].job->cancelled())
         {
-            SDL_AtomicSet(&jobs[i].job->stopping, 1);
+            markdead(jobs[i]);
             told.add(jobs[i].job);
         }
         drop(gone);
@@ -240,7 +274,9 @@ bool jobpool::applyjob(uint id)
     assetjob *job = NULL;
     {
         joblock lock(mutex);
-        entry &e = jobs[find(id)];
+        int n = find(id);
+        if(n < 0) return false; // deleting one that was cancelled can cancel others
+        entry &e = jobs[n];
         e.state = APPLYING;
         e.started = true;
         job = e.job;
@@ -257,9 +293,9 @@ bool jobpool::applyjob(uint id)
             e.state = FINISHED;
             return false;
         }
-        held -= e.bytes;
-        jobs.removeunordered(n);
-        SDL_CondBroadcast(wake);
+        bool room = e.bytes > 0;
+        remove(n);
+        if(room) wakeworkers();
     }
     delete job;
     return finished;
@@ -270,14 +306,6 @@ bool jobpool::manned() const
 {
     loopi(2) if(min(allowed(i != 0), workers[i].length()) > 0) return true;
     return false;
-}
-
-// how many are left that haven't been cancelled
-int jobpool::left() const
-{
-    int count = 0;
-    loopv(jobs) if(!jobs[i].job->cancelled()) count++;
-    return count;
 }
 
 // applies one step of a finished job, after waiting for one a moment if asked to; false if there was none
@@ -357,7 +385,7 @@ bool jobpool::shutdown(int millis)
     {
         joblock lock(mutex);
         closing = true;
-        SDL_CondBroadcast(wake);
+        loopi(2) SDL_CondBroadcast(wake[i]);
         Uint64 start = SDL_GetPerformanceCounter();
         while(alive)
         {

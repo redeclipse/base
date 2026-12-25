@@ -83,10 +83,11 @@ private:
     };
 
     SDL_mutex *mutex;
-    SDL_cond *wake, *done; // for workers, and for the main thread
+    SDL_cond *wake[2], *done; // for each kind of worker, and for the main thread
     vector<entry> jobs;
     vector<worker *> workers[2]; // normal and low priority
     int playworkers, loadworkers, alive, applying;
+    int idle[2], dead; // workers asleep, and cancelled jobs still in the list
     bool loading, closing;
     size_t held, maxbytes;
     uint lastid;
@@ -96,10 +97,13 @@ private:
     int next(int state) const;
     bool fits(const entry &e) const { return !held || held + e.job->bytes <= maxbytes; }
     void startworkers();
+    void wakeworkers(bool all = true);
+    void markdead(entry &e);
+    void remove(int n);
     void runjob(uint id);
     bool applyjob(uint id);
     bool manned() const;
-    int left() const;
+    int left() const { return jobs.length() - dead; } // that haven't been cancelled
     bool step(bool wait);
     void drop(vector<assetjob *> &gone);
     static int workerloop(void *data);
