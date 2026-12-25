@@ -6618,6 +6618,13 @@ bool loaddds(const char *filename, ImageData &image, int force)
     if(f->read(&d, sizeof(d)) != sizeof(d)) { delete f; return false; }
     lilswap((uint *)&d, sizeof(d)/sizeof(uint));
     if(d.dwSize != sizeof(DDSURFACEDESC2) || d.ddpfPixelFormat.dwSize != sizeof(DDPIXELFORMAT)) { delete f; return false; }
+    // nothing bigger could be used, and its size in memory might not fit an int
+    if(!d.dwWidth || !d.dwHeight || max(d.dwWidth, d.dwHeight) > (1<<12))
+    {
+        conoutf(colourred, "Texture size must be from 1x1 to %dx%d pixels: %s", 1<<12, 1<<12, filename);
+        delete f;
+        return false;
+    }
     bool supported = false;
     if(d.ddpfPixelFormat.dwFlags & DDPF_FOURCC)
     {
