@@ -18,8 +18,9 @@ static double millissince(Uint64 start)
     return double(SDL_GetPerformanceCounter() - start)*1000/SDL_GetPerformanceFrequency();
 }
 
-jobpool::jobpool() : playworkers(0), loadworkers(0), alive(0), applying(0), dead(0), loading(false), closing(false), held(0), maxbytes(JOBMAXBYTES), lastid(0)
+jobpool::jobpool() : playworkers(0), loadworkers(0), applying(0), dead(0), loading(false), closing(false), held(0), maxbytes(JOBMAXBYTES), lastid(0)
 {
+    SDL_AtomicSet(&alive, 0);
     mutex = SDL_CreateMutex();
     loopi(2)
     {
@@ -86,8 +87,8 @@ int jobpool::workerloop(void *data)
         }
         else p.runjob(p.jobs[n].id);
     }
-    p.alive--;
     SDL_CondBroadcast(p.done);
+    SDL_AtomicAdd(&p.alive, -1);
     return 0;
 }
 
@@ -123,11 +124,11 @@ void jobpool::startworkers()
         w->pool = this;
         w->index = workers[i].length();
         w->low = i != 0;
-        alive++;
+        SDL_AtomicAdd(&alive, 1);
         w->thread = SDL_CreateThread(workerloop, "asset worker", w);
         if(!w->thread)
         {
-            alive--;
+            SDL_AtomicAdd(&alive, -1);
             delete w;
             break;
         }
@@ -387,7 +388,7 @@ bool jobpool::shutdown(int millis)
         closing = true;
         loopi(2) SDL_CondBroadcast(wake[i]);
         Uint64 start = SDL_GetPerformanceCounter();
-        while(alive)
+        while(!stopped())
         {
             int remain = millis - int(millissince(start));
             if(remain <= 0) return false;

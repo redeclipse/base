@@ -3,6 +3,9 @@
 #include "engine.h"
 #include "jobs.h"
 #include <signal.h>
+#ifndef WIN32
+#include <unistd.h>
+#endif
 
 void getsdlversion_compiled()
 {
@@ -175,6 +178,15 @@ void cleanup()
     SDL_Quit();
 }
 
+// exit() waits for any file a worker is stuck reading, and unloads SDL while they use it, so with workers left it's skipped
+static void leave(int status)
+{
+    if(assetjobs.stopped()) exit(status);
+    closelogfile();
+    fflush(stdout);
+    _exit(status);
+}
+
 void quit()                  // normal exit
 {
     inbetweenframes = engineready = false;
@@ -187,7 +199,7 @@ void quit()                  // normal exit
     abortconnect();
     disconnect(true);
     cleanup();
-    exit(EXIT_SUCCESS);
+    leave(EXIT_SUCCESS);
 }
 
 volatile int errors = 0;
@@ -223,7 +235,7 @@ void fatal(const char *s, ...)    // failure exit
 #endif
         }
     }
-    exit(EXIT_FAILURE);
+    leave(EXIT_FAILURE);
 }
 
 int screenw = 0, screenh = 0;

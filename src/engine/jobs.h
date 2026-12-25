@@ -57,6 +57,7 @@ struct jobpool
     void finishall();
 
     bool shutdown(int millis); // false if a worker was still busy after this long, which leaves everything it uses in place
+    bool stopped() { return SDL_AtomicGet(&alive) == 0; } // without the lock, so it can be asked after a crash
 
     void getstats(jobstats &s);
 
@@ -86,7 +87,8 @@ private:
     SDL_cond *wake[2], *done; // for each kind of worker, and for the main thread
     vector<entry> jobs;
     vector<worker *> workers[2]; // normal and low priority
-    int playworkers, loadworkers, alive, applying;
+    int playworkers, loadworkers, applying;
+    SDL_atomic_t alive;
     int idle[2], dead; // workers asleep, and cancelled jobs still in the list
     bool loading, closing;
     size_t held, maxbytes;

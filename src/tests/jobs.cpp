@@ -296,9 +296,10 @@ namespace
         Uint32 start = SDL_GetTicks();
         JOBCHECK(!p->shutdown(50)); // gives up on one that is stuck
         JOBCHECK(SDL_GetTicks() - start < 2000 && dropped.length() == 1);
+        JOBCHECK(!p->stopped()); // so the game leaves without exit()
         JOBCHECK(!p->submit(new testjob(2), JOB_TEXTURE));
         b.go();
-        JOBCHECK(p->shutdown(5000));
+        JOBCHECK(p->shutdown(5000) && p->stopped());
         JOBCHECK(!SDL_AtomicGet(&live));
         delete p;
     }
