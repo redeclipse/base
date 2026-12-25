@@ -290,6 +290,7 @@ static void linkglslprogram(Shader &s, bool msg = true)
         }
         loopv(s.uniformlocs) bindglsluniform(s, s.uniformlocs[i]);
         glUseProgram_(0);
+        Shader::lastshader = NULL; // or whatever was in use before wouldn't be bound again
     }
     else if(s.program)
     {
