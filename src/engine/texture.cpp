@@ -349,13 +349,19 @@ void texoffset(ImageData &s, int xoffset, int yoffset)
     s.replace(d);
 }
 
+// keeps what is cropped within an image, false if that leaves nothing, which isn't cropped
+static bool croparea(int sw, int sh, int &x, int &y, int &w, int &h)
+{
+    x = clamp(x, 0, sw);
+    y = clamp(y, 0, sh);
+    w = min(w < 0 ? sw : w, sw - x);
+    h = min(h < 0 ? sh : h, sh - y);
+    return w && h;
+}
+
 void texcrop(ImageData &s, ImageData &d, int x, int y, int w, int h)
 {
-    x = clamp(x, 0, s.w);
-    y = clamp(y, 0, s.h);
-    w = min(w < 0 ? s.w : w, s.w - x);
-    h = min(h < 0 ? s.h : h, s.h - y);
-    if(!w || !h) return;
+    if(!croparea(s.w, s.h, x, y, w, h)) return;
     d.setdata(NULL, w, h, s.bpp);
     uchar *dst = d.data, *src = &s.data[y*s.pitch + x*s.bpp];
     loopi(h)
@@ -368,11 +374,7 @@ void texcrop(ImageData &s, ImageData &d, int x, int y, int w, int h)
 
 void texcrop(ImageData &s, int x, int y, int w, int h)
 {
-    x = clamp(x, 0, s.w);
-    y = clamp(y, 0, s.h);
-    w = min(w < 0 ? s.w : w, s.w - x);
-    h = min(h < 0 ? s.h : h, s.h - y);
-    if(!w || !h) return;
+    if(!croparea(s.w, s.h, x, y, w, h)) return;
     ImageData d;
     texcrop(s, d, x, y, w, h);
     s.replace(d);
@@ -1783,6 +1785,93 @@ static bool blendimage(ImageData &d, const char *name, const vector<imagefile *>
     return false;
 }
 
+// the sizes that commands leave an image with, for when it isn't loaded yet as well as when it is
+
+static void regionarea(const char * const *arg, int sw, int sh, int &x, int &y, int &w, int &h)
+{
+    float rx = texcoordarg(arg[0], 1.0f), ry = texcoordarg(arg[1], 1.0f);
+    float rw = *arg[2] ? texcoordarg(arg[2], 1.0f - rx) : 1.0f - rx, rh = *arg[3] ? texcoordarg(arg[3], 1.0f - ry) : 1.0f - ry;
+    x = int(rx*sw + 0.5f);
+    y = int(ry*sh + 0.5f);
+    w = max(int(rw*sw + 0.5f), 1);
+    h = max(int(rh*sh + 0.5f), 1);
+}
+
+// only ever down, to at most w by h, a missing or negative h keeps the aspect ratio; false if it stays as it is
+static bool scalearea(const char * const *arg, int sw, int sh, int &w, int &h)
+{
+    w = min(atoi(arg[0]), sw); // only ever down, so no wider than the image
+    h = *arg[1] ? atoi(arg[1]) : -1;
+    if(w <= 0) return false;
+    if(h <= 0) h = max(int(sh * w / float(sw) + 0.5f), 1);
+    if(sw <= w && sh <= h) return false;
+    w = min(sw, w);
+    h = min(sh, h);
+    return true;
+}
+
+static bool thumbnailarea(const char * const *arg, int sw, int sh, int &w, int &h)
+{
+    w = atoi(arg[0]);
+    h = atoi(arg[1]);
+    if(w <= 0 || w > (1<<12)) w = 64;
+
+    if(h < 0) h = max(int(((float)sh / sw) * w), 1); // keep aspect ratio when supplied h < 0
+    else if(h == 0 || h > (1<<12)) h = w;
+
+    return sw > w || sh > h;
+}
+
+static void animarea(const char * const *arg, int sw, int sh, TextureAnim &anim)
+{
+    anim.delay = *arg[0] ? max(atoi(arg[0]), 0) : 50; // negative delays are only for composites
+    anim.x = clamp(*arg[1] ? atoi(arg[1]) : 1, 1, min(sw, TEXCMD_MAXFRAMES)); // every cell at least a pixel
+    anim.y = clamp(*arg[2] ? atoi(arg[2]) : 2, 1, min(sh, TEXCMD_MAXFRAMES));
+    anim.w = sw/anim.x;
+    anim.h = sh/anim.y;
+    anim.throb = *arg[3] && atoi(arg[3]);
+    anim.skip = max(*arg[4] ? atoi(arg[4]) : 0, 0);
+    int maxcount = anim.x*anim.y;
+    if(anim.skip >= maxcount) anim.skip = 0;
+    else maxcount -= anim.skip;
+    anim.count = *arg[5] ? atoi(arg[5]) : 0;
+    if(anim.count <= 0 || anim.count > maxcount) anim.count = maxcount;
+    anim.count = min(anim.count, TEXCMD_MAXFRAMES);
+}
+
+// works out the size commands make an image of the given one, or of each of its frames
+static void commandsize(const char *cmds, int &w, int &h)
+{
+    TextureAnim anim;
+    while(cmds)
+    {
+        PARSETEXCOMMANDS(cmds);
+        int cx = 0, cy = 0, cw = 0, ch = 0;
+        if(matchstring(cmd, len, "rotate"))
+        {
+            int numrots = atoi(arg[0]);
+            if(numrots >= 1 && numrots <= 7 && texrotations[numrots].swapxy) swap(w, h);
+        }
+        else if(matchstring(cmd, len, "reorient")) { if(atoi(arg[2]) > 0) swap(w, h); }
+        else if(matchstring(cmd, len, "crop") || matchstring(cmd, len, "region"))
+        {
+            if(len == 6) regionarea(arg, w, h, cx, cy, cw, ch);
+            else
+            {
+                cx = atoi(arg[0]);
+                cy = atoi(arg[1]);
+                cw = *arg[2] ? atoi(arg[2]) : -1;
+                ch = *arg[3] ? atoi(arg[3]) : -1;
+            }
+            if(croparea(w, h, cx, cy, cw, ch)) { w = cw; h = ch; }
+        }
+        else if(matchstring(cmd, len, "scale")) { if(scalearea(arg, w, h, cw, ch)) { w = cw; h = ch; } }
+        else if(matchstring(cmd, len, "thumbnail")) { if(thumbnailarea(arg, w, h, cw, ch)) { w = cw; h = ch; } }
+        else if(matchstring(cmd, len, "anim")) animarea(arg, w, h, anim);
+    }
+    if(anim.count) { w = anim.w; h = anim.h; }
+}
+
 // what the image commands look at besides the image
 struct texcmdvars
 {
@@ -1814,18 +1903,14 @@ static bool imagecommands(ImageData &d, const char *cmds, const char *file, int 
         else if(matchstring(cmd, len, "crop")) texcrop(d, atoi(arg[0]), atoi(arg[1]), *arg[2] ? atoi(arg[2]) : -1, *arg[3] ? atoi(arg[3]) : -1);
         else if(matchstring(cmd, len, "region")) // crop given in texture coordinates, for when the size isn't known up front
         {
-            float x = texcoordarg(arg[0], 1.0f), y = texcoordarg(arg[1], 1.0f);
-            float w = *arg[2] ? texcoordarg(arg[2], 1.0f - x) : 1.0f - x, h = *arg[3] ? texcoordarg(arg[3], 1.0f - y) : 1.0f - y;
-            texcrop(d, int(x*d.w + 0.5f), int(y*d.h + 0.5f), max(int(w*d.w + 0.5f), 1), max(int(h*d.h + 0.5f), 1));
+            int x, y, w, h;
+            regionarea(arg, d.w, d.h, x, y, w, h);
+            texcrop(d, x, y, w, h);
         }
-        else if(matchstring(cmd, len, "scale")) // only ever down, to at most w by h, a missing or negative h keeps the aspect ratio
+        else if(matchstring(cmd, len, "scale"))
         {
-            int w = min(atoi(arg[0]), d.w), h = *arg[1] ? atoi(arg[1]) : -1; // only ever down, so no wider than the image
-            if(w > 0)
-            {
-                if(h <= 0) h = max(int(d.h * w / float(d.w) + 0.5f), 1);
-                if(d.w > w || d.h > h) scaleimage(d, min(d.w, w), min(d.h, h));
-            }
+            int w, h;
+            if(scalearea(arg, d.w, d.h, w, h)) scaleimage(d, w, h);
         }
         else if(matchstring(cmd, len, "mix")) texmix(d, *arg[0] ? atoi(arg[0]) : -1, *arg[1] ? atoi(arg[1]) : -1, *arg[2] ? atoi(arg[2]) : -1, *arg[3] ? atoi(arg[3]) : -1);
         else if(matchstring(cmd, len, "grey") || matchstring(cmd, len, "gray")) texgrey(d);
@@ -1852,13 +1937,8 @@ static bool imagecommands(ImageData &d, const char *cmds, const char *file, int 
         }
         else if(matchstring(cmd, len, "thumbnail"))
         {
-            int w = atoi(arg[0]), h = atoi(arg[1]);
-            if(w <= 0 || w > (1<<12)) w = 64;
-
-            if(h < 0) h = max(int(((float)d.h / d.w) * w), 1); // keep aspect ratio when supplied h < 0
-            else if(h == 0 || h > (1<<12)) h = w;
-
-            if(d.w > w || d.h > h) scaleimage(d, w, h);
+            int w, h;
+            if(thumbnailarea(arg, d.w, d.h, w, h)) scaleimage(d, w, h);
         }
         else if(matchstring(cmd, len, "compress"))
         {
@@ -1872,22 +1952,7 @@ static bool imagecommands(ImageData &d, const char *cmds, const char *file, int 
         }
         else if(matchstring(cmd, len, "anim"))
         {
-            if(anim)
-            {
-                anim->delay = *arg[0] ? max(atoi(arg[0]), 0) : 50; // negative delays are only for composites
-                anim->x = clamp(*arg[1] ? atoi(arg[1]) : 1, 1, min(d.w, TEXCMD_MAXFRAMES)); // every cell at least a pixel
-                anim->y = clamp(*arg[2] ? atoi(arg[2]) : 2, 1, min(d.h, TEXCMD_MAXFRAMES));
-                anim->w = d.w/anim->x;
-                anim->h = d.h/anim->y;
-                anim->throb = *arg[3] && atoi(arg[3]);
-                anim->skip = max(*arg[4] ? atoi(arg[4]) : 0, 0);
-                int maxcount = anim->x*anim->y;
-                if(anim->skip >= maxcount) anim->skip = 0;
-                else maxcount -= anim->skip;
-                anim->count = *arg[5] ? atoi(arg[5]) : 0;
-                if(anim->count <= 0 || anim->count > maxcount) anim->count = maxcount;
-                anim->count = min(anim->count, TEXCMD_MAXFRAMES);
-            }
+            if(anim) animarea(arg, d.w, d.h, *anim);
         }
         else if(matchstring(cmd, len, "rgba")) forcergbaimage(d);
         else if(matchstring(cmd, len, "remalpha")) removealpha(d);
@@ -2026,10 +2091,11 @@ bool imagefile::getsize(int &w, int &h) const
     SDL_RWops *f = open();
     if(!f) return false;
     static const uchar png[8] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' };
-    uchar b[24];
+    uchar b[26];
     w = h = 0;
     if(SDL_RWread(f, b, 1, sizeof(b)) == sizeof(b))
     {
+        const char *file = path ? path : zipped, *dot = strrchr(file, '.');
         if(!memcmp(b, png, sizeof(png)))
         {
             w = (b[16]<<24)|(b[17]<<16)|(b[18]<<8)|b[19];
@@ -2053,6 +2119,25 @@ bool imagefile::getsize(int &w, int &h) const
                 if(size < 2 || b[1] == 0xD9 || b[1] == 0xDA) break;
                 pos += 2 + size;
             }
+        }
+        else if(b[0] == 'B' && b[1] == 'M')
+        {
+            if(b[14] == 12) // the oldest kind
+            {
+                w = b[18]|(b[19]<<8);
+                h = b[20]|(b[21]<<8);
+            }
+            else
+            {
+                w = b[18]|(b[19]<<8)|(b[20]<<16)|(b[21]<<24);
+                h = b[22]|(b[23]<<8)|(b[24]<<16)|(b[25]<<24);
+                if(h < 0 && h > INT_MIN) h = -h; // stored from the top down
+            }
+        }
+        else if(dot && !strcasecmp(dot, ".tga")) // has nothing to know it by
+        {
+            w = b[12]|(b[13]<<8);
+            h = b[14]|(b[15]<<8);
         }
     }
     SDL_RWclose(f);
@@ -2101,7 +2186,7 @@ struct texload
     bool find();
     bool decode(string &error);
     bool loadnow(bool msg);
-    bool getsize(int &w, int &h) const;
+    bool getsize(int &w, int &h, size_t &pixels) const;
 
 private:
     texload(const texload &);
@@ -2158,18 +2243,15 @@ bool texload::find()
     return true;
 }
 
-// the size the image will be, false if that isn't known without loading it
-bool texload::getsize(int &w, int &h) const
+// the size the image will be, and how many pixels it's made from, false if that isn't known without loading it
+bool texload::getsize(int &w, int &h, size_t &pixels) const
 {
-    static const char * const resizing[] = { "offset", "rotate", "reorient", "crop", "region", "scale", "thumbnail", "anim" };
+    if(!file || !file->getsize(w, h)) return false;
+    pixels = size_t(w)*h;
     const char *cmds;
     splitname(name, cmds);
-    while(cmds)
-    {
-        PARSETEXCOMMANDS(cmds);
-        loopi(sizeof(resizing)/sizeof(resizing[0])) if(strlen(resizing[i]) == len && !strncmp(cmd, resizing[i], len)) return false;
-    }
-    return file && file->getsize(w, h);
+    commandsize(cmds, w, h);
+    return true;
 }
 
 static uchar *makealphamask(ImageData &s)
@@ -2329,9 +2411,10 @@ static void queuetexture(Texture *t, texload *load, bool msg)
     t->freed = false;
     t->failed = 0;
     int w = 0, h = 0;
-    bool sized = load->getsize(w, h);
+    size_t pixels = 0;
+    bool sized = load->getsize(w, h, pixels);
     texjob *job = new texjob(t, load, msg);
-    job->bytes = sized ? size_t(w)*h*4*7/3 : TEXJOBSIZE; // as it's decoded, and its levels
+    job->bytes = sized ? pixels*4*7/3 : TEXJOBSIZE; // as it's decoded, and its levels
     if(sized)
     {
         t->w = t->xs = w;
@@ -5579,8 +5662,9 @@ struct cubesideload
         if(!texturequeue::on) return;
         sidejob *job = new sidejob(name, d, compress);
         int w = 0, h = 0;
+        size_t pixels = 0;
         if(!job->load.find()) { delete job; return; }
-        job->bytes = job->load.getsize(w, h) ? size_t(w)*h*4 : TEXJOBSIZE;
+        job->bytes = job->load.getsize(w, h, pixels) ? pixels*4 : TEXJOBSIZE;
         id = assetjobs.submit(job, JOB_TEXTURE, 1); // ahead of what isn't being waited for
     }
 
