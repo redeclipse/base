@@ -18,7 +18,6 @@
 #endif
 #endif
 
-extern string homedir;
 extern char *workingdir;
 
 #define JOINLINK_MSGLEN 300 // longest message over the endpoint, a host and port with room to spare

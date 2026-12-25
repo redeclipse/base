@@ -257,6 +257,9 @@ char *cubecasefind(const char *haystack, const char *needle)
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <dirent.h>
+#include <utime.h>
+#else
+#include <sys/utime.h>
 #endif
 
 string homedir = "";
@@ -488,6 +491,40 @@ int filemodifystamp(const char *path)
 #endif
 
     return buf.st_mtime;
+}
+
+// where a file of ours is kept in the home directory, without making its folders as findfile() does when writing
+const char *homefile(const char *name)
+{
+    static string s;
+    formatstring(s, "%s%s", homedir, name);
+    path(s);
+    return s;
+}
+
+// the size and modified time of the file at path itself, false when it isn't an ordinary file
+bool filedetails(const char *path, llong &size, llong &modified)
+{
+#ifdef WIN32
+    struct _stat64 buf;
+    if(_stat64(path, &buf) < 0 || !(buf.st_mode&_S_IFREG)) return false;
+#else
+    struct stat buf;
+    if(stat(path, &buf) < 0 || !S_ISREG(buf.st_mode)) return false;
+#endif
+    size = buf.st_size;
+    modified = buf.st_mtime;
+    return true;
+}
+
+// sets the modified time of the file at path to now
+bool touchfile(const char *path)
+{
+#ifdef WIN32
+    return _utime(path, NULL) == 0;
+#else
+    return utime(path, NULL) == 0;
+#endif
 }
 
 bool createdir(const char *path)

@@ -2251,6 +2251,162 @@ namespace client
         }
     }
 
+    // maps servers sent, kept in temp/maps under a name ending in the server's checksum; a map without one is the player's own
+    #define DOWNLOADEDMAPS "temp/maps"
+    #define DOWNLOADEDMAPDEPTH 16 // folders a map's name can put it in
+
+    VAR(IDF_PERSIST, downloadedmapsize, 0, 256, VAR_MAX); // megabytes kept, 0 = no limit
+
+    struct downloadedmap
+    {
+        string name; // with its folder, but no extension
+        llong size, played;
+        int types; // which of sendmaptypes it has
+
+        static bool compare(const downloadedmap &a, const downloadedmap &b)
+        {
+            if(a.played != b.played) return a.played < b.played;
+            return strcmp(a.name, b.name) < 0;
+        }
+    };
+
+    static struct downloadedmapstate
+    {
+        string receiving; // the last map a file was received for
+        bool counted; // whether count and size are up to date
+        int count;
+        llong size;
+    } downloadedmapinfo = { "", false, 0, 0 };
+
+    static bool isdownloadedmap(const char *name)
+    {
+        string s;
+        copystring(s, name);
+        char *crc = findmapcrc(s);
+        return striptempname(s) != s && crc && strlen(crc) == 3 + 8;
+    }
+
+    static void finddownloadedmaps(vector<downloadedmap> &maps, const char *dir = DOWNLOADEDMAPS, int depth = 0)
+    {
+        string home;
+        copystring(home, homefile(dir));
+        vector<char *> files;
+        listdir(home, !homedir[0], NULL, files, LIST_FILES);
+        loopv(files)
+        {
+            // a map's name can't have a dot, so the first is its extension's
+            const char *ext = strchr(files[i], '.');
+            if(!ext) continue;
+            int type = -1;
+            loopj(SENDMAP_MAX) if(!strcmp(ext+1, sendmaptypes[j])) { type = j; break; }
+            if(type < 0 || strlen(dir) + 1 + strlen(files[i]) >= MAXSTRLEN) continue;
+            string name;
+            formatstring(name, "%s/%.*s", dir, int(ext-files[i]), files[i]);
+            llong size = 0, modified = 0;
+            if(!isdownloadedmap(name) || strlen(home) + 1 + strlen(files[i]) >= MAXSTRLEN) continue;
+            defformatstring(file, "%s/%s", home, files[i]);
+            if(!filedetails(file, size, modified)) continue;
+            downloadedmap *m = NULL;
+            loopvj(maps) if(!strcmp(maps[j].name, name)) { m = &maps[j]; break; }
+            if(!m)
+            {
+                m = &maps.add();
+                copystring(m->name, name);
+                m->size = m->played = 0;
+                m->types = 0;
+            }
+            m->size += size;
+            m->played = max(m->played, modified);
+            m->types |= 1<<type;
+        }
+        files.deletearrays();
+        if(depth >= DOWNLOADEDMAPDEPTH) return;
+        listdir(home, !homedir[0], NULL, files, LIST_DIRS);
+        loopv(files) if(files[i][0] != '.' && strlen(dir) + 1 + strlen(files[i]) < MAXSTRLEN)
+        {
+            defformatstring(sub, "%s/%s", dir, files[i]);
+            finddownloadedmaps(maps, sub, depth+1);
+        }
+        files.deletearrays();
+    }
+
+    static bool samemapname(const char *a, const char *b)
+    {
+        string x, y;
+        path(copystring(x, a));
+        path(copystring(y, b));
+        return !strcasecmp(x, y); // whatever the case, as some systems ignore it in file names
+    }
+
+    static bool downloadedmapinuse(const char *name)
+    {
+        return samemapname(name, mapname) || ((needsmap || gettingmap) && samemapname(name, downloadedmapinfo.receiving));
+    }
+
+    static bool removedownloadedmap(const downloadedmap &m)
+    {
+        // the map itself goes first, as the others left without it are only leftovers, but it would load wrongly without them
+        loopi(SENDMAP_MAX) if(m.types&(1<<i))
+        {
+            defformatstring(name, "%s.%s", m.name, sendmaptypes[i]);
+            if(::remove(homefile(name)))
+            {
+                conoutf(colourred, "Failed to remove downloaded map file: \fc%s", name);
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // removes the maps played longest ago until the rest fit in downloadedmapsize, or every one, but never one in use
+    static void trimdownloadedmaps(bool all = false)
+    {
+        if(!all && !downloadedmapsize) return;
+        vector<downloadedmap> maps;
+        finddownloadedmaps(maps);
+        maps.sort(downloadedmap::compare);
+        llong total = 0, removed = 0, limit = llong(downloadedmapsize)<<20;
+        int count = 0;
+        loopv(maps) total += maps[i].size;
+        loopv(maps)
+        {
+            if(!all && total - removed <= limit) break;
+            if(downloadedmapinuse(maps[i].name) || !removedownloadedmap(maps[i])) continue;
+            removed += maps[i].size;
+            count++;
+        }
+        downloadedmapinfo.counted = false;
+        if(count) conoutf(colourwhite, "Removed %d downloaded %s (%.1f MB)", count, count != 1 ? "maps" : "map", removed/float(1<<20));
+    }
+    ICOMMAND(0, trimdownloadedmaps, "", (), trimdownloadedmaps());
+    ICOMMAND(0, cleardownloadedmaps, "", (), trimdownloadedmaps(true));
+
+    // counted once and kept, as the menu asks every frame
+    static void getdownloadedmaps(int prop)
+    {
+        if(!downloadedmapinfo.counted)
+        {
+            vector<downloadedmap> maps;
+            finddownloadedmaps(maps);
+            downloadedmapinfo.count = maps.length();
+            downloadedmapinfo.size = 0;
+            loopv(maps) downloadedmapinfo.size += maps[i].size;
+            downloadedmapinfo.counted = true;
+        }
+        if(prop) floatret(downloadedmapinfo.size/float(1<<20));
+        else intret(downloadedmapinfo.count);
+    }
+    ICOMMAND(0, getdownloadedmaps, "i", (int *prop), getdownloadedmaps(*prop));
+
+    // the map's modified time is when it was last played, which starts as when it was downloaded
+    static void playdownloadedmap()
+    {
+        if(!isdownloadedmap(mapname)) return;
+        defformatstring(name, "%s.%s", mapname, sendmaptypes[SENDMAP_MPZ]);
+        touchfile(homefile(name));
+        trimdownloadedmaps();
+    }
+
     void sendmessages();
 
     void changemapserv(char *name, int gamemode, int mutators, int crc, int variant, int clientnum)
@@ -2332,6 +2488,7 @@ namespace client
         {
             needsmap = gettingmap = 0;
             loadedmap = sendcrcinfo = true;
+            playdownloadedmap();
         }
     }
 
@@ -2404,6 +2561,8 @@ namespace client
 
                 defformatstring(ffile, strstr(nfname, "maps/") == nfname || strstr(nfname, "maps\\") == nfname ? "temp/%s_0x%.8x" : "temp/maps/%s_0x%.8x", nfname, filecrc);
                 defformatstring(ffext, "%s.%s", ffile, sendmaptypes[filetype]);
+                copystring(downloadedmapinfo.receiving, ffile);
+                downloadedmapinfo.counted = false;
                 stream *f = openfile(ffext, "wb");
                 if(!f)
                 {
