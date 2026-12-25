@@ -28,7 +28,7 @@ int assetworld = 1; // goes up with each world loaded, so what was asked for sin
 
 static const char * const ownernames[ASSET_OWNERS] = { "Other", "Render targets", "Shadow maps and GI", "Map textures", "Model skins", "UI, HUD and images", "Particles and stains", "Sky and envmaps", "Model geometry", "World geometry" };
 static const char * const phasenames[ASSETPHASE_MAX] = { "Startup", "Map", "Preload", "Play" };
-static const char * const timenames[LOADTIME_MAX] = { "none", "image", "upload", "model", "sound", "shader", "screen" };
+static const char * const timenames[LOADTIME_MAX] = { "none", "image", "upload", "model", "sound", "shader", "screen", "wait" };
 
 #define ASSETMIB(size) (double(size)/(1<<20))
 #define ASSETSLOWFRAME 4 // milliseconds of loading in one frame that count as slow
@@ -278,6 +278,12 @@ static void countram(rammem &m)
 
 VARF(IDF_PERSIST, assetthreads, 0, 0, 16, updateassetworkers());
 VAR(IDF_PERSIST, assetuploadtime, 1, 2, 20);
+// for troubleshooting: what's needed is loaded there and then, on the main thread
+VARF(IDF_PERSIST, assetsync, 0, 0, 1,
+{
+    updateassetworkers();
+    if(assetsync) assetjobs.finishall();
+});
 
 // MiB that running jobs and results waiting to be applied may take: about a 4096x4096 image for each worker, within limits
 #define ASSETJOBBYTES 64
@@ -287,6 +293,7 @@ VAR(IDF_PERSIST, assetuploadtime, 1, 2, 20);
 void updateassetworkers()
 {
     int play = assetthreads ? assetthreads : max(numcpus - 2, 1), load = assetthreads ? assetthreads : numcpus;
+    if(assetsync) play = load = 0;
     assetjobs.setworkers(play, load);
     assetjobs.setmaxbytes(size_t(clamp(load*ASSETJOBBYTES, ASSETJOBMINBYTES, ASSETJOBMAXBYTES))<<20);
 }
@@ -326,6 +333,7 @@ struct loadrecord
 
 static loadrecord loads[2] = { loadrecord("Startup"), loadrecord("Map") };
 static loadrecord *curload = NULL, *lastload = NULL;
+static textureloads *curtextures = NULL;
 static int curstage = -1, timekind = LOADTIME_NONE;
 static Uint64 timemark = 0, frameticks[LOADTIME_MAX] = { 0 };
 static size_t stagegpu = 0, stageram = 0;
@@ -440,7 +448,7 @@ void loadbegin(bool map)
 {
     if(curload) loadend();
     marktime();
-    assetjobs.setloading(true);
+    if(!curtextures) curtextures = new textureloads;
     curload = &loads[map ? 1 : 0];
     curload->stages.setsize(0);
     curload->start = timemark;
@@ -458,27 +466,29 @@ void loadbegin(bool map)
 void loadend()
 {
     if(!curload) return;
+    DELETEP(curtextures); // waits for them
+    freealphamasks();
+#ifdef __GLIBC__
+    malloc_trim(0); // it keeps what's freed in the middle of its heap otherwise, which grows with each map
+#endif
     switchstage(-1);
     curload->total = timemark - curload->start;
     curload->waiting = true;
     lastload = curload;
     curload = NULL;
-    assetjobs.setloading(false);
 }
 
 // frees what the world just loaded doesn't use, once everything loaded for it has been asked for
 void freeassets()
 {
     if(!engineready) return;
+    finishtextures();
     loadstep step("Freeing the last map");
     size_t before = gltotal.size;
     freemodels();
     freed.textures = freetextures();
     freesounds();
     freed.gpu = before - min(before, gltotal.size);
-#ifdef __GLIBC__
-    malloc_trim(0); // it keeps what's freed in the middle of its heap otherwise, which grows with each map
-#endif
     freed.restored = 0;
     freed.names[0] = '\0';
 }

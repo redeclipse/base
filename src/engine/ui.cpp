@@ -8819,6 +8819,7 @@ namespace UI
 
     Texture *composite(const char *name, int tclamp, bool mipit, bool msg, bool gc, Texture *tex, bool reload)
     {
+        texturequeue queue(false); // it's drawn with its images now, and may never be again
         if(!name || !*name || !pushsurface(SURFACE_COMPOSITE))
         {
             if(msg || compositedebug) conoutf(colourred, "Cannot create null composite texture: %s", name ? name : "<null>");

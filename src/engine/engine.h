@@ -320,6 +320,7 @@ extern void cleanuptexture(Texture *t);
 extern bool wanttexture(Texture *t);
 extern int freetextures();
 extern uchar *loadalphamask(Texture *t);
+extern void freealphamasks();
 extern Texture *cubemapload(const char *name, bool mipit = true, bool msg = true, bool transient = false);
 extern void drawcubemap(int size, const vec &o, float yaw, float pitch, bool onlysky = false);
 extern void loadshaders();
@@ -356,6 +357,7 @@ extern void assetrestored(const char *name);
 extern void nextassetworld();
 extern void updateassetworkers();
 extern void updateassetjobs();
+extern int assetsync;
 
 extern bool reloadtexture(Texture *t, bool msg = true);
 extern bool reloadtexture(const char *name);

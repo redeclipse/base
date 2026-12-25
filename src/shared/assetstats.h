@@ -39,6 +39,7 @@ enum
     LOADTIME_SOUND,
     LOADTIME_SHADER,
     LOADTIME_SCREEN,    // drawing the loading screen
+    LOADTIME_WAIT,      // for the workers
     LOADTIME_MAX
 };
 

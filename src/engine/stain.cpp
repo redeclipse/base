@@ -806,6 +806,7 @@ stainrenderer stains[] =
 void initstains()
 {
     if(initing) return;
+    texturequeue queue;
     loopi(sizeof(stains)/sizeof(stains[0])) stains[i].init(maxstaintris);
     loopi(sizeof(stains)/sizeof(stains[0]))
     {

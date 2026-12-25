@@ -526,11 +526,20 @@ int modelanimlength(const char *name, int anim, dynent *d, int basetime)
 
 void flushpreloadedmodels(bool msg)
 {
+    vector<model *> loaded;
     loopv(preloadmodels)
     {
         loadstep step(preloadsteps[i]);
         loadprogress = float(i+1)/preloadmodels.length();
-        model *m = loadmodel(preloadmodels[i], -1, msg);
+        loaded.add(loadmodel(preloadmodels[i], -1, msg));
+    }
+    loadprogress = 0;
+    finishtextures(); // shaders are chosen by them
+    loopv(preloadmodels)
+    {
+        loadstep step(preloadsteps[i]);
+        loadprogress = float(i+1)/preloadmodels.length();
+        model *m = loaded[i];
         if(!m)
         {
             if(preloadquiet[i]) continue;
@@ -561,6 +570,18 @@ void preloadusedmapmodels(bool msg, bool bih)
     }
 
     vector<const char *> col;
+    vector<model *> loaded;
+    loopv(used)
+    {
+        loadprogress = float(i+1)/used.length();
+        model *m = mapmodels.inrange(used[i]) && mapmodels[used[i]].name[0] ? loadmodel(NULL, used[i], msg) : NULL;
+        loaded.add(m);
+        if(m && m->collidemodel && col.htfind(m->collidemodel) < 0) col.add(m->collidemodel);
+    }
+    vector<model *> colloaded;
+    loopv(col) colloaded.add(loadmodel(col[i], -1, msg));
+    loadprogress = 0;
+    finishtextures(); // collision and shaders depend on them
     loopv(used)
     {
         loadprogress = float(i+1)/used.length();
@@ -568,7 +589,7 @@ void preloadusedmapmodels(bool msg, bool bih)
         if(!mapmodels.inrange(mmindex)) { if(msg) conoutf(colourred, "Could not find map model: %d", mmindex); continue; }
         mapmodelinfo &mmi = mapmodels[mmindex];
         if(!mmi.name[0]) continue;
-        model *m = loadmodel(NULL, mmindex, msg);
+        model *m = loaded[i];
         if(!m)
         {
             modelmissing(mmi.name);
@@ -580,14 +601,13 @@ void preloadusedmapmodels(bool msg, bool bih)
             else if(m->collide == COLLIDE_TRI && !m->collidemodel && m->bih) m->setBIH();
             m->preloadmeshes();
             m->preloadshaders();
-            if(m->collidemodel && col.htfind(m->collidemodel) < 0) col.add(m->collidemodel);
         }
     }
 
     loopv(col)
     {
         loadprogress = float(i+1)/col.length();
-        model *m = loadmodel(col[i], -1, msg);
+        model *m = colloaded[i];
         if(!m)
         {
             modelmissing(col[i]);
@@ -607,6 +627,7 @@ model *loadmodel(const char *name, int i, bool msg, model *parent)
         if(mmi.m) return mmi.m;
         name = mmi.name;
     }
+    texturequeue queue;
     model **mm = models.access(name);
     model *m;
     if(mm)

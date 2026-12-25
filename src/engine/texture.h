@@ -570,6 +570,9 @@ struct TextureAnim
 extern int texturepause;
 extern Uint32 getclockticks();
 
+struct Texture;
+extern void canceltexture(Texture *t);
+
 struct Texture
 {
     enum
@@ -598,10 +601,12 @@ struct Texture
     int owner, phase; // what its memory was first counted as, so it stays that when reloaded
     int wanted; // the world it was last asked for in, see assetworld
     int failed; // the world it couldn't be brought back in
+    uint loading; // the job loading it, during which it shows the blank texture
+    bool maskused; // something has asked for the alpha mask
     bool freed; // a map change freed its pixels, which come back when it's next wanted
 
 
-    Texture() : comp(NULL), args(NULL), used(0), frame(0), delay(0), last(0), rendered(0), canreduce(false), throb(false), mapdef(false), id(0), fbo(0), format(0), alphamask(NULL), owner(ASSET_OTHER), phase(ASSETPHASE_STARTUP), wanted(0), failed(0), freed(false)
+    Texture() : comp(NULL), args(NULL), used(0), frame(0), delay(0), last(0), rendered(0), canreduce(false), throb(false), mapdef(false), id(0), fbo(0), format(0), alphamask(NULL), owner(ASSET_OTHER), phase(ASSETPHASE_STARTUP), wanted(0), failed(0), loading(0), maskused(false), freed(false)
     {
         frames.shrink(0);
     }
@@ -615,6 +620,7 @@ struct Texture
 
     void cleanup()
     {
+        canceltexture(this);
         DELETEA(alphamask);
 
         if(fbo)
@@ -1131,6 +1137,27 @@ extern void scaleimage(ImageData &s, int w, int h);
 extern void texcrop(ImageData &s, ImageData &d, int x, int y, int w, int h);
 extern void texmad(ImageData &s, const vec &mul, const vec &add = vec(0 , 0, 0));
 extern void preloadtextures(uint flags = IDF_PRELOAD);
+extern void finishtexture(Texture *t);
+extern void finishtextures();
+extern void applytextures(int millis);
+extern bool texturebroken(Texture *t);
+
+// a load during which textures can be left to the workers, all of them being there once it ends
+struct textureloads
+{
+    textureloads();
+    ~textureloads();
+};
+
+// within such a load, code that can go on with a texture that isn't there yet; anything else gets it at once
+struct texturequeue
+{
+    static bool on;
+    bool old;
+
+    texturequeue(bool allow = true);
+    ~texturequeue() { on = old; }
+};
 extern void updatetextures();
 extern int formatsize(GLenum format);
 

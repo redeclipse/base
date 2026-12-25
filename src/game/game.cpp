@@ -3048,7 +3048,7 @@ namespace game
         ai::preload();
         { loadstep step("Weapons"); weapons::preload(); }
         { loadstep step("Projectiles"); projs::preload(); }
-        { loadstep step("Mixers"); loopv(mixers) loopj(2) mixers[i].loadtex(j!=0); }
+        { loadstep step("Mixers"); texturequeue queue; loopv(mixers) loopj(2) mixers[i].loadtex(j!=0); }
         { loadstep step("Vanities"); vanitypreload(); }
         {
             loadstep step("Mode props");

@@ -1452,6 +1452,7 @@ void orderparts()
 void initparticles()
 {
     if(initing) return;
+    texturequeue queue;
     if(!particleshader) particleshader = lookupshaderbyname("particle");
     if(!particlenotextureshader) particlenotextureshader = lookupshaderbyname("particlenotexture");
     if(!particletextshader) particletextshader = lookupshaderbyname("particletext");

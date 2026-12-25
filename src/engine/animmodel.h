@@ -148,7 +148,11 @@ struct animmodel : model
         bool masked() const { return masks != notexture; }
         bool envmapped() const { return envmapmax>0; }
         bool bumpmapped() const { return normalmap != NULL; }
-        bool alphatested() const { return alphatest > 0 && tex->type&Texture::ALPHA && blendmode == MDL_BLEND_TEST; }
+        bool alphatested() const
+        {
+            if(tex->loading) finishtexture(tex); // the choices made from this last
+            return alphatest > 0 && tex->type&Texture::ALPHA && blendmode == MDL_BLEND_TEST;
+        }
         bool alphablended() const { return blendmode == MDL_BLEND_ALPHA || blend < 1.0f; }
         bool dithered() const { return (flags&DITHER) != 0; }
         bool decaled() const { return decal != NULL; }
@@ -245,6 +249,7 @@ struct animmodel : model
             }
 
             if(!force && shader) return shader;
+            checktextures();
 
             string opts;
             int optslen = 0;
@@ -273,6 +278,23 @@ struct animmodel : model
             if(shader && shader->standard) shader = NULL;
         }
 
+        // what could only be told once they had loaded
+        void checktextures()
+        {
+            Texture **texs[] = { &tex, &decal, &masks, &normalmap, &mixer };
+            loopi(int(sizeof(texs)/sizeof(texs[0])))
+            {
+                Texture *&t = *texs[i];
+                if(!t) continue;
+                finishtexture(t);
+                if(texturebroken(t)) t = notexture;
+            }
+            if(!mixer || mixer->freed || (mixer != notexture && mixer->bpp > 2)) return;
+            if(mixer != notexture) conoutf(colourred, "Error: %s mixer needs an RGBA texture: %s", owner->model->name, mixer->name);
+            mixer = NULL;
+            flags &= ~ENABLE_MIXER;
+        }
+
         void wanttextures()
         {
             Texture *texs[] = { tex, decal, masks, envmap, normalmap, mixer };
@@ -281,7 +303,7 @@ struct animmodel : model
 
         void preloadBIH()
         {
-            if(alphatested() && !tex->alphamask) loadalphamask(tex);
+            if(alphatested()) loadalphamask(tex);
         }
 
         void preloadshader()
@@ -2411,7 +2433,7 @@ template<class MDL, class MESH> struct modelcommands
     {
         Texture *mixertex = textureload(makerelpath(MDL::dir, mixerfile), 0, true, false);
         if(mixertex == notexture) return;
-        if(mixertex->bpp <= 2)
+        if(!mixertex->loading && mixertex->bpp <= 2) // otherwise checktextures looks once it has
         {
             conoutf(colourred, "Error: %s mixer needs an RGBA texture: %s", MDL::formatname(), mixerfile);
             return;

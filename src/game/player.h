@@ -671,15 +671,15 @@ struct mixer
     }
 
     // each channel of a mixer is a colour, so a single channel texture can't be one
-    Texture *processtex(const char *texname)
+    void checktex(Texture *&t, const char *texname)
     {
-        Texture *t = textureload(texname, 0, true, false);
-        if(t && t != notexture && t->bpp <= 2)
+        if(!t || t == notexture || t->loading) return; // looked at again once it's there
+        if(!wanttexture(t)) t = notexture;
+        else if(!t->loading && t->bpp <= 2)
         {
             conoutf(colourred, "Error: mixer %s needs an RGBA texture: %s", id, texname);
-            return NULL;
+            t = NULL;
         }
-        return t;
     }
 
     Texture *loadtex(bool fp)
@@ -689,16 +689,16 @@ struct mixer
 
         if(!tpload)
         {
-            tptex = processtex(tpname);
+            tptex = textureload(tpname, 0, true, false);
             tpload = true;
         }
-        else if(tptex) wanttexture(tptex);
+        checktex(tptex, tpname);
         if(fp && !fpload)
         {
-            fptex = fpname && *fpname ? processtex(fpname) : tptex;
+            fptex = fpname && *fpname ? textureload(fpname, 0, true, false) : tptex;
             fpload = true;
         }
-        else if(fp && fptex) wanttexture(fptex);
+        if(fp) checktex(fptex, fpname && *fpname ? fpname : tpname);
 
         return fp ? fptex : tptex;
     }

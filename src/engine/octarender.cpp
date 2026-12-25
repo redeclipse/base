@@ -1909,6 +1909,7 @@ void allchanged(bool load)
     PROGRESS(13); entities::allchanged(load);
     if(load)
     {
+        finishtextures(); // what's drawn below needs them
         PROGRESS(14); genshadowmeshes();
         PROGRESS(15); updateblendtextures();
         PROGRESS(16); seedparticles();

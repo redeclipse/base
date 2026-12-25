@@ -2,6 +2,9 @@
 
 #include "engine.h"
 #include "jobs.h"
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 #include <signal.h>
 #ifndef WIN32
 #include <unistd.h>
@@ -600,6 +603,7 @@ void resetgl()
     assetphase phase(assetphase::current);
     clearchanges(CHANGE_GFX|CHANGE_SHADERS);
     assetjobs.cancelall();
+    textureloads loads;
     progress(0, "Resetting OpenGL..");
 
     bool oldengineready = engineready;
@@ -1217,6 +1221,8 @@ FVAR(0, progressamt, -1, 0, 1);
 VAR(IDF_PERSIST, progressfps, -1, -1, VAR_MAX);
 int lastprogress = 0, progsteps = 0;
 
+#define PROGRESSAPPLYTIME 5 // milliseconds given to textures the workers have finished each time, so they don't pile up
+
 void progress(float amt, const char *s, ...)
 {
     if(amt < 0.0f)
@@ -1244,6 +1250,7 @@ void progress(float amt, const char *s, ...)
     setfvar("progressamt", amt);
 
     if(progressing || !inbetweenframes || drawtex) goto progresskip;
+    applytextures(PROGRESSAPPLYTIME);
 
     if(progressfps && lastprogress)
     {
@@ -1262,6 +1269,7 @@ void progress(float amt, const char *s, ...)
     {
         // what the loading screen loads for itself isn't what it's shown for
         assetowner owner(ASSET_OTHER);
+        texturequeue queue(false); // nor can it do without its size
         loadtimer timer(LOADTIME_SCREEN);
         updatetextures();
         gl_drawnoview();
@@ -1340,6 +1348,10 @@ int main(int argc, char **argv)
         extern void testjobs(int rounds);
         testjobs(100);
     #endif
+
+#ifdef __GLIBC__
+    mallopt(M_ARENA_MAX, 1); // one heap for all threads, as each worker would keep what its own had grown to
+#endif
 
     currenttime = time(NULL); // initialise
     clocktime = mktime(gmtime(&currenttime));
@@ -1443,6 +1455,7 @@ int main(int argc, char **argv)
     int sdlflags = SDL_INIT_TIMER|SDL_INIT_VIDEO;
     if(SDL_Init(sdlflags) < 0)
         fatal("Unable to initialize SDL: %s", SDL_GetError());
+    IMG_Init(IMG_INIT_PNG|IMG_INIT_JPG); // otherwise done by the first image, which the workers would race to
 
     setcaption("Loading, please wait..");
 
@@ -1543,6 +1556,7 @@ int main(int argc, char **argv)
         { loadstep step("Shaders"); loadshaders(); }
         { loadstep step("Images"); preloadtextures(); }
         { loadstep step("Particles and stains"); initparticles(); initstains(); }
+        finishtextures();
 
         conoutf(colourwhite, "Loading main..");
         progress(0, "Loading main..");
