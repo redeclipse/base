@@ -383,6 +383,7 @@ namespace spectv
     static heatstate *getheat(int cn)
     {
         if(cn < 0 || cn >= MAXCLIENTS*4) return NULL;
+        heats.growbuf(MAXCLIENTS*4); // all at once, so that adding one never moves another that's in use
         while(heats.length() <= cn) heats.add().reset();
         return &heats[cn];
     }
