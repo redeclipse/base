@@ -6445,6 +6445,7 @@ void updatemapviews()
     {
         mapviews.shadows = mapviews.guessed = false;
         clearshadowmapcache(); // light through a texture, and off one, takes its colour
+        return; // each of these is enough for one frame
     }
     if(!mapviews.minimap && !mapviews.envmaps) return;
     if(!mapviews.minimap)

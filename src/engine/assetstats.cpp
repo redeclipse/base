@@ -325,6 +325,7 @@ void updateassetjobs()
     if(game::startedplay()) burst.played = true;
     if(burst.on && (burst.played || (!assetsloading.remaining() && totalmillis - burst.start > BURSTTIME)))
     {
+        if(!assetsloading.left[JOB_TEXTURE]) burst.trim = false; // it's been done, or there was nothing to do it for, and it shouldn't come up later in a match
         burst.on = false;
         setloadpace();
     }
@@ -340,7 +341,8 @@ void updateassetjobs()
         if(burst.trim)
         {
             burst.trim = false;
-            trimmemory(); // of what the workers used, once as it can take a few milliseconds
+            trimmemory(); // of what the workers used, once and in a frame of its own as it can take a few milliseconds
+            return;
         }
     }
     updatemapviews();
