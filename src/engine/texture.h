@@ -597,10 +597,17 @@ struct Texture
     bvec4 colour; // its average, for a slot's texture or one shown before it has loaded
     bool coloured; // whether that is known
     bool maskused; // something has asked for the alpha mask
-    bool freed; // a map change freed its pixels, which come back when it's next wanted
+    bool freed; // a map change freed its pixels, or it's a skin nothing has drawn yet; they're loaded when it's next wanted
+    bool needed; // a load is waiting for it
+    bool mapped; // loading for the map, whose kept pictures are drawn again after the last of these
+    bool guessed; // its placeholder isn't from its own colour
+    bool maskless; // its alpha mask couldn't be made
+    int priority, nextpriority; // while it's loading
+    uint masking; // the job making its alpha mask
 
 
-    Texture() : comp(NULL), args(NULL), bpp(0), used(0), frame(0), delay(0), last(0), rendered(0), canreduce(false), throb(false), mapdef(false), id(0), fbo(0), format(0), alphamask(NULL), owner(ASSET_OTHER), phase(ASSETPHASE_STARTUP), kind(TEXKIND_OTHER), wanted(0), failed(0), loading(0), shown(0), waiting(0), colour(128, 128, 128, 255), coloured(false), maskused(false), freed(false)
+    Texture() : comp(NULL), args(NULL), bpp(0), used(0), frame(0), delay(0), last(0), rendered(0), canreduce(false), throb(false), mapdef(false), id(0), fbo(0), format(0), alphamask(NULL), owner(ASSET_OTHER), phase(ASSETPHASE_STARTUP), kind(TEXKIND_OTHER), wanted(0), failed(0), loading(0), shown(0), waiting(0), colour(128, 128, 128, 255), coloured(false), maskused(false), freed(false),
+        needed(false), mapped(false), guessed(false), maskless(false), priority(0), nextpriority(0), masking(0)
     {
         frames.shrink(0);
     }
@@ -636,6 +643,7 @@ struct Texture
         frames.shrink(0);
 
         id = 0;
+        maskless = false;
         delay = last = 0;
         format = 0;
         rendered = 0;
@@ -1135,6 +1143,9 @@ extern void preloadtextures(uint flags = IDF_PRELOAD);
 extern void finishtexture(Texture *t);
 extern bool texturebroken(Texture *t);
 extern bool texturepending(Texture *t);
+extern void needtexture(Texture *t);
+extern void requestmaptexture(Texture *t);
+extern void prioritizetexture(Texture *t, int priority);
 extern float texturefade(Texture *t);
 extern GLuint slotcolour(Texture *t);
 extern uint pendingtexture;
@@ -1169,7 +1180,7 @@ struct texturewhole
 {
     bool play;
 
-    texturewhole();
+    texturewhole(bool want = true);
     ~texturewhole();
 };
 

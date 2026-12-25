@@ -1823,13 +1823,14 @@ void clipminimap(ivec &bbmin, ivec &bbmax, cube *c = worldroot, const ivec &co =
     }
 }
 
-void drawminimap()
+void drawminimap(bool redraw)
 {
     if(!hud::needminimap()) { clearminimap(); return; }
 
-    texturewhole whole;
+    texturewhole whole(!redraw);
+    texturequeue queue(!recorder::isrecording());
     GLERROR;
-    progress(0, "Generating mini-map..");
+    if(!redraw) progress(0, "Generating mini-map..");
 
     drawtex = DRAWTEX_MINIMAP;
 
@@ -1890,7 +1891,7 @@ void drawminimap()
     glEnable(GL_DEPTH_TEST);
 
     xtravertsva = xtraverts = glde = gbatches = vtris = vverts = mdlinstdraws = mdlinstances = 0;
-    flipqueries();
+    if(isoqstate()) flipqueries(); // those of the main view are still to be read when this is drawn during play
 
     ldrscale = 1;
     ldrscaleb = ldrscale / 255;
@@ -1940,8 +1941,9 @@ void drawminimap()
     glDeleteFramebuffers_(1, &fbo);
 
     glViewport(0, 0, hudw, hudh);
+    if(!redraw) drewminimap();
 }
-COMMAND(0, drawminimap, "");
+ICOMMAND(0, drawminimap, "", (void), drawminimap());
 
 void drawcubemap(int size, const vec &o, float yaw, float pitch, bool onlysky)
 {
@@ -1977,7 +1979,7 @@ void drawcubemap(int size, const vec &o, float yaw, float pitch, bool onlysky)
     glEnable(GL_DEPTH_TEST);
 
     xtravertsva = xtraverts = glde = gbatches = vtris = vverts = mdlinstdraws = mdlinstances = 0;
-    flipqueries();
+    if(isoqstate()) flipqueries(); // those of the main view are still to be read when this is drawn during play
 
     ldrscale = 1;
     ldrscaleb = ldrscale / 255;
@@ -2231,6 +2233,7 @@ void gl_drawview()
     ldrscaleb = ldrscale / 255;
 
     visiblecubes();
+    if(!drawtex) prioritizeslots();
 
     if(!drawtex && wireframe && editmode && !editinhibit) glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
 

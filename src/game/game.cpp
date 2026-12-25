@@ -3048,7 +3048,6 @@ namespace game
         ai::preload();
         { loadstep step("Weapons"); weapons::preload(); }
         { loadstep step("Projectiles"); projs::preload(); }
-        { loadstep step("Mixers"); texturequeue queue; loopv(mixers) loopj(2) mixers[i].loadtex(j!=0); }
         { loadstep step("Vanities"); vanitypreload(); }
         {
             loadstep step("Mode props");
@@ -3977,6 +3976,68 @@ namespace game
         nexttype = -1;
     }
 
+    bool startedplay()
+    {
+        return connected() && (player1->isediting() || (player1->isalive() && gs_playing(gamestate)));
+    }
+
+    #define REQUESTTIME 250 // milliseconds between looking at what's likely to be drawn soon
+
+    static void requestplayer(gameent *d, bool *weaps)
+    {
+        int atype = clamp(d->actortype, 0, A_MAX - 1), sweap = m_weapon(d->actortype, gamemode, mutators);
+        bool own = d == player1 || d == focus;
+        int priority = own ? REQUEST_OWN : REQUEST_PLAYER;
+        if(actors[atype].isplayer)
+        {
+            loopi(3) if(own || i == 1) requestmodel(playertypes[d->model%PLAYERTYPES][i], priority);
+            int mix = mixerresolve(d->mixer);
+            if(mixers.inrange(mix)) loopi(own ? 2 : 1) requesttexture(mixers[mix].loadtex(i != 0), priority);
+        }
+        else requestmodel(actors[atype].mdl, priority);
+        loopi(W_ALL) if(d->hasweap(i, sweap) || d->loadweap.find(i) >= 0)
+        {
+            weaps[i] = true;
+            requestmodel(weaptype[i].vwep, priority);
+            if(own) requestmodel(weaptype[i].hwep, priority);
+        }
+        int head = vanitybuild(d);
+        loopv(d->vitems) if(vanities.inrange(d->vitems[i])) requestmodel(vanityfname(d, d->vitems[i], head), priority);
+    }
+
+    // asks for the skins the match is likely to need before they're drawn, as models only wait for their geometry
+    static void requestassets()
+    {
+        static int lasttime = 0;
+        if(!resetrequests() && totalmillis - lasttime < REQUESTTIME) return;
+        lasttime = totalmillis;
+        bool weaps[W_ALL] = { false };
+        if(player1->state != CS_SPECTATOR) requestplayer(player1, weaps);
+        loopv(players) if(players[i] && !players[i]->isspectator()) requestplayer(players[i], weaps);
+        loopv(entities::ents)
+        {
+            gameentity &e = *(gameentity *)entities::ents[i];
+            if(e.type != WEAPON || !entities::isallowed(e)) continue;
+            int attr = m_attr(e.type, e.attrs[0]);
+            if(!isweap(attr)) continue;
+            weaps[attr] = true;
+            requestmodel(entities::entmdlname(e.type, e.attrs), REQUEST_PROP);
+        }
+        if(m_capture(gamemode)) requestmodel("props/flag", REQUEST_PROP);
+        if(m_bomber(gamemode)) requestmodel("props/ball", REQUEST_PROP);
+        if(m_capture(gamemode) || m_defend(gamemode) || m_bomber(gamemode)) requestmodel("props/point", REQUEST_PROP);
+        loopi(W_ALL) if(weaps[i])
+        {
+            requestmodel(weaptype[i].vwep, REQUEST_PROP); // as it's thrown or dropped too
+            loopj(2)
+            {
+                loopk(weaptype[i].proj[j].count) requestmodel(weaptype[i].proj[j].name[k], REQUEST_PROP);
+                loopk(weaptype[i].eprj[j].count) requestmodel(weaptype[i].eprj[j].name[k], REQUEST_PROP);
+            }
+        }
+        projs::requestgibs();
+    }
+
     void updateworld() // main game update loop
     {
         if(connected())
@@ -4005,6 +4066,7 @@ namespace game
             }
 
             checklights();
+            requestassets();
             player1->conopen = hud::hasinput(true);
             checkoften(player1, true);
             loopv(players) if(players[i]) checkoften(players[i], players[i]->ai != NULL);

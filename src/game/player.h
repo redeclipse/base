@@ -673,9 +673,10 @@ struct mixer
     // each channel of a mixer is a colour, so a single channel texture can't be one
     void checktex(Texture *&t, const char *texname)
     {
-        if(!t || t == notexture || t->loading) return; // looked at again once it's there
-        if(!wanttexture(t)) t = notexture;
-        else if(!t->loading && t->bpp <= 2)
+        if(!t || t == notexture) return;
+        t->wanted = assetworld;
+        if(texturebroken(t)) t = notexture;
+        else if(t->bpp && t->bpp <= 2) // which its header says before it has loaded
         {
             conoutf(colourred, "Error: mixer %s needs an RGBA texture: %s", id, texname);
             t = NULL;

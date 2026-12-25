@@ -240,6 +240,47 @@ void visiblecubes(bool cull)
     }
 }
 
+#define SLOTPRIORITYTIME 100 // milliseconds between looking at what's on screen
+
+static inline void raiseslot(Slot *slot, int priority)
+{
+    loopv(slot->sts)
+    {
+        Texture *t = slot->sts[i].t;
+        if(t && t->loading) t->nextpriority = max(t->nextpriority, priority);
+    }
+}
+
+// has the textures that take up the most of the screen load first
+void prioritizeslots()
+{
+    static int lasttime = 0;
+    if(assetsloading.map <= 0 || totalmillis - lasttime < SLOTPRIORITYTIME) return;
+    lasttime = totalmillis;
+    loopv(slots) loopvj(slots[i]->sts) if(slots[i]->sts[j].t) slots[i]->sts[j].t->nextpriority = REQUEST_MAP;
+    float scale = viewh/(2*tanf(fovy/2*RAD));
+    for(vtxarray *va = visibleva; va; va = va->next) if(va->texs && va->occluded < OCCLUDE_GEOM && va->curvfc < VFC_FOGGED)
+    {
+        float size = scale*va->size/max(va->distance, 1);
+        int indices = 0;
+        loopi(va->texs + va->blends) indices += va->texelems[i].length;
+        loopi(va->texs + va->blends)
+        {
+            const elementset &e = va->texelems[i];
+            int priority = REQUEST_SEEN + clamp(int(log2f(max(size*sqrtf(e.length/float(max(indices, 1))), 1.f))), 0, REQUEST_BODY - REQUEST_SEEN - 1);
+            VSlot &vslot = lookupvslot(e.texture, false);
+            raiseslot(vslot.slot, priority);
+            if(vslot.layer) raiseslot(lookupvslot(vslot.layer, false).slot, priority);
+            if(vslot.detail) raiseslot(lookupvslot(vslot.detail, false).slot, priority);
+        }
+    }
+    loopv(slots) loopvj(slots[i]->sts)
+    {
+        Texture *t = slots[i]->sts[j].t;
+        if(t) prioritizetexture(t, t->nextpriority);
+    }
+}
+
 // views drawn into textures share the occlusion state of the vertex arrays, so keep the main view's across them
 struct savedocclusion
 {

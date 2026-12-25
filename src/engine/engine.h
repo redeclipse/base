@@ -348,6 +348,11 @@ extern GLuint lookupenvmap(Slot &slot);
 extern GLuint entityenvmap(int id);
 extern void initenvtexs();
 extern void genenvtexs();
+extern void queuemapviews(Texture *t);
+extern void clearmapviews();
+extern void drewminimap();
+extern void updatemapviews();
+extern void prioritizeslots();
 // assetstats
 extern int assetstats;
 extern int assetworld;
@@ -400,6 +405,7 @@ extern void commandcolour(bvec4 &colour, const char *cmds);
 struct loadingassets
 {
     int scopes, asked, left[JOB_KINDS];
+    int needed, map; // textures the load waits for, and those of the map still to come
     string last; // the one that finished most recently, and what it is
 
     int remaining() const { int n = 0; loopi(JOB_KINDS) n += left[i]; return n; }
@@ -417,8 +423,11 @@ struct assetloads
     ~assetloads();
 };
 
+extern void startburst();
+extern bool playstarted();
 extern void applyloads(int millis);
 extern void finishtextures();
+extern void finishneeded();
 extern void finishsounds();
 extern void finishloads();
 extern void trimmemory();
@@ -507,7 +516,7 @@ extern void setavatarscale(float fov, float zscale);
 extern void renderavatar();
 extern void rendertags();
 extern bool hasnoview();
-extern void drawminimap();
+extern void drawminimap(bool redraw = false);
 extern void enablepolygonoffset(GLenum type, float scale = 1.0f);
 extern void disablepolygonoffset(GLenum type);
 extern bool calcspherescissor(const vec &center, float size, float &sx1, float &sy1, float &sx2, float &sy2, float &sz1, float &sz2);
@@ -1293,6 +1302,8 @@ extern int batchedshadowmodels(uint *sides);
 extern int batcheddynamicmodelbounds(int mask, vec &bbmin, vec &bbmax);
 extern void cleanupmodels();
 extern void wantmodel(model *m);
+extern void needmapskins();
+extern void forgetskinshaders();
 extern void freemodels();
 extern void clearmodel(const char *name, bool msg);
 extern int showmapmodels;

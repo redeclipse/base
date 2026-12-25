@@ -156,6 +156,7 @@ namespace game
     extern void start();
     extern void updatemusic(int type = -1, bool force = false);
     extern void updateworld();
+    extern bool startedplay(); // whether the player is in a running game, so frames matter more than loading
     extern void newmap(int size, const char *mname = "");
     extern void resetmap(bool empty);
     extern void savemap(bool force = false, const char *mname = "");

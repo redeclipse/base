@@ -1236,7 +1236,7 @@ static bool queuesound(soundsample *sample)
         SDL_RWclose(f);
     }
     assetsloading.started(JOB_SOUND);
-    sample->loading = assetjobs.submit(job, JOB_SOUND, -1); // after textures, as more of a load waits for those
+    sample->loading = assetjobs.submit(job, JOB_SOUND, REQUEST_SOUND); // before what the load leaves loading
     return true;
 }
 

@@ -1409,6 +1409,7 @@ static void startteximage(Texture *t, teximage &i)
     ImageData &s = i.s;
     bool swizzle = !(i.tclamp&0x10000);
     t->format = texformat(s.bpp, swizzle);
+    bool known = t->bpp > 0, alpha = (t->type&Texture::ALPHA) != 0;
     t->bpp = s.bpp;
     if(texpackblock(i.packing.mode)) t->type |= Texture::COMPRESSED;
     else t->type &= ~Texture::COMPRESSED;
@@ -1416,6 +1417,7 @@ static void startteximage(Texture *t, teximage &i)
     else t->type &= ~Texture::NOBLUE;
     if(alphaformat(t->format)) t->type |= Texture::ALPHA;
     else t->type &= ~Texture::ALPHA;
+    if(known && t->owner == ASSET_SKIN && alpha != ((t->type&Texture::ALPHA) != 0)) forgetskinshaders(); // chosen by what its header said
 
     t->delay = i.animated() ? i.anim.delay : 0;
     t->throb = i.animated() ? i.anim.throb : false;
@@ -1787,7 +1789,7 @@ struct imagefile : assetfile
     bool load(ImageData &d, string &error);
     void average(const ImageData &d) { if(listed && (!checksum(made.checksum) || !averagecolour(d, made.colour))) DELETEA(listed); }
     void checkcolour() { if(listed) checkimagecolour(listed, made); }
-    bool getsize(int &w, int &h) const;
+    bool getsize(int &w, int &h, int &bpp) const;
 };
 
 // takes over a surface, false if it can't be a texture
@@ -1869,7 +1871,7 @@ static void animarea(const char * const *arg, int sw, int sh, TextureAnim &anim)
 }
 
 // works out the size commands make an image of the given one, or of each of its frames
-static void commandsize(const char *cmds, int &w, int &h)
+static void commandsize(const char *cmds, int &w, int &h, int &bpp)
 {
     TextureAnim anim;
     while(cmds)
@@ -1897,6 +1899,18 @@ static void commandsize(const char *cmds, int &w, int &h)
         else if(matchstring(cmd, len, "scale")) { if(scalearea(arg, w, h, cw, ch)) { w = cw; h = ch; } }
         else if(matchstring(cmd, len, "thumbnail")) { if(thumbnailarea(arg, w, h, cw, ch)) { w = cw; h = ch; } }
         else if(matchstring(cmd, len, "anim")) animarea(arg, w, h, anim);
+        else if(matchstring(cmd, len, "normal")) bpp = 3;
+        else if(matchstring(cmd, len, "outline")) bpp = 1;
+        else if(matchstring(cmd, len, "rgba")) bpp = 4;
+        else if(matchstring(cmd, len, "blend")) bpp = 0; // it depends on the other image too
+        else if(matchstring(cmd, len, "grey") || matchstring(cmd, len, "gray")) { if(bpp > 2) bpp = bpp > 3 ? 2 : 1; }
+        else if(matchstring(cmd, len, "remalpha") || matchstring(cmd, len, "colormask") || matchstring(cmd, len, "colourmask")) { if(bpp > 3) bpp = 3; }
+        else if(matchstring(cmd, len, "mix"))
+        {
+            int channels = 0;
+            while(channels < 4 && *arg[channels] && atoi(arg[channels]) >= 0) channels++;
+            if(channels) bpp = channels;
+        }
     }
     if(anim.count) { w = anim.w; h = anim.h; }
 }
@@ -2156,14 +2170,28 @@ bool imagefile::load(ImageData &d, string &error)
     return true;
 }
 
-// the size in an image's header, false if it isn't a kind this knows
-bool imagefile::getsize(int &w, int &h) const
+// whether a PNG has transparency besides an alpha channel, which is listed before its pixels
+static bool pngtransparent(SDL_RWops *f)
+{
+    Sint64 pos = 8;
+    loopi(IMAGEHEADERMAX)
+    {
+        uchar b[8];
+        if(SDL_RWseek(f, pos, RW_SEEK_SET) < 0 || SDL_RWread(f, b, 1, sizeof(b)) != sizeof(b) || !memcmp(&b[4], "IDAT", 4)) return false;
+        if(!memcmp(&b[4], "tRNS", 4)) return true;
+        pos += 12 + ((Sint64(b[0])<<24)|(b[1]<<16)|(b[2]<<8)|b[3]);
+    }
+    return false;
+}
+
+// the size in an image's header, false if it isn't a kind this knows, and the channels it will load with, or 0 if it doesn't say
+bool imagefile::getsize(int &w, int &h, int &bpp) const
 {
     SDL_RWops *f = open();
     if(!f) return false;
     static const uchar png[8] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' };
     uchar b[26];
-    w = h = 0;
+    w = h = bpp = 0;
     if(SDL_RWread(f, b, 1, sizeof(b)) == sizeof(b))
     {
         const char *file = path ? path : zipped, *dot = strrchr(file, '.');
@@ -2171,6 +2199,15 @@ bool imagefile::getsize(int &w, int &h) const
         {
             w = (b[16]<<24)|(b[17]<<16)|(b[18]<<8)|b[19];
             h = (b[20]<<24)|(b[21]<<16)|(b[22]<<8)|b[23];
+            int depth = b[24], type = b[25];
+            if(type == 4 || type == 6) bpp = 4;
+            else
+            {
+                bool transparent = pngtransparent(f);
+                if(type == 3) bpp = transparent ? 4 : 3;
+                else if(type == 2) bpp = transparent ? 0 : 3;
+                else if(!type && depth >= 8) bpp = transparent ? 0 : 1;
+            }
         }
         else if(b[0] == 0xFF && b[1] == 0xD8)
         {
@@ -2178,12 +2215,13 @@ bool imagefile::getsize(int &w, int &h) const
             Sint64 pos = 2;
             loopi(IMAGEHEADERMAX)
             {
-                if(SDL_RWseek(f, pos, RW_SEEK_SET) < 0 || SDL_RWread(f, b, 1, 9) != 9 || b[0] != 0xFF) break;
+                if(SDL_RWseek(f, pos, RW_SEEK_SET) < 0 || SDL_RWread(f, b, 1, 10) != 10 || b[0] != 0xFF) break;
                 if(b[1] == 0xFF) { pos++; continue; } // padding
                 if(b[1] >= 0xC0 && b[1] <= 0xCF && b[1] != 0xC4 && b[1] != 0xC8 && b[1] != 0xCC)
                 {
                     h = (b[5]<<8)|b[6];
                     w = (b[7]<<8)|b[8];
+                    if(b[9] == 3) bpp = 3;
                     break;
                 }
                 int size = (b[2]<<8)|b[3];
@@ -2259,7 +2297,7 @@ struct texload
     bool find();
     bool decode(string &error);
     bool loadnow(bool msg);
-    bool getsize(int &w, int &h, size_t &pixels) const;
+    bool getsize(int &w, int &h, int &bpp, size_t &pixels) const;
     void findcolours();
     bvec4 colour() const;
     void checkcolours()
@@ -2325,13 +2363,13 @@ bool texload::find()
 }
 
 // the size the image will be, and how many pixels it's made from, false if that isn't known without loading it
-bool texload::getsize(int &w, int &h, size_t &pixels) const
+bool texload::getsize(int &w, int &h, int &bpp, size_t &pixels) const
 {
-    if(!file || !file->getsize(w, h)) return false;
+    if(!file || !file->getsize(w, h, bpp)) return false;
     pixels = size_t(w)*h;
     const char *cmds;
     splitname(name, cmds);
-    commandsize(cmds, w, h);
+    commandsize(cmds, w, h, bpp);
     return true;
 }
 
@@ -2486,6 +2524,9 @@ struct texjob : assetjob
     void ended()
     {
         t->loading = 0;
+        if(t->needed) assetsloading.needed--;
+        if(t->mapped) assetsloading.map--;
+        t->needed = t->mapped = false;
         assetsloading.ended(JOB_TEXTURE);
     }
 
@@ -2554,7 +2595,7 @@ static GLuint colourtexture(const bvec4 &colour)
     return colourtextures[colour.mask] = id;
 }
 
-// only while nothing is loading
+// only while no texture is loading
 void clearcolourtextures()
 {
     enumerate(colourtextures, GLuint, id, glDeleteTextures(1, &id));
@@ -2589,6 +2630,17 @@ GLuint slotcolour(Texture *t)
     return colourtexture(t && t != notexture ? t->colour : bvec4(128, 128, 128, 255));
 }
 
+// what's known of a model's skin from its header, which its shader is chosen by, so that doesn't have to wait for it
+static void sizetexture(Texture *t, int w, int h, int bpp)
+{
+    t->w = t->xs = w;
+    t->h = t->ys = h;
+    if(t->owner != ASSET_SKIN || t->bpp || !bpp) return;
+    t->bpp = bpp;
+    if(alphaformat(texformat(bpp))) t->type |= Texture::ALPHA;
+    else t->type &= ~Texture::ALPHA;
+}
+
 // leaves loading a texture to the workers, which takes over load; until it's there it shows its placeholder, at its own size so
 // that what's laid out from it doesn't have to wait
 static void queuetexture(Texture *t, texload *load, bool msg)
@@ -2596,28 +2648,103 @@ static void queuetexture(Texture *t, texload *load, bool msg)
     t->wanted = assetworld;
     t->freed = false;
     t->failed = 0;
-    int w = 0, h = 0;
+    int w = 0, h = 0, bpp = 0;
     size_t pixels = 0;
-    bool sized = load->getsize(w, h, pixels);
+    bool sized = load->getsize(w, h, bpp, pixels);
     texjob *job = new texjob(t, load, msg);
     job->bytes = sized ? pixels*4*7/3 : TEXJOBSIZE; // as it's decoded, and its levels
-    if(sized)
-    {
-        t->w = t->xs = w;
-        t->h = t->ys = h;
-    }
-    bool play = !assetsloading.scopes;
-    if(play)
-    {
-        load->findcolours();
-        if(!t->coloured) t->colour = load->colour();
-        t->id = colourtexture(load->hidden ? bvec4(0, 0, 0, 0) : t->colour);
-    }
-    else t->id = blanktexture ? blanktexture->id : 0; // what draws during a load waits for what it needs
+    if(sized) sizetexture(t, w, h, bpp);
+    load->findcolours();
+    if(!t->coloured) t->colour = load->colour();
+    t->guessed = load->hidden || !load->coloured[0];
+    bvec4 colour = load->hidden ? bvec4(0, 0, 0, 0) : t->colour;
+    if(t->owner == ASSET_SKIN && t->kind != TEXKIND_DATA && t->kind != TEXKIND_NORMAL) colour.a = 255; // an alpha test would leave out all of the model
+    t->id = colourtexture(colour);
     t->shown = 0;
+    t->priority = load->hidden && t->owner != ASSET_SLOT ? (assetsloading.scopes ? REQUEST_HUD : REQUEST_ICON) : REQUEST_MAP; // icons are empty until then
     assetsloading.started(JOB_TEXTURE);
-    t->loading = assetjobs.submit(job, JOB_TEXTURE, play && load->hidden ? 1 : 0); // icons first, as they're empty until then
+    t->loading = assetjobs.submit(job, JOB_TEXTURE, t->priority);
     if(!sized) finishtexture(t);
+}
+
+// leaves a model's skin until something draws or asks for it, false if its header doesn't say enough for its shader to be chosen
+static bool deferskin(const char *name, texload *load, int tclamp, bool mipit, bool gc, int kind, Texture *&t)
+{
+    int w = 0, h = 0, bpp = 0;
+    size_t pixels = 0;
+    if(!load->getsize(w, h, bpp, pixels) || !bpp) return false;
+    t = addtexture(name);
+    setuptexture(t, tclamp, mipit, false, false, gc, kind);
+    sizetexture(t, w, h, bpp);
+    t->freed = true;
+    return true;
+}
+
+void prioritizetexture(Texture *t, int priority)
+{
+    if(!t->loading || t->needed || t->priority == priority) return;
+    t->priority = priority;
+    assetjobs.setpriority(t->loading, priority);
+}
+
+#define REQUESTBUDGET 1 // milliseconds a frame for finding the files of what isn't on screen yet
+
+// what of this frame's budget has gone, and whether something was left for a later one
+static struct requestbudget
+{
+    Uint64 ticks;
+    bool spent;
+} budget = { 0, false };
+
+// true if some of what was asked for since the last frame was put off
+bool resetrequests()
+{
+    bool spent = budget.spent;
+    budget.ticks = 0;
+    budget.spent = false;
+    return spent;
+}
+
+// asks for a texture before it's drawn, true once there's nothing more to wait for
+bool requesttexture(Texture *t, int priority)
+{
+    if(!t || t == notexture || !texturequeue::allowed()) return true;
+    if(t->freed)
+    {
+        bool limited = priority < REQUEST_SEEN && !assetsloading.scopes;
+        if(limited && budget.ticks*1000 >= SDL_GetPerformanceFrequency()*REQUESTBUDGET)
+        {
+            budget.spent = true;
+            return false;
+        }
+        Uint64 start = SDL_GetPerformanceCounter();
+        bool wanted = wanttexture(t);
+        if(limited) budget.ticks += SDL_GetPerformanceCounter() - start;
+        if(!wanted) return true;
+    }
+    if(!t->loading) return true;
+    if(t->priority < priority) prioritizetexture(t, priority);
+    return false;
+}
+
+// has the load under way wait for a texture, where a placeholder won't do
+void needtexture(Texture *t)
+{
+    if(!assetsloading.scopes || !t || t == notexture) return;
+    texturequeue queue;
+    if((t->freed && !wanttexture(t)) || !t->loading || t->needed) return;
+    prioritizetexture(t, REQUEST_NEEDED);
+    t->needed = true;
+    assetsloading.needed++;
+}
+
+// notes that a texture is the map's, so the pictures kept of the map are drawn again once it's there
+void requestmaptexture(Texture *t)
+{
+    if(!t || !t->loading || t->mapped) return;
+    t->mapped = true;
+    assetsloading.map++;
+    queuemapviews(t);
 }
 
 // for what can't use the placeholder meanwhile, such as choosing a shader by whether there's alpha
@@ -2632,6 +2759,7 @@ void finishtexture(Texture *t)
 void canceltexture(Texture *t)
 {
     if(t->loading) assetjobs.cancel(t->loading);
+    if(t->masking) assetjobs.cancel(t->masking);
 }
 
 texturequeue::texturequeue(bool allow) : old(on), deny(!allow)
@@ -2640,7 +2768,7 @@ texturequeue::texturequeue(bool allow) : old(on), deny(!allow)
     on = !denied && assetsloading.background();
 }
 
-texturewhole::texturewhole() : play(!assetsloading.scopes)
+texturewhole::texturewhole(bool want) : play(want && !assetsloading.scopes)
 {
     if(!play) return; // a load already waits for what's drawn
     texturequeue::denied++;
@@ -2669,6 +2797,11 @@ bool texturepending(Texture *t)
         finishtexture(t);
         return false;
     }
+    if(drawtex != DRAWTEX_ENVMAP && drawtex != DRAWTEX_MINIMAP) // it's on screen, or as good as
+    {
+        int priority = t->owner == ASSET_SLOT || t->owner == ASSET_SKIN ? REQUEST_SEEN : REQUEST_ICON;
+        if(t->priority < priority) prioritizetexture(t, priority);
+    }
     pendingtexture = t->loading;
     return true;
 }
@@ -2690,16 +2823,60 @@ bool texturebroken(Texture *t)
     return t->freed && t->failed == assetworld;
 }
 
+// has a worker load an image again for the alpha mask it was loaded without
+struct maskjob : assetjob
+{
+    Texture *t;
+    texload load;
+
+    maskjob(Texture *t) : t(t), load(t->name, 0, false, false) {}
+
+    void run()
+    {
+        const char *cmds = load.name[0] == '<' ? load.name : NULL;
+        ImageData &s = load.image.s;
+        if(load.file->load(s, error) && imagecommands(s, cmds, load.file->name, TEX_DIFFUSE, load.vars, &load.blends, error, NULL, NULL, &load.image.anim) &&
+            !load.image.animated() && s.data && alphaformat(texformat(s.bpp))) load.alphamask = makealphamask(s);
+        bytes = load.alphamask ? size_t(s.h)*((s.w+7)/8) : 0;
+        if(s.w != t->xs || s.h != t->ys) DELETEA(load.alphamask);
+        s.cleanup();
+    }
+
+    bool apply()
+    {
+        t->masking = 0;
+        if(!t->alphamask) swap(t->alphamask, load.alphamask);
+        if(!t->alphamask) t->maskless = true;
+        return true;
+    }
+
+    void dropped() { t->masking = 0; }
+};
+
+static bool queuemask(Texture *t)
+{
+    maskjob *job = new maskjob(t);
+    if(t->type&Texture::COMPOSITE || !job->load.find()) { delete job; return false; }
+    job->bytes = size_t(t->xs)*t->ys*4;
+    t->masking = assetjobs.submit(job, JOB_TEXTURE, REQUEST_SEEN);
+    return true;
+}
+
+// which parts of an image can be seen through, or NULL if none can or it isn't known yet, when all of it counts as solid
 uchar *loadalphamask(Texture *t)
 {
     t->maskused = true;
-    if(t->loading && texturequeue::allowed()) return NULL; // solid until it's there
-    finishtexture(t);
     if(t->alphamask) return t->alphamask;
-    if(!(t->type&Texture::ALPHA)) return NULL;
+    if(t->maskless || (t->freed && !wanttexture(t))) return NULL;
+    bool queue = texturequeue::allowed();
+    if(queue && (t->loading || t->masking)) return NULL;
+    finishtexture(t);
+    if(t->masking) assetjobs.finish(t->masking);
+    if(t->alphamask || t->maskless) return t->alphamask;
+    if(!(t->type&Texture::ALPHA) || (queue && queuemask(t))) return NULL;
     ImageData s;
-    if(!texturedata(s, t->name, TEX_DIFFUSE, false) || !s.data) return NULL;
-    t->alphamask = makealphamask(s);
+    if(texturedata(s, t->name, TEX_DIFFUSE, false) && s.data && s.w == t->xs && s.h == t->ys && alphaformat(texformat(s.bpp))) t->alphamask = makealphamask(s);
+    else t->maskless = true;
     return t->alphamask;
 }
 
@@ -2760,6 +2937,11 @@ Texture *textureload(const char *name, int tclamp, bool mipit, bool msg, bool gc
         if(!gc && t->type&Texture::GC) t->type &= ~Texture::GC;
         t->type &= ~Texture::TRANSIENT; // resetgl deletes a slot's texture, which whatever asks for it here can hold on to
         unpacktexture(t, kind);
+        if(assetowner::current == ASSET_SKIN && t->bpp && (t->freed || t->loading)) // left until it's drawn
+        {
+            t->wanted = assetworld;
+            return texturebroken(t) ? notexture : t;
+        }
         if(!wanttexture(t)) return notexture;
         if(t->loading && !texturequeue::allowed())
         {
@@ -2773,12 +2955,19 @@ Texture *textureload(const char *name, int tclamp, bool mipit, bool msg, bool gc
     // anything that doesn't say what it's loading an image for is the UI, the HUD or something like them
     assetowner owner(assetowner::current == ASSET_OTHER ? int(ASSET_IMAGE) : assetowner::current);
     texload *load = new texload(tname, tclamp, mipit, false, kind);
-    if(texturequeue::allowed())
+    bool skin = assetowner::current == ASSET_SKIN, queue = texturequeue::allowed();
+    if(skin || queue)
     {
         loadtimer timer(LOADTIME_IMAGE, tname);
-        load->wantmask = assetowner::current == ASSET_SKIN;
+        load->wantmask = skin;
         load->hidden = kind == TEXKIND_OTHER && assetowner::current != ASSET_SLOT && assetowner::current != ASSET_SKY;
-        if(load->find())
+        bool found = load->find();
+        if(found && skin && deferskin(tname, load, tclamp, mipit, gc, kind, t))
+        {
+            delete load;
+            return t;
+        }
+        if(found && queue)
         {
             t = addtexture(tname);
             setuptexture(t, tclamp, mipit, false, false, gc, kind);
@@ -2837,7 +3026,7 @@ bool wanttexture(Texture *t)
 
     // it can be wanted in the middle of drawing something, which has other textures bound and its own viewport
     texturestate state;
-    if(reloadtexture(t, !play) && (t->id || t->loading)) assetrestored(t->name); // a message is shown on the loading screen, which play has none of
+    if(reloadtexture(t, !play) && (t->id || t->loading)) { if(t->owner != ASSET_SKIN) assetrestored(t->name); } // a message is shown on the loading screen, which play has none of
     else
     {   // what it needs may turn up later in a load, but looking for it every frame of play would be slow
         t->freed = true;
@@ -5663,6 +5852,7 @@ void Slot::load()
 
             default:
                 load(i, t);
+                requestmaptexture(t.t);
                 break;
         }
     }
@@ -5916,11 +6106,11 @@ struct cubesideload
     {
         if(!texturequeue::on) return;
         sidejob *job = new sidejob(name, d, compress);
-        int w = 0, h = 0;
+        int w = 0, h = 0, bpp = 0;
         size_t pixels = 0;
         if(!job->load.find()) { delete job; return; }
-        job->bytes = job->load.getsize(w, h, pixels) ? pixels*4 : TEXJOBSIZE;
-        id = assetjobs.submit(job, JOB_TEXTURE, 1); // ahead of what isn't being waited for
+        job->bytes = job->load.getsize(w, h, bpp, pixels) ? pixels*4 : TEXJOBSIZE;
+        id = assetjobs.submit(job, JOB_TEXTURE, REQUEST_NEEDED);
     }
 
     // false if it has to be loaded here
@@ -6050,8 +6240,11 @@ struct envmap
 
 static vector<envmap> envmaps;
 
+static void restartmapviews();
+
 void clearenvmaps()
 {
+    restartmapviews();
     loopv(envmaps) envmaps[i].clear();
     envmaps.shrink(0);
 }
@@ -6066,13 +6259,42 @@ void cleanenvbufs()
     emtexsize = -1;
 }
 
-GLuint genenvmap(const vec &o, int esize, int aasize, int blur, bool onlysky)
+// an environment map being drawn, a side at a time
+struct envmapview
 {
-    int rendersize = 1<<(esize+aasize), sizelimit = min(hwcubetexsize, min(gw, gh));
+    GLuint tex;
+    int rendersize, texsize;
+
+    envmapview() : tex(0), rendersize(0), texsize(0) {}
+
+    void clear()
+    {
+        if(tex) { glDeleteTextures(1, &tex); tex = 0; }
+    }
+
+    void start(const envmap &em);
+    void draw(const envmap &em, int n);
+    GLuint finish() { GLuint id = tex; tex = 0; return id; }
+};
+
+void envmapview::start(const envmap &em)
+{
+    clear();
+    int esize = em.size ? min(em.size, envmapsize) : envmapsize, sizelimit = min(hwcubetexsize, min(gw, gh));
+    rendersize = 1<<(esize+aaenvmap);
     if(maxtexsize) sizelimit = min(sizelimit, maxtexsize);
     while(rendersize > sizelimit) rendersize /= 2;
-    int texsize = min(rendersize, 1<<esize);
-    if(!aasize) rendersize = texsize;
+    texsize = min(rendersize, 1<<esize);
+    if(!aaenvmap) rendersize = texsize;
+    assetowner owner(ASSET_SKY);
+    glGenTextures(1, &tex);
+    // workaround for Catalyst bug:
+    // all texture levels must be specified before glCopyTexSubImage2D is called, otherwise it crashes
+    loopi(6) createtexture(tex, texsize, texsize, NULL, i ? -1 : 3, 2, hasES2 ? GL_RGB565 : GL_RGB5, cubemapsides[i].target);
+}
+
+void envmapview::draw(const envmap &em, int n)
+{
     assetowner owner(ASSET_SKY);
     if(!emtex[0]) glGenTextures(2, emtex);
     if(!emfbo[0]) glGenFramebuffers_(3, emfbo);
@@ -6088,68 +6310,95 @@ GLuint genenvmap(const vec &o, int esize, int aasize, int blur, bool onlysky)
                 fatal("Failed allocating envmap buffer!");
         }
     }
-    GLuint tex = 0;
-    glGenTextures(1, &tex);
-    // workaround for Catalyst bug:
-    // all texture levels must be specified before glCopyTexSubImage2D is called, otherwise it crashes
-    loopi(6) createtexture(tex, texsize, texsize, NULL, i ? -1 : 3, 2, hasES2 ? GL_RGB565 : GL_RGB5, cubemapsides[i].target);
     float yaw = 0, pitch = 0;
-    loopi(6)
+    const cubemapside &side = cubemapsides[n];
+    switch(side.target)
     {
-        const cubemapside &side = cubemapsides[i];
-        switch(side.target)
+        case GL_TEXTURE_CUBE_MAP_NEGATIVE_X: // lf
+            yaw = 90; pitch = 0; break;
+        case GL_TEXTURE_CUBE_MAP_POSITIVE_X: // rt
+            yaw = 270; pitch = 0; break;
+        case GL_TEXTURE_CUBE_MAP_NEGATIVE_Y: // bk
+            yaw = 180; pitch = 0; break;
+        case GL_TEXTURE_CUBE_MAP_POSITIVE_Y: // ft
+            yaw = 0; pitch = 0; break;
+        case GL_TEXTURE_CUBE_MAP_NEGATIVE_Z: // dn
+            yaw = 270; pitch = -90; break;
+        case GL_TEXTURE_CUBE_MAP_POSITIVE_Z: // up
+            yaw = 270; pitch = 90; break;
+    }
+    drawcubemap(rendersize, em.o, yaw, pitch, em.radius < 0);
+    copyhdr(rendersize, rendersize, emfbo[0], texsize, texsize, side.flipx, !side.flipy, side.swapxy);
+    if(em.blur > 0)
+    {
+        float blurweights[MAXBLURRADIUS+1], bluroffsets[MAXBLURRADIUS+1];
+        setupblurkernel(em.blur, blurweights, bluroffsets);
+        loopj(2)
         {
-            case GL_TEXTURE_CUBE_MAP_NEGATIVE_X: // lf
-                yaw = 90; pitch = 0; break;
-            case GL_TEXTURE_CUBE_MAP_POSITIVE_X: // rt
-                yaw = 270; pitch = 0; break;
-            case GL_TEXTURE_CUBE_MAP_NEGATIVE_Y: // bk
-                yaw = 180; pitch = 0; break;
-            case GL_TEXTURE_CUBE_MAP_POSITIVE_Y: // ft
-                yaw = 0; pitch = 0; break;
-            case GL_TEXTURE_CUBE_MAP_NEGATIVE_Z: // dn
-                yaw = 270; pitch = -90; break;
-            case GL_TEXTURE_CUBE_MAP_POSITIVE_Z: // up
-                yaw = 270; pitch = 90; break;
-        }
-        drawcubemap(rendersize, o, yaw, pitch, onlysky);
-        copyhdr(rendersize, rendersize, emfbo[0], texsize, texsize, side.flipx, !side.flipy, side.swapxy);
-        if(blur > 0)
-        {
-            float blurweights[MAXBLURRADIUS+1], bluroffsets[MAXBLURRADIUS+1];
-            setupblurkernel(blur, blurweights, bluroffsets);
-            loopj(2)
-            {
-                glBindFramebuffer_(GL_FRAMEBUFFER, emfbo[1]);
-                glViewport(0, 0, texsize, texsize);
-                setblurshader(j, 1, blur, blurweights, bluroffsets, GL_TEXTURE_RECTANGLE);
-                glBindTexture(GL_TEXTURE_RECTANGLE, emtex[0]);
-                screenquad(texsize, texsize);
-                swap(emfbo[0], emfbo[1]);
-                swap(emtex[0], emtex[1]);
-            }
-        }
-        for(int level = 0, lsize = texsize;; level++)
-        {
-            glBindFramebuffer_(GL_READ_FRAMEBUFFER, emfbo[0]);
-            glBindFramebuffer_(GL_DRAW_FRAMEBUFFER, emfbo[2]);
-            glFramebufferTexture2D_(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, side.target, tex, level);
-            glBlitFramebuffer_(0, 0, lsize, lsize, 0, 0, lsize, lsize, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-            if(lsize <= 1) break;
-            int dsize = lsize/2;
-            glBindFramebuffer_(GL_READ_FRAMEBUFFER, emfbo[0]);
-            glBindFramebuffer_(GL_DRAW_FRAMEBUFFER, emfbo[1]);
-            glBlitFramebuffer_(0, 0, lsize, lsize, 0, 0, dsize, dsize, GL_COLOR_BUFFER_BIT, GL_LINEAR);
-            lsize = dsize;
+            glBindFramebuffer_(GL_FRAMEBUFFER, emfbo[1]);
+            glViewport(0, 0, texsize, texsize);
+            setblurshader(j, 1, em.blur, blurweights, bluroffsets, GL_TEXTURE_RECTANGLE);
+            glBindTexture(GL_TEXTURE_RECTANGLE, emtex[0]);
+            screenquad(texsize, texsize);
             swap(emfbo[0], emfbo[1]);
             swap(emtex[0], emtex[1]);
         }
     }
+    for(int level = 0, lsize = texsize;; level++)
+    {
+        glBindFramebuffer_(GL_READ_FRAMEBUFFER, emfbo[0]);
+        glBindFramebuffer_(GL_DRAW_FRAMEBUFFER, emfbo[2]);
+        glFramebufferTexture2D_(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, side.target, tex, level);
+        glBlitFramebuffer_(0, 0, lsize, lsize, 0, 0, lsize, lsize, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        if(lsize <= 1) break;
+        int dsize = lsize/2;
+        glBindFramebuffer_(GL_READ_FRAMEBUFFER, emfbo[0]);
+        glBindFramebuffer_(GL_DRAW_FRAMEBUFFER, emfbo[1]);
+        glBlitFramebuffer_(0, 0, lsize, lsize, 0, 0, dsize, dsize, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+        lsize = dsize;
+        swap(emfbo[0], emfbo[1]);
+        swap(emtex[0], emtex[1]);
+    }
     glBindFramebuffer_(GL_FRAMEBUFFER, renderfbo);
     glViewport(0, 0, hudw, hudh);
-    clientkeepalive();
-    return tex;
 }
+
+#define MAPVIEWFRAMES 4 // frames of play for each side of an environment map drawn again
+
+// what's kept of the map drawn while some of its textures were placeholders, to draw again once it has them all
+static struct mapviews
+{
+    bool shadows, minimap, envmaps, guessed;
+    int index, side, frame;
+    envmapview view;
+
+    mapviews() : shadows(false), minimap(false), envmaps(false), guessed(false), index(0), side(0), frame(0) {}
+
+    void restart()
+    {
+        view.clear();
+        index = side = frame = 0;
+    }
+
+    void clear()
+    {
+        restart();
+        shadows = minimap = envmaps = guessed = false;
+    }
+} mapviews;
+
+static void restartmapviews() { mapviews.restart(); }
+void clearmapviews() { mapviews.clear(); }
+
+// a texture of the map is loading
+void queuemapviews(Texture *t)
+{
+    mapviews.shadows = true;
+    if(t->guessed) mapviews.guessed = true;
+}
+
+// the minimap was just drawn, which has only the colours of what's still loading; those that are listed do for something so small
+void drewminimap() { mapviews.minimap = assetsloading.map > 0 && mapviews.guessed; }
 
 void initenvmaps()
 {
@@ -6173,13 +6422,68 @@ void genenvmaps()
 {
     if(envmaps.empty()) return;
     texturewhole whole;
+    texturequeue queue(!recorder::isrecording());
+    mapviews.restart();
+    mapviews.envmaps = assetsloading.map > 0;
     progress(0, "Generating environment maps..");
     loopv(envmaps)
     {
         envmap &em = envmaps[i];
-        em.tex = genenvmap(em.o, em.size ? min(em.size, envmapsize) : envmapsize, aaenvmap, em.blur, em.radius < 0);
+        mapviews.view.start(em);
+        loopj(6) mapviews.view.draw(em, j);
+        clientkeepalive();
+        em.tex = mapviews.view.finish();
         progress(float(i+1)/envmaps.length(), "Generating environment maps..");
     }
+}
+
+// draws what was drawn with placeholders again, a little each frame, once the last of the map's textures is there
+void updatemapviews()
+{
+    if(assetsloading.map > 0 || assetsloading.scopes || hasnoview()) return;
+    if(mapviews.shadows)
+    {
+        mapviews.shadows = mapviews.guessed = false;
+        clearshadowmapcache(); // light through a texture, and off one, takes its colour
+    }
+    if(!mapviews.minimap && !mapviews.envmaps) return;
+    if(!mapviews.minimap)
+    {
+        while(envmaps.inrange(mapviews.index) && envmaps[mapviews.index].radius < 0) mapviews.index++; // only the sky, which the load waited for
+        if(!envmaps.inrange(mapviews.index))
+        {
+            mapviews.envmaps = false;
+            cleanenvbufs();
+            return;
+        }
+        if(playstarted() && ++mapviews.frame%MAPVIEWFRAMES) return;
+    }
+
+    matrix4 oldprojmatrix = projmatrix;
+    saveocclusion();
+    if(mapviews.minimap)
+    {
+        mapviews.minimap = false;
+        drawminimap(true);
+    }
+    else
+    {
+        envmap &em = envmaps[mapviews.index];
+        gl_setupframe(true);
+        if(!mapviews.side) mapviews.view.start(em);
+        mapviews.view.draw(em, mapviews.side);
+        if(++mapviews.side >= 6)
+        {
+            em.clear();
+            em.tex = mapviews.view.finish();
+            mapviews.side = 0;
+            mapviews.index++;
+        }
+    }
+    restoreocclusion();
+    projmatrix = oldprojmatrix;
+    setcamprojmatrix();
+    setviewcell(camera1->o);
 }
 
 int lookupenvmappos(const vec &o)
@@ -6396,7 +6700,7 @@ bool reloadtexture(Texture *t, bool msg)
             texload *load = new texload(t->name, t->tclamp, t->mipmap, t->canreduce, t->kind);
             if(queue)
             {
-                load->wantmask = t->owner == ASSET_SKIN;
+                load->wantmask = t->maskused || (t->owner == ASSET_SKIN && !t->bpp);
                 load->hidden = t->kind == TEXKIND_OTHER && t->owner != ASSET_SLOT && t->owner != ASSET_SKY;
                 if(load->find())
                 {
@@ -6426,7 +6730,9 @@ void reloadtex(char *name)
     if(t->type&Texture::TRANSIENT) { conoutf(colourred, "Can't reload transient texture %s", name); return; }
     texturequeue queue(false); // the old one is kept if this fails
     finishtexture(t);
+    canceltexture(t);
     DELETEA(t->alphamask);
+    t->maskless = false;
     Texture oldtex = *t;
     t->coloured = false;
     t->frames.shrink(0);
@@ -6454,7 +6760,14 @@ void reloadtextures()
     enumerate(textures, Texture, tex,
     {
         loadprogress = float(++reloaded)/textures.numelems;
-        if(!tex.freed) reloadtexture(&tex);
+        if(tex.freed) continue;
+        if(tex.owner == ASSET_SKIN && tex.bpp && !(tex.type&(Texture::TYPE|Texture::COMPOSITE)))
+        {
+            tex.freed = true; // comes back as it's drawn
+            continue;
+        }
+        reloadtexture(&tex);
+        if(tex.owner != ASSET_SLOT) needtexture(&tex);
     });
     loadprogress = 0;
 }

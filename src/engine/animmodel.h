@@ -150,7 +150,7 @@ struct animmodel : model
         bool bumpmapped() const { return normalmap != NULL; }
         bool alphatested() const
         {
-            if(tex->loading && !tex->bpp) finishtexture(tex); // the choices made from this last, but one loading again has the same alpha
+            if(tex->loading && !tex->bpp) finishtexture(tex); // the choices made from this last, and most images say what they have in their header
             return alphatest > 0 && tex->type&Texture::ALPHA && blendmode == MDL_BLEND_TEST;
         }
         bool alphablended() const { return blendmode == MDL_BLEND_ALPHA || blend < 1.0f; }
@@ -290,7 +290,7 @@ struct animmodel : model
                 if(texturebroken(t)) t = notexture;
             }
             if(alphatested()) tex->maskused = true; // rays go through its holes, and making the mask during play holds up a frame
-            if(!mixer || mixer->freed || (mixer != notexture && mixer->bpp > 2)) return;
+            if(!mixer || (mixer->freed && !mixer->bpp) || (mixer != notexture && mixer->bpp > 2)) return;
             if(mixer != notexture) conoutf(colourred, "Error: %s mixer needs an RGBA texture: %s", owner->model->name, mixer->name);
             mixer = NULL;
             flags &= ~ENABLE_MIXER;
@@ -299,7 +299,30 @@ struct animmodel : model
         void wanttextures()
         {
             Texture *texs[] = { tex, decal, masks, envmap, normalmap, mixer };
-            loopi(int(sizeof(texs)/sizeof(texs[0]))) if(texs[i]) wanttexture(texs[i]);
+            loopi(int(sizeof(texs)/sizeof(texs[0]))) if(texs[i])
+            {
+                if(texs[i] == envmap) wanttexture(texs[i]);
+                else texs[i]->wanted = assetworld; // brought back if it's drawn
+            }
+        }
+
+        bool requestskins(int priority, bool map)
+        {
+            Texture *texs[] = { tex, masks, normalmap, decal, mixer };
+            bool ready = true;
+            loopi(int(sizeof(texs)/sizeof(texs[0]))) if(texs[i])
+            {
+                if(!requesttexture(texs[i], priority)) ready = false;
+                if(map) requestmaptexture(texs[i]);
+            }
+            return ready;
+        }
+
+        void needskin()
+        {
+            if(!alphatested()) return;
+            tex->maskused = true;
+            needtexture(tex);
         }
 
         void preloadBIH()
@@ -1932,6 +1955,31 @@ struct animmodel : model
         loopv(lod) if(lod[i].m) wantmodel(lod[i].m);
     }
 
+    bool requestskins(int priority, bool map = false)
+    {
+        if(skinned == assetworld && !map) return true;
+        if(!texturequeue::allowed()) return false;
+        bool ready = true;
+        loopv(parts) loopvj(parts[i]->skins) if(!parts[i]->skins[j].requestskins(priority, map)) ready = false;
+        if(ready) skinned = assetworld;
+        return ready;
+    }
+
+    void needskins()
+    {
+        loopv(parts) loopvj(parts[i]->skins) parts[i]->skins[j].needskin();
+        loopv(lod) if(lod[i].m) lod[i].m->needskins();
+    }
+
+    void forgetshaders()
+    {
+        loopv(parts) loopvj(parts[i]->skins)
+        {
+            parts[i]->skins[j].cleanup();
+            parts[i]->skins[j].rsmshader = NULL;
+        }
+    }
+
     void setshader(Shader *shader)
     {
         if(parts.empty()) loaddefaultparts();
@@ -2434,7 +2482,7 @@ template<class MDL, class MESH> struct modelcommands
     {
         Texture *mixertex = textureload(makerelpath(MDL::dir, mixerfile), 0, true, false, false, TEXKIND_DATA);
         if(mixertex == notexture) return;
-        if(!mixertex->loading && mixertex->bpp <= 2) // otherwise checktextures looks once it has
+        if((!mixertex->loading || mixertex->bpp) && mixertex->bpp <= 2) // otherwise checktextures looks once it has
         {
             conoutf(colourred, "Error: %s mixer needs an RGBA texture: %s", MDL::formatname(), mixerfile);
             return;

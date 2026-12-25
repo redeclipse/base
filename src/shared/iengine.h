@@ -431,6 +431,24 @@ extern void setbbfrommodel(dynent *d, const char *mdl, float size = 1);
 extern const char *mapmodelname(int i);
 extern model *loadmodel(const char *name, int i = -1, bool msg = false, model *parent = NULL);
 extern void preloadmodel(const char *name, bool quiet = false);
+
+// the order textures load in while nothing waits for them, later ones first; what's on screen is ordered by its size there too
+enum
+{
+    REQUEST_MAP = 0, // the rest of the map's
+    REQUEST_PROP,    // pickups, projectiles and the mode's props
+    REQUEST_PLAYER,  // everyone else in the match
+    REQUEST_OWN,     // the player's own body and weapons
+    REQUEST_HUD,
+    REQUEST_SEEN,
+    REQUEST_BODY = REQUEST_SEEN + 16, // models that move, such as players and what they hold
+    REQUEST_ICON = REQUEST_BODY + 16, // images that show nothing until they're there
+    REQUEST_SOUND,
+    REQUEST_NEEDED   // a load is waiting for it
+};
+extern void requestmodel(const char *name, int priority);
+extern bool requesttexture(Texture *t, int priority);
+extern bool resetrequests();
 extern int modelanimlength(const char *name, int anim, dynent *d = NULL, int basetime = 0);
 extern void flushpreloadedmodels(bool msg = true);
 extern void resetmapmodels(int n = 0);

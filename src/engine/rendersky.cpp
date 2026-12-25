@@ -26,6 +26,7 @@ void loadsky(const char *basename, Texture *texs[6])
         {
             conoutf(colourred, "Could not load side %s of sky texture %s", side, basename);
         }
+        needtexture(texs[i]); // there's no missing a sky without its picture
     }
 }
 
@@ -37,6 +38,7 @@ Texture *loadskyoverlay(const char *basename)
     texturequeue queue;
     Texture *t = textureload(basename, 0, true, false);
     if(t == notexture) conoutf(colourred, "Could not load sky overlay texture %s", basename);
+    needtexture(t);
     return t;
 }
 

@@ -641,12 +641,14 @@ void resetgl()
     initgbuffer();
     reloadshaders();
     reloadtextures();
+    needmapskins();
     allchanged(true);
 
     engineready = oldengineready;
     if(engineready) game::preload();
 
     finishloads();
+    startburst();
     freealphamasks();
     trimmemory();
 }
@@ -1561,7 +1563,8 @@ int main(int argc, char **argv)
         { loadstep step("Shaders"); loadshaders(); }
         { loadstep step("Images"); preloadtextures(); }
         { loadstep step("Particles and stains"); initparticles(); initstains(); }
-        finishloads(); // the start of a world cancels what's left
+        finishtextures(); // the start of a world cancels what's left
+        finishloads();
 
         conoutf(colourwhite, "Loading main..");
         progress(0, "Loading main..");

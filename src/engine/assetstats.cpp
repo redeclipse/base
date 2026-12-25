@@ -297,11 +297,53 @@ void updateassetworkers()
     assetjobs.setmaxbytes(size_t(clamp(load*ASSETJOBBYTES, ASSETJOBMINBYTES, ASSETJOBMAXBYTES))<<20);
 }
 
+// what a map load leaves loading goes on at the pace of a loading screen until it's done or the player is in the game
+static struct loadburst
+{
+    bool on, played, trim; // played: the player has been in this world's game
+    int start;
+} burst = { false, false, false, 0 };
+
+#define BURSTUPLOADTIME 10 // milliseconds a frame for uploading meanwhile
+#define BURSTTIME 3000 // milliseconds it lasts at least, for what's asked for once the game has begun
+
+static void setloadpace() { assetjobs.setloading(assetsloading.scopes > 0 || burst.on); }
+
+void startburst()
+{
+    burst.on = !burst.played;
+    burst.trim = true;
+    burst.start = totalmillis;
+    setloadpace();
+}
+
+bool playstarted() { return burst.played; }
+
 // applies finished jobs between frames
 void updateassetjobs()
 {
+    if(game::startedplay()) burst.played = true;
+    if(burst.on && (burst.played || (!assetsloading.remaining() && totalmillis - burst.start > BURSTTIME)))
+    {
+        burst.on = false;
+        setloadpace();
+    }
+    static bool loading = false;
+    if(assetsloading.left[JOB_TEXTURE] > 0) loading = true;
     if(recorder::isrecording()) assetjobs.finishall(); // what a movie shows can't depend on how fast this machine loads
-    else assetjobs.update(assetuploadtime);
+    else assetjobs.update(burst.on ? max(int(assetuploadtime), BURSTUPLOADTIME) : int(assetuploadtime));
+    if(loading && !assetsloading.left[JOB_TEXTURE])
+    {
+        loading = false;
+        clearcolourtextures();
+        freealphamasks();
+        if(burst.trim)
+        {
+            burst.trim = false;
+            trimmemory(); // of what the workers used, once as it can take a few milliseconds
+        }
+    }
+    updatemapviews();
 }
 
 // what the last world was still loading isn't wanted by the next
@@ -310,6 +352,9 @@ void nextassetworld()
     assetworld++;
     assetjobs.cancelall();
     requeuesounds(false);
+    clearmapviews();
+    burst.on = burst.played = false;
+    setloadpace();
 }
 
 #define ASSETFILEMAX (1<<28) // bytes of a file read whole from a zip archive
@@ -420,43 +465,47 @@ void applyloads(int millis)
 
 #define LOADWAITTIME 10 // milliseconds between updates of the loading screen, which only draws as often as it needs to
 
-// waits for everything of one kind that's still loading, using whatever else finishes meanwhile
-static void waitloads(int kind, const char *name, bool screen)
+// waits for what's counted, using whatever else finishes meanwhile
+static void waitloads(int &left, const char *name, bool screen)
 {
-    int &left = assetsloading.left[kind];
-    if(!left) return;
+    if(left <= 0) return;
+    int start = left;
     loadstep step(name);
     loadtimer timer(LOADTIME_WAIT);
     while(left > 0 && assetjobs.work(LOADWAITTIME)) if(screen)
-        progress(max(assetsloading.asked - assetsloading.remaining(), 1)/float(max(assetsloading.asked, 1)), "Loading %s", assetsloading.last);
+        progress(clamp((start - left)/float(start), 0.01f, 1.f), "Loading %s", assetsloading.last);
 }
 
-void finishtextures() { waitloads(JOB_TEXTURE, "Waiting for textures", true); }
+void finishtextures() { waitloads(assetsloading.left[JOB_TEXTURE], "Waiting for textures", true); }
+
+// only those a load can't end without
+void finishneeded() { waitloads(assetsloading.needed, "Waiting for textures", true); }
 
 // for the middle of play, with no loading screen
 void finishsounds()
 {
     texturestate state;
-    waitloads(JOB_SOUND, "Waiting for sounds", false);
+    waitloads(assetsloading.left[JOB_SOUND], "Waiting for sounds", false);
     trimmemory();
 }
 
 void finishloads()
 {
-    finishtextures();
-    waitloads(JOB_SOUND, "Waiting for sounds", true);
+    finishneeded();
+    waitloads(assetsloading.left[JOB_SOUND], "Waiting for sounds", true);
 }
 
 assetloads::assetloads()
 {
     assetsloading.scopes++;
-    assetjobs.setloading(true);
+    setloadpace();
 }
 
 assetloads::~assetloads()
 {
     finishloads();
-    if(!--assetsloading.scopes) assetjobs.setloading(false);
+    assetsloading.scopes--;
+    setloadpace();
 }
 
 // load times
@@ -613,7 +662,8 @@ void loadbegin(bool map)
 void loadend()
 {
     if(!curload) return;
-    DELETEP(curloads); // waits for them
+    DELETEP(curloads); // waits for what it needs
+    startburst();
     freealphamasks();
     trimmemory();
     switchstage(-1);
@@ -627,12 +677,10 @@ void loadend()
 void freeassets()
 {
     if(!engineready) return;
-    finishtextures();
     loadstep step("Freeing the last map");
     size_t before = gltotal.size;
     freemodels();
     freed.textures = freetextures();
-    clearcolourtextures();
     freesounds();
     freed.gpu = before - min(before, gltotal.size);
     freed.restored = 0;

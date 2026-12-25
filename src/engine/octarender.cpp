@@ -1909,7 +1909,7 @@ void allchanged(bool load)
     PROGRESS(13); entities::allchanged(load);
     if(load)
     {
-        finishtextures(); // what's drawn below needs them
+        finishneeded(); // the rest of what's drawn below is drawn again once it has its textures
         PROGRESS(14); genshadowmeshes();
         PROGRESS(15); updateblendtextures();
         PROGRESS(16); seedparticles();

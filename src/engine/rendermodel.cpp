@@ -534,7 +534,6 @@ void flushpreloadedmodels(bool msg)
         loaded.add(loadmodel(preloadmodels[i], -1, msg));
     }
     loadprogress = 0;
-    finishtextures(); // shaders are chosen by them
     loopv(preloadmodels)
     {
         loadstep step(preloadsteps[i]);
@@ -581,7 +580,9 @@ void preloadusedmapmodels(bool msg, bool bih)
     vector<model *> colloaded;
     loopv(col) colloaded.add(loadmodel(col[i], -1, msg));
     loadprogress = 0;
-    finishtextures(); // collision and shaders depend on them
+    loopv(loaded) if(loaded[i]) loaded[i]->needskins();
+    loopv(colloaded) if(colloaded[i]) colloaded[i]->needskins();
+    finishneeded(); // rays go through their holes, and a flat colour in their place would hide what's behind them
     loopv(used)
     {
         loadprogress = float(i+1)/used.length();
@@ -603,6 +604,8 @@ void preloadusedmapmodels(bool msg, bool bih)
             m->preloadshaders();
         }
     }
+
+    needmapskins();
 
     loopv(col)
     {
@@ -628,7 +631,7 @@ model *loadmodel(const char *name, int i, bool msg, model *parent)
         name = mmi.name;
     }
     model **mm = models.access(name);
-    texturequeue queue(mm || assetsloading.background()); // a new one's shaders are chosen by its textures, which a load waits for
+    texturequeue queue;
     model *m;
     if(mm)
     {
@@ -844,8 +847,35 @@ void forgetmapmodelrecords(int ent)
 
 void cleanupmodels()
 {
-    enumerate(models, model *, m, m->cleanup());
+    enumerate(models, model *, m, { m->cleanup(); m->skinned = 0; });
     mdlrecords.cleanup();
+}
+
+// asks for the skins of a model that will be drawn, if it has been loaded
+void requestmodel(const char *name, int priority)
+{
+    if(!name || !*name) return;
+    model *m = models.find(name, NULL);
+    if(m) m->requestskins(priority);
+}
+
+// asks for the skins of the map's models, having the load wait for those that can be seen through
+void needmapskins()
+{
+    texturequeue queue;
+    loopv(mapmodels)
+    {
+        model *m = mapmodels[i].m;
+        if(!m || m->wanted != assetworld) continue;
+        m->needskins();
+        m->requestskins(REQUEST_MAP, true);
+    }
+}
+
+// a skin turned out to have an alpha channel its header didn't say it had, or the other way around
+void forgetskinshaders()
+{
+    enumerate(models, model *, m, m->forgetshaders());
 }
 
 // says the world being loaded or played uses a model already loaded, bringing back textures a map change freed
@@ -1674,6 +1704,20 @@ void renderauramaskbatches()
     }
 }
 
+// asks for the skins of a model on screen, those that take up more of it first
+static inline void requestdrawn(model *m, const modelstate &state, const modelattach *attached, int priority)
+{
+    if(drawtex == DRAWTEX_ENVMAP || drawtex == DRAWTEX_MINIMAP) return;
+    bool ready = m->skinned == assetworld && (!state.mixer || (!state.mixer->freed && !state.mixer->loading));
+    if(attached) for(int i = 0; ready && attached[i].tag; i++) if(attached[i].m && attached[i].m->skinned != assetworld) ready = false;
+    if(ready) return;
+    float size = viewh*state.radius/(tanf(fovy/2*RAD)*max(camera1->o.dist(state.center), 1.f));
+    priority += clamp(int(log2f(max(size, 1.f))), 0, REQUEST_BODY - REQUEST_SEEN - 1);
+    m->requestskins(priority);
+    if(state.mixer) requesttexture(state.mixer, priority);
+    if(attached) for(int i = 0; attached[i].tag; i++) if(attached[i].m) attached[i].m->requestskins(priority);
+}
+
 void rendermapmodelbatches()
 {
     enableaamask();
@@ -1685,7 +1729,11 @@ void rendermapmodelbatches()
         for(int j = b.batched; j >= 0;)
         {
             batchedmodel &bm = batchedmodels[j];
-            if(!(bm.state.flags&MDL_ONLYSHADOW)) mdlinstancer.add(b.m, bm, aamask);
+            if(!(bm.state.flags&MDL_ONLYSHADOW))
+            {
+                if(b.m->skinned != assetworld) requestdrawn(b.m, bm.state, NULL, REQUEST_SEEN);
+                mdlinstancer.add(b.m, bm, aamask);
+            }
             j = bm.next;
         }
     }
@@ -1714,6 +1762,7 @@ void rendermodelbatches()
             j = bm.next;
             bm.culled = cullmodel(b.m, bm.state.center, bm.state.radius, bm.state.flags, bm.d);
             if(bm.culled || bm.state.flags&MDL_ONLYSHADOW) continue;
+            requestdrawn(b.m, bm.state, bm.attached >= 0 ? &modelattached[bm.attached] : NULL, REQUEST_BODY);
             if(bm.state.color.a < 1 || bm.state.flags&MDL_FORCETRANSPARENT)
             {
                 float sx1, sy1, sx2, sy2;
@@ -2082,6 +2131,7 @@ hasboundbox:
             }
             return;
         }
+        requestdrawn(m, state, state.attached, REQUEST_BODY);
         enableaamask();
         if(state.flags&MDL_CULL_QUERY)
         {

@@ -686,6 +686,24 @@ namespace projs
         }
     }
 
+    static const char * const gibmodels[] = {
+        "projectiles/gibs/gib01",
+        "projectiles/gibs/gib02",
+        "projectiles/gibs/gib03",
+        "projectiles/debris/debris01",
+        "projectiles/debris/debris02",
+        "projectiles/debris/debris03",
+        "projectiles/debris/debris04"
+    };
+
+    // asks for the skins of what's left of whoever dies
+    void requestgibs()
+    {
+        loopi(sizeof(gibmodels)/sizeof(gibmodels[0])) requestmodel(gibmodels[i], REQUEST_MAP);
+        loopi(PLAYERPARTS) requestmodel(playerparts[i].filename, REQUEST_MAP);
+        loopi(JANITORPARTS) requestmodel(janitorparts[i].filename, REQUEST_MAP);
+    }
+
     void preload()
     {
         loopi(W_ALL) loopj(2)
@@ -693,17 +711,7 @@ namespace projs
             loopk(weaptype[i].proj[j].count) preloadmodel(weaptype[i].proj[j].name[k]);
             loopk(weaptype[i].eprj[j].count) preloadmodel(weaptype[i].eprj[j].name[k]);
         }
-        const char *mdls[] = {
-            "projectiles/gibs/gib01",
-            "projectiles/gibs/gib02",
-            "projectiles/gibs/gib03",
-            "projectiles/debris/debris01",
-            "projectiles/debris/debris02",
-            "projectiles/debris/debris03",
-            "projectiles/debris/debris04",
-            ""
-        };
-        for(int i = 0; *mdls[i]; i++) preloadmodel(mdls[i]);
+        loopi(sizeof(gibmodels)/sizeof(gibmodels[0])) preloadmodel(gibmodels[i]);
         loopi(PLAYERPARTS) preloadmodel(playerparts[i].filename);
         loopi(JANITORPARTS) preloadmodel(janitorparts[i].filename);
     }
