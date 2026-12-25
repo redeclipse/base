@@ -1915,6 +1915,13 @@ static bool imagecommands(ImageData &d, const char *cmds, const char *file, int 
     return true;
 }
 
+// whether an image is a DDS file, which only texturedata loads
+static bool ddsname(const char *file)
+{
+    int len = strlen(file);
+    return len >= 4 && !strcasecmp(file + len - 4, ".dds");
+}
+
 static bool texturedata(ImageData &d, const char *tname, int textype, bool msg, int *compress, int *tclamp, TextureAnim *anim)
 {
     const char *cmds = NULL, *file = tname;
@@ -1939,8 +1946,7 @@ static bool texturedata(ImageData &d, const char *tname, int textype, bool msg, 
     loadtimer timer(LOADTIME_IMAGE, file);
     if(msg) progress(loadprogress, "Loading texture: %s", file);
 
-    int flen = strlen(file);
-    if(flen >= 4 && !strcasecmp(file + flen - 4, ".dds"))
+    if(ddsname(file))
     {
         if(!loaddds(file, d)) { if(texturefailed(file, msg)) conoutf(colourred, "Could not load texture: %s", file); return false; }
         if(compress) *compress = compressscale;
@@ -2123,8 +2129,7 @@ imagefile *texload::findimage(const char *name)
 {
     const char *cmds, *file = splitname(name, cmds);
     if(!file || !*file) return NULL;
-    int flen = strlen(file);
-    if(flen >= 4 && !strcasecmp(file + flen - 4, ".dds")) return NULL;
+    if(ddsname(file)) return NULL;
     while(cmds)
     {
         PARSETEXCOMMANDS(cmds);
@@ -2135,6 +2140,7 @@ imagefile *texload::findimage(const char *name)
             string bname;
             COPYTEXARG(bname, arg[i]);
             if(!bname[0]) continue;
+            if(ddsname(bname)) return NULL;
             imagefile *b = new imagefile(bname);
             if(b->find()) blends.add(b);
             else delete b; // not blended then, as when it's loaded here
