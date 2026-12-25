@@ -928,6 +928,7 @@ struct texlevels
     ~texlevels() { delete[] buf; }
 
     static int levelsize(int size, int level) { return max(size>>level, 1); }
+    size_t levelbytes(int level) const { return size_t(levelsize(w, level))*levelsize(h, level)*bpp; }
 
     // the image has to stay for as long as this does
     void build(const uchar *pixels, int pw, int ph, int ppitch, int nbpp, int tw, int th, bool mipmap)
@@ -938,7 +939,7 @@ struct texlevels
         levels = mipmap ? miplevels(max(w, h)) : 1;
         bool scaled = pw != w || ph != h;
         size_t size = 0;
-        for(int i = scaled ? 0 : 1; i < levels; i++) size += size_t(levelsize(w, i))*levelsize(h, i)*bpp;
+        for(int i = scaled ? 0 : 1; i < levels; i++) size += levelbytes(i);
         delete[] buf;
         buf = size ? new uchar[size] : NULL;
         uchar *dst = buf;
@@ -967,7 +968,7 @@ struct texlevels
     size_t made() const
     {
         size_t size = 0;
-        for(int i = base == buf ? 0 : 1; i < levels; i++) size += size_t(levelsize(w, i))*levelsize(h, i)*bpp;
+        for(int i = base == buf ? 0 : 1; i < levels; i++) size += levelbytes(i);
         return size;
     }
 
@@ -976,7 +977,7 @@ struct texlevels
         lpitch = n ? levelsize(w, n)*bpp : pitch;
         if(!n) return base;
         const uchar *data = buf;
-        for(int i = base == buf ? 0 : 1; i < n; i++) data += size_t(levelsize(w, i))*levelsize(h, i)*bpp;
+        for(int i = base == buf ? 0 : 1; i < n; i++) data += levelbytes(i);
         return data;
     }
 };
@@ -1428,6 +1429,7 @@ static bool uploadteximage(Texture *t, teximage &i, int &frame, int &level, size
     while(frame < i.frames)
     {
         texlevels &l = i.levels[frame];
+        if(bytes && bytes + l.levelbytes(level) > maxbytes) return false; // before making its texture, which is only done once
         while(!t->frames.inrange(frame)) t->frames.add(0);
         if(!level)
         {
@@ -1441,7 +1443,7 @@ static bool uploadteximage(Texture *t, teximage &i, int &frame, int &level, size
         {
             int pitch = 0, w = texlevels::levelsize(l.w, level), h = texlevels::levelsize(l.h, level);
             const uchar *data = l.level(level, pitch);
-            size_t size = size_t(w)*h*l.bpp;
+            size_t size = l.levelbytes(level);
             if(bytes && bytes + size > maxbytes) return false;
             uploadlevel(GL_TEXTURE_2D, level, component, w, h, format, type, data, l.bpp, pitch, prealloc);
             bytes += size;
