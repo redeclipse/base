@@ -406,6 +406,7 @@ struct listrenderer : partrenderer
         p->collide = collide;
         p->val = val;
         p->enviro = enviroparts;
+        p->precollide = false;
         p->inmaterial = type&PT_MATERIAL ? lookupmaterial(p->o) : -1;
         if((p->owner = pl) != NULL && (p->owner->type == ENT_PLAYER || p->owner->type == ENT_AI)) switch(type&PT_TYPE)
         {
@@ -931,6 +932,7 @@ struct varenderer : partrenderer
         p->flags = 0x80 | (rndmask ? rnd(0x80) & rndmask : 0);
         if(type&PT_HAZE) p->haze = parthaze.packed;
         p->enviro = enviroparts;
+        p->precollide = false;
         p->inmaterial = type&PT_MATERIAL ? lookupmaterial(p->o) : -1;
         p->wind.reset();
         lastupdate = -1;
