@@ -332,12 +332,7 @@ void resetqueries()
 
 void clearqueries()
 {
-    if(globaloqstate) 
-    {
-        globaloqstate->cleanup();
-        delete globaloqstate;
-        globaloqstate = NULL;
-    }
+    if(globaloqstate) globaloqstate->cleanup(); // kept, as whatever was last queried still points to its queries
     loopv(activeoqstates) activeoqstates[i]->cleanup();
 }
 
