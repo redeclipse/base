@@ -8795,10 +8795,12 @@ namespace UI
             e.elapsed = elapsed;
         }
 
-        // one-time textures first, then those on a fixed schedule, then oldest first so budget-skipped textures catch up
+        // one-time textures first, then those on a fixed schedule, then oldest first so budget-skipped textures catch up;
+        // of the one-time ones, those never drawn go before any that has been, which may have one in it and is finished after this
         compositequeue.sort([](const compentry &a, const compentry &b) {
             bool aonce = !a.t->delay, bonce = !b.t->delay;
             if(aonce != bonce) return aonce > bonce;
+            if(aonce && !a.t->rendered != !b.t->rendered) return !a.t->rendered;
             bool afixed = a.t->delay < 0, bfixed = b.t->delay < 0;
             if(afixed != bfixed) return afixed > bfixed;
             return a.t->last < b.t->last;
@@ -8848,7 +8850,9 @@ namespace UI
             if(!gc && t->type&Texture::GC) t->type &= ~Texture::GC;
             if(identflags&IDF_MAP) t->mapdef = true;
             popsurface();
-            return wanttexture(t) ? t : notexture;
+            if(!wanttexture(t)) return notexture;
+            if(t->waiting && !t->rendered) pendingtexture = t->waiting; // so one drawn with this one in it waits too
+            return t;
         }
 
         const char *cmds = NULL, *file = name;
