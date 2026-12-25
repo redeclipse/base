@@ -354,7 +354,7 @@ bool jobpool::applyjob(uint id)
             e.state = FINISHED;
             return false;
         }
-        bool room = e.bytes > 0;
+        bool room = e.bytes > 0 || jobs.length() >= JOBMAXSTARTED;
         remove(n);
         if(room) wakeworkers();
     }

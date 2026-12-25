@@ -4,6 +4,8 @@
 // thread. A worker has only what the job was given: run() never uses GL, the interpreter, the console, findfile() or anything
 // else shared, and leaves what went wrong in the job's error for apply() to print. Everything else here is for the main thread.
 
+#define JOBMAXSTARTED 128 // running or waiting to be applied, however small, as these are looked through often
+
 // what a job is for, so those of one kind can be cancelled together
 enum { JOB_TEXTURE = 0, JOB_MODEL, JOB_SOUND, JOB_WORLD, JOB_KINDS };
 
@@ -102,7 +104,7 @@ private:
     void sift(int n);
     entry unqueue(int n);
     int nextfinished() const;
-    bool fits(const entry &e) const { return !held || held + e.job->bytes <= maxbytes; }
+    bool fits(const entry &e) const { return jobs.length() < JOBMAXSTARTED && (!held || held + e.job->bytes <= maxbytes); }
     void startworkers();
     void wakeworkers(bool all = true);
     void markdead(entry &e);

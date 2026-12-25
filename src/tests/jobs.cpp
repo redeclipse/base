@@ -102,15 +102,15 @@ namespace
         blocker c(p);
         vector<uint> ids;
         order.setsize(0);
-        loopi(200) ids.add(p.submit(new testjob(i, &order), JOB_TEXTURE, (i*37)%7));
-        for(int i = 0; i < 200; i += 3) p.setpriority(ids[i], i%5);
-        for(int i = 1; i < 200; i += 10) p.cancel(ids[i]);
+        loopi(100) ids.add(p.submit(new testjob(i, &order), JOB_TEXTURE, (i*37)%7));
+        for(int i = 0; i < 100; i += 3) p.setpriority(ids[i], i%5);
+        for(int i = 1; i < 100; i += 10) p.cancel(ids[i]);
         c.go();
-        waitfinished(p, 181);
+        waitfinished(p, 91);
         p.finishall();
-        JOBCHECK(order.length() == 180);
+        JOBCHECK(order.length() == 90);
         #define TESTPRIORITY(n) ((n)%3 ? ((n)*37)%7 : (n)%5)
-        loopi(179)
+        loopi(89)
         {
             int a = order[i], b = order[i+1];
             JOBCHECK(TESTPRIORITY(a) > TESTPRIORITY(b) || (TESTPRIORITY(a) == TESTPRIORITY(b) && a < b));
@@ -182,6 +182,16 @@ namespace
         loopi(4) p.submit(new testjob(i, NULL, 500), JOB_TEXTURE);
         p.finishall();
         JOBCHECK(SDL_AtomicGet(&mostrunning) == 1);
+
+        // nor do any number of small ones pile up
+        loopi(JOBMAXSTARTED*3) p.submit(new testjob(i), JOB_TEXTURE);
+        waitfinished(p, JOBMAXSTARTED);
+        SDL_Delay(20);
+        p.getstats(s);
+        JOBCHECK(s.finished == JOBMAXSTARTED && s.queued == JOBMAXSTARTED*2);
+        p.finishall();
+        p.getstats(s);
+        JOBCHECK(!s.finished && !s.queued);
 
         // the estimate gives way to what it came to
         testjob *j = new testjob(0, NULL, 90);
