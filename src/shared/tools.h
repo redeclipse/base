@@ -2258,6 +2258,9 @@ extern void printhomedir();
 extern void appendhomedir(const char *dir);
 extern void addpackagedir(const char *dir, int flags = 0);
 extern int maskpackagedirs(int flags);
+// whether a texture is drawn by a UI, as <comp:1,1,2>smoke is; <compress> is a command for an image
+static inline bool compositename(const char *name) { return !strncmp(name, "<comp", 5) && (name[5] == ':' || name[5] == '>'); }
+
 extern const char *findfile(const char *filename, const char *mode);
 #define REDIRECT_DEPTH 8 // hops a chain of redirects can take before it counts as a loop
 #define REDIRECT_CAPTURES 9 // $1 to $9 in a replacement

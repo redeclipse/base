@@ -352,7 +352,7 @@ void backup(const char *fname, const char *ext, int revision, int start, bool st
 char *makerelpath(const char *dir, const char *file, const char *prefix, const char *cmd)
 {
     static string tmp;
-    if(file && !strncmp(file, "<comp", 5))
+    if(file && compositename(file))
     {
         copystring(tmp, file);
         return tmp;
@@ -938,7 +938,7 @@ static bool redirectfound(const char *name, void *data)
 
 static bool redirectresolved(const char *name, void *data)
 {
-    return !strncmp(name, "<comp", 5) || redirectfound(name, data);
+    return compositename(name) || redirectfound(name, data);
 }
 
 // whether the redirects from name, followed while each step is gone, end in a drop (an empty replacement)
@@ -951,7 +951,7 @@ static bool redirectdropped(const char *name)
         if(!cur) return false;
         if(!*cur) return true;
         string buf;
-        if(!strncmp(cur, "<comp", 5) || findzipfile(cur) || searchfile(cur, "r", buf)) return false;
+        if(compositename(cur) || findzipfile(cur) || searchfile(cur, "r", buf)) return false;
         cur = redirectlookup(cur).replacement;
     }
     return false;

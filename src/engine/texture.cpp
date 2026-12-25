@@ -1823,7 +1823,7 @@ VAR(0, usedds, 0, 0, 1);
 VAR(0, dbgdds, 0, 0, 1);
 VAR(0, scaledds, 0, 2, 4);
 
-static bool redirectcomposite(const char *name, void *data) { return !strncmp(name, "<comp", 5); }
+static bool redirectcomposite(const char *name, void *data) { return compositename(name); }
 
 // whether a texture file that couldn't load says so: not when it's missing but redirected to a composite, which
 // textureredirect loads in its place; one missing with no redirect at all is also noted for fileredirectmissing
@@ -2556,7 +2556,7 @@ Texture *outlinetexture(Texture *t)
 
 Texture *textureload(const char *name, int tclamp, bool mipit, bool msg, bool gc)
 {
-    if(name && !strncmp(name, "<comp", 5)) return UI::composite(name, tclamp, mipit, msg, gc);
+    if(name && compositename(name)) return UI::composite(name, tclamp, mipit, msg, gc);
 
     string tname;
     copystring(tname, name);
@@ -5156,7 +5156,7 @@ static const char *const noprefix[] = { "" };
 // any commands in front of the file name unless the replacement is a composite; colour is the redirect's tint
 bool porttexture(const char *name, string &out, int *colour)
 {
-    if(!strncmp(name, "<comp", 5)) return false; // whether a composite's UI is gone is only known when it's built
+    if(compositename(name)) return false; // whether a composite's UI is gone is only known when it's built
     const char *file = name;
     if(file[0] == '<')
     {
@@ -5166,7 +5166,7 @@ bool porttexture(const char *name, string &out, int *colour)
     }
     redirectprobed found;
     if(redirectprobe(file, noprefix, 1, textureexts, sizeof(textureexts)/sizeof(textureexts[0]), found) != REDIRECT_REPLACED) return false;
-    if(file == name || !strncmp(found.replacement, "<comp", 5))
+    if(file == name || compositename(found.replacement))
     {
         if(file != name) scriptconoutf(colouryellow, "Redirect to %s drops the texture commands of %s", found.replacement, name);
         copystring(out, found.replacement);
@@ -5179,7 +5179,7 @@ bool porttexture(const char *name, string &out, int *colour)
 // whether a texture that's gone is one a redirect drops, with an empty replacement, rather than one it replaces
 static bool texturedropped(const char *name)
 {
-    if(!strncmp(name, "<comp", 5)) return false;
+    if(compositename(name)) return false;
     const char *file = name;
     if(file[0] == '<')
     {
@@ -5357,7 +5357,7 @@ void portslots()
 void Slot::load(int index, Slot::Tex &t)
 {
     assetowner owner(ASSET_SLOT);
-    if(!strncmp(t.name, "<comp", 5))
+    if(compositename(t.name))
     {
         t.t = UI::composite(t.name, 0, true, true, false);
         if(t.t != notexture) t.t->mapdef = true; // slots belong to the map, so their composite arguments are Map script
@@ -5537,7 +5537,7 @@ static void blitthumbnail(ImageData &d, ImageData &s, int x, int y)
 Texture *Slot::loadthumbnail()
 {
     if(thumbnail) return thumbnail;
-    if(sts.inrange(0) && !strncmp(sts[0].name, "<comp", 5))
+    if(sts.inrange(0) && compositename(sts[0].name))
     {
         if(!sts[0].t) load();
         thumbnail = sts[0].t;
