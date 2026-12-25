@@ -365,6 +365,19 @@ SDL_RWops *assetfile::open() const
     return buf ? SDL_RWFromConstMem(buf, len) : NULL;
 }
 
+bool assetfile::checksum(uint &crc) const
+{
+    SDL_RWops *f = open();
+    if(!f) return false;
+    uchar data[1<<14];
+    uLong sum = crc32(0, NULL, 0);
+    size_t total = 0;
+    for(size_t n; (n = SDL_RWread(f, data, 1, sizeof(data))) > 0; total += n) sum = crc32(sum, data, uInt(n));
+    SDL_RWclose(f);
+    crc = uint(sum);
+    return total > 0;
+}
+
 // gives back what loading freed in the middle of the heap, which is kept otherwise and grows with each load
 void trimmemory()
 {

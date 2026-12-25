@@ -1752,12 +1752,16 @@ static bool texturedata(ImageData &d, const char *tname, int textype, bool msg =
 struct imagefile : assetfile
 {
     char *name, *ext; // name is what it was asked for as, and ext the kind an image in a zip archive should be
+    char *listed; // what it would be listed as with its colour, only while imagecolourwarn wants to know
+    imagecolour made; // its colour now
 
-    imagefile(const char *name) : name(newstring(name)), ext(NULL) {}
-    ~imagefile() { delete[] name; delete[] ext; }
+    imagefile(const char *name) : name(newstring(name)), ext(NULL), listed(NULL) {}
+    ~imagefile() { delete[] name; delete[] ext; delete[] listed; }
 
     bool find();
-    bool load(ImageData &d, string &error) const;
+    bool load(ImageData &d, string &error);
+    void average(const ImageData &d) { if(listed && (!checksum(made.checksum) || !averagecolour(d, made.colour))) DELETEA(listed); }
+    void checkcolour() { if(listed) checkimagecolour(listed, made); }
     bool getsize(int &w, int &h) const;
 };
 
@@ -1980,6 +1984,36 @@ static bool imagecommands(ImageData &d, const char *cmds, const char *file, int 
     return true;
 }
 
+// what the commands in front of an image's name make of its average colour, leaving out those that only move, resize or blend it
+void commandcolour(bvec4 &colour, const char *cmds)
+{
+    static const char * const colouring[] = { "mad", "colorify", "colourify", "colormask", "colourmask", "invert", "invertchan", "dup", "mix", "grey", "gray", "premul", "rgba", "remalpha" };
+    ImageData d(1, 1, colour.a < 255 ? 4 : 3);
+    loopk(d.bpp) d.data[k] = colour[k];
+    stringz(error);
+    while(cmds)
+    {
+        const char *start = cmds;
+        PARSETEXCOMMANDS(cmds);
+        if(matchstring(cmd, len, "normal")) // made from the image's shape, so flat on average
+        {
+            colour = bvec4(128, 128, 255, 255);
+            ImageData flat(1, 1, 3);
+            loopk(3) flat.data[k] = colour[k];
+            d.replace(flat);
+            continue;
+        }
+        loopi(sizeof(colouring)/sizeof(colouring[0])) if(strlen(colouring[i]) == len && !strncmp(cmd, colouring[i], len))
+        {
+            string one;
+            copystring(one, start, min(size_t(end - start) + 2, sizeof(one)));
+            imagecommands(d, one, "", TEX_DIFFUSE, texcmdvars(), NULL, error, NULL, NULL, NULL);
+            break;
+        }
+    }
+    averagecolour(d, colour);
+}
+
 // whether an image is a DDS file, which only texturedata loads
 static bool ddsname(const char *file)
 {
@@ -2019,6 +2053,15 @@ static bool texturedata(ImageData &d, const char *tname, int textype, bool msg, 
         if(!s) { if(texturefailed(file, msg)) conoutf(colourred, "Could not load texture: %s", file); return false; }
         stringz(error);
         if(!wrapimage(d, s, file, error)) { conoutf(colourred, "%s", error); return false; }
+        if(imagecolourwarn)
+        {
+            imagefile f(file);
+            if(f.find())
+            {
+                f.average(d);
+                f.checkcolour();
+            }
+        }
     }
 
     stringz(error);
@@ -2062,12 +2105,13 @@ bool imagefile::find()
             const char *dot = strrchr(strcmp(zipped, file) ? zipped : name, '.');
             if(dot) ext = newstring(dot+1);
         }
+        if(imagecolourwarn && !j) listed = newstring(::path(file));
         return true;
     }
     return false;
 }
 
-bool imagefile::load(ImageData &d, string &error) const
+bool imagefile::load(ImageData &d, string &error)
 {
     SDL_Surface *s = NULL;
     if(path) s = IMG_Load(path);
@@ -2082,7 +2126,9 @@ bool imagefile::load(ImageData &d, string &error) const
         formatstring(error, "Could not load texture: %s", name);
         return false;
     }
-    return wrapimage(d, s, name, error);
+    if(!wrapimage(d, s, name, error)) return false;
+    average(d);
+    return true;
 }
 
 // the size in an image's header, false if it isn't a kind this knows
@@ -2187,6 +2233,12 @@ struct texload
     bool decode(string &error);
     bool loadnow(bool msg);
     bool getsize(int &w, int &h, size_t &pixels) const;
+    void checkcolours()
+    {
+        if(file) file->checkcolour();
+        if(combinefile) combinefile->checkcolour();
+        loopv(blends) blends[i]->checkcolour();
+    }
 
 private:
     texload(const texload &);
@@ -2376,6 +2428,7 @@ struct texjob : assetjob
         assetphase phase(t->phase, false);
         if(!started)
         {
+            load->checkcolours();
             // there may be another file it can come from, which also says what's wrong
             if(error[0] && !load->loadnow(msg))
             {
@@ -5644,6 +5697,7 @@ struct cubesideload
 
         bool apply()
         {
+            load.checkcolours();
             d.replace(load.image.s);
             compress = load.image.compress;
             return true;

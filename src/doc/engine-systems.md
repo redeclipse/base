@@ -343,6 +343,27 @@ fileredirect "textures/red_s.png" ""                       // a slot texture wit
   returns the replacement one step from `path` whether or not it exists, and `fileredirectclear` removes them all.
 - The table and its cache are main-thread state, like `findfile`'s result buffer.
 
+## Image Colours (`src/engine/imagecolour.cpp`)
+
+The average colour of each shipped image, for showing in its place while it loads.
+
+```
+imagecolour "philipk/pk02/example.png" 0x6B5A48 0x1C2D3E4F     // colour and the file's CRC-32
+imagecolour "misc/example/leaf.png" 0x4A6B2F 0x5F6E7D8C 97     // with the average alpha, for an image with transparency
+```
+
+- Each content pack in `data/` lists its own images in `colours.cfg`, and `config/colours.cfg` runs them all on the
+  client. A new pack with images needs a line there.
+- The stored values are averaged, as mipmaps do, so the colour is what the image looks like from far away. Transparent
+  pixels count for less.
+- `findimagecolour` (C++ and command) takes a name as `textureload` does: extensions are optional, redirects are followed,
+  and commands in front that change colours (`<grey>`, `<mad>`, `<mix>`) are run on the colour. Those that move, resize or
+  blend images are left out, so a crop has the colour of the whole image.
+- An image missing from the list, or changed since, still loads as normal. `imagecolourcheck [pack]` lists what is out of
+  date, `imagecolourline file` prints and copies one line, and `imagecolourwrite [pack]` writes whole lists to `colours/` in
+  the home folder, to copy into the packs. `imagecolourwarn 1` prints the line for each image loaded that needs one.
+- Sizes aren't listed: `texload::getsize` reads an image's header and works out what its commands make of it.
+
 ## Memory Management Patterns
 
 ### Safe String Operations

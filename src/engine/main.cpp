@@ -1514,6 +1514,7 @@ int main(int argc, char **argv)
 
     conoutf(colourwhite, "Loading defaults..");
     if(!execfile("config/stdlib.cfg", false)) fatal("Cannot find data files");
+    execfile("config/colours.cfg", false);
     if(!setfont()) fatal("No default font specified");
     UI::setup();
 

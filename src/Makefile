@@ -336,6 +336,7 @@ CLIENT_OBJS = \
     engine/httpnet.o \
     engine/json.o \
     engine/irc.o \
+    engine/imagecolour.o \
     engine/jobs.o \
     engine/joinlink.o \
     engine/light.o \
@@ -788,6 +789,14 @@ engine/docs.o: engine/texture.h engine/bih.h engine/model.h engine/sound.h engin
 engine/docs.o: engine/soundenvprop.h support/md4c/md4c.h support/md4c/entity.h
 engine/docs.o: shared/assetstats.h
 tests/jobs.o: shared/cube.h shared/tools.h engine/jobs.h
+engine/imagecolour.o: engine/engine.h engine/version.h shared/cube.h
+engine/imagecolour.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
+engine/imagecolour.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
+engine/imagecolour.o: shared/glexts.h shared/glemu.h shared/iengine.h
+engine/imagecolour.o: shared/igame.h engine/json.h engine/http.h engine/irc.h engine/world.h
+engine/imagecolour.o: engine/octa.h engine/light.h engine/texture.h engine/bih.h
+engine/imagecolour.o: engine/model.h engine/sound.h engine/soundenvprop.h engine/jobs.h
+engine/imagecolour.o: shared/assetstats.h
 engine/jobs.o: shared/cube.h shared/tools.h shared/command.h shared/enum.h
 engine/jobs.o: shared/geom.h shared/prop.h shared/ents.h engine/wind.h engine/fx.h
 engine/jobs.o: shared/glexts.h shared/glemu.h shared/iengine.h shared/igame.h

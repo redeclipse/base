@@ -373,6 +373,7 @@ struct assetfile
 
     bool find(const char *file, int pass, int passes); // looks for one name, on the given redirect pass
     SDL_RWops *open() const;
+    bool checksum(uint &crc) const; // reads all of it, and can be used by a worker
 
 private:
     assetfile(const assetfile &);
@@ -380,6 +381,19 @@ private:
 
     bool findzip(const char *file);
 };
+
+// imagecolour
+struct imagecolour
+{
+    bvec4 colour; // alpha is 255 only when there's no transparency
+    uint checksum; // of the file
+};
+
+extern int imagecolourwarn;
+extern bool averagecolour(const ImageData &d, bvec4 &colour); // can be used by a worker
+extern bool findimagecolour(const char *name, bvec4 &colour);
+extern void checkimagecolour(const char *file, const imagecolour &c);
+extern void commandcolour(bvec4 &colour, const char *cmds);
 
 // what's being loaded in the background, for the loading screen to show
 struct loadingassets
