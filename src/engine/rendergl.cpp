@@ -1964,7 +1964,6 @@ void drawcubemap(int size, const vec &o, float yaw, float pitch, bool onlysky)
     int fogmat, abovemat;
     float fogbelow;
     getcamfogmat(fogmat, abovemat, fogbelow);
-    setfog(abovemat);
 
     float oldaspect = aspect, oldfovy = fovy, oldfov = curfov, oldldrscale = ldrscale, oldldrscaleb = ldrscaleb;
     int oldfarplane = farplane, oldvieww = vieww, oldviewh = viewh;
@@ -1983,6 +1982,8 @@ void drawcubemap(int size, const vec &o, float yaw, float pitch, bool onlysky)
 
     ldrscale = 1;
     ldrscaleb = ldrscale / 255;
+
+    setfog(abovemat); // the colour is scaled for the view it's in
 
     visiblecubes();
 
