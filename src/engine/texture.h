@@ -1153,10 +1153,15 @@ struct textureloads
 struct texturequeue
 {
     static bool on;
-    bool old;
+    static int denied; // code that has to have them at once also needs what it calls to
+    bool old, deny;
 
     texturequeue(bool allow = true);
-    ~texturequeue() { on = old; }
+    ~texturequeue()
+    {
+        on = old;
+        if(deny) denied--;
+    }
 };
 extern void updatetextures();
 extern int formatsize(GLenum format);

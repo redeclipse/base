@@ -2463,6 +2463,7 @@ struct texturestate
 // textures loading in the background
 
 bool texturequeue::on = false;
+int texturequeue::denied = 0;
 
 static struct texturesloading
 {
@@ -2605,9 +2606,10 @@ textureloads::~textureloads()
     if(!--texloading.scopes) assetjobs.setloading(false);
 }
 
-texturequeue::texturequeue(bool allow) : old(on)
+texturequeue::texturequeue(bool allow) : old(on), deny(!allow)
 {
-    on = allow && texloading.scopes > 0 && !assetsync;
+    if(deny) denied++;
+    on = !denied && texloading.scopes > 0 && !assetsync;
 }
 
 // whether a texture couldn't be loaded for this world, though the texture itself is there
@@ -2674,7 +2676,13 @@ Texture *textureload(const char *name, int tclamp, bool mipit, bool msg, bool gc
         // Strip GC flag with gc=false
         if(!gc && t->type&Texture::GC) t->type &= ~Texture::GC;
         t->type &= ~Texture::TRANSIENT; // resetgl deletes a slot's texture, which whatever asks for it here can hold on to
-        return wanttexture(t) ? t : notexture;
+        if(!wanttexture(t)) return notexture;
+        if(t->loading && !texturequeue::on)
+        {
+            finishtexture(t);
+            if(texturebroken(t)) return notexture;
+        }
+        return t;
     }
 
     // anything that doesn't say what it's loading an image for is the UI, the HUD or something like them
@@ -2774,6 +2782,7 @@ int freetextures()
 bool settexture(Texture *t)
 {
     if(!t) t = notexture;
+    if(t->loading) finishtexture(t); // a loading screen can draw what the load it's for has only asked for
     if(t->freed && !wanttexture(t)) t = notexture;
     int ticks = getclockticks();
     if(t->used != ticks) t->used = ticks;
