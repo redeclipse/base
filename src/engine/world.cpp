@@ -1808,6 +1808,7 @@ bool emptymap(int scale, bool force, const char *mname, bool usecfg)    // main 
     entities::initents(hdr.version, hdr.gameid, hdr.gamever);
     game::startmap(true);
     freeassets();
+    trimmemory(); // as loadend() does after a map, this being where leaving a match ends up
 
     return true;
 }
