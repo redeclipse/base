@@ -2110,7 +2110,7 @@ void soundfile::clear()
         default: break;
     }
     if(sndfile) sf_close(sndfile);
-    if(viofile) viofile->close();
+    delete viofile;
     reset();
 }
 
