@@ -1118,6 +1118,7 @@ void updatetextures()
     loopvrev(animtextures)
     {
         Texture &t = *animtextures[i];
+        if(t.loading) continue; // only some of its frames may be there
         if(t.type&Texture::COMPOSITE || t.frames.length() <= 1)
         {
             animtextures.remove(i);
@@ -1308,6 +1309,7 @@ static Texture *addtexture(const char *name)
     t->owner = assetowner::current;
     t->phase = assetphase::current;
     t->name = key;
+    t->bpp = 0;
     t->frames.shrink(0);
     t->frame = 0;
     return t;
@@ -2200,15 +2202,17 @@ struct texload
 {
     char *name, *combine; // with their commands
     int type, combinetype;
-    bool slot, premul, wantmask;
+    bool slot, premul, wantmask, hidden; // hidden shows nothing until it's there, rather than its colour
+    bvec4 colours[2]; // the average of each image
+    bool coloured[2];
     imagefile *file, *combinefile;
     vector<imagefile *> blends;
     texcmdvars vars;
     teximage image;
     uchar *alphamask;
 
-    texload(const char *name, int tclamp, bool mipit, bool canreduce, int kind = TEXKIND_OTHER) : name(newstring(name)), combine(NULL), type(TEX_DIFFUSE), combinetype(-1), slot(false), premul(false), wantmask(false),
-        file(NULL), combinefile(NULL), image(tclamp, mipit, canreduce), alphamask(NULL) { image.kind = kind; }
+    texload(const char *name, int tclamp, bool mipit, bool canreduce, int kind = TEXKIND_OTHER) : name(newstring(name)), combine(NULL), type(TEX_DIFFUSE), combinetype(-1), slot(false), premul(false), wantmask(false), hidden(false),
+        file(NULL), combinefile(NULL), image(tclamp, mipit, canreduce), alphamask(NULL) { image.kind = kind; loopi(2) { colours[i] = bvec4(128, 128, 128, 255); coloured[i] = false; } }
     ~texload()
     {
         delete[] name;
@@ -2233,6 +2237,8 @@ struct texload
     bool decode(string &error);
     bool loadnow(bool msg);
     bool getsize(int &w, int &h, size_t &pixels) const;
+    void findcolours();
+    bvec4 colour() const;
     void checkcolours()
     {
         if(file) file->checkcolour();
@@ -2324,6 +2330,45 @@ static uchar *makealphamask(ImageData &s)
     return mask;
 }
 
+// a stand-in for the image while it loads: its listed colour, or something neutral
+void texload::findcolours()
+{
+    if(coloured[0] || compositename(name)) return;
+    coloured[0] = findimagecolour(name, colours[0]);
+    if(!coloured[0])
+    {
+        if(image.kind == TEXKIND_NORMAL) colours[0] = bvec4(128, 128, 255, 255);
+        else if(image.kind == TEXKIND_DATA) colours[0] = bvec4(0, 0, 0, 0); // no shine, no glow and nothing mixed in
+        else if(type == TEX_GLOW) colours[0] = bvec4(0, 0, 0, 255);
+        else colours[0] = bvec4(128, 128, 128, 255);
+    }
+    if(!combine) return;
+    coloured[1] = findimagecolour(combine, colours[1]);
+    if(!coloured[1])
+    {
+        uchar c = combinetype == TEX_SPEC ? 0 : (combinetype == TEX_ALPHA ? 255 : 128);
+        colours[1] = bvec4(c, c, c, 255);
+    }
+}
+
+// what process() makes of the colours
+bvec4 texload::colour() const
+{
+    bvec4 c = colours[0];
+    if(!slot) return c;
+    int grey = (int(c.r) + int(c.g) + int(c.b))/3;
+    if(type == TEX_SPEC) return bvec4(grey, grey, grey, 255);
+    if(combine)
+    {
+        const bvec4 &o = colours[1];
+        if(combinetype == TEX_DEPTH) c.a = o.r;
+        else if(combinetype == TEX_ALPHA && o.a < 255) c.a = o.a;
+        else c.a = (int(o.r) + int(o.g) + int(o.b))/3;
+    }
+    if(premul) loopk(3) c[k] = (int(c[k])*int(c.a))/255;
+    return c;
+}
+
 void texload::process(ImageData &cs)
 {
     ImageData &ts = image.s;
@@ -2411,13 +2456,13 @@ struct texjob : assetjob
     void ended()
     {
         t->loading = 0;
-        if(!started) t->id = 0; // it was showing the blank texture's
         assetsloading.ended(JOB_TEXTURE);
     }
 
     void dropped()
     {
         ended();
+        t->id = 0; // it was showing its placeholder's
         if(started) t->cleanup();
         t->freed = true; // so it's loaded if anything still wants it
     }
@@ -2430,15 +2475,22 @@ struct texjob : assetjob
         {
             load->checkcolours();
             // there may be another file it can come from, which also says what's wrong
-            if(error[0] && !load->loadnow(msg))
+            bool play = !assetsloading.scopes; // which has no loading screen to say it on
+            if(error[0] && !load->loadnow(msg && !play))
             {
+                if(msg && play) conoutf(colourred, "%s", error);
                 ended();
+                t->id = 0;
                 t->freed = true;
                 t->failed = assetworld;
                 return true;
             }
             started = true;
-            t->id = 0;
+            if(load->slot)
+            {
+                t->colour = load->colour();
+                t->coloured = load->coloured[0];
+            }
             t->tclamp = load->image.tclamp;
             if(t->tclamp&0x300) t->type |= Texture::MIRROR;
             startteximage(t, load->image);
@@ -2446,7 +2498,8 @@ struct texjob : assetjob
         }
         loadtimer timer(LOADTIME_UPLOAD, t->name);
         if(!uploadteximage(t, load->image, frame, level, TEXUPLOADSTEP)) return false;
-        finishteximage(t);
+        finishteximage(t); // only now that it has everything does it stop showing its placeholder
+        t->shown = assetsloading.scopes ? 0 : max(int(getclockticks()), 1);
         const char *cmds = strrchr(load->name, '>');
         assetsloading.loaded("texture", cmds ? cmds+1 : load->name);
         ended();
@@ -2456,7 +2509,29 @@ struct texjob : assetjob
 
 #define TEXJOBSIZE (size_t(1)<<24) // of an image whose size isn't known yet
 
-// leaves loading a texture to the workers, which takes over load; until it's there it shows the blank one, at its own size so
+// textures of one pixel shown in place of those still loading, by their colour
+static hashtable<GLuint, GLuint> colourtextures;
+
+static GLuint colourtexture(const bvec4 &colour)
+{
+    GLuint *found = colourtextures.access(colour.mask);
+    if(found) return *found;
+    texturestate state;
+    assetowner owner(ASSET_OTHER);
+    GLuint id = 0;
+    glGenTextures(1, &id);
+    createtexture(id, 1, 1, colour.v, 0, 0, GL_RGBA, GL_TEXTURE_2D, 1, 1, 4);
+    return colourtextures[colour.mask] = id;
+}
+
+// only while nothing is loading
+void clearcolourtextures()
+{
+    enumerate(colourtextures, GLuint, id, glDeleteTextures(1, &id));
+    colourtextures.clear();
+}
+
+// leaves loading a texture to the workers, which takes over load; until it's there it shows its placeholder, at its own size so
 // that what's laid out from it doesn't have to wait
 static void queuetexture(Texture *t, texload *load, bool msg)
 {
@@ -2473,13 +2548,21 @@ static void queuetexture(Texture *t, texload *load, bool msg)
         t->w = t->xs = w;
         t->h = t->ys = h;
     }
-    t->id = blanktexture ? blanktexture->id : 0;
+    bool play = !assetsloading.scopes;
+    if(play)
+    {
+        load->findcolours();
+        if(!t->coloured) t->colour = load->colour();
+        t->id = colourtexture(load->hidden ? bvec4(0, 0, 0, 0) : t->colour);
+    }
+    else t->id = blanktexture ? blanktexture->id : 0; // what draws during a load waits for what it needs
+    t->shown = 0;
     assetsloading.started(JOB_TEXTURE);
-    t->loading = assetjobs.submit(job, JOB_TEXTURE);
+    t->loading = assetjobs.submit(job, JOB_TEXTURE, play && load->hidden ? 1 : 0); // icons first, as they're empty until then
     if(!sized) finishtexture(t);
 }
 
-// for what can't use the blank texture meanwhile, such as choosing a shader by whether there's alpha
+// for what can't use the placeholder meanwhile, such as choosing a shader by whether there's alpha
 void finishtexture(Texture *t)
 {
     if(!t->loading) return;
@@ -2499,6 +2582,39 @@ texturequeue::texturequeue(bool allow) : old(on), deny(!allow)
     on = !denied && assetsloading.background();
 }
 
+bool texturequeue::allowed()
+{
+    if(on) return true;
+    // a movie has everything in it from the first frame it's in, however fast this machine loads
+    return !denied && !assetsync && !assetsloading.scopes && assetphase::current == ASSETPHASE_PLAY && !recorder::isrecording();
+}
+
+uint pendingtexture = 0; // the job of the last texture that was wanted before it was there
+
+// asks for a texture that's about to be drawn, true if it isn't there yet and can be left out for now
+bool texturepending(Texture *t)
+{
+    if(!t || (t->freed && !wanttexture(t)) || !t->loading) return false;
+    if(!texturequeue::allowed())
+    {
+        finishtexture(t);
+        return false;
+    }
+    pendingtexture = t->loading;
+    return true;
+}
+
+#define TEXFADETIME 150 // milliseconds an image takes to fade in, having arrived during play
+
+float texturefade(Texture *t)
+{
+    if(!t || t->shown <= 0) return 1;
+    int elapsed = int(getclockticks()) - t->shown;
+    if(elapsed >= 0 && elapsed < TEXFADETIME) return elapsed/float(TEXFADETIME);
+    t->shown = 0;
+    return 1;
+}
+
 // whether a texture couldn't be loaded for this world, though the texture itself is there
 bool texturebroken(Texture *t)
 {
@@ -2507,8 +2623,9 @@ bool texturebroken(Texture *t)
 
 uchar *loadalphamask(Texture *t)
 {
-    finishtexture(t);
     t->maskused = true;
+    if(t->loading && texturequeue::allowed()) return NULL; // solid until it's there
+    finishtexture(t);
     if(t->alphamask) return t->alphamask;
     if(!(t->type&Texture::ALPHA)) return NULL;
     ImageData s;
@@ -2575,7 +2692,7 @@ Texture *textureload(const char *name, int tclamp, bool mipit, bool msg, bool gc
         t->type &= ~Texture::TRANSIENT; // resetgl deletes a slot's texture, which whatever asks for it here can hold on to
         unpacktexture(t, kind);
         if(!wanttexture(t)) return notexture;
-        if(t->loading && !texturequeue::on)
+        if(t->loading && !texturequeue::allowed())
         {
             finishtexture(t);
             if(texturebroken(t)) return notexture;
@@ -2586,16 +2703,18 @@ Texture *textureload(const char *name, int tclamp, bool mipit, bool msg, bool gc
     // anything that doesn't say what it's loading an image for is the UI, the HUD or something like them
     assetowner owner(assetowner::current == ASSET_OTHER ? int(ASSET_IMAGE) : assetowner::current);
     texload *load = new texload(tname, tclamp, mipit, false, kind);
-    if(texturequeue::on)
+    if(texturequeue::allowed())
     {
+        loadtimer timer(LOADTIME_IMAGE, tname);
         load->wantmask = assetowner::current == ASSET_SKIN;
+        load->hidden = kind == TEXKIND_OTHER && assetowner::current != ASSET_SLOT && assetowner::current != ASSET_SKY;
         if(load->find())
         {
             t = addtexture(tname);
             setuptexture(t, tclamp, mipit, false, false, gc, kind);
             queuetexture(t, load, msg);
             if(texturebroken(t)) return notexture; // one with no size to go by was finished there and then
-            if(msg) progress(loadprogress, "Loading texture: %s", tname);
+            if(msg && assetsloading.scopes) progress(loadprogress, "Loading texture: %s", tname);
             return t;
         }
     }
@@ -2681,8 +2800,8 @@ int freetextures()
 bool settexture(Texture *t)
 {
     if(!t) t = notexture;
-    if(t->loading) finishtexture(t); // a loading screen can draw what the load it's for has only asked for
-    if(t->freed && !wanttexture(t)) t = notexture;
+    texturepending(t); // a loading screen can draw what the load it's for has only asked for, and waits for it here
+    if(t->freed) t = notexture;
     int ticks = getclockticks();
     if(t->used != ticks) t->used = ticks;
     glBindTexture(GL_TEXTURE_2D, t->id);
@@ -5403,26 +5522,37 @@ void Slot::load(int index, Slot::Tex &t)
         t.t = old;
         if(t.t->type&Texture::GC) t.t->type &= ~Texture::GC;
         t.t->wanted = assetworld;
-        return;
+        if(old->coloured) return;
     }
     texload *load = new texload(t.name, 0, true, true, kind);
     load->setslot(t.type, shouldpremul(t.type), combine ? combine->name : NULL, combine ? combine->type : -1);
+    load->hidden = type() == DECAL;
+    load->findcolours();
+    if(old && !old->freed) // something else asked for it first, and had no use for its colour
+    {
+        old->colour = load->colour();
+        old->coloured = true;
+        delete load;
+        return;
+    }
     // one that something else asked for by name first isn't the slot's to have deleted by resetgl
     bool transient = !old || old->type&Texture::TRANSIENT;
-    if(texturequeue::on && load->find())
+    if(texturequeue::allowed() && load->find())
     {
         if(old) assetrestored(old->name);
         t.t = old ? old : addtexture(key.getbuf());
         setuptexture(t.t, 0, true, true, transient, false, kind);
         queuetexture(t.t, load, true);
         if(texturebroken(t.t)) t.t = notexture; // one with no size to go by was finished there and then
-        progress(loadprogress, "Loading texture: %s", t.name);
+        if(assetsloading.scopes) progress(loadprogress, "Loading texture: %s", t.name);
         return;
     }
     if(load->loadnow(true))
     {
         if(old) assetrestored(old->name); // loaded here rather than by its name, which can't combine two images
         t.t = newtexture(old, key.getbuf(), load->image, transient);
+        t.t->colour = load->colour();
+        t.t->coloured = load->coloured[0];
     }
     else
     {
@@ -6152,6 +6282,7 @@ void cleanuptextures()
     loopi((MATF_VOLUME|MATF_INDEX)+1) materialslots[i].cleanup();
     loopv(decalslots) decalslots[i]->cleanup();
     enumerate(textures, Texture, tex, cleanuptexture(&tex));
+    clearcolourtextures();
 }
 
 void gctextures()
@@ -6177,6 +6308,7 @@ bool reloadtexture(Texture *t, bool msg)
     if(t->loading) return true;
     t->freed = false;
     loopv(t->frames) if(t->frames[i]) return true;
+    bool queue = texturequeue::allowed(); // which goes by the phase
     assetowner owner(t->owner);
     assetphase phase(t->phase, false);
     switch(t->type&Texture::TYPE)
@@ -6190,13 +6322,14 @@ bool reloadtexture(Texture *t, bool msg)
                 break;
             }
             texload *load = new texload(t->name, t->tclamp, t->mipmap, t->canreduce, t->kind);
-            if(texturequeue::on)
+            if(queue)
             {
                 load->wantmask = t->owner == ASSET_SKIN;
+                load->hidden = t->kind == TEXKIND_OTHER && t->owner != ASSET_SLOT && t->owner != ASSET_SKY;
                 if(load->find())
                 {
                     queuetexture(t, load, msg);
-                    if(msg) progress(loadprogress, "Loading texture: %s", t->name);
+                    if(msg && assetsloading.scopes) progress(loadprogress, "Loading texture: %s", t->name);
                     break;
                 }
             }
@@ -6219,6 +6352,7 @@ void reloadtex(char *name)
     Texture *t = textures.access(copypath(name));
     if(!t) { conoutf(colourred, "Texture %s is not loaded", name); return; }
     if(t->type&Texture::TRANSIENT) { conoutf(colourred, "Can't reload transient texture %s", name); return; }
+    texturequeue queue(false); // the old one is kept if this fails
     finishtexture(t);
     DELETEA(t->alphamask);
     Texture oldtex = *t;

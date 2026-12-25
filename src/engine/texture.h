@@ -591,12 +591,16 @@ struct Texture
     int kind; // what it was loaded for, one of TEXKIND_*
     int wanted; // the world it was last asked for in, see assetworld
     int failed; // the world it couldn't be brought back in
-    uint loading; // the job loading it, during which it shows the blank texture
+    uint loading; // the job loading it, during which it shows its placeholder
+    int shown; // when it finished loading during play, to fade in from, or 0
+    uint waiting; // for a composite, the job of an image it was drawn without
+    bvec4 colour; // its average, for a slot's texture or one shown before it has loaded
+    bool coloured; // whether that is known
     bool maskused; // something has asked for the alpha mask
     bool freed; // a map change freed its pixels, which come back when it's next wanted
 
 
-    Texture() : comp(NULL), args(NULL), used(0), frame(0), delay(0), last(0), rendered(0), canreduce(false), throb(false), mapdef(false), id(0), fbo(0), format(0), alphamask(NULL), owner(ASSET_OTHER), phase(ASSETPHASE_STARTUP), kind(TEXKIND_OTHER), wanted(0), failed(0), loading(0), maskused(false), freed(false)
+    Texture() : comp(NULL), args(NULL), bpp(0), used(0), frame(0), delay(0), last(0), rendered(0), canreduce(false), throb(false), mapdef(false), id(0), fbo(0), format(0), alphamask(NULL), owner(ASSET_OTHER), phase(ASSETPHASE_STARTUP), kind(TEXKIND_OTHER), wanted(0), failed(0), loading(0), shown(0), waiting(0), colour(128, 128, 128, 255), coloured(false), maskused(false), freed(false)
     {
         frames.shrink(0);
     }
@@ -1130,6 +1134,9 @@ extern void texmad(ImageData &s, const vec &mul, const vec &add = vec(0 , 0, 0))
 extern void preloadtextures(uint flags = IDF_PRELOAD);
 extern void finishtexture(Texture *t);
 extern bool texturebroken(Texture *t);
+extern bool texturepending(Texture *t);
+extern float texturefade(Texture *t);
+extern uint pendingtexture;
 
 // puts back what's bound, as a texture can be loaded in the middle of drawing something
 struct texturestate
@@ -1156,12 +1163,15 @@ struct texturestate
     }
 };
 
-// within an assetloads, code that can go on with a texture that isn't there yet; anything else gets it at once
+// within an assetloads, code that can go on with a texture that isn't there yet; anything else gets it at once, but during play
+// it's the other way around, and only what's denied does
 struct texturequeue
 {
     static bool on;
     static int denied; // code that has to have them at once also needs what it calls to
     bool old, deny;
+
+    static bool allowed(); // whether a texture may be left loading now
 
     texturequeue(bool allow = true);
     ~texturequeue()

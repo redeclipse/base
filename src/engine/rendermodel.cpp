@@ -627,8 +627,8 @@ model *loadmodel(const char *name, int i, bool msg, model *parent)
         if(mmi.m) return mmi.m;
         name = mmi.name;
     }
-    texturequeue queue;
     model **mm = models.access(name);
+    texturequeue queue(mm || assetsloading.background()); // a new one's shaders are chosen by its textures, which a load waits for
     model *m;
     if(mm)
     {

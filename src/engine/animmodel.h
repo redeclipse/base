@@ -150,7 +150,7 @@ struct animmodel : model
         bool bumpmapped() const { return normalmap != NULL; }
         bool alphatested() const
         {
-            if(tex->loading) finishtexture(tex); // the choices made from this last
+            if(tex->loading && !tex->bpp) finishtexture(tex); // the choices made from this last, but one loading again has the same alpha
             return alphatest > 0 && tex->type&Texture::ALPHA && blendmode == MDL_BLEND_TEST;
         }
         bool alphablended() const { return blendmode == MDL_BLEND_ALPHA || blend < 1.0f; }
@@ -286,7 +286,7 @@ struct animmodel : model
             {
                 Texture *&t = *texs[i];
                 if(!t) continue;
-                finishtexture(t);
+                if(!t->bpp) finishtexture(t);
                 if(texturebroken(t)) t = notexture;
             }
             if(alphatested()) tex->maskused = true; // rays go through its holes, and making the mask during play holds up a frame

@@ -632,6 +632,7 @@ void freeassets()
     size_t before = gltotal.size;
     freemodels();
     freed.textures = freetextures();
+    clearcolourtextures();
     freesounds();
     freed.gpu = before - min(before, gltotal.size);
     freed.restored = 0;

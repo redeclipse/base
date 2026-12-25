@@ -319,6 +319,7 @@ extern bool floatformat(GLenum format);
 extern void cleanuptexture(Texture *t);
 extern bool wanttexture(Texture *t);
 extern int freetextures();
+extern void clearcolourtextures();
 extern uchar *loadalphamask(Texture *t);
 extern void freealphamasks();
 extern Texture *cubemapload(const char *name, bool mipit = true, bool msg = true, bool transient = false);
