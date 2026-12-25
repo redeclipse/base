@@ -175,6 +175,7 @@ struct Shader
 
     void flushparams(Slot *slot = NULL)
     {
+        if(!program) return; // the loading screen can draw with one that's still to be compiled again, which has yet to find its parameters
         if(!used) { allocparams(slot); used = true; }
         loopv(globalparams) globalparams[i].flush();
     }
