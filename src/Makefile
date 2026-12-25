@@ -786,6 +786,7 @@ engine/docs.o: engine/world.h engine/octa.h engine/light.h
 engine/docs.o: engine/texture.h engine/bih.h engine/model.h engine/sound.h
 engine/docs.o: engine/soundenvprop.h support/md4c/md4c.h support/md4c/entity.h
 engine/docs.o: shared/assetstats.h
+tests/jobs.o: shared/cube.h shared/tools.h engine/jobs.h
 engine/jobs.o: shared/cube.h shared/tools.h shared/command.h shared/enum.h
 engine/jobs.o: shared/geom.h shared/prop.h shared/ents.h engine/wind.h engine/fx.h
 engine/jobs.o: shared/glexts.h shared/glemu.h shared/iengine.h shared/igame.h

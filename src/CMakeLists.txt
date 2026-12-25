@@ -117,6 +117,7 @@ set(SERVER_SOURCES
     master/link.cpp
     master/mail.cpp
     master/master.cpp
+    master/peers.cpp
     master/queue.cpp
     master/relay.cpp
     master/shield.cpp
@@ -139,7 +140,7 @@ if(BUILD_CLIENT)
     add_library(md4c STATIC support/md4c/md4c.c support/md4c/entity.c)
     target_compile_options(md4c PRIVATE -O2)
 
-    add_executable(redeclipse ${CLIENT_SOURCES} tests/slotmanager.cpp)
+    add_executable(redeclipse ${CLIENT_SOURCES} tests/blendslice.cpp tests/jobs.cpp tests/slotmanager.cpp)
     target_compile_definitions(redeclipse PRIVATE ${VERSION_DEFINES})
     target_include_directories(redeclipse PRIVATE ${GAME_INCLUDES})
     target_link_libraries(redeclipse PRIVATE ${GAME_LIBS} md4c PkgConfig::CLIENT_DEPS)

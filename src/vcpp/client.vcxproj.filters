@@ -83,6 +83,9 @@
     <ClInclude Include="..\master\master.h">
       <Filter>Header Files\master</Filter>
     </ClInclude>
+    <ClInclude Include="..\engine\jobs.h">
+      <Filter>Header Files\engine</Filter>
+    </ClInclude>
     <ClInclude Include="..\engine\json.h">
       <Filter>Header Files\engine</Filter>
     </ClInclude>
@@ -262,6 +265,9 @@
     <ClCompile Include="..\engine\aa.cpp">
       <Filter>Source Files\engine</Filter>
     </ClCompile>
+    <ClCompile Include="..\engine\assetstats.cpp">
+      <Filter>Source Files\engine</Filter>
+    </ClCompile>
     <ClCompile Include="..\engine\bih.cpp">
       <Filter>Source Files\engine</Filter>
     </ClCompile>
@@ -313,6 +319,9 @@
     <ClCompile Include="..\engine\docs.cpp">
       <Filter>Source Files\engine</Filter>
     </ClCompile>
+    <ClCompile Include="..\engine\jobs.cpp">
+      <Filter>Source Files\engine</Filter>
+    </ClCompile>
     <ClCompile Include="..\engine\joinlink.cpp">
       <Filter>Source Files\engine</Filter>
     </ClCompile>
@@ -338,6 +347,9 @@
       <Filter>Source Files\master</Filter>
     </ClCompile>
     <ClCompile Include="..\master\master.cpp">
+      <Filter>Source Files\master</Filter>
+    </ClCompile>
+    <ClCompile Include="..\master\peers.cpp">
       <Filter>Source Files\master</Filter>
     </ClCompile>
     <ClCompile Include="..\master\queue.cpp">
@@ -507,6 +519,12 @@
     </ClCompile>
     <ClCompile Include="..\shared\zip.cpp">
       <Filter>Source Files\shared</Filter>
+    </ClCompile>
+    <ClCompile Include="..\tests\blendslice.cpp">
+      <Filter>Source Files\tests</Filter>
+    </ClCompile>
+    <ClCompile Include="..\tests\jobs.cpp">
+      <Filter>Source Files\tests</Filter>
     </ClCompile>
     <ClCompile Include="..\tests\slotmanager.cpp">
       <Filter>Source Files\tests</Filter>
