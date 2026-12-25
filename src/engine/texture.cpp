@@ -759,9 +759,10 @@ void setuptexcompress()
     glHint(GL_TEXTURE_COMPRESSION_HINT, hint);
 }
 
-GLenum compressedformat(GLenum format, int w, int h, int force = 0)
+// only for what asks for it with <compress>, as everything else is compressed when it's loaded
+static GLenum compressedformat(GLenum format, int compress)
 {
-    if(usetexcompress && texcompress && force >= 0 && (force || max(w, h) >= texcompress)) switch(format)
+    if(usetexcompress && texcompress && compress > 0) switch(format)
     {
         case GL_R3_G3_B2:
         case GL_RGB5:
@@ -1273,11 +1274,7 @@ void createtexture(int tnum, int w, int h, const void *pixels, int tclamp, int f
     assetowner owner(!pixels && assetowner::current == ASSET_OTHER ? int(ASSET_TARGET) : assetowner::current);
     int tw = w, th = h;
     bool mipmap = filter > 1;
-    if(resize && pixels)
-    {
-        resizetexture(w, h, mipmap, false, target, 0, tw, th);
-        if(mipmap) component = compressedformat(component, tw, th);
-    }
+    if(resize && pixels) resizetexture(w, h, mipmap, false, target, 0, tw, th);
     bool prealloc = !resize && hasTS && !uncompressedformat(component);
     if(filter >= 0 && tclamp >= 0)
     {
@@ -5923,7 +5920,7 @@ Texture *cubemaploadwildcard(Texture *t, const char *name, bool mipit, bool msg,
     GLenum component = t->format;
     if(!surface[0].compressed)
     {
-        component = compressedformat(t->format, t->w, t->h, compress);
+        component = compressedformat(t->format, compress);
         switch(component)
         {
             case GL_RGB: component = hasES2 ? GL_RGB565 : GL_RGB5; break;
