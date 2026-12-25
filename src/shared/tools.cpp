@@ -20,6 +20,11 @@ void operator delete(void *p) { if(p) free(p); }
 
 void operator delete[](void *p) { if(p) free(p); }
 
+// C++14 calls these when it knows the size, which the address sanitizer takes for its own unless they're here too
+void operator delete(void *p, size_t size) { if(p) free(p); }
+
+void operator delete[](void *p, size_t size) { if(p) free(p); }
+
 void *operator new(size_t size, bool err)
 {
     void *p = malloc(size);
