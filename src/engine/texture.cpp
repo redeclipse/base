@@ -725,7 +725,7 @@ static int miplevels(int n)
     return levels;
 }
 
-static void uploadlevel(GLenum target, int level, GLenum internal, int w, int h, GLenum format, GLenum type, const uchar *pixels, int bpp, int pitch, bool prealloc)
+static void uploadlevel(GLenum target, int level, GLenum internal, int w, int h, GLenum format, GLenum type, const uchar *pixels, int bpp, int pitch, bool prealloc, int y = 0)
 {
     if(!pixels)
     {
@@ -750,7 +750,7 @@ static void uploadlevel(GLenum target, int level, GLenum internal, int w, int h,
     glPixelStorei(GL_UNPACK_ALIGNMENT, align);
     if(row > 0) glPixelStorei(GL_UNPACK_ROW_LENGTH, row);
     if(!prealloc) glTexImage2D(target, level, internal, w, h, 0, format, type, pixels);
-    else glTexSubImage2D(target, level, 0, 0, w, h, format, type, pixels);
+    else glTexSubImage2D(target, level, 0, y, w, h, format, type, pixels);
     if(row > 0) glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
     delete[] buf;
 }
@@ -1330,10 +1330,18 @@ static void setuptexture(Texture *t, int tclamp, bool mipit, bool canreduce, boo
     if(tclamp&0x300) t->type |= Texture::MIRROR;
 }
 
-#define TEXUPLOADSTEP (size_t(4)<<20) // most bytes of small levels uploaded at once, a bigger level being on its own
+#define TEXUPLOADSTEP (size_t(1)<<20) // most bytes uploaded at once, so that frames of play can stop near their limit
 
-// uploads the next levels of an image to its texture, true once it has them all
-static bool uploadteximage(Texture *t, teximage &i, int &frame, int &level, size_t maxbytes)
+// how far an image's upload has got
+struct texupload
+{
+    int frame, level, row; // rows of pixels, or of blocks
+
+    texupload() : frame(0), level(0), row(0) {}
+};
+
+// uploads the next part of an image to its texture, true once it has all of it
+static bool uploadteximage(Texture *t, teximage &i, texupload &u, size_t maxbytes)
 {
     int filter = !i.canreduce || i.sizing.reducefilter ? (i.mipit ? 2 : 1) : 0;
     const texpacking &p = i.packing;
@@ -1341,12 +1349,13 @@ static bool uploadteximage(Texture *t, teximage &i, int &frame, int &level, size
     GLenum component = p.mode ? p.component() : t->format, format = p.mode == TEXPACK_CHANNELS ? component : t->format, type = textype(component, format);
     bool prealloc = hasTS;
     size_t bytes = 0;
+    int &frame = u.frame, &level = u.level, &row = u.row;
     while(frame < i.frames)
     {
         texlevels &l = i.levels[frame];
-        if(bytes && bytes + l.levelbytes(level) > maxbytes) return false; // before making its texture, which is only done once
+        if(bytes && bytes + min(l.levelbytes(level), maxbytes) > maxbytes) return false; // before making its texture, which is only done once
         while(!t->frames.inrange(frame)) t->frames.add(0);
-        if(!level)
+        if(!level && !row)
         {
             glGenTextures(1, &t->frames[frame]);
             setuptexparameters(t->frames[frame], l.base, i.tclamp, filter, t->format, GL_TEXTURE_2D, !(i.tclamp&0x10000));
@@ -1355,16 +1364,30 @@ static bool uploadteximage(Texture *t, teximage &i, int &frame, int &level, size
             if(verbose >= 3) conoutf(colourgrey, "Adding frame: %s (%d) [%d,%d:%d,%d]", t->name, frame+1, t->w, t->h, t->xs, t->ys);
         }
         else glBindTexture(GL_TEXTURE_2D, t->frames[frame]);
-        for(; level < l.levels; level++)
+        for(; level < l.levels; level++, row = 0)
         {
             int pitch = 0, w = texlevels::levelsize(l.w, level), h = texlevels::levelsize(l.h, level);
             const uchar *data = l.level(level, pitch);
             size_t size = l.levelbytes(level);
-            if(bytes && bytes + size > maxbytes) return false;
-            if(!block) uploadlevel(GL_TEXTURE_2D, level, component, w, h, format, type, data, l.bpp, pitch, prealloc);
-            else if(prealloc) glCompressedTexSubImage2D_(GL_TEXTURE_2D, level, 0, 0, w, h, component, size, data);
-            else glCompressedTexImage2D_(GL_TEXTURE_2D, level, component, w, h, 0, size, data);
-            bytes += size;
+            if(!prealloc) // has to be given the whole level
+            {
+                if(bytes && bytes + size > maxbytes) return false;
+                if(!block) uploadlevel(GL_TEXTURE_2D, level, component, w, h, format, type, data, l.bpp, pitch, false);
+                else glCompressedTexImage2D_(GL_TEXTURE_2D, level, component, w, h, 0, size, data);
+                bytes += size;
+                continue;
+            }
+            int rowheight = block ? 4 : 1, rows = (h + rowheight-1)/rowheight;
+            size_t rowsize = size/rows;
+            while(row < rows)
+            {
+                int num = clamp(int(maxbytes/max(rowsize, size_t(1))), 1, rows - row), y = row*rowheight, height = min(num*rowheight, h - y);
+                if(bytes && bytes + num*rowsize > maxbytes) return false;
+                if(!block) uploadlevel(GL_TEXTURE_2D, level, component, w, height, format, type, &data[size_t(row)*pitch], l.bpp, pitch, true, y);
+                else glCompressedTexSubImage2D_(GL_TEXTURE_2D, level, 0, y, w, height, component, num*rowsize, &data[row*rowsize]);
+                bytes += num*rowsize;
+                row += num;
+            }
         }
         level = 0;
         frame++;
@@ -1416,8 +1439,8 @@ static Texture *newtexture(Texture *t, const char *rname, teximage &i, bool tran
         return t;
     }
     startteximage(t, i);
-    int frame = 0, level = 0;
-    while(!uploadteximage(t, i, frame, level, TEXUPLOADSTEP));
+    texupload upload;
+    while(!uploadteximage(t, i, upload, TEXUPLOADSTEP));
     finishteximage(t);
     return t;
 }
@@ -2448,10 +2471,10 @@ struct texjob : assetjob
 {
     Texture *t;
     texload *load;
-    int frame, level;
+    texupload upload;
     bool msg, started;
 
-    texjob(Texture *t, texload *load, bool msg) : t(t), load(load), frame(0), level(0), msg(msg), started(false) {}
+    texjob(Texture *t, texload *load, bool msg) : t(t), load(load), msg(msg), started(false) {}
     ~texjob() { delete load; }
 
     void run()
@@ -2504,7 +2527,7 @@ struct texjob : assetjob
             if(!t->alphamask) swap(t->alphamask, load->alphamask);
         }
         loadtimer timer(LOADTIME_UPLOAD, t->name);
-        if(!uploadteximage(t, load->image, frame, level, TEXUPLOADSTEP)) return false;
+        if(!uploadteximage(t, load->image, upload, TEXUPLOADSTEP)) return false;
         finishteximage(t); // only now that it has everything does it stop showing its placeholder
         t->shown = assetsloading.scopes ? 0 : max(int(getclockticks()), 1);
         const char *cmds = strrchr(load->name, '>');
