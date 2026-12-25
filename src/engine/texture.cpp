@@ -1946,11 +1946,8 @@ static bool texturedata(ImageData &d, const char *tname, int textype, bool msg, 
     loadtimer timer(LOADTIME_IMAGE, file);
     if(msg) progress(loadprogress, "Loading texture: %s", file);
 
-    if(ddsname(file))
-    {
-        if(!loaddds(file, d)) { if(texturefailed(file, msg)) conoutf(colourred, "Could not load texture: %s", file); return false; }
-        if(compress) *compress = compressscale;
-    }
+    // one that's gone can be redirected to another kind of image, which loadsurface follows
+    if(ddsname(file) && loaddds(file, d)) { if(compress) *compress = compressscale; }
     else
     {
         SDL_Surface *s = loadsurface(file);
