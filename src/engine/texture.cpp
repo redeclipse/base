@@ -3212,6 +3212,7 @@ static int evictsize(Texture &t, int ticks)
         case ASSET_SLOT: case ASSET_SKIN:
         {
             if(!t.mipmap || t.whole || idle < EVICTIDLE<<backoff) return -1;
+            if(t.owner == ASSET_SKIN && t.maskused) return -1; // thin bars and leaves would be gone until it's back, letting players see through
             int size = asked ? EVICTMATCHSIZE : EVICTSIZE;
             return (t.detail ? t.detail : max(t.w, t.h)) > size ? size : -1;
         }
