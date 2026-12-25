@@ -6148,7 +6148,8 @@ enum
     FOURCC_DXT4                = 0x34545844,
     FOURCC_DXT5                = 0x35545844,
     FOURCC_ATI1                = 0x31495441,
-    FOURCC_ATI2                = 0x32495441
+    FOURCC_ATI2                = 0x32495441,
+    FOURCC_RXGB                = 0x42475852 // DXT5 with red in its alpha, for normal maps
 };
 
 struct DDCOLORKEY { uint dwColorSpaceLowValue, dwColorSpaceHighValue; };
@@ -6315,6 +6316,13 @@ DECODEDDS(decodergtc2,
     greenbits >>= 3;
 );
 
+// which byte of a pixel a mask covers, or -1 if it isn't exactly one
+static int ddsmaskbyte(uint mask, int bpp)
+{
+    loopi(bpp) if(mask == 0xFFU<<(8*i)) return i;
+    return -1;
+}
+
 // unpacks the first level of a DDS file, which is then loaded like any other image
 bool loaddds(const char *filename, ImageData &image)
 {
@@ -6333,30 +6341,55 @@ bool loaddds(const char *filename, ImageData &image)
         delete f;
         return false;
     }
-    int bpp = 0, blocksize = 16;
+    const DDPIXELFORMAT &pf = d.ddpfPixelFormat;
+    int bpp = 0, blocksize = 16, srcbpp = 0, channels[4] = { -1, -1, -1, -1 };
     void (*decode)(ImageData &, const uchar *, int) = NULL;
-    if(d.ddpfPixelFormat.dwFlags & DDPF_FOURCC) switch(d.ddpfPixelFormat.dwFourCC)
+    if(pf.dwFlags & DDPF_FOURCC) switch(pf.dwFourCC)
     {
-        case FOURCC_DXT1: decode = decodedxt1; bpp = d.ddpfPixelFormat.dwFlags & DDPF_ALPHAPIXELS ? 4 : 3; blocksize = 8; break;
+        case FOURCC_DXT1: decode = decodedxt1; bpp = pf.dwFlags & DDPF_ALPHAPIXELS ? 4 : 3; blocksize = 8; break;
         case FOURCC_DXT2:
         case FOURCC_DXT3: decode = decodedxt3; bpp = 4; break;
         case FOURCC_DXT4:
-        case FOURCC_DXT5: decode = decodedxt5; bpp = 4; break;
+        case FOURCC_DXT5:
+        case FOURCC_RXGB: decode = decodedxt5; bpp = 4; break;
         case FOURCC_ATI1: decode = decodergtc1; bpp = 1; blocksize = 8; break;
         case FOURCC_ATI2: decode = decodergtc2; bpp = 2; break;
     }
-    if(!decode) { delete f; return false; }
-    size_t size = size_t((d.dwWidth+3)/4)*((d.dwHeight+3)/4)*blocksize;
-    uchar *blocks = new uchar[size];
-    bool loaded = f->read(blocks, size) == size;
+    else if(pf.dwFlags & DDPF_RGB && (pf.dwRGBBitCount == 24 || pf.dwRGBBitCount == 32))
+    {
+        srcbpp = pf.dwRGBBitCount/8;
+        bpp = pf.dwFlags & DDPF_ALPHAPIXELS && pf.dwRGBAlphaBitMask ? 4 : 3;
+        const uint masks[4] = { pf.dwRBitMask, pf.dwGBitMask, pf.dwBBitMask, pf.dwRGBAlphaBitMask };
+        loopi(bpp) if((channels[i] = ddsmaskbyte(masks[i], srcbpp)) < 0) { srcbpp = 0; break; }
+    }
+    if(!decode && !srcbpp)
+    {
+        conoutf(colourred, "Unsupported DDS format: %s", filename);
+        delete f;
+        return false;
+    }
+    size_t size = srcbpp ? size_t(d.dwWidth)*d.dwHeight*srcbpp : size_t((d.dwWidth+3)/4)*((d.dwHeight+3)/4)*blocksize;
+    uchar *buf = new uchar[size];
+    bool loaded = f->read(buf, size) == size;
     delete f;
     if(loaded)
     {
         ImageData s(d.dwWidth, d.dwHeight, bpp);
-        decode(s, blocks, blocksize);
+        if(srcbpp)
+        {
+            const uchar *src = buf;
+            writetex(s, { loopk(s.bpp) dst[k] = src[channels[k]]; src += srcbpp; });
+        }
+        else decode(s, buf, blocksize);
+        if(pf.dwFlags & DDPF_FOURCC && pf.dwFourCC == FOURCC_RXGB)
+        {
+            ImageData rgb(s.w, s.h, 3);
+            readwritetex(rgb, s, { dst[0] = src[3]; dst[1] = src[1]; dst[2] = src[2]; });
+            s.replace(rgb);
+        }
         image.replace(s);
     }
-    delete[] blocks;
+    delete[] buf;
     return loaded;
 }
 
