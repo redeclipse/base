@@ -2120,10 +2120,10 @@ ALenum soundsample::setup(soundfile *s)
     if(alIsBuffer(buffer))
     {
         alDeleteBuffers(1, &buffer);
-        SOUNDERRORTRACK(clear(); return err);
+        SOUNDERRORTRACK(cleanup(); return err);
     }
     alGenBuffers(1, &buffer);
-    SOUNDERRORTRACK(clear(); return err);
+    SOUNDERRORTRACK(cleanup(); return err);
 
     time = s->frames / (float)s->info.samplerate;
 
@@ -2133,7 +2133,7 @@ ALenum soundsample::setup(soundfile *s)
         case soundfile::FLOAT: alBufferData(buffer, s->format, s->data_f, s->len, s->info.samplerate); break;
         default: return AL_INVALID_OPERATION;
     }
-    SOUNDERRORTRACK(clear(); return err);
+    SOUNDERRORTRACK(cleanup(); return err);
     return AL_NO_ERROR;
 }
 
