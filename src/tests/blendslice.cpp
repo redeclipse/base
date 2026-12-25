@@ -2,12 +2,14 @@
 // startup in _DEBUG builds; to run it alone, build from src with:
 //   g++ -std=c++17 -D_DEBUG -DSTANDALONE -DBLENDSLICE_MAIN -I. -Ishared -Iengine -Igame -Ienet/include -Isupport tests/blendslice.cpp -o blendslice
 //   ./blendslice
-#include "cube.h"
 #ifdef BLENDSLICE_MAIN
+#include "cube.h"
 typedef unsigned int GLuint;
 #include "world.h"
-#endif
 #include "octa.h"
+#else
+#include "engine.h"
+#endif
 
 // the slice spans world units [lo, lo+BLENDSLICE_SIZE) along the face's axis
 static float sliceorigin(int orient, float pos) { return blendslice(orient, pos)*float(BLENDSLICE_SIZE); }
