@@ -2617,6 +2617,18 @@ texturequeue::texturequeue(bool allow) : old(on), deny(!allow)
     on = !denied && assetsloading.background();
 }
 
+texturewhole::texturewhole() : play(!assetsloading.scopes)
+{
+    if(!play) return; // a load already waits for what's drawn
+    texturequeue::denied++;
+    finishtextures();
+}
+
+texturewhole::~texturewhole()
+{
+    if(play) texturequeue::denied--;
+}
+
 bool texturequeue::allowed()
 {
     if(on) return true;
@@ -6137,6 +6149,7 @@ void initenvmaps()
 void genenvmaps()
 {
     if(envmaps.empty()) return;
+    texturewhole whole;
     progress(0, "Generating environment maps..");
     loopv(envmaps)
     {

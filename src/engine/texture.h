@@ -1164,6 +1164,15 @@ struct texturestate
     }
 };
 
+// for a picture that's kept, such as a mapshot, which during play would otherwise have the placeholders of what's still loading in it
+struct texturewhole
+{
+    bool play;
+
+    texturewhole();
+    ~texturewhole();
+};
+
 // within an assetloads, code that can go on with a texture that isn't there yet; anything else gets it at once, but during play
 // it's the other way around, and only what's denied does
 struct texturequeue

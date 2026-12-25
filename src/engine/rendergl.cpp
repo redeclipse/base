@@ -1827,6 +1827,7 @@ void drawminimap()
 {
     if(!hud::needminimap()) { clearminimap(); return; }
 
+    texturewhole whole;
     GLERROR;
     progress(0, "Generating mini-map..");
 

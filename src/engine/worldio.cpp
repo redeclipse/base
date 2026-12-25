@@ -984,6 +984,7 @@ void save_mapshot(char *mname, bool forcesave = false, int backuprev = -1)
     int oldmapvariant = mapvariant;
     changemapvariant(MPV_DEFAULT);
 
+    texturewhole whole;
     progress(-5, "Saving map screenshot..");
 
     ViewSurface mapshot = ViewSurface(DRAWTEX_MAP);
