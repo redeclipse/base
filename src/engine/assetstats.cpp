@@ -377,7 +377,11 @@ loadingassets assetsloading;
 
 void loadingassets::started(int kind)
 {
-    if(!remaining()) asked = 0;
+    if(!remaining())
+    {
+        asked = 0;
+        copystring(last, "assets"); // until one finishes
+    }
     asked++;
     left[kind]++;
 }
@@ -421,6 +425,7 @@ void finishsounds()
 {
     texturestate state;
     waitloads(JOB_SOUND, "Waiting for sounds", false);
+    trimmemory();
 }
 
 void finishloads()
