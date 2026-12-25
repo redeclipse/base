@@ -354,14 +354,17 @@ imagecolour "misc/example/leaf.png" 0x4A6B2F 0x5F6E7D8C 97     // with the avera
 
 - Each content pack in `data/` lists its own images in `colours.cfg`, and `config/colours.cfg` runs them all on the
   client. A new pack with images needs a line there.
+- `maps/` must never have a list. `maps/colours.cfg` is also the script of a map named `colours`, which anyone can install in
+  their home folder, and would be run at startup outside the Sandbox. Its images are only pictures of the maps.
 - The stored values are averaged, as mipmaps do, so the colour is what the image looks like from far away. Transparent
   pixels count for less.
 - `findimagecolour` (C++ and command) takes a name as `textureload` does: extensions are optional, redirects are followed,
   and commands in front that change colours (`<grey>`, `<mad>`, `<mix>`) are run on the colour. Those that move, resize or
   blend images are left out, so a crop has the colour of the whole image.
-- An image missing from the list, or changed since, still loads as normal. `imagecolourcheck [pack]` lists what is out of
-  date, `imagecolourline file` prints and copies one line, and `imagecolourwrite [pack]` writes whole lists to `colours/` in
-  the home folder, to copy into the packs. `imagecolourwarn 1` prints the line for each image loaded that needs one.
+- Update an image's line in the same commit as the image. One missing from the list, or changed since, still loads as normal.
+  `imagecolourcheck [pack]` lists what is out of date, `imagecolourline file` prints and copies one line, and
+  `imagecolourwrite [pack]` writes whole lists to `colours/` in the home folder, to copy into the packs.
+  `imagecolourwarn 1` prints the line for each image loaded that needs one.
 - Sizes aren't listed: `texload::getsize` reads an image's header and works out what its commands make of it.
 
 ## Memory Management Patterns

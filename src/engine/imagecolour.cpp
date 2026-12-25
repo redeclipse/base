@@ -7,6 +7,13 @@ VAR(0, imagecolourwarn, 0, 0, 1); // prints the line to list for each image load
 
 extern char *datapackage;
 
+// never list the images in maps/, and never run a list there: it would have the path of the script of a map named colours, which
+// would then be run as the game starts, outside the Sandbox. They are only pictures of the maps, which don't need a colour
+static bool mapimage(const char *file)
+{
+    return !strncmp(file, "maps", 4) && (!file[4] || file[4] == '/' || file[4] == '\\');
+}
+
 static hashtable<const char *, imagecolour> imagecolours(1<<13); // by path, without any commands
 
 static void setimagecolour(const char *file, const imagecolour &c)
@@ -129,6 +136,7 @@ static void imagecolourline(const char *file, const imagecolour &c, string &line
 // prints the line for an image that was just loaded if its own is missing or old, once for each version of the file
 void checkimagecolour(const char *file, const imagecolour &c)
 {
+    if(mapimage(file)) return;
     static hashtable<const char *, uint> said;
     imagecolour *old = getimagecolour(file);
     if(old && old->checksum == c.checksum) return;
@@ -222,11 +230,12 @@ static void listpacks(const char *pack, vector<char *> &packs)
     {
         char *name = newstring(pack);
         for(size_t len = strlen(name); len && (name[len-1] == '/' || name[len-1] == '\\'); len--) name[len-1] = '\0';
-        packs.add(path(name));
+        if(mapimage(name)) delete[] name;
+        else packs.add(path(name));
         return;
     }
     listcontent(datapackage, NULL, packs, LIST_DIRS);
-    loopvrev(packs) if(packs[i][0] == '.') delete[] packs.remove(i);
+    loopvrev(packs) if(packs[i][0] == '.' || mapimage(packs[i])) delete[] packs.remove(i);
     packs.sort(sortnames);
 }
 
@@ -277,7 +286,7 @@ ICOMMAND(0, imagecolourcheck, "s", (char *pack),
         found++;
     }
     packs.deletearrays();
-    if(!found) conoutf(colourred, "No images in %s", *pack ? pack : datapackage);
+    if(!found) conoutf(colourred, "No images to list in %s", *pack ? pack : datapackage);
     else if(count) conoutf(colouryellow, "%d image colour%s to update", count, count != 1 ? "s" : "");
     else conoutf(colourgreen, "All image colours are up to date");
     intret(found ? count : -1);
@@ -290,7 +299,7 @@ static bool writeimagecolours(const char *pack)
     listimages(pack, images);
     if(images.empty())
     {
-        conoutf(colourred, "No images in %s", pack);
+        conoutf(colourred, "No images to list in %s", pack);
         return false;
     }
     images.sort(sortnames);
@@ -342,6 +351,11 @@ ICOMMAND(0, imagecolourwrite, "s", (char *pack),
         count++;
     }
     packs.deletearrays();
-    if(!count) conoutf(colourgreen, "All image colours are up to date");
+    if(!count && *pack)
+    {
+        conoutf(colourred, "No images to list in %s", pack);
+        written = false;
+    }
+    else if(!count) conoutf(colourgreen, "All image colours are up to date");
     intret(written ? 1 : 0);
 });
