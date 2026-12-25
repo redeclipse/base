@@ -3257,6 +3257,7 @@ int evicttextures(bool &done)
         if(!budgetexcess()) break;
         if(SDL_GetPerformanceCounter() - start >= limit) { done = false; break; }
         Texture &t = *evict[i].t;
+        loadtimer timer(LOADTIME_UPLOAD, t.name);
         if(!evict[i].size)
         {
             freetexture(t);
@@ -3289,6 +3290,7 @@ static void sharpentexture(Texture *t)
         if(sharpenticks*1000 >= SDL_GetPerformanceFrequency()*REQUESTBUDGET) return; // it's asked for again next frame
     }
     Uint64 start = SDL_GetPerformanceCounter();
+    loadtimer timer(LOADTIME_IMAGE, t->name);
     texturestate state;
     assetowner owner(t->owner);
     assetphase phase(t->phase, false);
