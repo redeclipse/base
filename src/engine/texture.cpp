@@ -188,125 +188,6 @@ static void reorienttexture(uchar * RESTRICT src, int sw, int sh, int bpp, int s
     }
 }
 
-static void reorients3tc(GLenum format, int blocksize, int w, int h, uchar *src, uchar *dst, bool flipx, bool flipy, bool swapxy, bool normals = false)
-{
-    int bx1 = 0, by1 = 0, bx2 = min(w, 4), by2 = min(h, 4), bw = (w+3)/4, bh = (h+3)/4, stridex = blocksize, stridey = blocksize;
-    if(swapxy) stridex *= bw; else stridey *= bh;
-    if(flipx) { dst += (bw-1)*stridex; stridex = -stridex; bx1 += 4-bx2; bx2 = 4; }
-    if(flipy) { dst += (bh-1)*stridey; stridey = -stridey; by1 += 4-by2; by2 = 4; }
-    loopi(bh)
-    {
-        for(uchar *curdst = dst, *end = &src[bw*blocksize]; src < end; src += blocksize, curdst += stridex)
-        {
-            if(format == GL_COMPRESSED_RGBA_S3TC_DXT3_EXT)
-            {
-                ullong salpha = lilswap(*(const ullong *)src), dalpha = 0;
-                uint xmask = flipx ? 15 : 0, ymask = flipy ? 15 : 0, xshift = 2, yshift = 4;
-                if(swapxy) swap(xshift, yshift);
-                for(int y = by1; y < by2; y++) for(int x = bx1; x < bx2; x++)
-                {
-                    dalpha |= ((salpha&15) << (((xmask^x)<<xshift) + ((ymask^y)<<yshift)));
-                    salpha >>= 4;
-                }
-                *(ullong *)curdst = lilswap(dalpha);
-                src += 8;
-                curdst += 8;
-            }
-            else if(format == GL_COMPRESSED_RGBA_S3TC_DXT5_EXT)
-            {
-                uchar alpha1 = src[0], alpha2 = src[1];
-                ullong salpha = lilswap(*(const ushort *)&src[2]) + ((ullong)lilswap(*(const uint *)&src[4]) << 16), dalpha = 0;
-                uint xmask = flipx ? 7 : 0, ymask = flipy ? 7 : 0, xshift = 0, yshift = 2;
-                if(swapxy) swap(xshift, yshift);
-                for(int y = by1; y < by2; y++) for(int x = bx1; x < bx2; x++)
-                {
-                    dalpha |= ((salpha&7) << (3*((xmask^x)<<xshift) + ((ymask^y)<<yshift)));
-                    salpha >>= 3;
-                }
-                curdst[0] = alpha1;
-                curdst[1] = alpha2;
-                *(ushort *)&curdst[2] = lilswap(ushort(dalpha));
-                *(ushort *)&curdst[4] = lilswap(ushort(dalpha>>16));
-                *(ushort *)&curdst[6] = lilswap(ushort(dalpha>>32));
-                src += 8;
-                curdst += 8;
-            }
-
-            ushort color1 = lilswap(*(const ushort *)src), color2 = lilswap(*(const ushort *)&src[2]);
-            uint sbits = lilswap(*(const uint *)&src[4]);
-            if(normals)
-            {
-                ushort ncolor1 = color1, ncolor2 = color2;
-                if(flipx)
-                {
-                    ncolor1 = (ncolor1 & ~0xF800) | (0xF800 - (ncolor1 & 0xF800));
-                    ncolor2 = (ncolor2 & ~0xF800) | (0xF800 - (ncolor2 & 0xF800));
-                }
-                if(flipy)
-                {
-                    ncolor1 = (ncolor1 & ~0x7E0) | (0x7E0 - (ncolor1 & 0x7E0));
-                    ncolor2 = (ncolor2 & ~0x7E0) | (0x7E0 - (ncolor2 & 0x7E0));
-                }
-                if(swapxy)
-                {
-                    ncolor1 = (ncolor1 & 0x1F) | (((((ncolor1 >> 11) & 0x1F) * 0x3F) / 0x1F) << 5) | (((((ncolor1 >> 5) & 0x3F) * 0x1F) / 0x3F) << 11);
-                    ncolor2 = (ncolor2 & 0x1F) | (((((ncolor2 >> 11) & 0x1F) * 0x3F) / 0x1F) << 5) | (((((ncolor2 >> 5) & 0x3F) * 0x1F) / 0x3F) << 11);
-                }
-                if(color1 <= color2 && ncolor1 > ncolor2) { color1 = ncolor2; color2 = ncolor1; }
-                else { color1 = ncolor1; color2 = ncolor2; }
-            }
-            uint dbits = 0, xmask = flipx ? 3 : 0, ymask = flipy ? 3 : 0, xshift = 1, yshift = 3;
-            if(swapxy) swap(xshift, yshift);
-            for(int y = by1; y < by2; y++) for(int x = bx1; x < bx2; x++)
-            {
-                dbits |= ((sbits&3) << (((xmask^x)<<xshift) + ((ymask^y)<<yshift)));
-                sbits >>= 2;
-            }
-            *(ushort *)curdst = lilswap(color1);
-            *(ushort *)&curdst[2] = lilswap(color2);
-            *(uint *)&curdst[4] = lilswap(dbits);
-
-            if(blocksize > 8) { src -= 8; curdst -= 8; }
-        }
-        dst += stridey;
-    }
-}
-
-static void reorientrgtc(GLenum format, int blocksize, int w, int h, uchar *src, uchar *dst, bool flipx, bool flipy, bool swapxy)
-{
-    int bx1 = 0, by1 = 0, bx2 = min(w, 4), by2 = min(h, 4), bw = (w+3)/4, bh = (h+3)/4, stridex = blocksize, stridey = blocksize;
-    if(swapxy) stridex *= bw; else stridey *= bh;
-    if(flipx) { dst += (bw-1)*stridex; stridex = -stridex; bx1 += 4-bx2; bx2 = 4; }
-    if(flipy) { dst += (bh-1)*stridey; stridey = -stridey; by1 += 4-by2; by2 = 4; }
-    stridex -= blocksize;
-    loopi(bh)
-    {
-        for(uchar *curdst = dst, *end = &src[bw*blocksize]; src < end; curdst += stridex)
-        {
-            loopj(blocksize/8)
-            {
-                uchar val1 = src[0], val2 = src[1];
-                ullong sval = lilswap(*(const ushort *)&src[2]) + ((ullong)lilswap(*(const uint *)&src[4] )<< 16), dval = 0;
-                uint xmask = flipx ? 7 : 0, ymask = flipy ? 7 : 0, xshift = 0, yshift = 2;
-                if(swapxy) swap(xshift, yshift);
-                for(int y = by1; y < by2; y++) for(int x = bx1; x < bx2; x++)
-                {
-                    dval |= ((sval&7) << (3*((xmask^x)<<xshift) + ((ymask^y)<<yshift)));
-                    sval >>= 3;
-                }
-                curdst[0] = val1;
-                curdst[1] = val2;
-                *(ushort *)&curdst[2] = lilswap(ushort(dval));
-                *(ushort *)&curdst[4] = lilswap(ushort(dval>>16));
-                *(ushort *)&curdst[6] = lilswap(ushort(dval>>32));
-                src += 8;
-                curdst += 8;
-            }
-        }
-        dst += stridey;
-    }
-}
-
 #define writetex(t, body) do \
     { \
         uchar *dstrow = t.data; \
@@ -422,42 +303,9 @@ void scaleimage(ImageData &s, int w, int h)
 
 void texreorient(ImageData &s, bool flipx, bool flipy, bool swapxy, int type = TEX_DIFFUSE)
 {
-    ImageData d(swapxy ? s.h : s.w, swapxy ? s.w : s.h, s.bpp, s.levels, s.align, s.compressed);
-    switch(s.compressed)
-    {
-    case GL_COMPRESSED_RGB_S3TC_DXT1_EXT:
-    case GL_COMPRESSED_RGBA_S3TC_DXT1_EXT:
-    case GL_COMPRESSED_RGBA_S3TC_DXT3_EXT:
-    case GL_COMPRESSED_RGBA_S3TC_DXT5_EXT:
-        {
-            uchar *dst = d.data, *src = s.data;
-            loopi(s.levels)
-            {
-                reorients3tc(s.compressed, s.bpp, max(s.w>>i, 1), max(s.h>>i, 1), src, dst, flipx, flipy, swapxy, type==TEX_NORMAL || type==TEX_DISPMAP);
-                src += s.calclevelsize(i);
-                dst += d.calclevelsize(i);
-            }
-            break;
-        }
-    case GL_COMPRESSED_RED_RGTC1:
-    case GL_COMPRESSED_RG_RGTC2:
-    case GL_COMPRESSED_LUMINANCE_LATC1_EXT:
-    case GL_COMPRESSED_LUMINANCE_ALPHA_LATC2_EXT:
-        {
-            uchar *dst = d.data, *src = s.data;
-            loopi(s.levels)
-            {
-                reorientrgtc(s.compressed, s.bpp, max(s.w>>i, 1), max(s.h>>i, 1), src, dst, flipx, flipy, swapxy);
-                src += s.calclevelsize(i);
-                dst += d.calclevelsize(i);
-            }
-            break;
-        }
-    default:
-        if((type==TEX_NORMAL || type==TEX_DISPMAP) && s.bpp >= 3) reorientnormals(s.data, s.w, s.h, s.bpp, s.pitch, d.data, flipx, flipy, swapxy);
-        else reorienttexture(s.data, s.w, s.h, s.bpp, s.pitch, d.data, flipx, flipy, swapxy);
-        break;
-    }
+    ImageData d(swapxy ? s.h : s.w, swapxy ? s.w : s.h, s.bpp);
+    if((type==TEX_NORMAL || type==TEX_DISPMAP) && s.bpp >= 3) reorientnormals(s.data, s.w, s.h, s.bpp, s.pitch, d.data, flipx, flipy, swapxy);
+    else reorienttexture(s.data, s.w, s.h, s.bpp, s.pitch, d.data, flipx, flipy, swapxy);
     s.replace(d);
 }
 
@@ -1057,28 +905,6 @@ static void uploadtexture(GLenum target, GLenum internal, int tw, int th, GLenum
     }
 }
 
-void uploadcompressedtexture(GLenum target, GLenum subtarget, GLenum format, int w, int h, const uchar *data, int align, int blocksize, int levels, bool mipmap, bool prealloc)
-{
-    int hwlimit = target==GL_TEXTURE_CUBE_MAP ? hwcubetexsize : hwtexsize,
-        sizelimit = levels > 1 && maxtexsize ? min(maxtexsize, hwlimit) : hwlimit;
-    int level = 0;
-    loopi(levels)
-    {
-        int size = ((w + align-1)/align) * ((h + align-1)/align) * blocksize;
-        if(w <= sizelimit && h <= sizelimit)
-        {
-            if(prealloc) glCompressedTexSubImage2D_(subtarget, level, 0, 0, w, h, format, size, data);
-            else glCompressedTexImage2D_(subtarget, level, format, w, h, 0, size, data);
-            level++;
-            if(!mipmap) break;
-        }
-        if(max(w, h) <= 1) break;
-        if(w > 1) w /= 2;
-        if(h > 1) h /= 2;
-        data += size;
-    }
-}
-
 GLenum textarget(GLenum subtarget)
 {
     switch(subtarget)
@@ -1285,18 +1111,6 @@ void createtexture(int tnum, int w, int h, const void *pixels, int tclamp, int f
     if(filter > 2) glGenerateMipmap_(GL_TEXTURE_2D);
 }
 
-void createcompressedtexture(int tnum, int w, int h, const uchar *data, int align, int blocksize, int levels, int tclamp, int filter, GLenum format, GLenum subtarget, bool swizzle = false)
-{
-    GLenum target = textarget(subtarget);
-    bool mipmap = filter > 1, prealloc = hasTS;
-    if(filter >= 0 && tclamp >= 0)
-    {
-        setuptexparameters(tnum, data, tclamp, filter, format, target, swizzle);
-        if(prealloc) glTexStorage2D_(target, mipmap ? miplevels(max(w, h)) : 1, format, w, h);
-    }
-    uploadcompressedtexture(target, subtarget, format, w, h, data, align, blocksize, levels, mipmap, prealloc);
-}
-
 void create3dtexture(int tnum, int w, int h, int d, const void *pixels, int tclamp, int filter, GLenum component, GLenum target, bool swizzle)
 {
     GLenum format = GL_FALSE, type = textype(component, format);
@@ -1418,10 +1232,9 @@ struct teximage
 
     bool animated() const { return anim.count > 0; }
 
-    // an already compressed image has levels of its own
     void build()
     {
-        if(!s.data || s.compressed || levels) return;
+        if(!s.data || levels) return;
         if(kind == TEXKIND_NORMAL && s.bpp > 2) keepblue();
         int fw = animated() ? anim.w : s.w, fh = animated() ? anim.h : s.h;
         resizetexture(fw, fh, mipit, canreduce, GL_TEXTURE_2D, compress, w, h, sizing);
@@ -1490,7 +1303,7 @@ struct teximage
 
     size_t size() const
     {
-        size_t total = !s.data ? 0 : (s.compressed ? s.calcsize() : size_t(s.pitch)*s.h);
+        size_t total = !s.data ? 0 : size_t(s.pitch)*s.h;
         loopi(frames) total += levels[i].made();
         return total;
     }
@@ -1582,21 +1395,12 @@ static void startteximage(Texture *t, teximage &i)
 {
     ImageData &s = i.s;
     bool swizzle = !(i.tclamp&0x10000);
-    if(s.compressed)
-    {
-        t->format = uncompressedformat(s.compressed);
-        t->bpp = formatsize(t->format);
-        t->type |= Texture::COMPRESSED;
-    }
-    else
-    {
-        t->format = texformat(s.bpp, swizzle);
-        t->bpp = s.bpp;
-        if(texpackblock(i.packing.mode)) t->type |= Texture::COMPRESSED;
-        else t->type &= ~Texture::COMPRESSED;
-        if(i.packing.mode == TEXPACK_NORMAL) t->type |= Texture::NOBLUE;
-        else t->type &= ~Texture::NOBLUE;
-    }
+    t->format = texformat(s.bpp, swizzle);
+    t->bpp = s.bpp;
+    if(texpackblock(i.packing.mode)) t->type |= Texture::COMPRESSED;
+    else t->type &= ~Texture::COMPRESSED;
+    if(i.packing.mode == TEXPACK_NORMAL) t->type |= Texture::NOBLUE;
+    else t->type &= ~Texture::NOBLUE;
     if(alphaformat(t->format)) t->type |= Texture::ALPHA;
     else t->type &= ~Texture::ALPHA;
 
@@ -1604,8 +1408,8 @@ static void startteximage(Texture *t, teximage &i)
     t->throb = i.animated() ? i.anim.throb : false;
     t->xs = i.animated() ? i.anim.w : s.w;
     t->ys = i.animated() ? i.anim.h : s.h;
-    t->w = s.compressed ? t->xs : i.w;
-    t->h = s.compressed ? t->ys : i.h;
+    t->w = i.w;
+    t->h = i.h;
 }
 
 static Texture *newtexture(Texture *t, const char *rname, teximage &i, bool transient = false, bool gc = false)
@@ -1622,35 +1426,8 @@ static Texture *newtexture(Texture *t, const char *rname, teximage &i, bool tran
         return t;
     }
     startteximage(t, i);
-    if(s.compressed)
-    {
-        if(t->frames.empty()) t->frames.add(0);
-        glGenTextures(1, &t->frames[0]);
-        uchar *data = s.data;
-        int levels = s.levels, level = 0;
-        if(i.canreduce && texreduce) loopi(min(texreduce, s.levels-1))
-        {
-            data += s.calclevelsize(level++);
-            levels--;
-            if(t->w > 1) t->w /= 2;
-            if(t->h > 1) t->h /= 2;
-        }
-        int sizelimit = i.mipit && maxtexsize ? min(maxtexsize, hwtexsize) : hwtexsize;
-        while(t->w > sizelimit || t->h > sizelimit)
-        {
-            data += s.calclevelsize(level++);
-            levels--;
-            if(t->w > 1) t->w /= 2;
-            if(t->h > 1) t->h /= 2;
-        }
-        int filter = !i.canreduce || reducefilter ? (i.mipit ? 2 : 1) : 0;
-        createcompressedtexture(t->frames[0], t->w, t->h, data, s.align, s.bpp, levels, i.tclamp, filter, s.compressed, GL_TEXTURE_2D, !(i.tclamp&0x10000));
-    }
-    else
-    {
-        int frame = 0, level = 0;
-        while(!uploadteximage(t, i, frame, level, TEXUPLOADSTEP));
-    }
+    int frame = 0, level = 0;
+    while(!uploadteximage(t, i, frame, level, TEXUPLOADSTEP));
     finishteximage(t);
     return t;
 }
@@ -1937,9 +1714,7 @@ static vec parsevec(const char *arg)
     return v;
 }
 
-VAR(0, usedds, 0, 0, 1);
-VAR(0, dbgdds, 0, 0, 1);
-VAR(0, scaledds, 0, 2, 4);
+VAR(0, compressscale, 0, 2, 4); // how much smaller <compress> makes a texture that can't be compressed
 
 static bool redirectcomposite(const char *name, void *data) { return compositename(name); }
 
@@ -2025,18 +1800,17 @@ static bool blendimage(ImageData &d, const char *name, const vector<imagefile *>
 // what the image commands look at besides the image
 struct texcmdvars
 {
-    int dds, ddsscale;
+    int compressscale;
 
-    texcmdvars() : dds(usedds), ddsscale(scaledds) {}
+    texcmdvars() : compressscale(::compressscale) {}
 };
 
-// runs the commands in front of an image's name on it; this is used by workers, so it only has what it's given
+// runs the commands in front of an image's name on it, passing over any it doesn't know, such as <dds> in older content; this is used by workers, so it only has what it's given
 static bool imagecommands(ImageData &d, const char *cmds, const char *file, int textype, const texcmdvars &vars, const vector<imagefile *> *blends, string &error, int *compress, int *tclamp, TextureAnim *anim)
 {
     while(cmds)
     {
         PARSETEXCOMMANDS(cmds);
-        if(d.compressed) goto compressed;
         if(matchstring(cmd, len, "mad")) texmad(d, parsevec(arg[0]), parsevec(arg[1]));
         else if(matchstring(cmd, len, "colorify") || matchstring(cmd, len, "colourify")) texcolorify(d, parsevec(arg[0]), parsevec(arg[1]));
         else if(matchstring(cmd, len, "colormask") || matchstring(cmd, len, "colourmask")) texcolormask(d, parsevec(arg[0]), *arg[1] ? parsevec(arg[1]) : vec(1, 1, 1));
@@ -2103,17 +1877,8 @@ static bool imagecommands(ImageData &d, const char *cmds, const char *file, int 
         else if(matchstring(cmd, len, "compress"))
         {
             int scale = atoi(arg[0]);
-            if(scale <= 0) scale = vars.ddsscale;
+            if(scale <= 0) scale = vars.compressscale;
             if(compress) *compress = scale;
-        }
-        else if(matchstring(cmd, len, "dds"))
-        {
-            if(vars.dds)
-            {
-                int scale = atoi(arg[0]);
-                if(scale <= 0) scale = vars.ddsscale;
-                if(compress) *compress = scale;
-            }
         }
         else if(matchstring(cmd, len, "nocompress"))
         {
@@ -2140,9 +1905,7 @@ static bool imagecommands(ImageData &d, const char *cmds, const char *file, int 
         }
         else if(matchstring(cmd, len, "rgba")) forcergbaimage(d);
         else if(matchstring(cmd, len, "remalpha")) removealpha(d);
-        else
-    compressed:
-        if(matchstring(cmd, len, "mirror"))
+        else if(matchstring(cmd, len, "mirror"))
         {
             if(tclamp) *tclamp |= 0x300;
         }
@@ -2179,13 +1942,10 @@ static bool texturedata(ImageData &d, const char *tname, int textype, bool msg, 
 
     if(!file && !cmds) { if(msg) conoutf(colourred, "Could not load null texture"); return false; }
 
-    bool raw = !usedds || !compress, dds = false;
     for(const char *pcmds = cmds; pcmds;)
     {
         PARSETEXCOMMANDS(pcmds);
-        if(matchstring(cmd, len, "dds")) dds = usedds != 0;
-        else if(matchstring(cmd, len, "thumbnail")) raw = true;
-        else if(matchstring(cmd, len, "stub")) return canloadsurface(file);
+        if(matchstring(cmd, len, "stub")) return canloadsurface(file);
     }
 
     if(!file) { if(msg) conoutf(colourred, "Could not load texture: %s", tname); return false; }
@@ -2194,20 +1954,12 @@ static bool texturedata(ImageData &d, const char *tname, int textype, bool msg, 
     if(msg) progress(loadprogress, "Loading texture: %s", file);
 
     int flen = strlen(file);
-    if(flen >= 4 && (!strcasecmp(file + flen - 4, ".dds") || (dds && !raw)))
+    if(flen >= 4 && !strcasecmp(file + flen - 4, ".dds"))
     {
-        string dfile;
-        copystring(dfile, file);
-        memcpy(dfile + flen - 4, ".dds", 4);
-        if(!loaddds(dfile, d, raw ? 1 : (dds ? 0 : -1)) && (!dds || raw))
-        {
-            if(texturefailed(file, msg)) conoutf(colourred, "Could not load texture: %s", dfile);
-            return false;
-        }
-        if(d.data && !d.compressed && !dds && compress) *compress = scaledds;
+        if(!loaddds(file, d)) { if(texturefailed(file, msg)) conoutf(colourred, "Could not load texture: %s", file); return false; }
+        if(compress) *compress = compressscale;
     }
-
-    if(!d.data)
+    else
     {
         SDL_Surface *s = loadsurface(file);
         if(!s) { if(texturefailed(file, msg)) conoutf(colourred, "Could not load texture: %s", file); return false; }
@@ -2227,13 +1979,13 @@ static bool texturedata(ImageData &d, const char *tname, int textype, bool msg, 
 // loads an image through the texture commands into memory, without making a texture of it
 bool loadimagedata(const char *name, ImageData &d)
 {
-    return texturedata(d, name, TEX_DIFFUSE, false) && d.data && !d.compressed && texformat(d.bpp);
+    return texturedata(d, name, TEX_DIFFUSE, false) && d.data && texformat(d.bpp);
 }
 
-// uploads uncompressed image data to a texture, making one if there isn't one yet
+// uploads image data to a texture, making one if there isn't one yet
 void uploadimagedata(GLuint &id, ImageData &d, int tclamp)
 {
-    if(!d.data || d.compressed) return;
+    if(!d.data) return;
     if(!id) glGenTextures(1, &id);
     GLenum format = texformat(d.bpp);
     createtexture(id, d.w, d.h, d.data, tclamp, 1, format, GL_TEXTURE_2D, d.w, d.h, d.pitch, false, format);
@@ -2390,7 +2142,7 @@ imagefile *texload::findimage(const char *name)
     while(cmds)
     {
         PARSETEXCOMMANDS(cmds);
-        if(matchstring(cmd, len, "stub") || (vars.dds && matchstring(cmd, len, "dds"))) return NULL;
+        if(matchstring(cmd, len, "stub")) return NULL;
         if(!matchstring(cmd, len, "blend")) continue;
         loopi(2)
         {
@@ -2452,7 +2204,7 @@ static uchar *makealphamask(ImageData &s)
 void texload::process(ImageData &cs)
 {
     ImageData &ts = image.s;
-    if(slot && ts.data && !ts.compressed)
+    if(slot && ts.data)
     {
         switch(type)
         {
@@ -2477,7 +2229,7 @@ void texload::process(ImageData &cs)
         }
         if(premul) texpremul(ts);
     }
-    if(wantmask && !image.animated() && ts.data && !ts.compressed && alphaformat(texformat(ts.bpp))) alphamask = makealphamask(ts);
+    if(wantmask && !image.animated() && ts.data && alphaformat(texformat(ts.bpp))) alphamask = makealphamask(ts);
     image.build();
 }
 
@@ -2506,8 +2258,7 @@ bool texload::loadnow(bool msg)
     image.anim = TextureAnim();
     if(!texturedata(image.s, name, type, msg, &image.compress, &image.tclamp, &image.anim)) return false;
     ImageData cs;
-    if(combine && image.s.data && !image.s.compressed) texturedata(cs, combine, combinetype);
-    if(cs.data && cs.compressed) cs.cleanup(); // blocks can't be combined pixel by pixel
+    if(combine && image.s.data) texturedata(cs, combine, combinetype);
     loadtimer timer(LOADTIME_IMAGE, name);
     process(cs);
     return true;
@@ -2636,7 +2387,7 @@ uchar *loadalphamask(Texture *t)
     if(t->alphamask) return t->alphamask;
     if(!(t->type&Texture::ALPHA)) return NULL;
     ImageData s;
-    if(!texturedata(s, t->name, TEX_DIFFUSE, false) || !s.data || s.compressed) return NULL;
+    if(!texturedata(s, t->name, TEX_DIFFUSE, false) || !s.data) return NULL;
     t->alphamask = makealphamask(s);
     return t->alphamask;
 }
@@ -5895,7 +5646,7 @@ Texture *cubemaploadwildcard(Texture *t, const char *name, bool mipit, bool msg,
             if(msg) conoutf(colourred, "Cubemap texture %s does not have square size", sname);
             return NULL;
         }
-        if(s.compressed ? s.compressed!=surface[0].compressed || s.w!=surface[0].w || s.h!=surface[0].h || s.levels!=surface[0].levels : surface[0].compressed || s.bpp!=surface[0].bpp)
+        if(s.bpp!=surface[0].bpp)
         {
             if(msg) conoutf(colourred, "Cubemap texture %s doesn't match other sides' format", sname);
             return NULL;
@@ -5913,17 +5664,8 @@ Texture *cubemaploadwildcard(Texture *t, const char *name, bool mipit, bool msg,
     t->wanted = assetworld;
     t->type = Texture::CUBEMAP;
     if(transient) t->type |= Texture::TRANSIENT;
-    if(surface[0].compressed)
-    {
-        t->format = uncompressedformat(surface[0].compressed);
-        t->bpp = formatsize(t->format);
-        t->type |= Texture::COMPRESSED;
-    }
-    else
-    {
-        t->format = texformat(surface[0].bpp, true);
-        t->bpp = surface[0].bpp;
-    }
+    t->format = texformat(surface[0].bpp, true);
+    t->bpp = surface[0].bpp;
     if(alphaformat(t->format)) t->type |= Texture::ALPHA;
     t->mipmap = mipit;
     t->tclamp = 3;
@@ -5932,15 +5674,8 @@ Texture *cubemaploadwildcard(Texture *t, const char *name, bool mipit, bool msg,
     texsizing sizing;
     sizing.compress = usetexcompress != 0; // the driver compresses these
     resizetexture(t->w, t->h, mipit, false, GL_TEXTURE_CUBE_MAP, compress, t->w, t->h, sizing);
-    GLenum component = t->format;
-    if(!surface[0].compressed)
-    {
-        component = compressedformat(t->format, compress);
-        switch(component)
-        {
-            case GL_RGB: component = hasES2 ? GL_RGB565 : GL_RGB5; break;
-        }
-    }
+    GLenum component = compressedformat(t->format, compress);
+    if(component == GL_RGB) component = hasES2 ? GL_RGB565 : GL_RGB5;
     loadtimer timer(LOADTIME_UPLOAD, t->name);
     if(t->frames.empty()) t->frames.add(0);
     glGenTextures(1, &t->frames[0]);
@@ -5949,20 +5684,7 @@ Texture *cubemaploadwildcard(Texture *t, const char *name, bool mipit, bool msg,
         ImageData &s = surface[i];
         const cubemapside &side = cubemapsides[i];
         texreorient(s, side.flipx, side.flipy, side.swapxy);
-        if(s.compressed)
-        {
-            int w = s.w, h = s.h, levels = s.levels, level = 0;
-            uchar *data = s.data;
-            while(levels > 1 && (w > t->w || h > t->h))
-            {
-                data += s.calclevelsize(level++);
-                levels--;
-                if(w > 1) w /= 2;
-                if(h > 1) h /= 2;
-            }
-            createcompressedtexture(t->frames[0], w, h, data, s.align, s.bpp, levels, i ? -1 : 3, mipit ? 2 : 1, s.compressed, side.target, true);
-        }
-        else createtexture(t->frames[0], t->w, t->h, s.data, i ? -1 : 3, mipit ? 2 : 1, component, side.target, s.w, s.h, s.pitch, false, t->format, true);
+        createtexture(t->frames[0], t->w, t->h, s.data, i ? -1 : 3, mipit ? 2 : 1, component, side.target, s.w, s.h, s.pitch, false, t->format, true);
     }
     t->id = t->frames.length() ? t->frames[0] : 0;
     t->rendered = 1;
@@ -6466,17 +6188,15 @@ struct DDSURFACEDESC2
     uint dwTextureStage;
 };
 
-#define DECODEDDS(name, dbpp, initblock, writeval, nextval) \
-static void name(ImageData &s) \
+#define DECODEDDS(name, initblock, writeval, nextval) \
+static void name(ImageData &d, const uchar *src, int blocksize) \
 { \
-    ImageData d(s.w, s.h, dbpp); \
     uchar *dst = d.data; \
-    const uchar *src = s.data; \
-    for(int by = 0; by < s.h; by += s.align) \
+    for(int by = 0; by < d.h; by += 4) \
     { \
-        for(int bx = 0; bx < s.w; bx += s.align, src += s.bpp) \
+        for(int bx = 0; bx < d.w; bx += 4, src += blocksize) \
         { \
-            int maxy = min(d.h - by, s.align), maxx = min(d.w - bx, s.align); \
+            int maxy = min(d.h - by, 4), maxx = min(d.w - bx, 4); \
             initblock; \
             loop(y, maxy) \
             { \
@@ -6487,17 +6207,16 @@ static void name(ImageData &s) \
                     nextval; \
                     dst += d.bpp; \
                 }  \
-                for(; x < s.align; ++x) { nextval; } \
+                for(; x < 4; ++x) { nextval; } \
                 dst += d.pitch - maxx*d.bpp; \
             } \
             dst += maxx*d.bpp - maxy*d.pitch; \
         } \
-        dst += (s.align-1)*d.pitch; \
+        dst += 3*d.pitch; \
     } \
-    s.replace(d); \
 }
 
-DECODEDDS(decodedxt1, s.compressed == GL_COMPRESSED_RGBA_S3TC_DXT1_EXT ? 4 : 3,
+DECODEDDS(decodedxt1,
     ushort color0 = lilswap(*(const ushort *)src);
     ushort color1 = lilswap(*(const ushort *)&src[2]);
     uint bits = lilswap(*(const uint *)&src[4]);
@@ -6520,7 +6239,7 @@ DECODEDDS(decodedxt1, s.compressed == GL_COMPRESSED_RGBA_S3TC_DXT1_EXT ? 4 : 3,
     bits >>= 2;
 );
 
-DECODEDDS(decodedxt3, 4,
+DECODEDDS(decodedxt3,
     ullong alpha = lilswap(*(const ullong *)src);
     ushort color0 = lilswap(*(const ushort *)&src[8]);
     ushort color1 = lilswap(*(const ushort *)&src[10]);
@@ -6562,7 +6281,7 @@ static inline void decodealpha(uchar alpha0, uchar alpha1, uchar alpha[8])
     }
 }
 
-DECODEDDS(decodedxt5, 4,
+DECODEDDS(decodedxt5,
     uchar alpha[8];
     decodealpha(src[0], src[1], alpha);
     ullong alphabits = lilswap(*(const ushort *)&src[2]) + ((ullong)lilswap(*(const uint *)&src[4]) << 16);
@@ -6582,7 +6301,7 @@ DECODEDDS(decodedxt5, 4,
     alphabits >>= 3;
 );
 
-DECODEDDS(decodergtc1, 1,
+DECODEDDS(decodergtc1,
     uchar red[8];
     decodealpha(src[0], src[1], red);
     ullong redbits = lilswap(*(const ushort *)&src[2]) + ((ullong)lilswap(*(const uint *)&src[4]) << 16);
@@ -6592,7 +6311,7 @@ DECODEDDS(decodergtc1, 1,
     redbits >>= 3;
 );
 
-DECODEDDS(decodergtc2, 2,
+DECODEDDS(decodergtc2,
     uchar red[8];
     decodealpha(src[0], src[1], red);
     ullong redbits = lilswap(*(const ushort *)&src[2]) + ((ullong)lilswap(*(const uint *)&src[4]) << 16);
@@ -6607,11 +6326,11 @@ DECODEDDS(decodergtc2, 2,
     greenbits >>= 3;
 );
 
-bool loaddds(const char *filename, ImageData &image, int force)
+// unpacks the first level of a DDS file, which is then loaded like any other image
+bool loaddds(const char *filename, ImageData &image)
 {
     stream *f = openfile(filename, "rb");
     if(!f) return false;
-    GLenum format = GL_FALSE;
     uchar magic[4];
     if(f->read(magic, 4) != 4 || memcmp(magic, "DDS ", 4)) { delete f; return false; }
     DDSURFACEDESC2 d;
@@ -6625,174 +6344,32 @@ bool loaddds(const char *filename, ImageData &image, int force)
         delete f;
         return false;
     }
-    bool supported = false;
-    if(d.ddpfPixelFormat.dwFlags & DDPF_FOURCC)
+    int bpp = 0, blocksize = 16;
+    void (*decode)(ImageData &, const uchar *, int) = NULL;
+    if(d.ddpfPixelFormat.dwFlags & DDPF_FOURCC) switch(d.ddpfPixelFormat.dwFourCC)
     {
-        switch(d.ddpfPixelFormat.dwFourCC)
-        {
-            case FOURCC_DXT1:
-                if((supported = hasS3TC) || force) format = d.ddpfPixelFormat.dwFlags & DDPF_ALPHAPIXELS ? GL_COMPRESSED_RGBA_S3TC_DXT1_EXT : GL_COMPRESSED_RGB_S3TC_DXT1_EXT;
-                break;
-            case FOURCC_DXT2:
-            case FOURCC_DXT3:
-                if((supported = hasS3TC) || force) format = GL_COMPRESSED_RGBA_S3TC_DXT3_EXT;
-                break;
-            case FOURCC_DXT4:
-            case FOURCC_DXT5:
-                if((supported = hasS3TC) || force) format = GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
-                break;
-            case FOURCC_ATI1:
-                supported = true;
-                format = GL_COMPRESSED_RED_RGTC1;
-                break;
-            case FOURCC_ATI2:
-                supported = true;
-                format = GL_COMPRESSED_RG_RGTC2;
-                break;
-        }
+        case FOURCC_DXT1: decode = decodedxt1; bpp = d.ddpfPixelFormat.dwFlags & DDPF_ALPHAPIXELS ? 4 : 3; blocksize = 8; break;
+        case FOURCC_DXT2:
+        case FOURCC_DXT3: decode = decodedxt3; bpp = 4; break;
+        case FOURCC_DXT4:
+        case FOURCC_DXT5: decode = decodedxt5; bpp = 4; break;
+        case FOURCC_ATI1: decode = decodergtc1; bpp = 1; blocksize = 8; break;
+        case FOURCC_ATI2: decode = decodergtc2; bpp = 2; break;
     }
-    if(!format || (!supported && !force)) { delete f; return false; }
-    if(dbgdds) conoutf(colourwhite, "%s: format 0x%X, %d x %d, %d mipmaps", filename, format, d.dwWidth, d.dwHeight, d.dwMipMapCount);
-    int bpp = 0;
-    switch(format)
-    {
-        case GL_COMPRESSED_RGB_S3TC_DXT1_EXT:
-        case GL_COMPRESSED_RGBA_S3TC_DXT1_EXT: bpp = 8; break;
-        case GL_COMPRESSED_RGBA_S3TC_DXT3_EXT:
-        case GL_COMPRESSED_RGBA_S3TC_DXT5_EXT: bpp = 16; break;
-        case GL_COMPRESSED_LUMINANCE_LATC1_EXT:
-        case GL_COMPRESSED_RED_RGTC1: bpp = 8; break;
-        case GL_COMPRESSED_LUMINANCE_ALPHA_LATC2_EXT:
-        case GL_COMPRESSED_RG_RGTC2: bpp = 16; break;
-    }
-    image.setdata(NULL, d.dwWidth, d.dwHeight, bpp, !supported || force > 0 ? 1 : d.dwMipMapCount, 4, format);
-    size_t size = image.calcsize();
-    if(f->read(image.data, size) != size) { delete f; image.cleanup(); return false; }
+    if(!decode) { delete f; return false; }
+    size_t size = size_t((d.dwWidth+3)/4)*((d.dwHeight+3)/4)*blocksize;
+    uchar *blocks = new uchar[size];
+    bool loaded = f->read(blocks, size) == size;
     delete f;
-    if(!supported || force > 0) switch(format)
+    if(loaded)
     {
-        case GL_COMPRESSED_RGB_S3TC_DXT1_EXT:
-        case GL_COMPRESSED_RGBA_S3TC_DXT1_EXT:
-            decodedxt1(image);
-            break;
-        case GL_COMPRESSED_RGBA_S3TC_DXT3_EXT:
-            decodedxt3(image);
-            break;
-        case GL_COMPRESSED_RGBA_S3TC_DXT5_EXT:
-            decodedxt5(image);
-            break;
-        case GL_COMPRESSED_LUMINANCE_LATC1_EXT:
-        case GL_COMPRESSED_RED_RGTC1:
-            decodergtc1(image);
-            break;
-        case GL_COMPRESSED_LUMINANCE_ALPHA_LATC2_EXT:
-        case GL_COMPRESSED_RG_RGTC2:
-            decodergtc2(image);
-            break;
+        ImageData s(d.dwWidth, d.dwHeight, bpp);
+        decode(s, blocks, blocksize);
+        image.replace(s);
     }
-    return true;
+    delete[] blocks;
+    return loaded;
 }
-
-void gendds(char *infile, char *outfile)
-{
-    if(!hasS3TC || usetexcompress <= 1) { conoutf(colourred, "OpenGL driver does not support S3TC texture compression"); return; }
-
-    glHint(GL_TEXTURE_COMPRESSION_HINT, GL_NICEST);
-
-    defformatstring(cfile, "<compress>%s", infile);
-    extern void reloadtex(char *name);
-    Texture *t = textures.access(path(cfile));
-    if(t) reloadtex(cfile);
-    t = textureload(cfile);
-    if(t==notexture || t->frames.empty()) { conoutf(colourred, "Failed loading %s", infile); return; }
-
-    if(t->frames.empty()) t->frames.add(0);
-    settexture(t);
-    GLint compressed = 0, format = 0, width = 0, height = 0;
-    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_COMPRESSED, &compressed);
-    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT, &format);
-    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &width);
-    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &height);
-
-    if(!compressed) { conoutf(colourred, "Failed compressing %s", infile); return; }
-    int fourcc = 0;
-    switch(format)
-    {
-        case GL_COMPRESSED_RGB_S3TC_DXT1_EXT: fourcc = FOURCC_DXT1; conoutf(colourwhite, "Compressed as DXT1"); break;
-        case GL_COMPRESSED_RGBA_S3TC_DXT1_EXT: fourcc = FOURCC_DXT1; conoutf(colourwhite, "Compressed as DXT1a"); break;
-        case GL_COMPRESSED_RGBA_S3TC_DXT3_EXT: fourcc = FOURCC_DXT3; conoutf(colourwhite, "Compressed as DXT3"); break;
-        case GL_COMPRESSED_RGBA_S3TC_DXT5_EXT: fourcc = FOURCC_DXT5; conoutf(colourwhite, "Compressed as DXT5"); break;
-        case GL_COMPRESSED_LUMINANCE_LATC1_EXT:
-        case GL_COMPRESSED_RED_RGTC1: fourcc = FOURCC_ATI1; conoutf(colourwhite, "Compressed as ATI1"); break;
-        case GL_COMPRESSED_LUMINANCE_ALPHA_LATC2_EXT:
-        case GL_COMPRESSED_RG_RGTC2: fourcc = FOURCC_ATI2; conoutf(colourwhite, "Compressed as ATI2"); break;
-        default:
-            conoutf(colourred, "Failed compressing %s: unknown format: 0x%X", infile, format); break;
-            return;
-    }
-
-    if(!outfile[0])
-    {
-        static string buf;
-        copystring(buf, infile);
-        int len = strlen(buf);
-        if(len > 4 && buf[len-4]=='.') memcpy(&buf[len-4], ".dds", 4);
-        else concatstring(buf, ".dds");
-        outfile = buf;
-    }
-
-    stream *f = openfile(path(outfile), "wb");
-    if(!f) { conoutf(colourred, "Failed writing to %s", outfile); return; }
-
-    int csize = 0;
-    for(int lw = width, lh = height, level = 0;;)
-    {
-        GLint size = 0;
-        glGetTexLevelParameteriv(GL_TEXTURE_2D, level++, GL_TEXTURE_COMPRESSED_IMAGE_SIZE, &size);
-        csize += size;
-        if(max(lw, lh) <= 1) break;
-        if(lw > 1) lw /= 2;
-        if(lh > 1) lh /= 2;
-    }
-
-    DDSURFACEDESC2 d;
-    memset(&d, 0, sizeof(d));
-    d.dwSize = sizeof(DDSURFACEDESC2);
-    d.dwWidth = width;
-    d.dwHeight = height;
-    d.dwLinearSize = csize;
-    d.dwFlags = DDSD_CAPS | DDSD_HEIGHT | DDSD_WIDTH | DDSD_PIXELFORMAT | DDSD_LINEARSIZE | DDSD_MIPMAPCOUNT;
-    d.ddsCaps.dwCaps = DDSCAPS_TEXTURE | DDSCAPS_COMPLEX | DDSCAPS_MIPMAP;
-    d.ddpfPixelFormat.dwSize = sizeof(DDPIXELFORMAT);
-    d.ddpfPixelFormat.dwFlags = DDPF_FOURCC | (alphaformat(uncompressedformat(format)) ? DDPF_ALPHAPIXELS : 0);
-    d.ddpfPixelFormat.dwFourCC = fourcc;
-
-    uchar *data = new uchar[csize], *dst = data;
-    for(int lw = width, lh = height;;)
-    {
-        GLint size;
-        glGetTexLevelParameteriv(GL_TEXTURE_2D, d.dwMipMapCount, GL_TEXTURE_COMPRESSED_IMAGE_SIZE, &size);
-        glGetCompressedTexImage_(GL_TEXTURE_2D, d.dwMipMapCount++, dst);
-        dst += size;
-        if(max(lw, lh) <= 1) break;
-        if(lw > 1) lw /= 2;
-        if(lh > 1) lh /= 2;
-    }
-
-    lilswap((uint *)&d, sizeof(d)/sizeof(uint));
-
-    f->write("DDS ", 4);
-    f->write(&d, sizeof(d));
-    f->write(data, csize);
-    delete f;
-
-    delete[] data;
-
-    conoutf(colourwhite, "Wrote DDS file %s", outfile);
-
-    setuptexcompress();
-}
-COMMAND(0, gendds, "ss");
 
 void writepngchunk(stream *f, const char *type, uchar *data = NULL, uint len = 0)
 {

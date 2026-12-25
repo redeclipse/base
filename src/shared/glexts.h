@@ -309,7 +309,6 @@ extern PFNGLFLUSHMAPPEDBUFFERRANGEPROC glFlushMappedBufferRange_;
 #define glCompressedTexImage2D_ glCompressedTexImage2D
 #define glCompressedTexSubImage3D_ glCompressedTexSubImage3D
 #define glCompressedTexSubImage2D_ glCompressedTexSubImage2D
-#define glGetCompressedTexImage_ glGetCompressedTexImage
 
 #define glDrawRangeElements_ glDrawRangeElements
 #else
@@ -326,7 +325,6 @@ extern PFNGLCOMPRESSEDTEXIMAGE3DPROC    glCompressedTexImage3D_;
 extern PFNGLCOMPRESSEDTEXIMAGE2DPROC    glCompressedTexImage2D_;
 extern PFNGLCOMPRESSEDTEXSUBIMAGE3DPROC glCompressedTexSubImage3D_;
 extern PFNGLCOMPRESSEDTEXSUBIMAGE2DPROC glCompressedTexSubImage2D_;
-extern PFNGLGETCOMPRESSEDTEXIMAGEPROC   glGetCompressedTexImage_;
 
 extern PFNGLDRAWRANGEELEMENTSPROC glDrawRangeElements_;
 #endif

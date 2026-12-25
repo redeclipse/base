@@ -469,8 +469,7 @@ extern int savemapshaders(stream *h);
 
 struct ImageData
 {
-    int w, h, bpp, levels, align, pitch;
-    GLenum compressed;
+    int w, h, bpp, pitch;
     uchar *data;
     void *owner;
     void (*freefunc)(void *);
@@ -480,9 +479,9 @@ struct ImageData
     {}
 
 
-    ImageData(int nw, int nh, int nbpp, int nlevels = 1, int nalign = 0, GLenum ncompressed = GL_FALSE)
+    ImageData(int nw, int nh, int nbpp)
     {
-        setdata(NULL, nw, nh, nbpp, nlevels, nalign, ncompressed);
+        setdata(NULL, nw, nh, nbpp);
     }
 
     ImageData(int nw, int nh, int nbpp, uchar *data)
@@ -494,36 +493,14 @@ struct ImageData
     ImageData(SDL_Surface *s) { wrap(s); }
     ~ImageData() { cleanup(); }
 
-    void setdata(uchar *ndata, int nw, int nh, int nbpp, int nlevels = 1, int nalign = 0, GLenum ncompressed = GL_FALSE)
+    void setdata(uchar *ndata, int nw, int nh, int nbpp)
     {
         w = nw;
         h = nh;
         bpp = nbpp;
-        levels = nlevels;
-        align = nalign;
-        pitch = align ? 0 : w*bpp;
-        compressed = ncompressed;
-        data = ndata ? ndata : new uchar[calcsize()];
+        pitch = w*bpp;
+        data = ndata ? ndata : new uchar[w*h*bpp];
         if(!ndata) { owner = this; freefunc = NULL; }
-    }
-
-    int calclevelsize(int level) const { return ((max(w>>level, 1)+align-1)/align)*((max(h>>level, 1)+align-1)/align)*bpp; }
-
-    int calcsize() const
-    {
-        if(!align) return w*h*bpp;
-        int lw = w, lh = h,
-            size = 0;
-        loopi(levels)
-        {
-            if(lw<=0) lw = 1;
-            if(lh<=0) lh = 1;
-            size += ((lw+align-1)/align)*((lh+align-1)/align)*bpp;
-            if(lw*lh==1) break;
-            lw >>= 1;
-            lh >>= 1;
-        }
-        return size;
     }
 
     void disown()
@@ -1254,7 +1231,7 @@ extern void savetga(const char *filename, ImageData &image, int compress = 1, bo
 extern void saveimage(const char *name, ImageData &image, int format = IFMT_NONE, int compress = 9, bool flip = false, bool skip = false);
 extern SDL_Surface *loadsurface(const char *name, bool noload = false);
 extern bool loadimage(const char *name, ImageData &image);
-extern bool loaddds(const char *filename, ImageData &image, int force = 0);
+extern bool loaddds(const char *filename, ImageData &image);
 extern bool loadimage(const char *filename, ImageData &image);
 
 enum
