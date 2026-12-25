@@ -1447,7 +1447,7 @@ shared/cube.h.gch: shared/tools.h shared/command.h shared/enum.h
 shared/cube.h.gch: shared/geom.h shared/prop.h shared/ents.h engine/wind.h
 shared/cube.h.gch: engine/fx.h shared/glexts.h shared/glemu.h
 shared/cube.h.gch: shared/iengine.h shared/igame.h shared/assetstats.h
-engine/engine.h.gch: engine/version.h shared/cube.h shared/tools.h
+engine/engine.h.gch: engine/version.h shared/cube.h shared/tools.h engine/jobs.h
 engine/engine.h.gch: shared/command.h shared/enum.h shared/geom.h
 engine/engine.h.gch: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
 engine/engine.h.gch: shared/glexts.h shared/glemu.h shared/iengine.h
