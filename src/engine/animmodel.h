@@ -289,6 +289,7 @@ struct animmodel : model
                 finishtexture(t);
                 if(texturebroken(t)) t = notexture;
             }
+            if(alphatested()) tex->maskused = true; // rays go through its holes, and making the mask during play holds up a frame
             if(!mixer || mixer->freed || (mixer != notexture && mixer->bpp > 2)) return;
             if(mixer != notexture) conoutf(colourred, "Error: %s mixer needs an RGBA texture: %s", owner->model->name, mixer->name);
             mixer = NULL;
