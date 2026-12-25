@@ -312,7 +312,7 @@ static bool writeimagecolours(const char *pack)
         return false;
     }
     f->printf("// the average colour of each image here, shown while it loads; made by imagecolourwrite \"%s\", see config/colours.cfg\n\n", pack);
-    int made = 0;
+    int made = 0, wrote = 0;
     loopv(images)
     {
         progress(i/float(images.length()), "Averaging image colours: %s", pack);
@@ -332,11 +332,13 @@ static bool writeimagecolours(const char *pack)
         string line;
         imagecolourline(images[i], c, line);
         f->printf("%s\n", line);
+        wrote++;
     }
     delete f;
-    conoutf(colourgreen, "Wrote %d image colours to %s, %d of them new", images.length(), fname, made);
+    conoutf(colourgreen, "Wrote %d image colours to %s, %d of them new", wrote, fname, made);
+    bool all = wrote == images.length();
     images.deletearrays();
-    return true;
+    return all;
 }
 
 ICOMMAND(0, imagecolourwrite, "s", (char *pack),
