@@ -2292,6 +2292,7 @@ namespace client
         copystring(home, homefile(dir));
         vector<char *> files;
         listdir(home, !homedir[0], NULL, files, LIST_FILES);
+        files.sort(); // so a map's files are together, as a server could have sent thousands of maps
         loopv(files)
         {
             // a map's name can't have a dot, so the first is its extension's
@@ -2306,8 +2307,7 @@ namespace client
             if(!isdownloadedmap(name) || strlen(home) + 1 + strlen(files[i]) >= MAXSTRLEN) continue;
             defformatstring(file, "%s/%s", home, files[i]);
             if(!filedetails(file, size, modified)) continue;
-            downloadedmap *m = NULL;
-            loopvj(maps) if(!strcmp(maps[j].name, name)) { m = &maps[j]; break; }
+            downloadedmap *m = !maps.empty() && !strcmp(maps.last().name, name) ? &maps.last() : NULL;
             if(!m)
             {
                 m = &maps.add();
