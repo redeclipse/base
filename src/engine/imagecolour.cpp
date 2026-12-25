@@ -175,6 +175,11 @@ static const char *contentfile(const char *file)
 
 ICOMMANDN(0, imagecolourline, imagecolourline_, "s", (char *file),
 {
+    if(mapimage(file))
+    {
+        conoutf(colourred, "Images in maps/ aren't listed: %s", file);
+        return;
+    }
     imagecolour c;
     if(!makeimagecolour(contentfile(file), c) && !makeimagecolour(file, c))
     {
