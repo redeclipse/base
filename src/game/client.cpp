@@ -2572,6 +2572,7 @@ namespace client
                 f->write(data, len);
                 delete f;
                 conoutf(colouryellow, "Wrote map file: \fc%s (%d %s) [0x%.8x]", ffext, len, len != 1 ? "bytes" : "byte", filecrc);
+                trimdownloadedmaps(); // now as well as once it loads, as a server could keep sending maps that never do
                 break;
             }
             default: break;
