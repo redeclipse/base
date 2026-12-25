@@ -251,6 +251,93 @@ static size_t processmemory()
 #endif
 }
 
+// memory budget
+
+extern bool mesa, intel, nvidia;
+
+VAR(IDF_PERSIST, assetbudget, 0, 0, 1<<16); // MiB, 0 is worked out from the machine
+
+#define BUDGETOWNSHARE 75 // percent of a GPU's own memory that is ours by default
+#define BUDGETSYSTEMSHARE 35 // percent of system memory for the whole game, when the GPU shares it
+#define BUDGETOWNMIN 1536 // MiB a GPU's own memory has to be, as one that shares only has a small part set aside for it
+#define BUDGETUNKNOWN 2048 // MiB of GPU memory at most when nothing says how much there is
+#define BUDGETCOUNTED 87 // percent of what the driver gives us that our own count comes to
+#define BUDGETTIME 100 // milliseconds between checks
+
+struct memorybudget
+{
+    bool known, shared;
+    size_t automatic, gpulimit; // the limit is only for when the driver says nothing
+
+    memorybudget() : known(false), shared(false), automatic(0), gpulimit(0) {}
+
+    void find()
+    {
+        known = true;
+        size_t system = size_t(max(SDL_GetSystemRAM(), 1024)), own = 0;
+        GLint kb[4] = { 0, 0, 0, 0 };
+        if(hasext("GL_NVX_gpu_memory_info")) glGetIntegerv(0x9047, kb); // GL_GPU_MEMORY_INFO_DEDICATED_VIDMEM_NVX
+        else if(hasext("GL_ATI_meminfo")) glGetIntegerv(0x87FC, kb); // GL_TEXTURE_FREE_MEMORY_ATI, all there is to go by
+        own = size_t(max(kb[0], 0))/1024;
+        // Mesa gives system memory as the GPU's own for Intel chips, which share it
+        shared = !own || (!nvidia && own < BUDGETOWNMIN) || (mesa && intel && own >= system/4 && own <= system);
+        automatic = (shared ? system*BUDGETSYSTEMSHARE : own*BUDGETOWNSHARE)/100;
+        gpulimit = own ? 0 : BUDGETUNKNOWN;
+    }
+};
+static memorybudget budget;
+
+bool overbudget = false; // when last checked
+static bool budgetstuck = false; // and there was nothing left to free
+static size_t budgetram = 0;
+static int evictions = 0, reloads = 0; // since the world was loaded
+
+void assetreloaded() { reloads++; }
+
+static size_t budgetsize() // MiB
+{
+    if(!budget.known) budget.find();
+    return assetbudget ? size_t(assetbudget) : budget.automatic;
+}
+
+static size_t budgetgpu() { return gltotal.size/BUDGETCOUNTED*100; }
+static size_t budgetused() { return budgetgpu() + (budget.shared ? budgetram : 0); }
+
+// whether the game takes more than its budget, going by the system memory found by the last checkbudget()
+bool budgetexcess()
+{
+    size_t size = budgetsize();
+    return budgetused() > size<<20 || (!assetbudget && budget.gpulimit && budgetgpu() > budget.gpulimit<<20);
+}
+
+static void checkbudget()
+{
+    budgetsize();
+    if(budget.shared) budgetram = processmemory();
+    overbudget = budgetexcess();
+}
+
+// keeps the game within its budget during play, by what hasn't been drawn for a while
+static void updatebudget()
+{
+    static int lastcheck = 0;
+    static bool done = true;
+    resetsharpening();
+    if(recorder::isrecording()) { overbudget = budgetstuck = false; done = true; return; } // a movie shows everything in full
+    int ticks = getclockticks();
+    if(done && ticks - lastcheck < BUDGETTIME) return;
+    lastcheck = ticks;
+    checkbudget();
+    done = true;
+    if(overbudget)
+    {
+        int num = evicttextures(done);
+        evictions += num;
+        budgetstuck = done && budgetexcess();
+    }
+    else budgetstuck = false;
+}
+
 struct rammem
 {
     size_t meshes, bih, masks, sounds, world, process;
@@ -296,6 +383,14 @@ void updateassetworkers()
     assetjobs.setworkers(play, load);
     assetjobs.setmaxbytes(size_t(clamp(load*ASSETJOBBYTES, ASSETJOBMINBYTES, ASSETJOBMAXBYTES))<<20);
 }
+
+// what the last world's load freed, and what turned out to be needed after all
+static struct freedassets
+{
+    int textures, restored;
+    size_t gpu;
+    bigstring names;
+} freed;
 
 // what a map load leaves loading goes on at the pace of a loading screen until it's done or the player is in the game
 static struct loadburst
@@ -346,6 +441,7 @@ void updateassetjobs()
         }
     }
     updatemapviews();
+    updatebudget();
 }
 
 // what the last world was still loading isn't wanted by the next
@@ -356,6 +452,9 @@ void nextassetworld()
     requeuesounds(false);
     clearmapviews();
     burst.on = burst.played = false;
+    evictions = reloads = 0;
+    freed.textures = 0;
+    freed.gpu = 0;
     setloadpace();
 }
 
@@ -457,12 +556,15 @@ void loadingassets::loaded(const char *what, const char *name)
     formatstring(last, "%s: %s", what, name);
 }
 
+static void trimloads();
+
 // uses what the workers have finished, while there is more to come
 void applyloads(int millis)
 {
     if(!assetsloading.remaining()) return;
     texturestate state;
     assetjobs.update(millis);
+    trimloads();
 }
 
 #define LOADWAITTIME 10 // milliseconds between updates of the loading screen, which only draws as often as it needs to
@@ -474,8 +576,11 @@ static void waitloads(int &left, const char *name, bool screen)
     int start = left;
     loadstep step(name);
     loadtimer timer(LOADTIME_WAIT);
-    while(left > 0 && assetjobs.work(LOADWAITTIME)) if(screen)
-        progress(clamp((start - left)/float(start), 0.01f, 1.f), "Loading %s", assetsloading.last);
+    while(left > 0 && assetjobs.work(LOADWAITTIME))
+    {
+        trimloads();
+        if(screen) progress(clamp((start - left)/float(start), 0.01f, 1.f), "Loading %s", assetsloading.last);
+    }
 }
 
 void finishtextures() { waitloads(assetsloading.left[JOB_TEXTURE], "Waiting for textures", true); }
@@ -561,13 +666,23 @@ struct frameload
 };
 static frameload framelongest = { "", 0 }, frameshader = { "", 0 }; // the longest single load this frame
 
-// what the last world's load freed, and what turned out to be needed after all
-static struct freedassets
+// frees what only the last map used while the next one loads, if there isn't room for both
+static void trimloads()
 {
-    int textures, restored;
-    size_t gpu;
-    bigstring names;
-} freed;
+    static int lastcheck = 0;
+    if(!curload || curload != &loads[1]) return;
+    int ticks = getclockticks();
+    if(ticks - lastcheck < BUDGETTIME) return;
+    lastcheck = ticks;
+    checkbudget();
+    if(!overbudget) return;
+    texturestate state;
+    size_t before = gltotal.size;
+    freed.textures += freeoldtextures();
+    freed.gpu += before - min(before, gltotal.size);
+    if(!budget.shared || !budgetexcess()) return;
+    freesounds();
+}
 
 static double ticksms(Uint64 ticks) { return double(ticks)*1000/SDL_GetPerformanceFrequency(); }
 
@@ -623,6 +738,7 @@ static void switchstage(int n)
 
 loadstep::loadstep(const char *name) : old(curstage)
 {
+    trimloads();
     if(!curload || !*name) return; // a model asked for outside of any load has no step
     loopv(curload->stages) if(!strcmp(curload->stages[i].name, name)) { switchstage(i); return; }
     loadstage &s = curload->stages.add();
@@ -682,9 +798,9 @@ void freeassets()
     loadstep step("Freeing the last map");
     size_t before = gltotal.size;
     freemodels();
-    freed.textures = freetextures();
+    freed.textures += freetextures();
     freesounds();
-    freed.gpu = before - min(before, gltotal.size);
+    freed.gpu += before - min(before, gltotal.size);
     freed.restored = 0;
     freed.names[0] = '\0';
 }
@@ -725,6 +841,12 @@ static void assetreport()
     loopi(ASSETPHASE_MAX) conoutf(colourwhite, "  %s: %.1f MiB in %d", phasenames[i], ASSETMIB(glphases[i].size), glphases[i].count);
     if(cardmemory(used, total)) conoutf(colourwhite, "GPU memory the driver reports: %d of %d MiB, with other programs", used, total);
 
+    checkbudget();
+    conoutf(colourwhite, "Memory budget: %.0f of %d MiB, %s%s%s", ASSETMIB(budgetused()), int(budgetsize()), budget.shared ? "for the whole game" : "for GPU memory", assetbudget ? "" : ", automatic",
+        !overbudget ? "" : (budgetstuck ? ", over it with nothing left to free" : ", over it"));
+    if(!assetbudget && budget.gpulimit) conoutf(colourwhite, "  GPU memory: %.0f of %d MiB at most", ASSETMIB(budgetgpu()), int(budget.gpulimit));
+    conoutf(colourwhite, "  Evicted during play: %d, loaded again: %d", evictions, reloads);
+
     rammem m;
     countram(m);
     conoutf(colourwhite, "System memory: %.1f MiB", ASSETMIB(m.process));
@@ -749,6 +871,7 @@ static void assetreport()
     conoutf(colourwhite, "Shaders during play: %d over %d ms, %.1f ms in total, worst %.2f ms (%s)", plays.slowshader, ASSETSLOWFRAME, ticksms(plays.totalshader), ticksms(plays.worstshader), plays.worstshadername);
 }
 COMMAND(0, assetreport, "");
+ICOMMAND(0, getassetbudgetshared, "", (), { budgetsize(); intret(budget.shared ? 1 : 0); });
 
 // one row of the readout for each pair in the list
 static vector<char> statlist;
@@ -779,6 +902,12 @@ static void getassetstats()
     {
         lastupdate = totalmillis;
         statlist.setsize(0);
+        checkbudget();
+        string value;
+        formatstring(value, "%.0f / %d MiB", ASSETMIB(budgetused()), int(budgetsize()));
+        addstat("Memory budget", value);
+        formatstring(value, "%d / %d", evictions, reloads);
+        addstat("Evicted, loaded again", value);
         addmem("GPU", gltotal.size);
         loopi(ASSET_OWNERS) if(glowners[i].size >= 1<<20) addmem(ownernames[i], glowners[i].size);
         rammem m;
@@ -788,7 +917,6 @@ static void getassetstats()
         addmem("Alpha masks", m.masks);
         addmem("Sounds", m.sounds);
         addmem("World", m.world);
-        string value;
         jobstats j;
         assetjobs.getstats(j);
         formatstring(value, "%d / %d / %d", j.queued, j.running, j.finished);

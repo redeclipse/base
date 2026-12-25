@@ -1398,6 +1398,13 @@ static bool uploadteximage(Texture *t, teximage &i, texupload &u, size_t maxbyte
 static void finishteximage(Texture *t)
 {
     t->id = t->frames.length() ? t->frames[0] : 0;
+    if(t->blurry)
+    {
+        glDeleteTextures(1, &t->blurry);
+        t->blurry = 0;
+    }
+    t->detail = 0;
+    t->evicted = false;
     t->used = t->last = getclockticks();
     t->rendered = 1;
     if(t->frames.length() > 1 && animtextures.find(t) < 0) animtextures.add(t);
@@ -2507,6 +2514,18 @@ int texturequeue::denied = 0;
 
 uint pendingtexture = 0; // the job of the last texture that was wanted before it was there
 
+// goes back to the lowered version of a texture when the whole of it can't be had after all, false if it had none
+static bool keepblurry(Texture *t)
+{
+    if(!t->blurry) return false;
+    loopv(t->frames) if(t->frames[i]) glDeleteTextures(1, &t->frames[i]);
+    t->frames.setsize(0);
+    t->frames.add(t->blurry);
+    t->id = t->blurry;
+    t->blurry = 0;
+    return true;
+}
+
 struct texjob : assetjob
 {
     Texture *t;
@@ -2535,6 +2554,7 @@ struct texjob : assetjob
     void dropped()
     {
         ended();
+        if(keepblurry(t)) return;
         t->id = 0; // it was showing its placeholder's
         if(started) t->cleanup();
         t->freed = true; // so it's loaded if anything still wants it
@@ -2553,9 +2573,10 @@ struct texjob : assetjob
             {
                 if(msg && play) conoutf(colourred, "%s", error);
                 ended();
+                t->failed = assetworld;
+                if(keepblurry(t)) return true;
                 t->id = 0;
                 t->freed = true;
-                t->failed = assetworld;
                 return true;
             }
             started = true;
@@ -2571,8 +2592,9 @@ struct texjob : assetjob
         }
         loadtimer timer(LOADTIME_UPLOAD, t->name);
         if(!uploadteximage(t, load->image, upload, TEXUPLOADSTEP)) return false;
+        bool sharpening = t->blurry != 0;
         finishteximage(t); // only now that it has everything does it stop showing its placeholder
-        t->shown = assetsloading.scopes ? 0 : max(int(getclockticks()), 1);
+        t->shown = assetsloading.scopes || sharpening ? 0 : max(int(getclockticks()), 1);
         const char *cmds = strrchr(load->name, '>');
         assetsloading.loaded("texture", cmds ? cmds+1 : load->name);
         ended();
@@ -2655,13 +2677,13 @@ static void queuetexture(Texture *t, texload *load, bool msg)
     bool sized = load->getsize(w, h, bpp, pixels);
     texjob *job = new texjob(t, load, msg);
     job->bytes = sized ? pixels*4*7/3 : TEXJOBSIZE; // as it's decoded, and its levels
-    if(sized) sizetexture(t, w, h, bpp);
+    if(sized && !t->blurry) sizetexture(t, w, h, bpp);
     load->findcolours();
     if(!t->coloured) t->colour = load->colour();
     t->guessed = load->hidden || !load->coloured[0];
     bvec4 colour = load->hidden ? bvec4(0, 0, 0, 0) : t->colour;
     if(t->owner == ASSET_SKIN && t->kind != TEXKIND_DATA && t->kind != TEXKIND_NORMAL) colour.a = 255; // an alpha test would leave out all of the model
-    t->id = colourtexture(colour);
+    t->id = t->blurry ? t->blurry : colourtexture(colour);
     t->shown = 0;
     t->priority = load->hidden && t->owner != ASSET_SLOT ? (assetsloading.scopes ? REQUEST_HUD : REQUEST_ICON) : REQUEST_MAP; // icons are empty until then
     assetsloading.started(JOB_TEXTURE);
@@ -2710,7 +2732,10 @@ bool resetrequests()
 // asks for a texture before it's drawn, true once there's nothing more to wait for
 bool requesttexture(Texture *t, int priority)
 {
-    if(!t || t == notexture || !texturequeue::allowed()) return true;
+    if(!t || t == notexture) return true;
+    if(priority > REQUEST_MAP && priority < REQUEST_SEEN) t->asked = getclockticks();
+    if(!texturequeue::allowed()) return true;
+    if(t->freed && priority <= REQUEST_MAP && overbudget) return false; // it would only be freed again before it's seen
     if(t->freed)
     {
         bool limited = priority < REQUEST_SEEN && !assetsloading.scopes;
@@ -2804,6 +2829,7 @@ bool texturepending(Texture *t)
         int priority = t->owner == ASSET_SLOT || t->owner == ASSET_SKIN ? REQUEST_SEEN : REQUEST_ICON;
         if(t->priority < priority) prioritizetexture(t, priority);
     }
+    if(t->blurry) return false; // which will do until then
     pendingtexture = t->loading;
     return true;
 }
@@ -3028,7 +3054,12 @@ bool wanttexture(Texture *t)
 
     // it can be wanted in the middle of drawing something, which has other textures bound and its own viewport
     texturestate state;
-    if(reloadtexture(t, !play) && (t->id || t->loading)) { if(t->owner != ASSET_SKIN) assetrestored(t->name); } // a message is shown on the loading screen, which play has none of
+    if(reloadtexture(t, !play) && (t->id || t->loading)) 
+    {
+        if(t->evicted) assetreloaded();
+        else if(t->owner != ASSET_SKIN) assetrestored(t->name);
+        t->evicted = false;
+    } // a message is shown on the loading screen, which play has none of
     else
     {   // what it needs may turn up later in a load, but looking for it every frame of play would be slow
         t->freed = true;
@@ -3037,26 +3068,254 @@ bool wanttexture(Texture *t)
     return !t->freed;
 }
 
+// what loads a texture again, which for a slot's isn't only by its name
+static texload *newtexload(Texture *t)
+{
+    texsource *s = t->source;
+    texload *load = new texload(s ? s->name : t->name, t->tclamp, t->mipmap, t->canreduce, t->kind);
+    if(!s) return load;
+    load->setslot(s->type, s->premul, s->combine, s->combinetype);
+    load->hidden = s->hidden;
+    return load;
+}
+
+static int freedticks = 0; // when a load last freed textures
+
+// whether only an earlier world used a texture
+static bool unwantedtexture(Texture &t)
+{
+    if(t.freed || t.wanted == assetworld || (t.frames.empty() && !t.id)) return false;
+    if(&t == notexture || &t == blanktexture || t.phase == ASSETPHASE_STARTUP || t.owner == ASSET_PARTICLE) return false;
+    // the UI and HUD only ask for an image as they need it, so what they've used since the last world was loaded stays
+    return t.owner == ASSET_SLOT || t.owner == ASSET_SKIN || t.owner == ASSET_SKY || (t.wanted != assetworld-1 && t.used - freedticks < 0);
+}
+
+static void freetexture(Texture &t)
+{
+    if(verbose >= 2) conoutf(colourgrey, "Freeing texture: %s", t.name);
+    if(t.type&Texture::COMPOSITE) UI::removecomposite(&t);
+    t.cleanup();
+    t.freed = true;
+}
+
 // frees the pixels of every texture the world just loaded didn't ask for, returning how many; the texture itself stays, as
 // models, the UI and others hold on to it
 int freetextures()
 {
-    static int lastticks = 0;
     int freed = 0;
     enumerate(textures, Texture, t,
     {
-        if(t.freed || t.wanted == assetworld || (t.frames.empty() && !t.id)) continue;
-        if(&t == notexture || &t == blanktexture || t.phase == ASSETPHASE_STARTUP || t.owner == ASSET_PARTICLE) continue;
-        // the UI and HUD only ask for an image as they need it, so what they've used since the last world was loaded stays
-        if(t.owner != ASSET_SLOT && t.owner != ASSET_SKIN && t.owner != ASSET_SKY && (t.wanted == assetworld-1 || t.used - lastticks >= 0)) continue;
-        if(verbose >= 2) conoutf(colourgrey, "Freeing texture: %s", t.name);
-        if(t.type&Texture::COMPOSITE) UI::removecomposite(&t);
-        t.cleanup();
-        t.freed = true;
+        t.evictions = 0;
+        if(!unwantedtexture(t)) continue;
+        freetexture(t);
         freed++;
     });
-    lastticks = getclockticks();
+    freedticks = getclockticks();
     return freed;
+}
+
+static inline bool texturecmp(Texture *x, Texture *y) { return x->used - y->used < 0; }
+
+// frees textures only an earlier world used while another is loading, those used longest ago first, until it's within the memory budget
+int freeoldtextures()
+{
+    static vector<Texture *> old;
+    old.setsize(0);
+    enumerate(textures, Texture, t, if(unwantedtexture(t)) old.add(&t));
+    old.sort(texturecmp);
+    int freed = 0;
+    loopv(old)
+    {
+        if(!budgetexcess()) break;
+        freetexture(*old[i]);
+        freed++;
+    }
+    return freed;
+}
+
+// keeps only the levels of a texture no larger than the given size, false if it has none
+static bool lowertexture(Texture *t, int size)
+{
+    if(t->frames.length() != 1 || !t->mipmap) return false;
+    GLuint from = t->frames[0], to = 0;
+    glBindTexture(GL_TEXTURE_2D, from);
+    GLint w = 0, h = 0, format = 0, params[5], swizzle[4], af = 0;
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &w);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &h);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT, &format);
+    int skip = 0;
+    while(max(w>>skip, h>>skip) > size) skip++;
+    GLint sw = 0, sh = 0;
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, skip, GL_TEXTURE_WIDTH, &sw);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, skip, GL_TEXTURE_HEIGHT, &sh);
+    if(!skip || sw <= 0 || sh <= 0) return false; // it was loaded without them
+    static const GLenum names[5] = { GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAX_LEVEL };
+    loopi(5) glGetTexParameteriv(GL_TEXTURE_2D, names[i], &params[i]);
+    glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_RGBA, swizzle);
+    if(hasAF) glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, &af);
+
+    int levels = miplevels(max(sw, sh));
+    bool blocks = (t->type&Texture::COMPRESSED) != 0, copy = hasTS && hasCI;
+    assetowner owner(t->owner);
+    assetphase phase(t->phase, false);
+    glGenTextures(1, &to);
+    glBindTexture(GL_TEXTURE_2D, to);
+    loopi(4) glTexParameteri(GL_TEXTURE_2D, names[i], params[i]);
+    glTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_RGBA, swizzle);
+    if(af > 1) glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, af);
+    if(copy)
+    {
+        glTexStorage2D_(GL_TEXTURE_2D, levels, format, sw, sh);
+        loopi(levels) glCopyImageSubData_(from, GL_TEXTURE_2D, skip+i, 0, 0, 0, to, GL_TEXTURE_2D, i, 0, 0, 0, texlevels::levelsize(sw, i), texlevels::levelsize(sh, i), 1);
+    }
+    else
+    {
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        vector<uchar> buf;
+        loopi(levels)
+        {
+            int lw = texlevels::levelsize(sw, i), lh = texlevels::levelsize(sh, i);
+            GLint bytes = lw*lh*4;
+            glBindTexture(GL_TEXTURE_2D, from);
+            if(blocks) glGetTexLevelParameteriv(GL_TEXTURE_2D, skip+i, GL_TEXTURE_COMPRESSED_IMAGE_SIZE, &bytes);
+            buf.setsize(0);
+            uchar *data = buf.reserve(bytes).buf;
+            if(blocks) glGetCompressedTexImage_(GL_TEXTURE_2D, skip+i, data);
+            else glGetTexImage(GL_TEXTURE_2D, skip+i, GL_RGBA, GL_UNSIGNED_BYTE, data);
+            glBindTexture(GL_TEXTURE_2D, to);
+            if(blocks) glCompressedTexImage2D_(GL_TEXTURE_2D, i, format, lw, lh, 0, bytes, data);
+            else glTexImage2D(GL_TEXTURE_2D, i, format, lw, lh, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
+        }
+        glPixelStorei(GL_PACK_ALIGNMENT, 4);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    }
+    glDeleteTextures(1, &from);
+    t->frames[0] = t->id = to;
+    t->detail = max(max(sw, sh), 1);
+    return true;
+}
+
+#define EVICTSIZE 64 // the size textures are lowered to when they haven't been drawn for a while
+#define EVICTMATCHSIZE 256 // the same for bodies, weapons and whatever else the match can show at any moment
+#define EVICTIDLE 2000 // milliseconds without being drawn before a texture can be lowered, doubling each time it is
+#define EVICTIMAGEIDLE 10000 // the same for an image of the UI or HUD, which is freed whole
+#define EVICTTIME 1 // milliseconds a frame for it
+
+// the size a texture could be lowered to now, 0 for freeing it whole, or -1 if it has to stay as it is
+static int evictsize(Texture &t, int ticks)
+{
+    if(t.freed || t.loading || !t.id || t.frames.length() != 1 || t.type&(Texture::TYPE|Texture::COMPOSITE) || &t == notexture || &t == blanktexture || t.phase == ASSETPHASE_STARTUP) return -1;
+    int idle = ticks - t.used, backoff = min(t.evictions, 5);
+    bool asked = t.asked && ticks - t.asked < EVICTIDLE;
+    switch(t.owner)
+    {
+        case ASSET_SLOT: case ASSET_SKIN:
+        {
+            if(!t.mipmap || t.whole || idle < EVICTIDLE<<backoff) return -1;
+            int size = asked ? EVICTMATCHSIZE : EVICTSIZE;
+            return (t.detail ? t.detail : max(t.w, t.h)) > size ? size : -1;
+        }
+        case ASSET_IMAGE:
+            return !asked && idle >= EVICTIMAGEIDLE<<backoff ? 0 : -1;
+    }
+    return -1;
+}
+
+struct evictable
+{
+    Texture *t;
+    int size;
+
+    // what the match needs goes last, and the rest by when it was last drawn
+    static bool cmp(const evictable &x, const evictable &y)
+    {
+        bool xmatch = x.size == EVICTMATCHSIZE, ymatch = y.size == EVICTMATCHSIZE;
+        return xmatch != ymatch ? ymatch : x.t->used - y.t->used < 0;
+    }
+};
+
+// lowers or frees textures that haven't been drawn for a while until the game is within its memory budget, returning how many;
+// done is false if there was no time for all of it
+int evicttextures(bool &done)
+{
+    static vector<evictable> evict;
+    evict.setsize(0);
+    int ticks = getclockticks(), evicted = 0;
+    done = true;
+    enumerate(textures, Texture, t,
+    {
+        // what the map asked for that hasn't been seen can wait until it is
+        if(t.loading && !t.blurry && !t.needed && t.priority == REQUEST_MAP && ticks - t.used >= EVICTIDLE) canceltexture(&t);
+        int size = evictsize(t, ticks);
+        if(size < 0) continue;
+        evictable &e = evict.add();
+        e.t = &t;
+        e.size = size;
+    });
+    evict.sort(evictable::cmp);
+    Uint64 start = SDL_GetPerformanceCounter(), limit = SDL_GetPerformanceFrequency()*EVICTTIME/1000;
+    loopv(evict)
+    {
+        if(!budgetexcess()) break;
+        if(SDL_GetPerformanceCounter() - start >= limit) { done = false; break; }
+        Texture &t = *evict[i].t;
+        if(!evict[i].size)
+        {
+            freetexture(t);
+            t.evicted = true;
+        }
+        else if(!lowertexture(&t, evict[i].size))
+        {
+            t.whole = true;
+            continue;
+        }
+        t.evictions++;
+        evicted++;
+    }
+    return evicted;
+}
+
+static Uint64 sharpenticks = 0; // spent this frame on the files of textures being brought back
+
+void resetsharpening() { sharpenticks = 0; }
+
+// brings back the whole of a texture that was lowered, now that it's drawn
+static void sharpentexture(Texture *t)
+{
+    if(assetsloading.scopes || t->failed == assetworld) return;
+    bool queue = texturequeue::allowed();
+    if(queue)
+    {
+        // a shadow, a reflection or the minimap doesn't show the difference, and is often drawn from where the player isn't
+        if(shadowmapping || drawtex == DRAWTEX_ENVMAP || drawtex == DRAWTEX_MINIMAP) return;
+        if(sharpenticks*1000 >= SDL_GetPerformanceFrequency()*REQUESTBUDGET) return; // it's asked for again next frame
+    }
+    Uint64 start = SDL_GetPerformanceCounter();
+    texturestate state;
+    assetowner owner(t->owner);
+    assetphase phase(t->phase, false);
+    texload *load = newtexload(t);
+    load->wantmask = t->maskused && !t->alphamask;
+    t->blurry = t->frames[0];
+    t->frames.setsize(0);
+    if(queue && load->find())
+    {
+        queuetexture(t, load, false);
+        if(t->loading) prioritizetexture(t, REQUEST_SEEN);
+    }
+    else
+    {
+        if(load->loadnow(false)) newtexture(t, NULL, load->image, (t->type&Texture::TRANSIENT) != 0, (t->type&Texture::GC) != 0);
+        else
+        {
+            t->failed = assetworld;
+            keepblurry(t);
+        }
+        delete load;
+    }
+    assetreloaded();
+    sharpenticks += SDL_GetPerformanceCounter() - start;
 }
 
 bool settexture(Texture *t)
@@ -3066,6 +3325,7 @@ bool settexture(Texture *t)
     if(t->freed) t = notexture;
     int ticks = getclockticks();
     if(t->used != ticks) t->used = ticks;
+    if(t->detail && !t->loading) sharpentexture(t);
     glBindTexture((t->type&Texture::TYPE) == Texture::CUBEMAP ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D, t->id);
     return t != notexture;
 }
@@ -5799,10 +6059,13 @@ void Slot::load(int index, Slot::Tex &t)
     }
     // one that something else asked for by name first isn't the slot's to have deleted by resetgl
     bool transient = !old || old->type&Texture::TRANSIENT;
+    texsource *source = new texsource(t.name, combine ? combine->name : NULL, t.type, combine ? combine->type : -1, shouldpremul(t.type), load->hidden);
     if(texturequeue::allowed() && load->find())
     {
         if(old) assetrestored(old->name);
         t.t = old ? old : addtexture(key.getbuf());
+        DELETEP(t.t->source);
+        t.t->source = source;
         setuptexture(t.t, 0, true, true, transient, false, kind);
         queuetexture(t.t, load, true);
         if(texturebroken(t.t)) t.t = notexture; // one with no size to go by was finished there and then
@@ -5815,9 +6078,12 @@ void Slot::load(int index, Slot::Tex &t)
         t.t = newtexture(old, key.getbuf(), load->image, transient);
         t.t->colour = load->colour();
         t.t->coloured = load->coloured[0];
+        DELETEP(t.t->source);
+        t.t->source = source;
     }
     else
     {
+        delete source;
         t.t = textureredirect(t.name, 0, true, true, false, false, kind);
         if(t.t) t.t->mapdef = true; // as above, the slot belongs to the map
         else t.t = notexture;
@@ -6700,11 +6966,11 @@ bool reloadtexture(Texture *t, bool msg)
                 t->rendered = 0;
                 break;
             }
-            texload *load = new texload(t->name, t->tclamp, t->mipmap, t->canreduce, t->kind);
+            texload *load = newtexload(t);
             if(queue)
             {
                 load->wantmask = t->maskused || (t->owner == ASSET_SKIN && !t->bpp);
-                load->hidden = t->kind == TEXKIND_OTHER && t->owner != ASSET_SLOT && t->owner != ASSET_SKY;
+                if(!t->source) load->hidden = t->kind == TEXKIND_OTHER && t->owner != ASSET_SLOT && t->owner != ASSET_SKY;
                 if(load->find())
                 {
                     queuetexture(t, load, msg);
@@ -6751,6 +7017,7 @@ void reloadtex(char *name)
 
     // the copy shares its names and GL objects with the texture, so its destructor must not free them
     oldtex.comp = oldtex.args = NULL;
+    oldtex.source = NULL;
     oldtex.frames.shrink(0);
     oldtex.id = oldtex.fbo = 0;
 }

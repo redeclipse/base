@@ -306,6 +306,12 @@ struct animmodel : model
             }
         }
 
+        void askskins()
+        {
+            Texture *texs[] = { tex, masks, normalmap, decal, mixer };
+            loopi(int(sizeof(texs)/sizeof(texs[0]))) if(texs[i]) texs[i]->asked = getclockticks();
+        }
+
         bool requestskins(int priority, bool map)
         {
             Texture *texs[] = { tex, masks, normalmap, decal, mixer };
@@ -1953,6 +1959,11 @@ struct animmodel : model
     {
         loopv(parts) loopvj(parts[i]->skins) parts[i]->skins[j].wanttextures();
         loopv(lod) if(lod[i].m) wantmodel(lod[i].m);
+    }
+
+    void askskins()
+    {
+        loopv(parts) loopvj(parts[i]->skins) parts[i]->skins[j].askskins();
     }
 
     bool requestskins(int priority, bool map = false)

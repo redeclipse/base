@@ -82,6 +82,7 @@ struct model
     virtual void preloadshaders() {}
     virtual void preloadmeshes() {}
     virtual void wanttextures() {}
+    virtual void askskins() {} // says the match can show it at any moment
     virtual bool requestskins(int priority, bool map = false) { return true; } // true once they're all there
     virtual void needskins() {} // has a load wait for those that can be seen through
     virtual void forgetshaders() {}

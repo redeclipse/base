@@ -856,7 +856,9 @@ void requestmodel(const char *name, int priority)
 {
     if(!name || !*name) return;
     model *m = models.find(name, NULL);
-    if(m) m->requestskins(priority);
+    if(!m) return;
+    if(priority > REQUEST_MAP && priority < REQUEST_SEEN) m->askskins();
+    m->requestskins(priority);
 }
 
 // asks for the skins of the map's models, having the load wait for those that can be seen through
