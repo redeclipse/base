@@ -2131,6 +2131,7 @@ void uploadimagedata(GLuint &id, ImageData &d, int tclamp)
 static const char *const textureexts[] = { "", ".png", ".tga", ".jpg", ".bmp" }; // as loadsurface probes them
 
 #define IMAGEFILEMAX (1<<28) // bytes of a file read whole from a zip archive
+#define IMAGEHEADERMAX 1024 // most parts of a JPEG looked through for its size, as a damaged one can seem to have millions
 
 bool imagefile::findzip(const char *file, const char *from)
 {
@@ -2222,8 +2223,9 @@ bool imagefile::getsize(int &w, int &h) const
         {
             // a list of segments, one of which starts the frame
             Sint64 pos = 2;
-            while(SDL_RWseek(f, pos, RW_SEEK_SET) >= 0 && SDL_RWread(f, b, 1, 9) == 9 && b[0] == 0xFF)
+            loopi(IMAGEHEADERMAX)
             {
+                if(SDL_RWseek(f, pos, RW_SEEK_SET) < 0 || SDL_RWread(f, b, 1, 9) != 9 || b[0] != 0xFF) break;
                 if(b[1] == 0xFF) { pos++; continue; } // padding
                 if(b[1] >= 0xC0 && b[1] <= 0xCF && b[1] != 0xC4 && b[1] != 0xC8 && b[1] != 0xCC)
                 {
