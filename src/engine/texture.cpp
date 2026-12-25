@@ -3,7 +3,6 @@
 #include "engine.h"
 #include "SDL_image.h"
 #include "tools.h"
-#include "jobs.h"
 
 TVAR(IDF_PERSIST|IDF_PRELOAD, notexturetex, "textures/notexture", 3);
 TVAR(IDF_PERSIST|IDF_PRELOAD, blanktex, "<comp:0,-2>blank", 3);
@@ -1867,24 +1866,16 @@ static float texcoordarg(const char *arg, float maxval)
 static bool texturedata(ImageData &d, const char *tname, int textype, bool msg = true, int *compress = NULL, int *tclamp = NULL, TextureAnim *anim = NULL);
 
 // an image file found by the main thread, for a worker to read
-struct imagefile
+struct imagefile : assetfile
 {
-    char *name, *path, *ext; // name is what it was asked for as
-    uchar *buf; // one in a zip archive, already read
-    int len;
+    char *name, *ext; // name is what it was asked for as, and ext the kind an image in a zip archive should be
 
-    imagefile(const char *name) : name(newstring(name)), path(NULL), ext(NULL), buf(NULL), len(0) {}
-    ~imagefile() { delete[] name; delete[] path; delete[] ext; delete[] buf; }
+    imagefile(const char *name) : name(newstring(name)), ext(NULL) {}
+    ~imagefile() { delete[] name; delete[] ext; }
 
     bool find();
     bool load(ImageData &d, string &error) const;
     bool getsize(int &w, int &h) const;
-
-private:
-    imagefile(const imagefile &);
-    imagefile &operator=(const imagefile &);
-
-    bool findzip(const char *file, const char *from);
 };
 
 // takes over a surface, false if it can't be a texture
@@ -2130,30 +2121,7 @@ void uploadimagedata(GLuint &id, ImageData &d, int tclamp)
 
 static const char *const textureexts[] = { "", ".png", ".tga", ".jpg", ".bmp" }; // as loadsurface probes them
 
-#define IMAGEFILEMAX (1<<28) // bytes of a file read whole from a zip archive
 #define IMAGEHEADERMAX 1024 // most parts of a JPEG looked through for its size, as a damaged one can seem to have millions
-
-bool imagefile::findzip(const char *file, const char *from)
-{
-    stream *z = openzipfile(file, "rb");
-    if(!z) return false;
-    stream::offset size = z->size();
-    if(size > 0 && size <= IMAGEFILEMAX)
-    {
-        buf = new uchar[size];
-        len = int(z->read(buf, size));
-    }
-    delete z;
-    if(len <= 0 || len != size)
-    {
-        DELETEA(buf);
-        len = 0;
-        return false;
-    }
-    const char *dot = strrchr(from, '.');
-    if(dot) ext = newstring(dot+1);
-    return true;
-}
 
 // looks where loadsurface does, for the first one that's there
 bool imagefile::find()
@@ -2162,26 +2130,13 @@ bool imagefile::find()
     loopj(passes) loopi(sizeof(textureexts)/sizeof(textureexts[0]))
     {
         defformatstring(file, "%s%s", name, textureexts[i]);
-        if(!j && findzip(file, name)) return true;
-        int prevpass = startredirectpass(j, passes);
-        const char *found = findfile(file, "rb");
-        endredirectpass(prevpass);
-        if(!found || !*found) continue;
-        string fname; // finding a file in a zip looks for others
-        copystring(fname, found);
-        SDL_RWops *f = SDL_RWFromFile(fname, "rb");
-        if(f)
+        if(!assetfile::find(file, j, passes)) continue;
+        if(zipped)
         {
-            uchar first; // a folder can be opened, but not read
-            bool readable = SDL_RWread(f, &first, 1, 1) == 1;
-            SDL_RWclose(f);
-            if(readable)
-            {
-                path = newstring(fname);
-                return true;
-            }
+            const char *dot = strrchr(strcmp(zipped, file) ? zipped : name, '.');
+            if(dot) ext = newstring(dot+1);
         }
-        if(strcmp(fname, file) && findzip(fname, fname)) return true; // a redirect's replacement can be in a zip
+        return true;
     }
     return false;
 }
@@ -2192,7 +2147,7 @@ bool imagefile::load(ImageData &d, string &error) const
     if(path) s = IMG_Load(path);
     else if(buf)
     {
-        SDL_RWops *f = SDL_RWFromConstMem(buf, len);
+        SDL_RWops *f = open();
         if(f) s = IMG_LoadTyped_RW(f, 1, ext);
     }
     s = fixsurfaceformat(s);
@@ -2207,7 +2162,7 @@ bool imagefile::load(ImageData &d, string &error) const
 // the size in an image's header, false if it isn't a kind this knows
 bool imagefile::getsize(int &w, int &h) const
 {
-    SDL_RWops *f = path ? SDL_RWFromFile(path, "rb") : (buf ? SDL_RWFromConstMem(buf, len) : NULL);
+    SDL_RWops *f = open();
     if(!f) return false;
     static const uchar png[8] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' };
     uchar b[24];
@@ -2437,43 +2392,10 @@ bool texload::loadnow(bool msg)
     return true;
 }
 
-// puts back what's bound, as a texture can be loaded in the middle of drawing something
-struct texturestate
-{
-    GLint unit, bound, first, view[4];
-
-    texturestate() : unit(GL_TEXTURE0), bound(0), first(0)
-    {
-        memset(view, 0, sizeof(view));
-        glGetIntegerv(GL_VIEWPORT, view);
-        glGetIntegerv(GL_ACTIVE_TEXTURE, &unit);
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
-        glActiveTexture_(GL_TEXTURE0);
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &first);
-    }
-
-    ~texturestate()
-    {
-        glActiveTexture_(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, first);
-        glActiveTexture_(unit);
-        glBindTexture(GL_TEXTURE_2D, bound);
-        glViewport(view[0], view[1], view[2], view[3]);
-    }
-};
-
 // textures loading in the background
 
 bool texturequeue::on = false;
 int texturequeue::denied = 0;
-
-static struct texturesloading
-{
-    int scopes, asked, left;
-    string last; // the one that finished most recently
-
-    int done() const { return asked - left; }
-} texloading = { 0, 0, 0, "" };
 
 struct texjob : assetjob
 {
@@ -2495,7 +2417,7 @@ struct texjob : assetjob
     {
         t->loading = 0;
         if(!started) t->id = 0; // it was showing the blank texture's
-        if(--texloading.left <= 0 && !texloading.scopes) texloading.asked = 0;
+        assetsloading.ended(JOB_TEXTURE);
     }
 
     void dropped()
@@ -2530,7 +2452,7 @@ struct texjob : assetjob
         if(!uploadteximage(t, load->image, frame, level, TEXUPLOADSTEP)) return false;
         finishteximage(t);
         const char *cmds = strrchr(load->name, '>');
-        copystring(texloading.last, cmds ? cmds+1 : load->name);
+        assetsloading.loaded("texture", cmds ? cmds+1 : load->name);
         ended();
         return true;
     }
@@ -2555,9 +2477,7 @@ static void queuetexture(Texture *t, texload *load, bool msg)
         t->h = t->ys = h;
     }
     t->id = blanktexture ? blanktexture->id : 0;
-    if(!texloading.left) texloading.asked = 0;
-    texloading.asked++;
-    texloading.left++;
+    assetsloading.started(JOB_TEXTURE);
     t->loading = assetjobs.submit(job, JOB_TEXTURE);
     if(!sized) finishtexture(t);
 }
@@ -2576,42 +2496,10 @@ void canceltexture(Texture *t)
     if(t->loading) assetjobs.cancel(t->loading);
 }
 
-// makes textures of what the workers have finished, while there are more to come
-void applytextures(int millis)
-{
-    if(!texloading.left) return;
-    texturestate state;
-    assetjobs.update(millis);
-}
-
-#define TEXWAITTIME 10 // milliseconds between updates of the loading screen, which only draws as often as it needs to
-
-// waits for every texture that's still loading
-void finishtextures()
-{
-    if(!texloading.left) return;
-    loadstep step("Waiting for textures");
-    loadtimer timer(LOADTIME_WAIT);
-    while(texloading.left > 0 && assetjobs.work(TEXWAITTIME))
-        progress(max(texloading.done(), 1)/float(max(texloading.asked, 1)), "Loading texture: %s", texloading.last);
-}
-
-textureloads::textureloads()
-{
-    texloading.scopes++;
-    assetjobs.setloading(true);
-}
-
-textureloads::~textureloads()
-{
-    finishtextures();
-    if(!--texloading.scopes) assetjobs.setloading(false);
-}
-
 texturequeue::texturequeue(bool allow) : old(on), deny(!allow)
 {
     if(deny) denied++;
-    on = !denied && texloading.scopes > 0 && !assetsync;
+    on = !denied && assetsloading.background();
 }
 
 // whether a texture couldn't be loaded for this world, though the texture itself is there

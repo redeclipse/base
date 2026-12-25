@@ -1,7 +1,6 @@
 // main.cpp: initialisation & main loop
 
 #include "engine.h"
-#include "jobs.h"
 #ifdef __GLIBC__
 #include <malloc.h>
 #endif
@@ -603,7 +602,8 @@ void resetgl()
     assetphase phase(assetphase::current);
     clearchanges(CHANGE_GFX|CHANGE_SHADERS);
     assetjobs.cancelall();
-    textureloads loads;
+    assetloads loads;
+    requeuesounds(true);
     progress(0, "Resetting OpenGL..");
 
     bool oldengineready = engineready;
@@ -1250,7 +1250,7 @@ void progress(float amt, const char *s, ...)
     setfvar("progressamt", amt);
 
     if(progressing || !inbetweenframes || drawtex) goto progresskip;
-    applytextures(PROGRESSAPPLYTIME);
+    applyloads(PROGRESSAPPLYTIME);
 
     if(progressfps && lastprogress)
     {
@@ -1556,7 +1556,7 @@ int main(int argc, char **argv)
         { loadstep step("Shaders"); loadshaders(); }
         { loadstep step("Images"); preloadtextures(); }
         { loadstep step("Particles and stains"); initparticles(); initstains(); }
-        finishtextures();
+        finishloads(); // the start of a world cancels what's left
 
         conoutf(colourwhite, "Loading main..");
         progress(0, "Loading main..");

@@ -1138,18 +1138,34 @@ extern void texcrop(ImageData &s, ImageData &d, int x, int y, int w, int h);
 extern void texmad(ImageData &s, const vec &mul, const vec &add = vec(0 , 0, 0));
 extern void preloadtextures(uint flags = IDF_PRELOAD);
 extern void finishtexture(Texture *t);
-extern void finishtextures();
-extern void applytextures(int millis);
 extern bool texturebroken(Texture *t);
 
-// a load during which textures can be left to the workers, all of them being there once it ends
-struct textureloads
+// puts back what's bound, as a texture can be loaded in the middle of drawing something
+struct texturestate
 {
-    textureloads();
-    ~textureloads();
+    GLint unit, bound, first, view[4];
+
+    texturestate() : unit(GL_TEXTURE0), bound(0), first(0)
+    {
+        memset(view, 0, sizeof(view));
+        glGetIntegerv(GL_VIEWPORT, view);
+        glGetIntegerv(GL_ACTIVE_TEXTURE, &unit);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+        glActiveTexture_(GL_TEXTURE0);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &first);
+    }
+
+    ~texturestate()
+    {
+        glActiveTexture_(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, first);
+        glActiveTexture_(unit);
+        glBindTexture(GL_TEXTURE_2D, bound);
+        glViewport(view[0], view[1], view[2], view[3]);
+    }
 };
 
-// within such a load, code that can go on with a texture that isn't there yet; anything else gets it at once
+// within an assetloads, code that can go on with a texture that isn't there yet; anything else gets it at once
 struct texturequeue
 {
     static bool on;

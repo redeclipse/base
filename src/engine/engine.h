@@ -359,6 +359,54 @@ extern void updateassetworkers();
 extern void updateassetjobs();
 extern int assetsync;
 
+#include "jobs.h"
+
+// a file found by the main thread, for a worker to read
+struct assetfile
+{
+    char *path, *zipped; // the file itself, or its name in a zip archive, which is read when it's found
+    uchar *buf;
+    int len;
+
+    assetfile() : path(NULL), zipped(NULL), buf(NULL), len(0) {}
+    ~assetfile() { delete[] path; delete[] zipped; delete[] buf; }
+
+    bool find(const char *file, int pass, int passes); // looks for one name, on the given redirect pass
+    SDL_RWops *open() const;
+
+private:
+    assetfile(const assetfile &);
+    assetfile &operator=(const assetfile &);
+
+    bool findzip(const char *file);
+};
+
+// what's being loaded in the background, for the loading screen to show
+struct loadingassets
+{
+    int scopes, asked, left[JOB_KINDS];
+    string last; // the one that finished most recently, and what it is
+
+    int remaining() const { int n = 0; loopi(JOB_KINDS) n += left[i]; return n; }
+    bool background() const { return scopes > 0 && !assetsync; }
+    void started(int kind);
+    void ended(int kind);
+    void loaded(const char *what, const char *name);
+};
+extern loadingassets assetsloading;
+
+// a load that can leave work to the workers, all of it being done once this ends
+struct assetloads
+{
+    assetloads();
+    ~assetloads();
+};
+
+extern void applyloads(int millis);
+extern void finishtextures();
+extern void finishsounds();
+extern void finishloads();
+
 extern bool reloadtexture(Texture *t, bool msg = true);
 extern bool reloadtexture(const char *name);
 extern void setuptexcompress();

@@ -127,17 +127,21 @@ struct soundfile
     size_t size;
     SNDFILE *sndfile;
     stream *viofile;
+    SDL_RWops *rwfile; // instead of viofile, on a worker
     bool downmix;
 
     soundfile() { reset(); }
     ~soundfile() { clear(); }
 
     bool setup(const char *name, int t, int m, bool streamed = false);
+    bool decode(const assetfile &file, const char *name, int t, int m, string &error);
+    bool start(const char *name, int t, int m, bool streamed, string &error);
+    void closefile();
     bool setupmus();
     bool fillmus(bool retry = false);
     float time() { return info.samplerate > 0 ? info.frames / float(info.samplerate) : 0.f; }
     void seek(float secs);
-    bool setupsnd();
+    bool setupsnd(string &error);
     void reset();
     void clear();
 };
@@ -148,8 +152,10 @@ struct soundsample
     ALuint buffer;
     float time;
     int filepass;
+    uint loading; // the job loading it in the background
+    bool dropped; // which was cancelled
 
-    soundsample() : name(NULL), file(NULL), filepass(0) { reset(); }
+    soundsample() : name(NULL), file(NULL), filepass(0), loading(0), dropped(false) { reset(); }
     ~soundsample() { clear(); }
 
     ALenum setup(soundfile *s);
@@ -161,6 +167,7 @@ struct soundsample
 extern hashnameset<soundsample> soundsamples;
 extern size_t soundmemory();
 extern void freesounds();
+extern void requeuesounds(bool map);
 
 struct soundslot
 {

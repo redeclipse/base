@@ -1,7 +1,6 @@
 // assetstats.cpp: what assets take in memory, what loading each map spent its time on, and loading that held up play
 
 #include "engine.h"
-#include "jobs.h"
 #ifdef __GLIBC__
 #include <malloc.h>
 #endif
@@ -310,6 +309,128 @@ void nextassetworld()
 {
     assetworld++;
     assetjobs.cancelall();
+    requeuesounds(false);
+}
+
+#define ASSETFILEMAX (1<<28) // bytes of a file read whole from a zip archive
+
+bool assetfile::findzip(const char *file)
+{
+    stream *z = openzipfile(file, "rb");
+    if(!z) return false;
+    stream::offset size = z->size();
+    if(size > 0 && size <= ASSETFILEMAX)
+    {
+        buf = new uchar[size];
+        len = int(z->read(buf, size));
+    }
+    delete z;
+    if(len <= 0 || len != size)
+    {
+        DELETEA(buf);
+        len = 0;
+        return false;
+    }
+    zipped = newstring(file);
+    return true;
+}
+
+bool assetfile::find(const char *file, int pass, int passes)
+{
+    if(!pass && findzip(file)) return true;
+    int prevpass = startredirectpass(pass, passes);
+    const char *found = findfile(file, "rb");
+    endredirectpass(prevpass);
+    if(!found || !*found) return false;
+    string fname; // finding a file in a zip looks for others
+    copystring(fname, found);
+    SDL_RWops *f = SDL_RWFromFile(fname, "rb");
+    if(f)
+    {
+        uchar first; // a folder can be opened, but not read
+        bool readable = SDL_RWread(f, &first, 1, 1) == 1;
+        SDL_RWclose(f);
+        if(readable)
+        {
+            path = newstring(fname);
+            return true;
+        }
+    }
+    return strcmp(fname, file) && findzip(fname); // a redirect's replacement can be in a zip
+}
+
+SDL_RWops *assetfile::open() const
+{
+    if(path) return SDL_RWFromFile(path, "rb");
+    return buf ? SDL_RWFromConstMem(buf, len) : NULL;
+}
+
+loadingassets assetsloading;
+
+void loadingassets::started(int kind)
+{
+    if(!remaining()) asked = 0;
+    asked++;
+    left[kind]++;
+}
+
+void loadingassets::ended(int kind)
+{
+    left[kind]--;
+    if(!scopes && remaining() <= 0) asked = 0;
+}
+
+void loadingassets::loaded(const char *what, const char *name)
+{
+    formatstring(last, "%s: %s", what, name);
+}
+
+// uses what the workers have finished, while there is more to come
+void applyloads(int millis)
+{
+    if(!assetsloading.remaining()) return;
+    texturestate state;
+    assetjobs.update(millis);
+}
+
+#define LOADWAITTIME 10 // milliseconds between updates of the loading screen, which only draws as often as it needs to
+
+// waits for everything of one kind that's still loading, using whatever else finishes meanwhile
+static void waitloads(int kind, const char *name, bool screen)
+{
+    int &left = assetsloading.left[kind];
+    if(!left) return;
+    loadstep step(name);
+    loadtimer timer(LOADTIME_WAIT);
+    while(left > 0 && assetjobs.work(LOADWAITTIME)) if(screen)
+        progress(max(assetsloading.asked - assetsloading.remaining(), 1)/float(max(assetsloading.asked, 1)), "Loading %s", assetsloading.last);
+}
+
+void finishtextures() { waitloads(JOB_TEXTURE, "Waiting for textures", true); }
+
+// for the middle of play, with no loading screen
+void finishsounds()
+{
+    texturestate state;
+    waitloads(JOB_SOUND, "Waiting for sounds", false);
+}
+
+void finishloads()
+{
+    finishtextures();
+    waitloads(JOB_SOUND, "Waiting for sounds", true);
+}
+
+assetloads::assetloads()
+{
+    assetsloading.scopes++;
+    assetjobs.setloading(true);
+}
+
+assetloads::~assetloads()
+{
+    finishloads();
+    if(!--assetsloading.scopes) assetjobs.setloading(false);
 }
 
 // load times
@@ -333,7 +454,7 @@ struct loadrecord
 
 static loadrecord loads[2] = { loadrecord("Startup"), loadrecord("Map") };
 static loadrecord *curload = NULL, *lastload = NULL;
-static textureloads *curtextures = NULL;
+static assetloads *curloads = NULL;
 static int curstage = -1, timekind = LOADTIME_NONE;
 static Uint64 timemark = 0, frameticks[LOADTIME_MAX] = { 0 };
 static size_t stagegpu = 0, stageram = 0;
@@ -448,7 +569,7 @@ void loadbegin(bool map)
 {
     if(curload) loadend();
     marktime();
-    if(!curtextures) curtextures = new textureloads;
+    if(!curloads) curloads = new assetloads;
     curload = &loads[map ? 1 : 0];
     curload->stages.setsize(0);
     curload->start = timemark;
@@ -466,7 +587,7 @@ void loadbegin(bool map)
 void loadend()
 {
     if(!curload) return;
-    DELETEP(curtextures); // waits for them
+    DELETEP(curloads); // waits for them
     freealphamasks();
 #ifdef __GLIBC__
     malloc_trim(0); // it keeps what's freed in the middle of its heap otherwise, which grows with each map

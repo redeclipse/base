@@ -532,6 +532,16 @@ static void soundvfsetup()
     soundvfio.tell = soundvftell;
 }
 
+// and the same for a file a worker opened itself
+static sf_count_t soundrwsize(void *data) { return (sf_count_t)SDL_RWsize((SDL_RWops *)data); }
+static sf_count_t soundrwseek(sf_count_t pos, int whence, void *data)
+{
+    return (sf_count_t)SDL_RWseek((SDL_RWops *)data, pos, whence == SEEK_SET ? RW_SEEK_SET : (whence == SEEK_CUR ? RW_SEEK_CUR : RW_SEEK_END));
+}
+static sf_count_t soundrwread(void *buf, sf_count_t len, void *data) { return (sf_count_t)SDL_RWread((SDL_RWops *)data, buf, 1, len); }
+static sf_count_t soundrwwrite(const void *buf, sf_count_t len, void *data) { return 0; }
+static sf_count_t soundrwtell(void *data) { return (sf_count_t)SDL_RWtell((SDL_RWops *)data); }
+
 const char *sounderror(bool msg)
 {
     ALenum err = alGetError();
@@ -1146,7 +1156,118 @@ size_t soundmemory()
     return total;
 }
 
-static soundsample *loadsoundsample(const char *name, bool streamed = false)
+static soundsample *loadsoundsample(const char *name, bool streamed = false, bool background = true);
+
+static void samplefailed(const char *name, soundsample *sample)
+{
+    if(!sample) filemissing(name);
+    conoutf(colourred, "Failed to load sample: %s (%s)", name, sample ? "Invalid sample" : "Not found");
+}
+
+// decodes a sound on a worker
+struct soundjob : assetjob
+{
+    soundsample *sample;
+    assetfile file;
+    soundfile sound;
+    int type, mixtype;
+
+    soundjob(soundsample *sample) : sample(sample), type(al_ext_float32 ? soundfile::FLOAT : soundfile::SHORT), mixtype(al_soft_spatialize ? soundfile::SPATIAL : soundfile::MONO) {}
+
+    bool find()
+    {
+        int passes = redirectpasses();
+        loopj(passes) loopi(SOUND_FDRS) loopk(SOUND_EXTS)
+        {
+            defformatstring(name, "%s%s%s", sounddirs[i], sample->name, soundexts[k]);
+            if(file.find(name, j, passes)) return true;
+        }
+        return false;
+    }
+
+    // the sample may be gone by now if this was cancelled
+    void run()
+    {
+        if(!sound.decode(file, file.path ? file.path : file.zipped, type, mixtype, error) && !error[0]) copystring(error, "failed");
+        bytes = max(sound.len, 0);
+    }
+
+    void ended()
+    {
+        sample->loading = 0;
+        assetsloading.ended(JOB_SOUND);
+    }
+
+    void dropped()
+    {
+        ended();
+        sample->dropped = true;
+    }
+
+    bool apply()
+    {
+        ended();
+        if(!error[0])
+        {
+            loadtimer timer(LOADTIME_SOUND, sample->name);
+            SOUNDCHECK(sample->setup(&sound), { assetsloading.loaded("sound", sample->name); return true; }, );
+        }
+        // there may be another file it can come from, which also says what's wrong
+        soundsample *s = loadsoundsample(sample->name, false, false);
+        if(!s || !s->valid()) samplefailed(sample->name, s);
+        return true;
+    }
+};
+
+#define SOUNDJOBSCALE 9 // roughly how many times larger a sound is once it's decoded
+
+static bool queuesound(soundsample *sample)
+{
+    soundjob *job = new soundjob(sample);
+    if(!job->find())
+    {
+        delete job;
+        return false;
+    }
+    SDL_RWops *f = job->file.open();
+    if(f)
+    {
+        job->bytes = size_t(max(SDL_RWsize(f), Sint64(0)))*SOUNDJOBSCALE;
+        SDL_RWclose(f);
+    }
+    assetsloading.started(JOB_SOUND);
+    sample->loading = assetjobs.submit(job, JOB_SOUND, -1); // after textures, as more of a load waits for those
+    return true;
+}
+
+// whether a sample can be played, waiting for it if it's still loading
+static bool sampleready(soundsample *sample, bool streamed)
+{
+    if(!streamed && sample->loading)
+    {
+        loadtimer timer(LOADTIME_WAIT, sample->name);
+        assetjobs.finish(sample->loading);
+    }
+    return sample->valid(streamed);
+}
+
+// asks again for sounds whose loading was cancelled along with everything else
+void requeuesounds(bool map)
+{
+    if(nosound) return;
+    loopv(gamesounds) loopvj(gamesounds[i].samples)
+    {
+        soundsample *s = gamesounds[i].samples[j];
+        if(s && s->dropped) loadsoundsample(s->name);
+    }
+    if(map) loopv(mapsounds) loopvj(mapsounds[i].samples)
+    {
+        soundsample *s = mapsounds[i].samples[j];
+        if(s && s->dropped) loadsoundsample(s->name);
+    }
+}
+
+static soundsample *loadsoundsample(const char *name, bool streamed, bool background)
 {
     soundsample *sample = NULL;
     if(!(sample = soundsamples.access(name)))
@@ -1157,9 +1278,11 @@ static soundsample *loadsoundsample(const char *name, bool streamed = false)
         sample->reset();
     }
 
-    if(sample->valid(streamed)) return sample;
+    if(sample->valid(streamed) || (!streamed && sample->loading)) return sample;
+    if(!streamed) sample->dropped = false;
 
     loadtimer timer(LOADTIME_SOUND, name);
+    if(!streamed && background && assetsloading.background() && queuesound(sample)) return sample;
     string buf;
     int passes = redirectpasses();
     loopj(passes) loopi(SOUND_FDRS) loopk(SOUND_EXTS)
@@ -1204,8 +1327,7 @@ static void loadsamples(soundslot &slot)
         sample = loadsoundsample(sam, slot.streamed);
         slot.samples.add(sample);
 
-        if(!sample) filemissing(sam);
-        if(!sample || !sample->valid(slot.streamed)) conoutf(colourred, "Failed to load sample: %s (%s)", sam, sample ? "Invalid sample" : "Not found");
+        if(!sample || !(sample->valid(slot.streamed) || (!slot.streamed && sample->loading))) samplefailed(sam, sample);
     }
 }
 
@@ -1364,6 +1486,7 @@ void loadmapsounds(char *file)
         o.streamed = slot.streamed;
     }
     clearmapsoundslots();
+    assetloads loads;
     execfile(file);
 
     static vector<int> remap;
@@ -1392,6 +1515,7 @@ void loadmapsounds(char *file)
         DELETEA(old[i].name);
     }
     remapentslots(ET_SOUND, remap);
+    finishsounds();
     if(kept) conoutf(colourwhite, "Kept %d map sound slot%s in use that %s doesn't have", kept, kept == 1 ? "" : "s", file);
 }
 COMMAND(0, loadmapsounds, "s");
@@ -1575,7 +1699,7 @@ void updatesounds()
             soundslot *slot = &soundset[n];
             int variant = slot->variants > 1 ? rnd(slot->variants) : 0;
             soundsample *sample = slot->samples.inrange(variant) ? slot->samples[variant] : slot->samples[0];
-            if(!sample || !sample->valid(slot->streamed)) continue;
+            if(!sample || !sampleready(sample, slot->streamed)) continue;
 
             s.slot = slot;
             s.slotnum = n;
@@ -1712,7 +1836,7 @@ int emitsound(int n, vec *pos, physent *d, int *hook, int flags, float gain, flo
 
         int variant = slot->variants > 1 ? rnd(slot->variants) : 0;
         soundsample *sample = slot->samples.inrange(variant) ? slot->samples[variant] : slot->samples[0];
-        if(!sample || !sample->valid(slot->streamed)) return -1;
+        if(!sample || !sampleready(sample, slot->streamed)) return -1;
         if(slot->streamed && !streamroom(slot, *pos, flags, gain, rolloff, refdist, maxdist, hook)) return -1;
 
         int index = soundindex(slot, n, *pos, flags, hook);
@@ -1869,6 +1993,7 @@ void resetsound()
         soundsamples.clear();
         return;
     }
+    assetloads loads;
     loopv(gamesounds)
     {
         gamesounds[i].samples.shrink(0);
@@ -1879,6 +2004,7 @@ void resetsound()
         mapsounds[i].samples.shrink(0);
         loadsamples(mapsounds[i]);
     }
+    finishsounds();
     buildenvzones();
 }
 
@@ -1894,16 +2020,34 @@ bool soundfile::setup(const char *name, int t, int m, bool streamed)
         return false;
     }
 
-    sndfile = sf_open_virtual(&soundvfio, SFM_READ, &info, viofile);
+    string error = "";
+    if(start(name, t, m, streamed, error)) return true;
+    if(error[0]) conoutf(colourred, "%s", error);
+    return false;
+}
+
+// all of a sound held whole, for a worker
+bool soundfile::decode(const assetfile &file, const char *name, int t, int m, string &error)
+{
+    rwfile = file.open();
+    if(!rwfile || !start(name, t, m, false, error)) return false;
+    closefile();
+    return true;
+}
+
+bool soundfile::start(const char *name, int t, int m, bool streamed, string &error)
+{
+    static SF_VIRTUAL_IO rwio = { soundrwsize, soundrwseek, soundrwread, soundrwwrite, soundrwtell };
+    sndfile = rwfile ? sf_open_virtual(&rwio, SFM_READ, &info, rwfile) : sf_open_virtual(&soundvfio, SFM_READ, &info, viofile);
     if(!sndfile)
     {
-        conoutf(colourred, "Failed to create libsndfile context: %s (%s)", name, sf_strerror(NULL));
+        formatstring(error, "Failed to create libsndfile context: %s (%s)", name, sf_strerror(NULL));
         clear();
         return false;
     }
     if(info.frames <= 0 || info.frames >= SF_COUNT_MAX)
     {
-        conoutf(colourred, "Invalid sound file frame count: %s (%li)", name, info.frames);
+        formatstring(error, "Invalid sound file frame count: %s (%li)", name, long(info.frames));
         clear();
         return false;
     }
@@ -1949,12 +2093,12 @@ bool soundfile::setup(const char *name, int t, int m, bool streamed)
 
     if(!format)
     {
-        conoutf(colourred, "Unsupported channel count in: %s (%d)", name, info.channels);
+        formatstring(error, "Unsupported channel count in: %s (%d)", name, info.channels);
         clear();
         return false;
     }
 
-    return mixtype == soundfile::MUSIC || streamed ? setupmus() : setupsnd();
+    return mixtype == soundfile::MUSIC || streamed ? setupmus() : setupsnd(error);
 }
 
 bool soundfile::setupmus()
@@ -2030,12 +2174,12 @@ bool soundfile::fillmus(bool retry)
     return true;
 }
 
-bool soundfile::setupsnd()
+bool soundfile::setupsnd(string &error)
 {
     // a sound held whole is counted in samples, and one longer than this is for streaming, as its header's count could be anything
     if(info.channels <= 0 || info.frames > SOUND_MAXSAMPLES / info.channels)
     {
-        conoutf(colourred, "Sound is too long to hold whole (%li frames), stream it instead", long(info.frames));
+        formatstring(error, "Sound is too long to hold whole (%li frames), stream it instead", long(info.frames));
         return false;
     }
     size_t samples = size_t(info.frames) * size_t(info.channels);
@@ -2108,6 +2252,7 @@ void soundfile::reset()
     data_s = NULL;
     sndfile = NULL;
     viofile = NULL;
+    rwfile = NULL;
     downmix = false;
     memset(&info, 0, sizeof (info));
 }
@@ -2120,9 +2265,18 @@ void soundfile::clear()
         case FLOAT: if(data_f) delete[] data_f; break;
         default: break;
     }
+    closefile();
+    reset();
+}
+
+void soundfile::closefile()
+{
     if(sndfile) sf_close(sndfile);
     delete viofile;
-    reset();
+    if(rwfile) SDL_RWclose(rwfile);
+    sndfile = NULL;
+    viofile = NULL;
+    rwfile = NULL;
 }
 
 ALenum soundsample::setup(soundfile *s)
@@ -2155,6 +2309,8 @@ void soundsample::reset()
 
 void soundsample::cleanup()
 {
+    if(loading) assetjobs.cancel(loading);
+    dropped = false;
     if(valid()) alDeleteBuffers(1, &buffer);
     buffer = AL_INVALID;
 }
