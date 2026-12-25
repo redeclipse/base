@@ -2696,6 +2696,7 @@ Texture *textureload(const char *name, int tclamp, bool mipit, bool msg, bool gc
             t = addtexture(tname);
             setuptexture(t, tclamp, mipit, false, false, gc);
             queuetexture(t, load, msg);
+            if(texturebroken(t)) return notexture; // one with no size to go by was finished there and then
             if(msg) progress(loadprogress, "Loading texture: %s", tname);
             return t;
         }
@@ -5502,6 +5503,7 @@ void Slot::load(int index, Slot::Tex &t)
         t.t = old ? old : addtexture(key.getbuf());
         setuptexture(t.t, 0, true, true, transient, false);
         queuetexture(t.t, load, true);
+        if(texturebroken(t.t)) t.t = notexture; // one with no size to go by was finished there and then
         progress(loadprogress, "Loading texture: %s", t.name);
         return;
     }

@@ -1952,7 +1952,7 @@ static void changebatchtmus(renderstate &cur, int pass, geombatch &b)
 
 static inline void bindslottex(renderstate &cur, int type, Texture *tex, GLenum target = GL_TEXTURE_2D)
 {
-    if(tex->freed) wanttexture(tex);
+    if(tex->freed && !wanttexture(tex)) tex = notexture;
     if(cur.textures[type] != tex->id)
     {
         if(cur.tmu != type)
@@ -3196,7 +3196,7 @@ static void changebatchtmus(decalrenderer &cur, int pass, decalbatch &b)
 
 static inline void bindslottex(decalrenderer &cur, int type, Texture *tex, GLenum target = GL_TEXTURE_2D)
 {
-    if(tex->freed) wanttexture(tex);
+    if(tex->freed && !wanttexture(tex)) tex = notexture;
     if(cur.textures[type] != tex->id)
     {
         if(cur.tmu != type)
