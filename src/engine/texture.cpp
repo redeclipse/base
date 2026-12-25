@@ -2538,9 +2538,31 @@ void clearcolourtextures()
     colourtextures.clear();
 }
 
+// for one that isn't listed and that a slot didn't load, or a composite, from its smallest level
+static void readcolour(Texture *t)
+{
+    t->coloured = true; // even if it can't be, as this is asked for every frame
+    texturestate state;
+    glBindTexture(GL_TEXTURE_2D, t->id);
+    for(int level = 0, size = max(t->w, t->h); size > 0; level++, size /= 2)
+    {
+        GLint w = 0, h = 0;
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, level, GL_TEXTURE_WIDTH, &w);
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, level, GL_TEXTURE_HEIGHT, &h);
+        if(w != 1 || h != 1) continue;
+        uchar c[4];
+        glGetTexImage(GL_TEXTURE_2D, level, GL_RGBA, GL_UNSIGNED_BYTE, c);
+        // reading doesn't follow the swizzle of one with fewer channels
+        if(t->bpp < 3) t->colour = bvec4(c[0], c[0], c[0], t->bpp == 2 ? c[1] : 255);
+        else t->colour = bvec4(c[0], c[1], c[2], c[3]);
+        return;
+    }
+}
+
 // the average colour of a slot's texture, whether it has loaded or not
 GLuint slotcolour(Texture *t)
 {
+    if(t && t != notexture && !t->coloured && !t->loading && !t->freed && t->id && t->rendered) readcolour(t);
     return colourtexture(t && t != notexture ? t->colour : bvec4(128, 128, 128, 255));
 }
 
@@ -5545,7 +5567,7 @@ void Slot::load(int index, Slot::Tex &t)
     if(old && !old->freed) // something else asked for it first, and had no use for its colour
     {
         old->colour = load->colour();
-        old->coloured = true;
+        old->coloured = load->coloured[0];
         delete load;
         return;
     }
@@ -6370,6 +6392,7 @@ void reloadtex(char *name)
     finishtexture(t);
     DELETEA(t->alphamask);
     Texture oldtex = *t;
+    t->coloured = false;
     t->frames.shrink(0);
     t->id = 0;
     if(!reloadtexture(t))
