@@ -406,6 +406,7 @@ extern void applyloads(int millis);
 extern void finishtextures();
 extern void finishsounds();
 extern void finishloads();
+extern void trimmemory();
 
 extern bool reloadtexture(Texture *t, bool msg = true);
 extern bool reloadtexture(const char *name);

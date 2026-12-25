@@ -365,6 +365,14 @@ SDL_RWops *assetfile::open() const
     return buf ? SDL_RWFromConstMem(buf, len) : NULL;
 }
 
+// gives back what loading freed in the middle of the heap, which is kept otherwise and grows with each load
+void trimmemory()
+{
+#ifdef __GLIBC__
+    malloc_trim(0);
+#endif
+}
+
 loadingassets assetsloading;
 
 void loadingassets::started(int kind)
@@ -589,9 +597,7 @@ void loadend()
     if(!curload) return;
     DELETEP(curloads); // waits for them
     freealphamasks();
-#ifdef __GLIBC__
-    malloc_trim(0); // it keeps what's freed in the middle of its heap otherwise, which grows with each map
-#endif
+    trimmemory();
     switchstage(-1);
     curload->total = timemark - curload->start;
     curload->waiting = true;

@@ -645,6 +645,10 @@ void resetgl()
 
     engineready = oldengineready;
     if(engineready) game::preload();
+
+    finishloads();
+    freealphamasks();
+    trimmemory();
 }
 
 ICOMMAND(IDF_NOECHO, resetgl, "", (void), resetgl());
