@@ -1432,7 +1432,9 @@ static Texture *newtexture(Texture *t, const char *rname, teximage &i, bool tran
     i.build();
     loadtimer timer(LOADTIME_UPLOAD, t ? t->name : rname);
     if(!t) t = addtexture(rname);
+    int alpha = t->bpp ? t->type&Texture::ALPHA : 0; // what a skin's shaders were chosen by, compared with what it has
     setuptexture(t, i.tclamp, i.mipit, i.canreduce, transient, gc, i.kind);
+    t->type |= alpha;
     ImageData &s = i.s;
     if(!s.data)
     {
