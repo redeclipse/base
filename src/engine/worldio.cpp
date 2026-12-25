@@ -1368,7 +1368,7 @@ bool load_world(const char *mname, int crc, int variant, stream *snapmap, const 
         }
         lilswap(&newhdr.version, 2);
 
-        assetworld++;
+        nextassetworld();
         clearmapvars();
         worldscale = worldsize = _emptymap = 0;
         if(memcmp(newhdr.head, "MAPZ", 4) == 0)

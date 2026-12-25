@@ -353,6 +353,9 @@ extern void glmemclear();
 extern void assetframe();
 extern void freeassets();
 extern void assetrestored(const char *name);
+extern void nextassetworld();
+extern void updateassetworkers();
+extern void updateassetjobs();
 
 extern bool reloadtexture(Texture *t, bool msg = true);
 extern bool reloadtexture(const char *name);

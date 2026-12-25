@@ -336,6 +336,7 @@ CLIENT_OBJS = \
     engine/httpnet.o \
     engine/json.o \
     engine/irc.o \
+    engine/jobs.o \
     engine/joinlink.o \
     engine/light.o \
     engine/main.o \
@@ -400,6 +401,7 @@ CLIENT_OBJS = \
 ifneq (,$(findstring -D_DEBUG,$(CXXFLAGS)))
     CLIENT_OBJS += tests/slotmanager.o
     CLIENT_OBJS += tests/blendslice.o
+    CLIENT_OBJS += tests/jobs.o
 endif
 
 CLIENT_PCH = shared/cube.h.gch engine/engine.h.gch
@@ -658,7 +660,7 @@ engine/assetstats.o: shared/ents.h engine/wind.h engine/fx.h shared/glexts.h
 engine/assetstats.o: shared/glemu.h shared/iengine.h shared/igame.h engine/json.h engine/http.h
 engine/assetstats.o: engine/irc.h engine/world.h engine/octa.h engine/light.h
 engine/assetstats.o: engine/texture.h engine/bih.h engine/model.h engine/sound.h
-engine/assetstats.o: engine/soundenvprop.h shared/assetstats.h
+engine/assetstats.o: engine/soundenvprop.h shared/assetstats.h engine/jobs.h
 engine/bih.o: engine/engine.h engine/version.h shared/cube.h shared/tools.h
 engine/bih.o: shared/command.h shared/enum.h shared/geom.h shared/prop.h
 engine/bih.o: shared/ents.h engine/wind.h engine/fx.h shared/glexts.h
@@ -784,6 +786,10 @@ engine/docs.o: engine/world.h engine/octa.h engine/light.h
 engine/docs.o: engine/texture.h engine/bih.h engine/model.h engine/sound.h
 engine/docs.o: engine/soundenvprop.h support/md4c/md4c.h support/md4c/entity.h
 engine/docs.o: shared/assetstats.h
+engine/jobs.o: shared/cube.h shared/tools.h shared/command.h shared/enum.h
+engine/jobs.o: shared/geom.h shared/prop.h shared/ents.h engine/wind.h engine/fx.h
+engine/jobs.o: shared/glexts.h shared/glemu.h shared/iengine.h shared/igame.h
+engine/jobs.o: shared/assetstats.h engine/jobs.h
 engine/joinlink.o: engine/engine.h engine/version.h shared/cube.h shared/tools.h
 engine/joinlink.o: shared/command.h shared/enum.h shared/geom.h shared/prop.h
 engine/joinlink.o: shared/ents.h engine/wind.h engine/fx.h shared/glexts.h
@@ -804,7 +810,7 @@ engine/main.o: shared/ents.h engine/wind.h engine/fx.h shared/glexts.h
 engine/main.o: shared/glemu.h shared/iengine.h shared/igame.h engine/json.h engine/http.h
 engine/main.o: engine/irc.h engine/world.h engine/octa.h engine/light.h
 engine/main.o: engine/texture.h engine/bih.h engine/model.h engine/sound.h
-engine/main.o: engine/soundenvprop.h shared/assetstats.h
+engine/main.o: engine/soundenvprop.h shared/assetstats.h engine/jobs.h
 master/accounts.o: engine/engine.h engine/version.h shared/cube.h
 master/accounts.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 master/accounts.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h

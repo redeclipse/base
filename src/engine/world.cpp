@@ -1774,7 +1774,7 @@ bool emptymap(int scale, bool force, const char *mname, bool usecfg)    // main 
 
     // not play, so what it loads isn't counted against that
     assetphase phase(assetphase::current == ASSETPHASE_STARTUP ? ASSETPHASE_STARTUP : ASSETPHASE_MAP);
-    assetworld++;
+    nextassetworld();
     clearmapvars();
     resetmap(!usecfg);
     setnames(mname);

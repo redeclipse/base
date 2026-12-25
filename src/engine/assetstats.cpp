@@ -1,6 +1,7 @@
 // assetstats.cpp: what assets take in memory, what loading each map spent its time on, and loading that held up play
 
 #include "engine.h"
+#include "jobs.h"
 #ifdef __GLIBC__
 #include <malloc.h>
 #endif
@@ -273,6 +274,37 @@ static void countram(rammem &m)
     m.process = processmemory();
 }
 
+// workers
+
+VARF(IDF_PERSIST, assetthreads, 0, 0, 16, updateassetworkers());
+VAR(IDF_PERSIST, assetuploadtime, 1, 2, 20);
+
+// MiB that running jobs and results waiting to be applied may take: about a 4096x4096 image for each worker, within limits
+#define ASSETJOBBYTES 64
+#define ASSETJOBMINBYTES 128
+#define ASSETJOBMAXBYTES 512
+
+void updateassetworkers()
+{
+    int play = assetthreads ? assetthreads : max(numcpus - 2, 1), load = assetthreads ? assetthreads : numcpus;
+    assetjobs.setworkers(play, load);
+    assetjobs.setmaxbytes(size_t(clamp(load*ASSETJOBBYTES, ASSETJOBMINBYTES, ASSETJOBMAXBYTES))<<20);
+}
+
+// applies finished jobs between frames
+void updateassetjobs()
+{
+    if(recorder::isrecording()) assetjobs.finishall(); // what a movie shows can't depend on how fast this machine loads
+    else assetjobs.update(assetuploadtime);
+}
+
+// what the last world was still loading isn't wanted by the next
+void nextassetworld()
+{
+    assetworld++;
+    assetjobs.cancelall();
+}
+
 // load times
 
 struct loadstage
@@ -408,6 +440,7 @@ void loadbegin(bool map)
 {
     if(curload) loadend();
     marktime();
+    assetjobs.setloading(true);
     curload = &loads[map ? 1 : 0];
     curload->stages.setsize(0);
     curload->start = timemark;
@@ -430,6 +463,7 @@ void loadend()
     curload->waiting = true;
     lastload = curload;
     curload = NULL;
+    assetjobs.setloading(false);
 }
 
 // frees what the world just loaded doesn't use, once everything loaded for it has been asked for
@@ -495,6 +529,10 @@ static void assetreport()
     conoutf(colourwhite, "  World: %.1f MiB", ASSETMIB(m.world));
     if(m.process) conoutf(colourwhite, "  Uncounted: %.1f MiB", ASSETMIB(m.process) - ASSETMIB(m.counted()));
 
+    jobstats j;
+    assetjobs.getstats(j);
+    conoutf(colourwhite, "Loading in the background: %d queued, %d running, %d to apply, %.1f MiB, %d workers", j.queued, j.running, j.finished, ASSETMIB(j.bytes), j.workers);
+
     loopi(2) reportload(loads[i]);
 
     conoutf(colourwhite, "Freed by the last map change: %d textures, %.1f MiB of GPU memory", freed.textures, ASSETMIB(freed.gpu));
@@ -545,6 +583,11 @@ static void getassetstats()
         addmem("Sounds", m.sounds);
         addmem("World", m.world);
         string value;
+        jobstats j;
+        assetjobs.getstats(j);
+        formatstring(value, "%d / %d / %d", j.queued, j.running, j.finished);
+        addstat("Queued, running, to apply", value);
+        addmem("Waiting to be applied", j.bytes);
         formatstring(value, "%.0f ms", ticksms(loads[1].playable));
         addstat("Map load", value);
         formatstring(value, "%.1f ms", ticksms(plays.worst));

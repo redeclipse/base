@@ -1,6 +1,7 @@
 // main.cpp: initialisation & main loop
 
 #include "engine.h"
+#include "jobs.h"
 #include <signal.h>
 
 void getsdlversion_compiled()
@@ -152,6 +153,7 @@ void cleanup()
 {
     engineready = false;
     recorder::stop(false);
+    assetjobs.shutdown(1000); // one stuck reading a file isn't worth waiting for any longer
     cleanupserver();
     SDL_ShowCursor(SDL_TRUE);
     SDL_SetRelativeMouseMode(SDL_FALSE);
@@ -585,6 +587,7 @@ void resetgl()
 {
     assetphase phase(assetphase::current);
     clearchanges(CHANGE_GFX|CHANGE_SHADERS);
+    assetjobs.cancelall();
     progress(0, "Resetting OpenGL..");
 
     bool oldengineready = engineready;
@@ -1322,6 +1325,8 @@ int main(int argc, char **argv)
         testslotmanager();
         extern void testblendslice();
         testblendslice();
+        extern void testjobs(int rounds);
+        testjobs(100);
     #endif
 
     currenttime = time(NULL); // initialise
@@ -1420,6 +1425,7 @@ int main(int argc, char **argv)
     if(joinport) joinlink::queue(joinhost, joinport);
 
     numcpus = clamp(SDL_GetCPUCount(), 1, 16);
+    updateassetworkers();
 
     conoutf(colourwhite, "Loading SDL..");
     int sdlflags = SDL_INIT_TIMER|SDL_INIT_VIDEO;
@@ -1566,6 +1572,7 @@ int main(int argc, char **argv)
 
             if(frameloops)
             {
+                updateassetjobs();
                 RUNMAP("on_update");
                 updateworldcols();
                 game::updateworld();
