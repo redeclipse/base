@@ -996,7 +996,6 @@ void gl_init()
     gle::setup();
 
     setupshaders();
-    setuptexcompress();
 
     GLERROR;
 

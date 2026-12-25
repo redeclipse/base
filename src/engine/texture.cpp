@@ -576,7 +576,6 @@ VARF(IDF_PERSIST, maxtexsize, 0, 0, 1<<12, initwarning("texture quality", INIT_L
 VARF(IDF_PERSIST, reducefilter, 0, 1, 1, initwarning("texture quality", INIT_LOAD));
 VARF(IDF_PERSIST, texreduce, 0, 0, 12, initwarning("texture quality", INIT_LOAD));
 VARF(IDF_PERSIST, texcompress, 0, 256, 1<<12, initwarning("texture quality", INIT_LOAD));
-VARF(IDF_PERSIST, texcompressquality, -1, -1, 1, setuptexcompress());
 VARF(0, trilinear, 0, 1, 1, initwarning("texture filtering", INIT_LOAD));
 VARF(0, bilinear, 0, 1, 1, initwarning("texture filtering", INIT_LOAD));
 VARF(IDF_PERSIST, aniso, 0, 0, 16, initwarning("texture filtering", INIT_LOAD));
@@ -592,19 +591,6 @@ void gettexfilesize(const char *path, int &w, int &h)
     h = s->h;
 
     SDL_FreeSurface(s);
-}
-
-void setuptexcompress()
-{
-    if(!usetexcompress) return;
-
-    GLenum hint = GL_DONT_CARE;
-    switch(texcompressquality)
-    {
-        case 1: hint = GL_NICEST; break;
-        case 0: hint = GL_FASTEST; break;
-    }
-    glHint(GL_TEXTURE_COMPRESSION_HINT, hint);
 }
 
 // only for what asks for it with <compress>, as everything else is compressed when it's loaded
