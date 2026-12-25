@@ -2372,6 +2372,11 @@ bvec4 texload::colour() const
 void texload::process(ImageData &cs)
 {
     ImageData &ts = image.s;
+    if(slot) // for blankgeom, which shows it after it has loaded too
+    {
+        if(!coloured[0]) coloured[0] = averagecolour(ts, colours[0]);
+        if(!coloured[1] && cs.data) coloured[1] = averagecolour(cs, colours[1]);
+    }
     if(slot && ts.data)
     {
         switch(type)
@@ -2529,6 +2534,12 @@ void clearcolourtextures()
 {
     enumerate(colourtextures, GLuint, id, glDeleteTextures(1, &id));
     colourtextures.clear();
+}
+
+// the average colour of a slot's texture, whether it has loaded or not
+GLuint slotcolour(Texture *t)
+{
+    return colourtexture(t && t != notexture ? t->colour : bvec4(128, 128, 128, 255));
 }
 
 // leaves loading a texture to the workers, which takes over load; until it's there it shows its placeholder, at its own size so

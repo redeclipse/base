@@ -1960,6 +1960,18 @@ static inline void bindslottex(renderstate &cur, int type, Texture *tex, GLenum 
     }
 }
 
+static inline void bindslotcolour(renderstate &cur, int type, Texture *tex)
+{
+    GLuint id = slotcolour(tex);
+    if(cur.textures[type] == id) return;
+    if(cur.tmu != type)
+    {
+        cur.tmu = type;
+        glActiveTexture_(GL_TEXTURE0 + type);
+    }
+    glBindTexture(GL_TEXTURE_2D, cur.textures[type] = id);
+}
+
 VAR(0, blankgeom, 0, 0, 1);
 CVAR(0, lightcolour, 0);
 FVAR(0, lightintensity, 0, 1, 10);
@@ -2215,11 +2227,12 @@ static void settouchtex(const geombatch &b)
 
 static void changeslottmus(renderstate &cur, int pass, Slot &slot, VSlot &vslot)
 {
-    Texture *diffuse = blankgeom ? (blanktexture ? blanktexture : notexture) : (!slot.sts.empty() ? slot.sts[0].t : notexture);
+    Texture *diffuse = !slot.sts.empty() ? slot.sts[0].t : notexture;
 
     if(pass==RENDERPASS_GBUFFER || pass==RENDERPASS_RSM || pass==RENDERPASS_SMALPHA)
     {
-        bindslottex(cur, TEX_DIFFUSE, diffuse);
+        if(blankgeom) bindslotcolour(cur, TEX_DIFFUSE, diffuse);
+        else bindslottex(cur, TEX_DIFFUSE, diffuse);
 
         if(pass == RENDERPASS_GBUFFER)
         {

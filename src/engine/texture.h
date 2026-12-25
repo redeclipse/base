@@ -1136,6 +1136,7 @@ extern void finishtexture(Texture *t);
 extern bool texturebroken(Texture *t);
 extern bool texturepending(Texture *t);
 extern float texturefade(Texture *t);
+extern GLuint slotcolour(Texture *t);
 extern uint pendingtexture;
 
 // puts back what's bound, as a texture can be loaded in the middle of drawing something
