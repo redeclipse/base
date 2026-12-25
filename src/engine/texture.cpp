@@ -3066,7 +3066,7 @@ bool settexture(Texture *t)
     if(t->freed) t = notexture;
     int ticks = getclockticks();
     if(t->used != ticks) t->used = ticks;
-    glBindTexture(GL_TEXTURE_2D, t->id);
+    glBindTexture((t->type&Texture::TYPE) == Texture::CUBEMAP ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D, t->id);
     return t != notexture;
 }
 
