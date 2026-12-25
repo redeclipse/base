@@ -689,13 +689,13 @@ struct mixer
 
         if(!tpload)
         {
-            tptex = textureload(tpname, 0, true, false);
+            tptex = textureload(tpname, 0, true, false, false, TEXKIND_DATA);
             tpload = true;
         }
         checktex(tptex, tpname);
         if(fp && !fpload)
         {
-            fptex = fpname && *fpname ? textureload(fpname, 0, true, false) : tptex;
+            fptex = fpname && *fpname ? textureload(fpname, 0, true, false, false, TEXKIND_DATA) : tptex;
             fpload = true;
         }
         if(fp) checktex(fptex, fpname && *fpname ? fpname : tpname);

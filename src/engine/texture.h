@@ -568,6 +568,16 @@ struct TextureAnim
 };
 
 extern int texturepause;
+
+// what an image is for, which decides how it can be made smaller
+enum
+{
+    TEXKIND_OTHER = 0, // left as it is unless it has <compress>
+    TEXKIND_COLOUR,
+    TEXKIND_NORMAL,    // may lose its blue, which unpackbump() in shaders puts back
+    TEXKIND_DATA       // a mixer or masks, with channels that have nothing to do with each other
+};
+
 extern Uint32 getclockticks();
 
 struct Texture;
@@ -588,6 +598,7 @@ struct Texture
         MIRROR     = 1<<12,
         GC         = 1<<13,
         COMPOSITE  = 1<<14,
+        NOBLUE     = 1<<15, // a normal map that has only red and green
         FLAGS      = 0xFF00
     };
 
@@ -599,6 +610,7 @@ struct Texture
     GLenum format;
     uchar *alphamask;
     int owner, phase; // what its memory was first counted as, so it stays that when reloaded
+    int kind; // what it was loaded for, one of TEXKIND_*
     int wanted; // the world it was last asked for in, see assetworld
     int failed; // the world it couldn't be brought back in
     uint loading; // the job loading it, during which it shows the blank texture
@@ -606,7 +618,7 @@ struct Texture
     bool freed; // a map change freed its pixels, which come back when it's next wanted
 
 
-    Texture() : comp(NULL), args(NULL), used(0), frame(0), delay(0), last(0), rendered(0), canreduce(false), throb(false), mapdef(false), id(0), fbo(0), format(0), alphamask(NULL), owner(ASSET_OTHER), phase(ASSETPHASE_STARTUP), wanted(0), failed(0), loading(0), maskused(false), freed(false)
+    Texture() : comp(NULL), args(NULL), used(0), frame(0), delay(0), last(0), rendered(0), canreduce(false), throb(false), mapdef(false), id(0), fbo(0), format(0), alphamask(NULL), owner(ASSET_OTHER), phase(ASSETPHASE_STARTUP), kind(TEXKIND_OTHER), wanted(0), failed(0), loading(0), maskused(false), freed(false)
     {
         frames.shrink(0);
     }
@@ -1024,6 +1036,7 @@ struct Slot
 
     int findtextype(int type, int last = -1) const;
 
+    int texkind(int textype) const;
     void load(int index, Slot::Tex &t);
     void load();
 

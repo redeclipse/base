@@ -364,6 +364,7 @@ CLIENT_OBJS = \
     engine/sound.o \
     engine/stain.o \
     engine/textbuffer.o \
+    engine/texpack.o \
     engine/texture.o \
     engine/ui.o \
     engine/water.o \
@@ -1095,6 +1096,15 @@ engine/stain.o: engine/irc.h engine/world.h engine/octa.h engine/light.h
 engine/stain.o: engine/texture.h engine/bih.h engine/model.h engine/sound.h engine/jobs.h
 engine/stain.o: engine/soundenvprop.h shared/assetstats.h
 engine/textbuffer.o: shared/cube.h shared/tools.h shared/command.h engine/textbuffer.h
+engine/texpack.o: engine/engine.h engine/version.h shared/cube.h
+engine/texpack.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
+engine/texpack.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
+engine/texpack.o: shared/glexts.h shared/glemu.h shared/iengine.h
+engine/texpack.o: shared/igame.h engine/json.h engine/http.h engine/irc.h engine/world.h
+engine/texpack.o: engine/octa.h engine/light.h engine/texture.h engine/bih.h
+engine/texpack.o: engine/model.h engine/sound.h engine/soundenvprop.h engine/jobs.h
+engine/texpack.o: shared/assetstats.h engine/texpack.h
+engine/texpack.o: support/stb/stb_dxt.h
 engine/texture.o: engine/engine.h engine/version.h shared/cube.h
 engine/texture.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
 engine/texture.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
@@ -1102,7 +1112,7 @@ engine/texture.o: shared/glexts.h shared/glemu.h shared/iengine.h
 engine/texture.o: shared/igame.h engine/json.h engine/http.h engine/irc.h engine/world.h
 engine/texture.o: engine/octa.h engine/light.h engine/texture.h engine/bih.h
 engine/texture.o: engine/model.h engine/sound.h engine/soundenvprop.h engine/jobs.h
-engine/texture.o: shared/assetstats.h
+engine/texture.o: shared/assetstats.h engine/texpack.h
 engine/ui.o: engine/engine.h engine/version.h shared/cube.h shared/tools.h
 engine/ui.o: shared/command.h shared/enum.h shared/geom.h shared/prop.h
 engine/ui.o: shared/ents.h engine/wind.h engine/fx.h shared/glexts.h

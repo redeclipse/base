@@ -306,14 +306,14 @@ extern int hwtexsize, hwcubetexsize, hwmaxaniso, maxtexsize, hwtexunits, hwvtexu
 extern bool loadedshaders;
 
 extern Texture *textureloaded(const char *name);
-extern Texture *textureload(const char *name, int tclamp = 0, bool mipit = true, bool msg = true, bool gc = false);
+extern Texture *textureload(const char *name, int tclamp = 0, bool mipit = true, bool msg = true, bool gc = false, int kind = TEXKIND_OTHER);
 #define OUTLINECOPY_PAD 1.3f // an outline copy's canvas is this much bigger than the image it copies, leaving room for the outline
 #define OUTLINECOPY_SPREAD 0.36f // how far an outline copy's field runs from its edge to 0 or 1, as a share of the image's longest side
 extern Texture *outlinetexture(Texture *t);
 extern bool porttexture(const char *name, string &out, int *colour);
 extern bool portsky(const char *base, string &out);
 extern void portslots();
-extern Texture *textureredirect(const char *name, int tclamp, bool mipit, bool msg, bool gc, bool composite);
+extern Texture *textureredirect(const char *name, int tclamp, bool mipit, bool msg, bool gc, bool composite, int kind = TEXKIND_OTHER);
 extern int texalign(const void *data, int w, int bpp);
 extern bool floatformat(GLenum format);
 extern void cleanuptexture(Texture *t);

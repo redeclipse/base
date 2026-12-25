@@ -134,6 +134,14 @@ texture n "textures/normal.png"
 texture s "textures/specular.png"
 ```
 
+### Compressed Normal Maps
+A compressed normal map only has red and green, and its blue samples as 0. Fragment shaders that read one pass what they
+sampled through `unpackbump()`, which every fragment shader has. It works out blue from the other two if it's 0, and
+returns any other normal map untouched. The result is still in the 0 to 1 range.
+```cubescript
+vec3 bump = unpackbump(texture2D(normalmap, texcoord0).rgb)*2.0 - 1.0;
+```
+
 ## C++ Shader Usage
 
 ### Basic Shader Operations

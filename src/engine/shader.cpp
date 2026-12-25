@@ -171,6 +171,9 @@ static void compileglslshader(Shader &s, GLenum type, GLuint &obj, const char *d
         "#define shadow2DRectOffset(sampler, coords, offset) texture(sampler, coords + vec2(offset))\n" :
         "#define texture2DRectOffset(sampler, coords, offset) textureOffset(sampler, coords, offset)\n"
         "#define shadow2DRectOffset(sampler, coords, offset) textureOffset(sampler, coords, offset)\n";
+    // a normal map's colour, whose blue is 0 all over if it was compressed without it
+    if(type == GL_FRAGMENT_SHADER) parts[numparts++] =
+        "vec3 unpackbump(vec3 bump) { vec2 xy = bump.xy*2.0 - 1.0; return bump.z > 0.0 ? bump : vec3(bump.xy, sqrt(max(1.0 - dot(xy, xy), 0.0))*0.5 + 0.5); }\n";
     parts[numparts++] = source;
 
     obj = glCreateShader_(type);

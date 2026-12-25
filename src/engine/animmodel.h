@@ -2335,10 +2335,10 @@ template<class MDL, class MESH> struct modelcommands
     static void setskin(char *meshname, char *tex, char *masks, float *envmapmax, float *envmapmin)
     {
         loopskins(meshname, s,
-            s.tex = textureload(makerelpath(MDL::dir, tex), 0, true, false);
+            s.tex = textureload(makerelpath(MDL::dir, tex), 0, true, false, false, TEXKIND_COLOUR);
             if(*masks)
             {
-                s.masks = textureload(makerelpath(MDL::dir, masks), 0, true, false);
+                s.masks = textureload(makerelpath(MDL::dir, masks), 0, true, false, false, TEXKIND_DATA);
                 s.envmapmax = *envmapmax;
                 s.envmapmin = *envmapmin;
             }
@@ -2425,14 +2425,14 @@ template<class MDL, class MESH> struct modelcommands
 
     static void setbumpmap(char *meshname, char *normalmapfile)
     {
-        Texture *normalmaptex = textureload(makerelpath(MDL::dir, normalmapfile), 0, true, false);
+        Texture *normalmaptex = textureload(makerelpath(MDL::dir, normalmapfile), 0, true, false, false, TEXKIND_NORMAL);
         loopskins(meshname, s, s.normalmap = normalmaptex);
     }
 
     // each channel of a mixer is a colour, so a single channel texture can't be one
     static void setmixertex(char *meshname, char *mixerfile)
     {
-        Texture *mixertex = textureload(makerelpath(MDL::dir, mixerfile), 0, true, false);
+        Texture *mixertex = textureload(makerelpath(MDL::dir, mixerfile), 0, true, false, false, TEXKIND_DATA);
         if(mixertex == notexture) return;
         if(!mixertex->loading && mixertex->bpp <= 2) // otherwise checktextures looks once it has
         {
@@ -2445,7 +2445,7 @@ template<class MDL, class MESH> struct modelcommands
     static void setdecal(char *meshname, char *decal)
     {
         loopskins(meshname, s,
-            s.decal = textureload(makerelpath(MDL::dir, decal), 0, true, false);
+            s.decal = textureload(makerelpath(MDL::dir, decal), 0, true, false, false, TEXKIND_COLOUR);
         );
     }
 

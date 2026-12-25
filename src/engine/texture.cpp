@@ -1,6 +1,7 @@
 // texture.cpp: texture slot management
 
 #include "engine.h"
+#include "texpack.h"
 #include "SDL_image.h"
 #include "tools.h"
 
@@ -843,10 +844,10 @@ VARF(IDF_PERSIST, usenp2, 0, 1, 1, initwarning("texture quality", INIT_LOAD));
 // what decides a texture's size, copied for workers as the settings can change while they use it
 struct texsizing
 {
-    int hwsize, hwcubesize, maxsize, reduce;
-    bool np2, compress, reducefilter;
+    int hwsize, hwcubesize, maxsize, reduce, compressmin;
+    bool np2, compress, reducefilter; // compress is whether the GPU has BC1 and BC3, all of them having BC4 and BC5
 
-    texsizing() : hwsize(hwtexsize), hwcubesize(hwcubetexsize), maxsize(maxtexsize), reduce(texreduce), np2(usenp2 != 0), compress(usetexcompress != 0), reducefilter(::reducefilter != 0) {}
+    texsizing() : hwsize(hwtexsize), hwcubesize(hwcubetexsize), maxsize(maxtexsize), reduce(texreduce), compressmin(texcompress), np2(usenp2 != 0), compress(hasS3TC), reducefilter(::reducefilter != 0) {}
 };
 
 static void resizetexture(int w, int h, bool mipmap, bool canreduce, GLenum target, int compress, int &tw, int &th, const texsizing &sizing = texsizing())
@@ -917,18 +918,58 @@ static void uploadlevel(GLenum target, int level, GLenum internal, int w, int h,
     delete[] buf;
 }
 
+// how the levels of an image are kept for the GPU
+struct texpacking
+{
+    int mode, channels, kept[4];
+    bool swizzle;
+    GLint sources[4]; // for the swizzle
+
+    texpacking() : mode(TEXPACK_NONE), channels(0), swizzle(false) {}
+
+    // the channels an image of one or two has are all kept, and its texture is already set up for them
+    void keep(int num)
+    {
+        channels = num;
+        loopk(num) kept[k] = k;
+    }
+
+    void keep(const texchannels &c)
+    {
+        static const GLint from[] = { GL_RED, GL_GREEN, GL_BLUE, GL_ALPHA, GL_ZERO, GL_ONE };
+        channels = max(c.numkept, 1); // one with nothing in it still has to have something
+        kept[0] = 0;
+        loopk(c.numkept) kept[k] = c.kept[k];
+        loopk(4) sources[k] = from[c.source[k]];
+        swizzle = true;
+    }
+
+    // the format of the texture and, if it isn't made of blocks, of the data for it
+    GLenum component() const
+    {
+        switch(mode)
+        {
+            case TEXPACK_BC1: return GL_COMPRESSED_RGB_S3TC_DXT1_EXT;
+            case TEXPACK_BC3: return GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
+            case TEXPACK_BC4: return GL_COMPRESSED_RED_RGTC1;
+            case TEXPACK_BC5: case TEXPACK_NORMAL: return GL_COMPRESSED_RG_RGTC2;
+            default: return channels > 1 ? GL_RG : GL_RED;
+        }
+    }
+};
+
 // an image at each size it's drawn at, the first being the image itself unless it had to be scaled
 struct texlevels
 {
     const uchar *base;
     uchar *buf;
-    int w, h, bpp, pitch, levels;
+    int w, h, bpp, pitch, levels, mode;
 
-    texlevels() : base(NULL), buf(NULL), w(0), h(0), bpp(0), pitch(0), levels(0) {}
+    texlevels() : base(NULL), buf(NULL), w(0), h(0), bpp(0), pitch(0), levels(0), mode(TEXPACK_NONE) {}
     ~texlevels() { delete[] buf; }
 
     static int levelsize(int size, int level) { return max(size>>level, 1); }
-    size_t levelbytes(int level) const { return size_t(levelsize(w, level))*levelsize(h, level)*bpp; }
+    size_t levelbytes(int level) const { return texpacksize(mode, bpp, levelsize(w, level), levelsize(h, level)); }
 
     // the image has to stay for as long as this does
     void build(const uchar *pixels, int pw, int ph, int ppitch, int nbpp, int tw, int th, bool mipmap)
@@ -962,6 +1003,26 @@ struct texlevels
             srcpitch = lw*bpp;
             dst += size_t(lw)*lh*bpp;
         }
+    }
+
+    // from here on it doesn't need the image
+    void pack(const texpacking &p)
+    {
+        size_t size = 0;
+        loopi(levels) size += texpacksize(p.mode, p.channels, levelsize(w, i), levelsize(h, i));
+        uchar *packed = new uchar[size], *dst = packed;
+        loopi(levels)
+        {
+            int lpitch = 0, lw = levelsize(w, i), lh = levelsize(h, i);
+            const uchar *src = level(i, lpitch);
+            texpacklevel(p.mode, p.kept, p.channels, src, lw, lh, bpp, lpitch, dst);
+            dst += texpacksize(p.mode, p.channels, lw, lh);
+        }
+        delete[] buf;
+        base = buf = packed;
+        mode = p.mode;
+        bpp = p.channels;
+        pitch = w*bpp;
     }
 
     // bytes of the levels it made
@@ -1348,13 +1409,14 @@ struct teximage
 {
     ImageData s;
     TextureAnim anim;
-    int tclamp, compress;
+    int tclamp, compress, kind;
     bool mipit, canreduce;
     texsizing sizing;
     int w, h, frames;
     texlevels *levels; // for each frame
+    texpacking packing;
 
-    teximage(int tclamp = 0, bool mipit = true, bool canreduce = false) : tclamp(tclamp), compress(0), mipit(mipit), canreduce(canreduce), w(0), h(0), frames(0), levels(NULL) {}
+    teximage(int tclamp = 0, bool mipit = true, bool canreduce = false) : tclamp(tclamp), compress(0), kind(TEXKIND_OTHER), mipit(mipit), canreduce(canreduce), w(0), h(0), frames(0), levels(NULL) {}
     ~teximage() { delete[] levels; }
 
     bool animated() const { return anim.count > 0; }
@@ -1376,6 +1438,41 @@ struct teximage
                 data += (n/anim.x%anim.y)*anim.h*s.pitch + (n%anim.x)*anim.w*s.bpp;
             }
             levels[i].build(data, fw, fh, s.pitch, s.bpp, w, h, mipit && (!canreduce || sizing.reducefilter));
+        }
+        choosepacking();
+        if(packing.mode) loopi(frames) levels[i].pack(packing);
+    }
+
+    void choosepacking()
+    {
+        packing = texpacking();
+        bool blocks = sizing.compressmin && compress >= 0 && (compress > 0 || (kind && max(w, h) >= sizing.compressmin));
+        if(!blocks && kind != TEXKIND_DATA) return;
+        if(s.bpp <= 2)
+        {
+            if(!blocks || kind == TEXKIND_NORMAL) return;
+            packing.keep(s.bpp);
+            packing.mode = s.bpp > 1 ? TEXPACK_BC5 : TEXPACK_BC4;
+            return;
+        }
+        texchannels c;
+        if(s.bpp > 3 || kind == TEXKIND_DATA) c.find(s.data, s.w, s.h, s.bpp, s.pitch);
+        bool opaque = s.bpp == 3 || c.source[3] == TEXCHAN_ONE;
+        switch(kind)
+        {
+            case TEXKIND_NORMAL: // there's no room for the height or shininess that can be in its alpha
+                if(!opaque || texinward(s.data, s.w, s.h, s.bpp, s.pitch)) break;
+                packing.keep(2);
+                packing.mode = TEXPACK_NORMAL;
+                break;
+            case TEXKIND_DATA: // more would have to share blocks, which spoils them
+                if(c.numkept > 2) break;
+                packing.keep(c);
+                packing.mode = !blocks ? TEXPACK_CHANNELS : (packing.channels > 1 ? TEXPACK_BC5 : TEXPACK_BC4);
+                break;
+            default:
+                if(sizing.compress) packing.mode = opaque ? TEXPACK_BC1 : TEXPACK_BC3;
+                break;
         }
     }
 
@@ -1404,8 +1501,9 @@ static Texture *addtexture(const char *name)
 }
 
 // what a texture is before its image is known
-static void setuptexture(Texture *t, int tclamp, bool mipit, bool canreduce, bool transient, bool gc)
+static void setuptexture(Texture *t, int tclamp, bool mipit, bool canreduce, bool transient, bool gc, int kind)
 {
+    t->kind = kind;
     t->wanted = assetworld;
     t->freed = false;
     t->tclamp = tclamp;
@@ -1423,8 +1521,10 @@ static void setuptexture(Texture *t, int tclamp, bool mipit, bool canreduce, boo
 static bool uploadteximage(Texture *t, teximage &i, int &frame, int &level, size_t maxbytes)
 {
     int filter = !i.canreduce || i.sizing.reducefilter ? (i.mipit ? 2 : 1) : 0;
-    GLenum component = compressedformat(t->format, t->w, t->h, i.compress), format = t->format, type = textype(component, format);
-    bool prealloc = hasTS && !uncompressedformat(component);
+    const texpacking &p = i.packing;
+    int block = texpackblock(p.mode);
+    GLenum component = p.mode ? p.component() : t->format, format = p.mode == TEXPACK_CHANNELS ? component : t->format, type = textype(component, format);
+    bool prealloc = hasTS;
     size_t bytes = 0;
     while(frame < i.frames)
     {
@@ -1434,7 +1534,8 @@ static bool uploadteximage(Texture *t, teximage &i, int &frame, int &level, size
         if(!level)
         {
             glGenTextures(1, &t->frames[frame]);
-            setuptexparameters(t->frames[frame], l.base, i.tclamp, filter, format, GL_TEXTURE_2D, !(i.tclamp&0x10000));
+            setuptexparameters(t->frames[frame], l.base, i.tclamp, filter, t->format, GL_TEXTURE_2D, !(i.tclamp&0x10000));
+            if(p.swizzle) glTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_RGBA, p.sources);
             if(prealloc) glTexStorage2D_(GL_TEXTURE_2D, l.levels, sizedformat(component), l.w, l.h);
             if(verbose >= 3) conoutf(colourgrey, "Adding frame: %s (%d) [%d,%d:%d,%d]", t->name, frame+1, t->w, t->h, t->xs, t->ys);
         }
@@ -1445,7 +1546,9 @@ static bool uploadteximage(Texture *t, teximage &i, int &frame, int &level, size
             const uchar *data = l.level(level, pitch);
             size_t size = l.levelbytes(level);
             if(bytes && bytes + size > maxbytes) return false;
-            uploadlevel(GL_TEXTURE_2D, level, component, w, h, format, type, data, l.bpp, pitch, prealloc);
+            if(!block) uploadlevel(GL_TEXTURE_2D, level, component, w, h, format, type, data, l.bpp, pitch, prealloc);
+            else if(prealloc) glCompressedTexSubImage2D_(GL_TEXTURE_2D, level, 0, 0, w, h, component, size, data);
+            else glCompressedTexImage2D_(GL_TEXTURE_2D, level, component, w, h, 0, size, data);
             bytes += size;
         }
         level = 0;
@@ -1477,7 +1580,10 @@ static void startteximage(Texture *t, teximage &i)
     {
         t->format = texformat(s.bpp, swizzle);
         t->bpp = s.bpp;
-        t->type &= ~Texture::COMPRESSED;
+        if(texpackblock(i.packing.mode)) t->type |= Texture::COMPRESSED;
+        else t->type &= ~Texture::COMPRESSED;
+        if(i.packing.mode == TEXPACK_NORMAL) t->type |= Texture::NOBLUE;
+        else t->type &= ~Texture::NOBLUE;
     }
     if(alphaformat(t->format)) t->type |= Texture::ALPHA;
     else t->type &= ~Texture::ALPHA;
@@ -1495,7 +1601,7 @@ static Texture *newtexture(Texture *t, const char *rname, teximage &i, bool tran
     i.build();
     loadtimer timer(LOADTIME_UPLOAD, t ? t->name : rname);
     if(!t) t = addtexture(rname);
-    setuptexture(t, i.tclamp, i.mipit, i.canreduce, transient, gc);
+    setuptexture(t, i.tclamp, i.mipit, i.canreduce, transient, gc, i.kind);
     ImageData &s = i.s;
     if(!s.data)
     {
@@ -2217,8 +2323,8 @@ struct texload
     teximage image;
     uchar *alphamask;
 
-    texload(const char *name, int tclamp, bool mipit, bool canreduce) : name(newstring(name)), combine(NULL), type(TEX_DIFFUSE), combinetype(-1), slot(false), premul(false), wantmask(false),
-        file(NULL), combinefile(NULL), image(tclamp, mipit, canreduce), alphamask(NULL) {}
+    texload(const char *name, int tclamp, bool mipit, bool canreduce, int kind = TEXKIND_OTHER) : name(newstring(name)), combine(NULL), type(TEX_DIFFUSE), combinetype(-1), slot(false), premul(false), wantmask(false),
+        file(NULL), combinefile(NULL), image(tclamp, mipit, canreduce), alphamask(NULL) { image.kind = kind; }
     ~texload()
     {
         delete[] name;
@@ -2376,6 +2482,7 @@ bool texload::decode(string &error)
         if(!combinefile->load(cs, error) || !imagecommands(cs, cmds, combinefile->name, combinetype, vars, &blends, error, NULL, NULL, NULL)) return false;
     }
     process(cs);
+    if(image.packing.mode) image.s.cleanup(); // its levels were made from it and are all that's left to use
     return true;
 }
 
@@ -2554,7 +2661,17 @@ Texture *outlinetexture(Texture *t)
     return o != notexture ? o : NULL;
 }
 
-Texture *textureload(const char *name, int tclamp, bool mipit, bool msg, bool gc)
+// a normal map can be without its blue, so for anything else that wants it, it's loaded again whole and stays that way
+static void unpacktexture(Texture *t, int kind)
+{
+    if(t->kind != TEXKIND_NORMAL || kind == TEXKIND_NORMAL) return;
+    t->kind = kind;
+    if(!t->loading && !(t->type&Texture::NOBLUE)) return;
+    t->cleanup();
+    t->freed = true;
+}
+
+Texture *textureload(const char *name, int tclamp, bool mipit, bool msg, bool gc, int kind)
 {
     if(name && compositename(name)) return UI::composite(name, tclamp, mipit, msg, gc);
 
@@ -2568,6 +2685,7 @@ Texture *textureload(const char *name, int tclamp, bool mipit, bool msg, bool gc
         // Strip GC flag with gc=false
         if(!gc && t->type&Texture::GC) t->type &= ~Texture::GC;
         t->type &= ~Texture::TRANSIENT; // resetgl deletes a slot's texture, which whatever asks for it here can hold on to
+        unpacktexture(t, kind);
         if(!wanttexture(t)) return notexture;
         if(t->loading && !texturequeue::on)
         {
@@ -2579,14 +2697,14 @@ Texture *textureload(const char *name, int tclamp, bool mipit, bool msg, bool gc
 
     // anything that doesn't say what it's loading an image for is the UI, the HUD or something like them
     assetowner owner(assetowner::current == ASSET_OTHER ? int(ASSET_IMAGE) : assetowner::current);
-    texload *load = new texload(tname, tclamp, mipit, false);
+    texload *load = new texload(tname, tclamp, mipit, false, kind);
     if(texturequeue::on)
     {
         load->wantmask = assetowner::current == ASSET_SKIN;
         if(load->find())
         {
             t = addtexture(tname);
-            setuptexture(t, tclamp, mipit, false, false, gc);
+            setuptexture(t, tclamp, mipit, false, false, gc, kind);
             queuetexture(t, load, msg);
             if(texturebroken(t)) return notexture; // one with no size to go by was finished there and then
             if(msg) progress(loadprogress, "Loading texture: %s", tname);
@@ -2597,13 +2715,13 @@ Texture *textureload(const char *name, int tclamp, bool mipit, bool msg, bool gc
     delete load;
     if(t) return t;
 
-    Texture *r = textureredirect(tname, tclamp, mipit, msg, gc, false);
+    Texture *r = textureredirect(tname, tclamp, mipit, msg, gc, false, kind);
     return r ? r : notexture;
 }
 
 // a texture that couldn't load: a composite whose UI is gone, or a file whose redirects lead to a composite
 // (redirects to other files are already followed when the file is opened)
-Texture *textureredirect(const char *name, int tclamp, bool mipit, bool msg, bool gc, bool composite)
+Texture *textureredirect(const char *name, int tclamp, bool mipit, bool msg, bool gc, bool composite, int kind)
 {
     static int depth = 0; // composites and files can redirect to each other, so a loop has to stop here too
     if(depth >= REDIRECT_DEPTH) return NULL;
@@ -2626,7 +2744,7 @@ Texture *textureredirect(const char *name, int tclamp, bool mipit, bool msg, boo
         if(msg && file != name) scriptconoutf(colouryellow, "Redirect to %s drops the texture commands of %s", replacement, name);
     }
     depth++;
-    Texture *t = redirectcomposite(replacement, NULL) ? UI::composite(replacement, tclamp, mipit, msg, gc) : textureload(replacement, tclamp, mipit, msg, gc);
+    Texture *t = redirectcomposite(replacement, NULL) ? UI::composite(replacement, tclamp, mipit, msg, gc) : textureload(replacement, tclamp, mipit, msg, gc, kind);
     depth--;
     return t != notexture ? t : NULL;
 }
@@ -5354,6 +5472,18 @@ void portslots()
     loopi((MATF_VOLUME|MATF_INDEX)+1) portslot(materialslots[i]);
 }
 
+// water, lava and glass are left alone, as some of theirs are normal maps that don't say so
+int Slot::texkind(int textype) const
+{
+    if(type() == MATERIAL) return TEXKIND_OTHER;
+    switch(textype)
+    {
+        case TEX_NORMAL: return TEXKIND_NORMAL;
+        case TEX_DIFFUSE: case TEX_GLOW: case TEX_SPEC: case TEX_DEPTH: case TEX_ALPHA: return TEXKIND_COLOUR;
+        default: return TEXKIND_OTHER;
+    }
+}
+
 void Slot::load(int index, Slot::Tex &t)
 {
     assetowner owner(ASSET_SLOT);
@@ -5377,7 +5507,9 @@ void Slot::load(int index, Slot::Tex &t)
         }
     }
     key.add('\0');
+    int kind = texkind(t.type);
     Texture *old = textures.access(key.getbuf());
+    if(old) unpacktexture(old, kind);
     if(old && !old->freed)
     {
         t.t = old;
@@ -5385,7 +5517,7 @@ void Slot::load(int index, Slot::Tex &t)
         t.t->wanted = assetworld;
         return;
     }
-    texload *load = new texload(t.name, 0, true, true);
+    texload *load = new texload(t.name, 0, true, true, kind);
     load->setslot(t.type, shouldpremul(t.type), combine ? combine->name : NULL, combine ? combine->type : -1);
     // one that something else asked for by name first isn't the slot's to have deleted by resetgl
     bool transient = !old || old->type&Texture::TRANSIENT;
@@ -5393,7 +5525,7 @@ void Slot::load(int index, Slot::Tex &t)
     {
         if(old) assetrestored(old->name);
         t.t = old ? old : addtexture(key.getbuf());
-        setuptexture(t.t, 0, true, true, transient, false);
+        setuptexture(t.t, 0, true, true, transient, false, kind);
         queuetexture(t.t, load, true);
         if(texturebroken(t.t)) t.t = notexture; // one with no size to go by was finished there and then
         progress(loadprogress, "Loading texture: %s", t.name);
@@ -5406,7 +5538,7 @@ void Slot::load(int index, Slot::Tex &t)
     }
     else
     {
-        t.t = textureredirect(t.name, 0, true, true, false, false);
+        t.t = textureredirect(t.name, 0, true, true, false, false, kind);
         if(t.t) t.t->mapdef = true; // as above, the slot belongs to the map
         else t.t = notexture;
     }
@@ -5785,7 +5917,9 @@ Texture *cubemaploadwildcard(Texture *t, const char *name, bool mipit, bool msg,
     t->tclamp = 3;
     t->xs = t->ys = tsize;
     t->w = t->h = min(1<<envmapsize, tsize);
-    resizetexture(t->w, t->h, mipit, false, GL_TEXTURE_CUBE_MAP, compress, t->w, t->h);
+    texsizing sizing;
+    sizing.compress = usetexcompress != 0; // the driver compresses these
+    resizetexture(t->w, t->h, mipit, false, GL_TEXTURE_CUBE_MAP, compress, t->w, t->h, sizing);
     GLenum component = t->format;
     if(!surface[0].compressed)
     {
@@ -6194,7 +6328,7 @@ bool reloadtexture(Texture *t, bool msg)
                 t->rendered = 0;
                 break;
             }
-            texload *load = new texload(t->name, t->tclamp, t->mipmap, t->canreduce);
+            texload *load = new texload(t->name, t->tclamp, t->mipmap, t->canreduce, t->kind);
             if(texturequeue::on)
             {
                 load->wantmask = t->owner == ASSET_SKIN;

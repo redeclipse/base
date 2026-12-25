@@ -110,7 +110,7 @@ struct md5 : skelloader<md5>
                         p->initskins(notexture, notexture, group->meshes.length());
                         skin &s = p->skins.last();
                         optionalprobe probe; // the exporter's own path, which the model's config replaces with its skin
-                        s.tex = textureload(makerelpath(dir, texname), 0, true, false);
+                        s.tex = textureload(makerelpath(dir, texname), 0, true, false, false, TEXKIND_COLOUR);
                         delete[] texname;
                     }
                 }
