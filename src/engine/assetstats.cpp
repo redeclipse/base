@@ -263,6 +263,8 @@ VAR(IDF_PERSIST, assetbudget, 0, 0, 1<<16); // MiB, 0 is worked out from the mac
 #define BUDGETUNKNOWN 2048 // MiB of GPU memory at most when nothing says how much there is
 #define BUDGETCOUNTED 87 // percent of what the driver gives us that our own count comes to
 #define BUDGETTIME 100 // milliseconds between checks
+#define BUDGETSTALL 1000 // milliseconds between frames that count as nothing having been drawn
+#define BUDGETRESUME 2000 // milliseconds of drawing after that before anything is freed, so what's in view is known again
 
 struct memorybudget
 {
@@ -320,16 +322,19 @@ static void checkbudget()
 // keeps the game within its budget during play, by what hasn't been drawn for a while
 static void updatebudget()
 {
-    static int lastcheck = 0;
+    static int lastcheck = 0, lastframe = 0, resumed = 0;
     static bool done = true;
+    int ticks = getclockticks();
+    if(hasnoview() || ticks - lastframe > BUDGETSTALL) resumed = ticks;
+    lastframe = ticks;
     resetsharpening();
     if(recorder::isrecording()) { overbudget = budgetstuck = false; done = true; return; } // a movie shows everything in full
-    int ticks = getclockticks();
     if(done && ticks - lastcheck < BUDGETTIME) return;
     lastcheck = ticks;
     checkbudget();
     done = true;
-    if(overbudget)
+    if(ticks - resumed < BUDGETRESUME) budgetstuck = false; // nothing in view was marked as used meanwhile
+    else if(overbudget)
     {
         int num = evicttextures(done);
         evictions += num;
