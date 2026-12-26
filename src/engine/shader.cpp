@@ -56,6 +56,11 @@ ICOMMAND(IDF_SAFE, hasshader, "s", (char *name), intret(lookupshaderbyname(name)
 
 Shader *findshaderbyname(const char *name) { return shaders.access(name); } // defined, whether or not it's loaded yet, as setshader finds it
 
+static bool resettingshaders = false;
+
+// what needs a shader during play can't bring up the loading screen
+static bool showshaders() { return !initshaders && (assetsloading.scopes || resettingshaders); }
+
 Shader *generateshader(const char *name, const char *fmt, ...)
 {
     if(!loadedshaders) return NULL;
@@ -1037,7 +1042,7 @@ Shader *shader(int type, char *name, char *vs, char *ps, bool mapdef, bool overw
         }
         o->cleanup(true);
     }
-    if(!initshaders && assetsloading.scopes) progress(loadprogress, "Loading shader: %s", name);
+    if(showshaders()) progress(loadprogress, "Loading shader: %s", name);
     vector<char> vsbuf, psbuf, vsbak, psbak;
 #define GENSHADER(cond, body) \
     if(cond) \
@@ -1094,7 +1099,7 @@ Shader *variantshader(int type, char *name, int row, char *vs, char *ps, int max
     int defsrc, defline, fromsrc, fromline;
     bool defined = scriptdefinedat(vs, defsrc, defline, &fromsrc, &fromline);
     defformatstring(varname, "<variant:%d,%d>%s", s->numvariants(row), row, name);
-    if(maxvariants > 0 && assetsloading.scopes) progress(min(s->variants.length() / float(maxvariants), 1.0f), "Generating shader: %s", name);
+    if(maxvariants > 0 && showshaders()) progress(min(s->variants.length() / float(maxvariants), 1.0f), "Generating shader: %s", name);
     vector<char> vsbuf, psbuf, vsbak, psbak;
     GENSHADER(s->defaultparams.length(), genuniformdefs(vsbuf, psbuf, vs, ps, s));
     GENSHADER(strstr(vs, "//:fog") || strstr(ps, "//:fog"), genfogshader(vsbuf, psbuf, vs, ps));
@@ -1513,6 +1518,7 @@ void reloadshaders()
 void resetshaders()
 {
     clearchanges(CHANGE_SHADERS);
+    resettingshaders = true;
 
     cleanuplights();
     aurasurf.destroy();
@@ -1522,6 +1528,7 @@ void resetshaders()
     setupshaders();
     initgbuffer();
     reloadshaders();
+    resettingshaders = false;
     allchanged(true);
     GLERROR;
 }
