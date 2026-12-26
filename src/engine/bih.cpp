@@ -151,11 +151,11 @@ void BIH::build(mesh &m, ushort *indices, int numindices, const ivec &vmin, cons
     loopk(2) if(vmax[k] - vmin[k] > vmax[axis] - vmin[axis]) axis = k;
 
     if(numindices == 1)
-    {   // the only one the mesh has, as it can't be split it's on both sides
+    {   // the only one the mesh has, so nothing can reach the other side, or it would be used twice
         const tribb &tri = m.tribbs[indices[0]];
         node &curnode = m.nodes[m.numnodes++];
         curnode.split[0] = short(tri.center[axis] + tri.radius[axis]);
-        curnode.split[1] = short(tri.center[axis] - tri.radius[axis]);
+        curnode.split[1] = SHRT_MAX;
         curnode.child[0] = (axis<<14) | indices[0];
         curnode.child[1] = (1<<15) | (1<<14) | indices[0];
         return;
