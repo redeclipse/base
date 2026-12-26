@@ -3062,6 +3062,7 @@ namespace game
             if(e.type == ACTOR)
             {
                 if(e.attrs[0] >= 0 && e.attrs[0] < A_TOTAL) acts[e.attrs[0] + A_ENEMY] = true;
+                if(e.attrs[6] > 0 && isweap(e.attrs[6] - 1)) weaps[e.attrs[6] - 1] = true; // one of its own, offset as 0 is the usual
                 continue;
             }
             int attr = m_attr(e.type, e.attrs[0]);
