@@ -827,7 +827,7 @@ struct timer
     uint starttime;
     float result, print;
 };
-static vector<timer> timers;
+static vector<timer *> timers; // each on its own, as one can be added while others are running
 static vector<int> timerorder;
 static int timercycle = 0;
 
@@ -835,14 +835,14 @@ extern int usetimers;
 
 timer *findtimer(const char *name, bool gpu)
 {
-    loopv(timers) if(!strcmp(timers[i].name, name) && timers[i].gpu == gpu)
+    loopv(timers) if(!strcmp(timers[i]->name, name) && timers[i]->gpu == gpu)
     {
         timerorder.removeobj(i);
         timerorder.add(i);
-        return &timers[i];
+        return timers[i];
     }
     timerorder.add(timers.length());
-    timer &t = timers.add();
+    timer &t = *timers.add(new timer);
     t.name = name;
     t.gpu = gpu;
     memset(t.query, 0, sizeof(t.query));
@@ -885,7 +885,7 @@ void synctimers()
 
     loopv(timers)
     {
-        timer &t = timers[i];
+        timer &t = *timers[i];
         if(t.waiting&(1<<timercycle))
         {
             GLint available = 0;
@@ -904,10 +904,10 @@ void cleanuptimers()
 {
     loopv(timers)
     {
-        timer &t = timers[i];
+        timer &t = *timers[i];
         if(t.gpu) glDeleteQueries_(timer::MAXQUERY, t.query);
     }
-    timers.shrink(0);
+    timers.deletecontents();
     timerorder.shrink(0);
 }
 
@@ -921,7 +921,7 @@ int updatetimers()
     if(frametimer && totalmillis-lastprint >= 200) printmillis = framemillis;
     if(usetimers) loopv(timerorder)
     {
-        timer &t = timers[timerorder[i]];
+        timer &t = *timers[timerorder[i]];
         if(t.print < 0 ? t.result >= 0 : totalmillis-lastprint >= 200) t.print = t.result;
     }
     if(totalmillis - lastprint >= 200) lastprint = totalmillis;
@@ -944,7 +944,7 @@ void gettimers(int timenum, int prop, int idx)
     else if(!usetimers) intret(-1);
     else if(timerorder.inrange(timenum))
     {
-        timer &t = timers[timerorder[timenum]];
+        timer &t = *timers[timerorder[timenum]];
         switch(prop)
         {
             case -2: intret(t.print < 0 || (t.gpu && !(t.waiting&(1<<timercycle))) ? 1 : 0); break; // skip
