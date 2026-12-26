@@ -4921,7 +4921,7 @@ Texture *Slot::loadthumbnail()
         thumbnail = sts[0].t;
         return thumbnail;
     }
-    if(!variants)
+    if(!variants || sts.empty())
     {
         thumbnail = notexture;
         return thumbnail;
@@ -4949,6 +4949,7 @@ Texture *Slot::loadthumbnail()
         }
     }
     VSlot *layer = vslot.layer ? &lookupvslot(vslot.layer, false) : NULL;
+    if(layer && (!layer->slot || layer->slot->sts.empty())) layer = NULL;
     vec layerscale = layer ? layer->getcolorscale() : vec(1, 1, 1);
     if(layer)
     {
@@ -4960,6 +4961,7 @@ Texture *Slot::loadthumbnail()
         }
     }
     VSlot *detail = vslot.detail ? &lookupvslot(vslot.detail, false) : NULL;
+    if(detail && (!detail->slot || detail->slot->sts.empty())) detail = NULL;
     if(detail) addname(name, *detail->slot, detail->slot->sts[0], true, "<detail>");
     name.add('\0');
     Texture *t = textures.access(path(name.getbuf()));
