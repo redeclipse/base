@@ -806,6 +806,21 @@ struct skelmodel : animmodel
             delete[] expansion;
         }
 
+        // whether every bone's parent is there and none is its own ancestor
+        static bool validparents(const int *parents, int num)
+        {
+            loopi(num)
+            {
+                int steps = 0;
+                for(int parent = parents[i]; parent >= 0; parent = parents[parent]) if(parent >= num || ++steps >= num) return false;
+            }
+            return true;
+        }
+
+        #define MAXFRAMEBONES (1<<22) // bones in all the frames of an animation, far more than any real one has
+
+        bool validframes(int frames) const { return frames > 0 && frames <= MAXFRAMEBONES/max(numbones, 1); }
+
         void linkchildren()
         {
             loopi(numbones)

@@ -83,7 +83,22 @@ struct md5 : skelloader<md5>
             }
         }
 
-        void load(stream *f, char *buf, size_t bufsize)
+        // whether every vertex has its weights, and those have their joints
+        bool validweights(int numjoints)
+        {
+            loopi(numverts) if(vertinfo[i].start + vertinfo[i].count > numweights) return false;
+            loopi(numweights) if(weightinfo[i].joint < 0 || weightinfo[i].joint >= numjoints) return false;
+            return true;
+        }
+
+        // a count can't be more than the lines there could be for it
+        static bool readcount(int &num, stream *f)
+        {
+            num = max(num, 0);
+            return num <= f->size()/8;
+        }
+
+        bool load(stream *f, char *buf, size_t bufsize)
         {
             md5weight w;
             md5vert v;
@@ -98,6 +113,7 @@ struct md5 : skelloader<md5>
                     if(*start==' ') start++;
                     char *end = start + strlen(start)-1;
                     while(end >= start && isspace(*end)) end--;
+                    DELETEA(name);
                     name = newstring(start, end+1-start);
                 }
                 else if(strstr(buf, "shader"))
@@ -116,22 +132,35 @@ struct md5 : skelloader<md5>
                 }
                 else if(sscanf(buf, " numverts %d", &numverts)==1)
                 {
-                    numverts = max(numverts, 0);
+                    DELETEA(vertinfo);
+                    DELETEA(verts);
+                    if(!readcount(numverts, f)) { numverts = 0; return false; }
                     if(numverts)
                     {
                         vertinfo = new md5vert[numverts];
+                        loopi(numverts) { vertinfo[i].tc = vec2(0, 0); vertinfo[i].start = vertinfo[i].count = 0; }
                         verts = new vert[numverts];
                     }
                 }
                 else if(sscanf(buf, " numtris %d", &numtris)==1)
                 {
-                    numtris = max(numtris, 0);
-                    if(numtris) tris = new tri[numtris];
+                    DELETEA(tris);
+                    if(!readcount(numtris, f)) { numtris = 0; return false; }
+                    if(numtris)
+                    {
+                        tris = new tri[numtris];
+                        memclear(tris, numtris);
+                    }
                 }
                 else if(sscanf(buf, " numweights %d", &numweights)==1)
                 {
-                    numweights = max(numweights, 0);
-                    if(numweights) weightinfo = new md5weight[numweights];
+                    DELETEA(weightinfo);
+                    if(!readcount(numweights, f)) { numweights = 0; return false; }
+                    if(numweights)
+                    {
+                        weightinfo = new md5weight[numweights];
+                        loopi(numweights) { weightinfo[i].joint = -1; weightinfo[i].bias = 0; weightinfo[i].pos = vec(0, 0, 0); }
+                    }
                 }
                 else if(sscanf(buf, " vert %d ( %f %f ) %hu %hu", &index, &v.tc.x, &v.tc.y, &v.start, &v.count)==5)
                 {
@@ -147,6 +176,7 @@ struct md5 : skelloader<md5>
                     if(index>=0 && index<numweights) weightinfo[index] = w;
                 }
             }
+            return true;
         }
     };
 
@@ -172,7 +202,7 @@ struct md5 : skelloader<md5>
                 }
                 else if(sscanf(buf, " numJoints %d", &tmp)==1)
                 {
-                    if(tmp<1) { delete f; return false; }
+                    if(tmp<1 || tmp>f->size()/8) { delete f; return false; }
                     if(skel->numbones>0) continue;
                     skel->numbones = tmp;
                     skel->bones = new boneinfo[skel->numbones];
@@ -217,14 +247,27 @@ struct md5 : skelloader<md5>
                             basejoints.add(j);
                         }
                     }
-                    if(basejoints.length()!=skel->numbones) { delete f; return false; }
+                    vector<int> parents;
+                    loopi(skel->numbones) parents.add(skel->bones[i].parent);
+                    if(basejoints.length()!=skel->numbones || !skel->validparents(parents.getbuf(), parents.length()))
+                    {
+                        conoutf(colourred, "Damaged joints in %s", filename);
+                        loopi(skel->numbones) skel->bones[i].parent = -1; // others may share the skeleton
+                        delete f;
+                        return false;
+                    }
                 }
                 else if(strstr(buf, "mesh {"))
                 {
                     md5mesh *m = new md5mesh;
                     m->group = this;
                     meshes.add(m);
-                    m->load(f, buf, sizeof(buf));
+                    if(!m->load(f, buf, sizeof(buf)))
+                    {
+                        conoutf(colourred, "Damaged meshes in %s", filename);
+                        delete f;
+                        return false;
+                    }
                     if(!m->numtris || !m->numverts)
                     {
                         conoutf(colourred, "Empty mesh in %s", filename);
@@ -257,6 +300,13 @@ struct md5 : skelloader<md5>
             loopv(meshes)
             {
                 md5mesh &m = *(md5mesh *)meshes[i];
+                if(!m.validweights(basejoints.length()))
+                {
+                    conoutf(colourred, "Mesh %s uses weights or bones that aren't there in %s", m.name ? m.name : "<unnamed>", filename);
+                    meshes.remove(i--);
+                    delete &m;
+                    continue;
+                }
                 m.buildverts(basejoints);
                 if(smooth <= 1) m.smoothnorms(smooth);
                 else m.buildnorms();
@@ -281,7 +331,7 @@ struct md5 : skelloader<md5>
             vector<md5hierarchy> hierarchy;
             vector<md5joint> basejoints;
             int animdatalen = 0, animframes = 0;
-            float *animdata = NULL;
+            vector<float> animdata;
             dualquat *animbones = NULL;
             char buf[512];
             while(f->getline(buf, sizeof(buf)))
@@ -297,12 +347,14 @@ struct md5 : skelloader<md5>
                 }
                 else if(sscanf(buf, " numFrames %d", &animframes)==1)
                 {
-                    if(animframes<1) { delete f; return NULL; }
+                    if(animbones || !skel->validframes(animframes)) { delete f; return NULL; }
                 }
                 else if(sscanf(buf, " frameRate %d", &tmp)==1);
                 else if(sscanf(buf, " numAnimatedComponents %d", &animdatalen)==1)
                 {
-                    if(animdatalen>0) animdata = new float[animdatalen];
+                    if(animdatalen<0 || animdatalen>6*skel->numbones) { delete f; return NULL; }
+                    animdata.setsize(0);
+                    loopi(animdatalen) animdata.add(0);
                 }
                 else if(strstr(buf, "bounds {"))
                 {
@@ -318,10 +370,17 @@ struct md5 : skelloader<md5>
                         {
                             if(char *start = strchr(name, '"')) if(char *end = strchr(start+1, '"'))
                             {
-                                memcpy(name, start, end - start);
+                                memmove(name, start, end - start);
                                 name[end - start] = '\0';
                             }
-                            int k = hierarchy.length();
+                            int k = hierarchy.length(), used = 0;
+                            loopi(6) if(h.flags&(1<<i)) used++;
+                            if(k >= skel->numbones || h.start < 0 || (used && h.start > animdatalen - used))
+                            {
+                                conoutf(colourred, "Damaged hierarchy in %s", filename);
+                                delete f;
+                                return NULL;
+                            }
                             h.bone = k;
                             if(skel->bones[k].name && strcmp(skel->bones[k].name, name))
                             {
@@ -345,7 +404,7 @@ struct md5 : skelloader<md5>
                             basejoints.add(j);
                         }
                     }
-                    if(basejoints.length()!=skel->numbones) { delete f; if(animdata) delete[] animdata; return NULL; }
+                    if(animbones || basejoints.length()!=skel->numbones || hierarchy.length()!=skel->numbones || !skel->validframes(animframes)) { delete f; return NULL; }
                     animbones = new dualquat[(skel->numframes+animframes)*skel->numbones];
                     if(skel->framebones)
                     {
@@ -354,6 +413,7 @@ struct md5 : skelloader<md5>
                     }
                     skel->framebones = animbones;
                     animbones += skel->numframes*skel->numbones;
+                    loopi(animframes*skel->numbones) animbones[i] = dualquat(quat(0, 0, 0, 1), vec(0, 0, 0)); // for any frames that aren't there
 
                     sa = &skel->addskelanim(filename);
                     sa->frame = skel->numframes;
@@ -371,6 +431,7 @@ struct md5 : skelloader<md5>
                             if(next <= src) break;
                         }
                     }
+                    if(!animbones || tmp < 0 || tmp >= animframes) continue;
                     dualquat *frame = &animbones[tmp*skel->numbones];
                     loopv(basejoints)
                     {
@@ -400,7 +461,6 @@ struct md5 : skelloader<md5>
                 }
             }
 
-            if(animdata) delete[] animdata;
             delete f;
 
             return sa;
