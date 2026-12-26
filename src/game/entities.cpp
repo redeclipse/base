@@ -2787,6 +2787,8 @@ namespace entities
         extentity &e = *ents[i];
         cleansound(i);
         updateenvzone(&e);
+        if(e.type == NOTUSED || e.type == RAIL || findrail(i) >= 0 || findrailchild(i) >= 0 || findrailparent(i) >= 0)
+            fixrails(i);
 
         if(local && m_edit(game::gamemode) && game::player1->state == CS_EDITING)
         {
@@ -2902,6 +2904,8 @@ namespace entities
             }
 
             e.links.shrink(0);
+            if(e.type == RAIL || findrail(index) >= 0 || findrailchild(index) >= 0 || findrailparent(index) >= 0)
+                fixrails(index);
         }
     }
 
