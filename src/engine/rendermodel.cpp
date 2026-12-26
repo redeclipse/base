@@ -599,7 +599,7 @@ void preloadusedmapmodels(bool msg, bool bih)
         else
         {
             if(bih) m->preloadBIH();
-            else if(m->collide == COLLIDE_TRI && !m->collidemodel && m->bih) m->setBIH();
+            else if(m->collide) m->setBIH(); // rays need it whatever the shape it collides with, even with a model of its own for that
             m->preloadmeshes();
             m->preloadshaders();
         }
