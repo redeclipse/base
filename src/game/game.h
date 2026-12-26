@@ -3107,8 +3107,8 @@ namespace game
     extern void footstep(gameent *d, int curfoot = -1);
     extern int mixerresolve(const char *id);
     extern void getplayermixer(gameent *d, modelstate &mdl, int third = 0);
-    extern void getplayermaterials(gameent *d, modelstate &mdl);
-    extern const char *getplayerstate(gameent *d, modelstate &mdl, int third = 1, float size = 1, int flags = 0, modelattach *mdlattach = NULL, bool vanitypoints = false);
+    extern void getplayermaterials(gameent *d, modelstate &mdl, int weap = -1);
+    extern const char *getplayerstate(gameent *d, modelstate &mdl, int third = 1, float size = 1, int flags = 0, modelattach *mdlattach = NULL, bool vanitypoints = false, int *renderedweap = NULL);
     extern void setaura(modelstate &mdl, const vec &o, const vec &colour, bool ontop, float blend = 1);
     extern bool auraallow(const vec &o, gameent *d, bool firstperson = false);
     extern float affinityrimbright, affinityrimsharp, affinityrimglow;
