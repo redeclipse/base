@@ -601,7 +601,8 @@ void updateassetjobs()
     }
     static bool loading = false;
     if(assetsloading.left[JOB_TEXTURE] > 0) loading = true;
-    assetjobs.update(burst.on ? max(int(assetuploadtime), BURSTUPLOADTIME) : int(assetuploadtime));
+    int millis = burst.on ? max(int(assetuploadtime), BURSTUPLOADTIME) : int(assetuploadtime), start = getclockticks();
+    assetjobs.update(millis);
     if(loading && !assetsloading.left[JOB_TEXTURE])
     {
         loading = false;
@@ -614,7 +615,7 @@ void updateassetjobs()
             return;
         }
     }
-    updatemodelasks(burst.on ? max(int(assetuploadtime), BURSTUPLOADTIME) : int(assetuploadtime));
+    updatemodelasks(max(millis - (int(getclockticks()) - start), 1)); // with what's left of the time, though always some
     updatemapviews();
     updatebudget();
 }
