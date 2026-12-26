@@ -1472,6 +1472,7 @@ struct gameent : dynent, clientstate
     vector<stunevent> stuns;
     vector<recoilevent> recoils;
     vector<int> vitems;
+    playerlook look;
     fx::emitter *weaponfx, *impulsefx, *flashlightfx, *prizefx, *envfx, *armfx, *movefx, *lockfx;
     projent *projchain;
 

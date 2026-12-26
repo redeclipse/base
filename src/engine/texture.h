@@ -1181,6 +1181,7 @@ extern bool texturepending(Texture *t);
 extern void needtexture(Texture *t);
 extern void requestmaptexture(Texture *t);
 extern void prioritizetexture(Texture *t, int priority);
+extern float arrivefade(int &arrived); // how much shows of what arrived at that tick, which goes back to 0 once it all does
 extern float texturefade(Texture *t);
 extern GLuint slotcolour(Texture *t);
 extern uint pendingtexture;

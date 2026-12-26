@@ -1042,6 +1042,7 @@ static void bindmapmodel(int n, model *m)
     vector<int> taken;
     takemapmodel(n, taken);
     mapmodels[n].m = m;
+    m->scenery = true;
     putmapmodels(taken);
 }
 
@@ -1215,6 +1216,7 @@ model *loadmodel(const char *name, int i, bool msg, model *parent)
         }
         models.access(m->name, m);
         m->wanted = assetworld;
+        if(!assetsync && !assetsloading.scopes) m->arrived = max(int(getclockticks()), 1);
         m->loadlods(msg);
         loadingnow--;
     }
@@ -1232,6 +1234,7 @@ void clear_models()
 #define MDLRECORDLIMIT (1<<29) // the most texels the stream holds, as list entries keep their top 3 bits for a shadow side
 
 VARR(mdlrecordtexels, int(sizeof(mdlrecord)/16));
+VARF(0, modeldissolve, 0, 1, 1, initwarning("model setup", INIT_LOAD, CHANGE_SHADERS)); // models that arrive during play dissolve in
 VARR(mdlrimbrightmax, 4); // the brightest a rim light can be, which its strength in a model's record is a fraction of
 
 int mdlrecordgen = 1; // changes whenever the records already uploaded can't be used again, which a frame starts afresh and orphaning the buffer does
@@ -1398,6 +1401,19 @@ void cleanupmodels()
     mdlrecords.cleanup();
 }
 
+int modelready(const char *name, bool msg)
+{
+    if(!name || !*name) return -1;
+    if(loadmodel(name, -1, msg)) return 1;
+    return failedmodels.find(name, NULL) ? -1 : 0;
+}
+
+bool modelarriving(const char *name)
+{
+    model *m = name && *name ? models.find(name, NULL) : NULL;
+    return m && arrivefade(m->arrived) < 1;
+}
+
 // asks for a model that will be drawn, and for its skins once it has been loaded
 void requestmodel(const char *name, int priority)
 {
@@ -1412,7 +1428,7 @@ void requestmodel(const char *name, int priority)
     m->requestskins(priority);
 }
 
-// asks for the skins of the map's models, having the load wait for those that can be seen through
+// asks for the skins of the map's models
 void needmapskins()
 {
     texturequeue queue;
@@ -1808,7 +1824,7 @@ static struct mdlinstancer
             if(rec >= 0) inst.record = rec;
             else
             {
-                int hold = inst.ent >= 0 && !d && !inst.m->spins() ? mapmodelhold(inst.ent) : -1; // a model that spins by itself turns every frame
+                int hold = inst.ent >= 0 && !d && !inst.m->spins() && !inst.m->arrived ? mapmodelhold(inst.ent) : -1; // a model that spins by itself turns every frame
                 if(hold >= 0) while(mapmodelheld.length() <= inst.ent) mapmodelheld.add();
                 const mdlrecord *held = hold >= 0 ? mapmodelheld[inst.ent].find(inst.m, hold) : NULL;
                 if(held)

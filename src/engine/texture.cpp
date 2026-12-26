@@ -2979,16 +2979,18 @@ bool texturepending(Texture *t)
     return true;
 }
 
-#define TEXFADETIME 150 // milliseconds an image takes to fade in, having arrived during play
+#define ARRIVEFADETIME 150 // milliseconds what arrives during play takes to fade in
 
-float texturefade(Texture *t)
+float arrivefade(int &arrived)
 {
-    if(!t || t->shown <= 0) return 1;
-    int elapsed = int(getclockticks()) - t->shown;
-    if(elapsed >= 0 && elapsed < TEXFADETIME) return elapsed/float(TEXFADETIME);
-    t->shown = 0;
+    if(arrived <= 0) return 1;
+    int elapsed = int(getclockticks()) - arrived;
+    if(elapsed >= 0 && elapsed < ARRIVEFADETIME) return elapsed/float(ARRIVEFADETIME);
+    arrived = 0;
     return 1;
 }
+
+float texturefade(Texture *t) { return t ? arrivefade(t->shown) : 1.f; }
 
 // whether a texture couldn't be loaded for this world, though the texture itself is there
 bool texturebroken(Texture *t)

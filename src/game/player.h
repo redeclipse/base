@@ -720,9 +720,9 @@ extern vector<mixer> mixers;
 #endif
 
 // WARNING: ensure this value is less than or equal to TAG_MAX (see above)
-#define VANITYMAX 16
-// WARNING: ensure this value is at least equal to VANITYMAX (currently only needs 14 of them)
-#define ATTACHMENTMAX 16
+#define VANITYMAX 16 // at most MAXLOOKPARTS
+// WARNING: ensure this value is at least equal to VANITYMAX (currently only needs 14 of them), plus the vanities being replaced
+#define ATTACHMENTMAX (16+VANITYMAX)
 
 struct vanity
 {

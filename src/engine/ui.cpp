@@ -7183,9 +7183,18 @@ namespace UI
         float yaw, pitch, roll, fov;
         vec skycol, suncol, sundir, excol, exdir, translate, rimcol;
         float offsetx, offsety, offsetyaw, offsetpitch, rimsharp, glow, viewlightpitch;
-        bool dragging, interact, viewlight;
+        bool dragging, interact, viewlight, empty;
+        int arrived;
 
-        Preview() { resetoffset(); }
+        Preview() : empty(false), arrived(0) { resetoffset(); }
+
+        // how much of the picture shows, which fades in once there's something in it, having been drawn with nothing
+        float fadein(bool there)
+        {
+            if(!there) { empty = true; return 1; }
+            if(empty) { empty = false; arrived = max(int(getclockticks()), 1); }
+            return arrivefade(arrived);
+        }
 
         void resetoffset() { offsetx = offsety = offsetyaw = offsetpitch = 0; dragging = false; }
 
@@ -7423,7 +7432,7 @@ namespace UI
                 mdl.attached = NULL;
             }
             if(hasclipstack) clipstack.last().scissor();
-            modelpreview::end(renderfbo, skycol, suncol, lightdir(sundir), excol, lightdir(exdir), 1, vec4(rimcol, rimsharp), glow);
+            modelpreview::end(renderfbo, skycol, suncol, lightdir(sundir), excol, lightdir(exdir), fadein(m != NULL), vec4(rimcol, rimsharp), glow);
 
             Object::draw(sx, sy);
         }
@@ -7463,6 +7472,7 @@ namespace UI
         char *actions;
         matrix4 lastmatrix;
         animinterpinfo animinterp[MAXANIMPARTS];
+        playerlook look;
         vector<vec> tags;
         vec origin;
 
@@ -7491,7 +7501,7 @@ namespace UI
             window->calcscissor(sx, sy, sx+w, sy+h, sx1, sy1, sx2, sy2, false);
 
             // load everything up front even while invisible, so it doesn't stall the frame it appears
-            game::prepareplayerpreview(actions);
+            game::prepareplayerpreview(actions, &look);
 
             // previews can't draw transparent models, so the blend fades the composited result instead
             float opacity = colors[0].val.a/255.0f*blend;
@@ -7500,13 +7510,13 @@ namespace UI
             modelpreview::start(sx1, sy1, sx2-sx1, sy2-sy1, pitch+offsetpitch, roll, fov, false, hasclipstack, translate);
             vec4 color = colors[0].val.tocolor4();
             color.a = 1;
-            game::renderplayerpreview(scale, color, actions, yaw, offsetyaw, animinterp);
+            bool there = game::renderplayerpreview(scale, color, actions, yaw, offsetyaw, animinterp, &look);
             if(hasclipstack) clipstack.last().scissor();
             // Steal the matrix for calculating positions on the model
             lastmatrix = camprojmatrix;
 
-            modelpreview::end(renderfbo, skycol, suncol, lightdir(sundir), excol, lightdir(exdir), opacity, vec4(rimcol, rimsharp), glow);
-            game::endplayerpreview(animinterp, tags, origin);
+            modelpreview::end(renderfbo, skycol, suncol, lightdir(sundir), excol, lightdir(exdir), opacity*fadein(there), vec4(rimcol, rimsharp), glow);
+            game::endplayerpreview(animinterp, tags, origin, &look);
 
             Object::draw(sx, sy);
         }

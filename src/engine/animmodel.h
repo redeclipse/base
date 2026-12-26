@@ -332,9 +332,14 @@ struct animmodel : model
 
         void needskin()
         {
-            if(!alphatested()) return;
-            tex->maskused = true;
-            needtexture(tex);
+            if(alphatested()) tex->maskused = true;
+        }
+
+        // scenery that can be seen through isn't drawn until its skin is there, as what stands in for it would hide what's behind
+        bool hidden() const
+        {
+            if(!tex->loading && !tex->freed) return false;
+            return alphatested() && owner->model->isscenery() && texturepending(tex);
         }
 
         void preloadBIH()
@@ -1338,6 +1343,8 @@ struct animmodel : model
                 r.streaksharp = half(max(state->streakshape.x, 0.5f));
                 r.streakglow = half(clamp(state->streakshape.y, 0.0f, 1.0f));
             }
+            if(model->arrived && modeldissolve && (drawtex == DRAWTEX_NONE || drawtex == DRAWTEX_MODELPREVIEW))
+                r.streakcolour |= uint((1 - arrivefade(model->arrived))*255)<<24;
             r.rimlight = 0;
             r.rimglow = half(0.0f);
             r.rimsharp = half(1.0f);
@@ -1951,6 +1958,12 @@ struct animmodel : model
     bool pitched() const
     {
         return parts[0]->pitchscale != 0;
+    }
+
+    bool isscenery() const
+    {
+        for(const model *m = this; m; m = m->parentlod) if(m->scenery) return true;
+        return false;
     }
 
     bool alphatested() const

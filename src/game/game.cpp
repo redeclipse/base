@@ -585,8 +585,11 @@ namespace game
         VANITYSTYLE_NONE = 0, VANITYSTYLE_PRIV = 1<<0, VANITYSTYLE_MODEL = 1<<1, VANITYSTYLE_HEAD = 1<<2
     };
 
+    static int vanitygen = 1; // changes when the names of their models go
+
     void vanityreset()
     {
+        vanitygen++;
         loopvrev(vanities) vanities.remove(i);
         loopv(players) if(players[i]) players[i]->vitems.shrink(0);
         player1->vitems.shrink(0);
@@ -729,6 +732,41 @@ namespace game
     const char *vanityfname(gameent *d, int n, int head, bool proj)
     {
         return vanityfile(n, head, vanitymodel(d), server::privnamex(d->privilege, d->actortype, true), proj);
+    }
+
+    static_assert(VANITYMAX <= MAXLOOKPARTS, "a look has to have room for every type of vanity");
+
+    // what to draw a vanity as: the model it had until the one it has now is there, as nothing waits for it
+    static const char *vanityshown(gameent *d, int n, int head)
+    {
+        int type = vanities[n].type;
+        const char *&shown = d->look.parts[type];
+        if(type && vanities[n].style&VANITYSTYLE_HEAD && vanities.inrange(head)) // made to fit the head, so it goes on with it
+        {
+            const char *headfile = vanityfname(d, head, head);
+            if(headfile && d->look.parts[0] != headfile && !modelready(headfile)) return shown;
+        }
+        const char *file = vanityfname(d, n, head);
+        int ready = modelready(file, !type); // not every vanity has a model for everyone, but every head should
+        if(ready > 0) shown = file;
+        else if(type) { if(ready < 0) shown = NULL; }
+        else if(!shown || ready < 0) loopv(vanities) if(!vanities[i].type)
+        {   // nobody goes without a head
+            const char *def = vanityfname(d, i, i);
+            shown = modelready(def) > 0 ? def : NULL;
+            break;
+        }
+        return shown;
+    }
+
+    // and with it the one it's fading in over, which goes once it has
+    static const char *vanitylook(gameent *d, int n, int head, const char *&old)
+    {
+        const char *&was = d->look.old[vanities[n].type], *prev = d->look.parts[vanities[n].type], *shown = vanityshown(d, n, head);
+        if(shown != prev) was = prev;
+        if(was && (!shown || was == shown || !modelarriving(shown))) was = NULL;
+        old = was;
+        return shown;
     }
 
     ICOMMAND(0, vanityfname, "i", (int *n), result(vanityfname(player1, *n, vanitybuild(player1), false)));
@@ -4628,17 +4666,21 @@ namespace game
             if(third)
             {
                 int count = 0, head = vanitybuild(d), found[VANITYMAX] = {0};
-                bool check = vanitycheck(d);
+                bool check = vanitycheck(d), worn[VANITYMAX] = {false};
+                if(d->look.gen != vanitygen) d->look.reset(vanitygen);
+                loopvk(d->vitems) if(vanities.inrange(d->vitems[k])) worn[vanities[d->vitems[k]].type] = true;
+                loopk(VANITYMAX) if(!worn[k]) d->look.parts[k] = d->look.old[k] = NULL;
                 loopvk(d->vitems) if(vanities.inrange(d->vitems[k]))
                 {
                     if(vanities[d->vitems[k]].type ? !check : !actors[d->actortype].hashead) continue;
                     if(found[vanities[d->vitems[k]].type]) continue;
                     if(vanities[d->vitems[k]].cond&1 && third == 2) continue;
                     if(vanities[d->vitems[k]].cond&2 && d->headless) continue;
-                    const char *file = vanityfname(d, d->vitems[k], head);
+                    const char *old = NULL, *file = vanitylook(d, d->vitems[k], head, old);
                     if(file)
                     {
                         mdlattach[ai++] = modelattach(vanities[d->vitems[k]].tag, file);
+                        if(old) mdlattach[ai++] = modelattach(vanities[d->vitems[k]].tag, old);
                         found[vanities[d->vitems[k]].type]++;
                         if(++count >= VANITYMAX) break;
                     }
@@ -5360,13 +5402,15 @@ namespace game
     }
 
     // loads everything a preview will draw ahead of time, as loading in the middle of drawing it breaks the render
-    void prepareplayerpreview(const char *actions)
+    void prepareplayerpreview(const char *actions, playerlook *look)
     {
         if(!previewent) initplayerpreview();
+        previewent->look = look ? *look : playerlook(); // previews share the entity, so each one keeps its own
         if(actions && *actions) execute(actions);
         modelstate mdl;
         modelattach mdlattach[VANITYMAX + ATTACHMENTMAX];
         const char *mdlname = getplayerstate(previewent, mdl, 1, 1, MDL_NORENDER, mdlattach, false);
+        if(look) *look = previewent->look;
         if(mdlname && *mdlname) loadmodel(mdlname);
         for(int i = 0; i < VANITYMAX + ATTACHMENTMAX && mdlattach[i].tag; i++) if(mdlattach[i].name) loadmodel(mdlattach[i].name);
         getplayermixer(previewent, mdl, 1);
@@ -5375,9 +5419,11 @@ namespace game
         previewanimspeed = previewfade = 1;
     }
 
-    void renderplayerpreview(float scale, const vec4 &mcolor, const char *actions, float yaw, float offsetyaw, animinterpinfo *interp)
+    // whether there's anything of it to see yet
+    bool renderplayerpreview(float scale, const vec4 &mcolor, const char *actions, float yaw, float offsetyaw, animinterpinfo *interp, playerlook *look)
     {
         if(!previewent) initplayerpreview();
+        previewent->look = look ? *look : playerlook(); // likewise, or one would show what another wore
         previewent->yaw = yaw;
         if(actions && *actions) execute(actions);
         float height = previewent->height + previewent->aboveeye, zrad = height/2;
@@ -5391,12 +5437,14 @@ namespace game
         previewanim = previewanimtime = -1;
         previewanimoffset = previewanimblend = 0;
         previewanimspeed = previewfade = 1;
+        return modelready(actors[previewent->actortype].isplayer ? playertypes[previewent->model%PLAYERTYPES][1] : actors[previewent->actortype].mdl) > 0;
     }
 
-    void endplayerpreview(animinterpinfo *interp, vector<vec> &tags, vec &origin)
+    void endplayerpreview(animinterpinfo *interp, vector<vec> &tags, vec &origin, playerlook *look)
     {   // called once the preview batches have rendered, keeping what the next preview to use the entity will overwrite
         if(!previewent) return;
         if(interp) loopi(MAXANIMPARTS) swap(previewent->animinterp[i], interp[i]);
+        if(look) *look = previewent->look;
         origin = previewent->o;
         tags.setsize(0);
         tags.put(previewent->tag, TAG_MAX);

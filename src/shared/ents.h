@@ -447,6 +447,17 @@ struct animinfo // description of a character's animation
     bool operator!=(const animinfo &o) const { return frame!=o.frame || range!=o.range || (anim&(ANIM_SETTIME|ANIM_DIR))!=(o.anim&(ANIM_SETTIME|ANIM_DIR)) || (!(anim&ANIM_SETTIME) && basetime!=o.basetime) || speed!=o.speed; }
 };
 
+// the models a player's vanities show as, one for each type, which stay until those that replace them have loaded
+#define MAXLOOKPARTS 16
+struct playerlook
+{
+    int gen; // of the list of vanities, which the names are from
+    const char *parts[MAXLOOKPARTS], *old[MAXLOOKPARTS]; // and those they fade in over
+
+    playerlook() { reset(0); }
+    void reset(int n) { gen = n; loopi(MAXLOOKPARTS) parts[i] = old[i] = NULL; }
+};
+
 struct animinterpinfo // used for animation blending of animated characters
 {
     animinfo prev, cur;

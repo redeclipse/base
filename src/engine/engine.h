@@ -1274,14 +1274,14 @@ struct mdlrecord
     hvec4 color, matbright;
     uint material[3];    // four RGB8 colours, the fourth in the top byte of each
     uint rimlight;       // RGB8 colour and its strength over mdlrimbrightmax
-    uint streakcolour;   // the streak's RGB8 colour
+    uint streakcolour;   // the streak's RGB8 colour, and how much of the model is still to dissolve in
     half streakprogress, streakbright; // how far across the streak has swept, 0 to 1, and its strength
     half streaksharp, streakglow;      // how thin its line of light is and how much it glows
     half rimsharp, rimglow;            // how tightly the rim light hugs the silhouette and how much it glows
 };
 static_assert(sizeof(mdlrecord)%16 == 0, "mdlrecord must be whole RGBA32UI texels");
 
-extern int mdlrecordtexels, mdlrimbrightmax;
+extern int mdlrecordtexels, mdlrimbrightmax, modeldissolve;
 
 extern mdlrecord &addmdlrecord();
 extern int mdlrecordgen;

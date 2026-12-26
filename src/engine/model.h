@@ -32,13 +32,15 @@ struct model
     vector<parenttag> parenttags;
     model *parentlod;
     int wanted; // the world it was last asked for in, see assetworld
+    int arrived; // when it loaded if that was during play, while it fades in
+    bool scenery; // it's one of the map's models
     int skinned; // the world its skins had all loaded in, so they needn't be asked for again
 
     model(const char *name) : name(name ? newstring(name) : NULL), key(nextanimkey()), spinyaw(0), spinpitch(0), spinroll(0), offsetyaw(0), offsetpitch(0), offsetroll(0),
         shadow(true), alphashadow(true),
         wind(0.0f), scale(1.0f), translate(0, 0, 0), windback(0, 0, 0), bih(0),
             bbcenter(0, 0, 0), bbradius(-1, -1, -1), bbextend(0, 0, 0), collidecenter(0, 0, 0), collideradius(-1, -1, -1), rejectradius(-1),
-                height(0.9f), collidexyradius(0), collideheight(0), collidemodel(NULL), collide(COLLIDE_OBB), batch(-1), shadowgroup(-1), shadowgroupgen(-1), shadowinfo(-1), parentlod(NULL), wanted(0), skinned(0) {}
+                height(0.9f), collidexyradius(0), collideheight(0), collidemodel(NULL), collide(COLLIDE_OBB), batch(-1), shadowgroup(-1), shadowgroupgen(-1), shadowinfo(-1), parentlod(NULL), wanted(0), arrived(0), scenery(false), skinned(0) {}
     virtual ~model() { DELETEA(name); DELETEP(bih); }
     virtual void calcbb(vec &center, vec &radius) = 0;
     virtual void calctransform(matrix4x3 &m) = 0;
@@ -88,7 +90,7 @@ struct model
     virtual void askskins() {} // says the match can show it at any moment
     virtual void measureskins(float pixels, Texture *mixer = NULL) {} // notes how much of the screen they cover, for one unit covering that many pixels
     virtual bool requestskins(int priority, bool map = false) { return true; } // true once they're all there
-    virtual void needskins() {} // has a load wait for those that can be seen through
+    virtual void needskins() {} // keeps what rays need of those that can be seen through
     virtual void forgetshaders() {}
     virtual void cleanup() {}
     virtual void countmem(modelmem &m) { if(bih) m.bih += bih->memsize(); }

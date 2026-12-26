@@ -466,6 +466,7 @@ struct vertmodel : animmodel
 
             looprendermeshes(vertmesh, m,
             {
+                if(p->skins[i].hidden()) continue;
                 p->skins[i].bind(m, as, state);
                 m.render(as, p->skins[i], *vc);
             });
