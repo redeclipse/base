@@ -2225,6 +2225,7 @@ static bool pngtransparent(SDL_RWops *f)
 // the size in an image's header, false if it isn't a kind this knows, and the channels it will load with, or 0 if it doesn't say
 bool imagefile::getsize(int &w, int &h, int &bpp) const
 {
+    calltimer timer("reading the header");
     SDL_RWops *f = open();
     if(!f) return false;
     static const uchar png[8] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' };
@@ -6974,11 +6975,13 @@ void updatemapviews()
     saveocclusion();
     if(mapviews.minimap)
     {
+        redrawtimer timer(REDRAW_MINIMAP);
         mapviews.minimap = false;
         drawminimap(true);
     }
     else
     {
+        redrawtimer timer(REDRAW_ENVMAP);
         envmap &em = envmaps[mapviews.index];
         gl_setupframe(true);
         if(!mapviews.side) mapviews.view.start(em);

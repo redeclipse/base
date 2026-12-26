@@ -67,11 +67,38 @@ struct assetphase
 struct loadtimer
 {
     int old;
-    const char *name;
+    const char *name, *oldname;
     Uint64 start;
+    double cpustart;
+    int pushed;
 
     loadtimer(int kind, const char *name = NULL);
     ~loadtimer();
+};
+
+// for a single call that the driver or the disk can hold up, which only counts while something is being loaded
+struct calltimer
+{
+    const char *call; // NULL when it doesn't count
+    size_t size;
+    Uint64 start;
+    double cpustart;
+    int pushed;
+
+    calltimer(const char *call, size_t size = 0);
+    ~calltimer();
+};
+
+// what is drawn again once the map's textures are there
+enum { REDRAW_MINIMAP = 0, REDRAW_ENVMAP, REDRAW_MAX };
+
+struct redrawtimer
+{
+    int kind;
+    Uint64 start;
+
+    redrawtimer(int kind);
+    ~redrawtimer();
 };
 
 // likewise for the steps of a load, which split up what loadbegin() to loadend() covers
@@ -133,7 +160,7 @@ extern size_t glmemsize(GLenum format, int w, int h, int d = 1);
 
 static inline void countTexImage2D(GLenum target, GLint level, GLint internal, GLsizei w, GLsizei h, GLint border, GLenum format, GLenum type, const void *pixels)
 {
-    glTexImage2D(target, level, internal, w, h, border, format, type, pixels);
+    { calltimer timer("glTexImage2D", glmemsize(internal, w, h)); glTexImage2D(target, level, internal, w, h, border, format, type, pixels); }
     glmemimage(target, level, glmemsize(internal, w, h));
 }
 
@@ -151,13 +178,13 @@ static inline void countTexImage2DMultisample(GLenum target, GLsizei samples, GL
 
 static inline void countCompressedTexImage2D(GLenum target, GLint level, GLenum internal, GLsizei w, GLsizei h, GLint border, GLsizei size, const void *data)
 {
-    glCompressedTexImage2D_(target, level, internal, w, h, border, size, data);
+    { calltimer timer("glCompressedTexImage2D", size); glCompressedTexImage2D_(target, level, internal, w, h, border, size, data); }
     glmemimage(target, level, size);
 }
 
 static inline void countTexStorage2D(GLenum target, GLsizei levels, GLenum internal, GLsizei w, GLsizei h)
 {
-    glTexStorage2D_(target, levels, internal, w, h);
+    { calltimer timer("glTexStorage2D", glmemsize(internal, w, h)); glTexStorage2D_(target, levels, internal, w, h); }
     glmemstorage(target, levels, internal, w, h);
 }
 
@@ -169,7 +196,7 @@ static inline void countBindBuffer(GLenum target, GLuint buffer)
 
 static inline void countBufferData(GLenum target, GLsizeiptr size, const void *data, GLenum usage)
 {
-    glBufferData_(target, size, data, usage);
+    { calltimer timer("glBufferData", size); glBufferData_(target, size, data, usage); }
     glmembuffer(target, size);
 }
 
@@ -187,13 +214,13 @@ static inline void countRenderbufferStorageMultisample(GLenum target, GLsizei sa
 
 static inline void countDeleteTextures(GLsizei n, const GLuint *ids)
 {
-    glDeleteTextures(n, ids);
+    { calltimer timer("glDeleteTextures", 0); glDeleteTextures(n, ids); }
     glmemfree(GLMEM_TEXTURE, n, ids);
 }
 
 static inline void countDeleteBuffers(GLsizei n, const GLuint *ids)
 {
-    glDeleteBuffers_(n, ids);
+    { calltimer timer("glDeleteBuffers", 0); glDeleteBuffers_(n, ids); }
     glmemfree(GLMEM_BUFFER, n, ids);
 }
 
@@ -201,6 +228,38 @@ static inline void countDeleteRenderbuffers(GLsizei n, const GLuint *ids)
 {
     glDeleteRenderbuffers_(n, ids);
     glmemfree(GLMEM_RENDERBUFFER, n, ids);
+}
+
+// and these only time it
+
+static inline void timeTexSubImage2D(GLenum target, GLint level, GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, const void *pixels)
+{
+    calltimer timer("glTexSubImage2D", glmemsize(format, w, h));
+    glTexSubImage2D(target, level, x, y, w, h, format, type, pixels);
+}
+
+static inline void timeCompressedTexSubImage2D(GLenum target, GLint level, GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLsizei size, const void *data)
+{
+    calltimer timer("glCompressedTexSubImage2D", size);
+    glCompressedTexSubImage2D_(target, level, x, y, w, h, format, size, data);
+}
+
+static inline void timeGetTexImage(GLenum target, GLint level, GLenum format, GLenum type, void *pixels)
+{
+    calltimer timer("glGetTexImage");
+    glGetTexImage(target, level, format, type, pixels);
+}
+
+static inline void timeGetCompressedTexImage(GLenum target, GLint level, void *data)
+{
+    calltimer timer("glGetCompressedTexImage");
+    glGetCompressedTexImage_(target, level, data);
+}
+
+static inline void timeGenerateMipmap(GLenum target)
+{
+    calltimer timer("glGenerateMipmap");
+    glGenerateMipmap_(target);
 }
 
 // function-like, so the names still refer to the real functions where they're loaded; they're already macros on some platforms
@@ -216,6 +275,11 @@ static inline void countDeleteRenderbuffers(GLsizei n, const GLuint *ids)
 #undef glDeleteTextures
 #undef glDeleteBuffers_
 #undef glDeleteRenderbuffers_
+#undef glTexSubImage2D
+#undef glCompressedTexSubImage2D_
+#undef glGetTexImage
+#undef glGetCompressedTexImage_
+#undef glGenerateMipmap_
 #define glTexImage2D(...) countTexImage2D(__VA_ARGS__)
 #define glTexImage3D_(...) countTexImage3D(__VA_ARGS__)
 #define glTexImage2DMultisample_(...) countTexImage2DMultisample(__VA_ARGS__)
@@ -228,3 +292,8 @@ static inline void countDeleteRenderbuffers(GLsizei n, const GLuint *ids)
 #define glDeleteTextures(...) countDeleteTextures(__VA_ARGS__)
 #define glDeleteBuffers_(...) countDeleteBuffers(__VA_ARGS__)
 #define glDeleteRenderbuffers_(...) countDeleteRenderbuffers(__VA_ARGS__)
+#define glTexSubImage2D(...) timeTexSubImage2D(__VA_ARGS__)
+#define glCompressedTexSubImage2D_(...) timeCompressedTexSubImage2D(__VA_ARGS__)
+#define glGetTexImage(...) timeGetTexImage(__VA_ARGS__)
+#define glGetCompressedTexImage_(...) timeGetCompressedTexImage(__VA_ARGS__)
+#define glGenerateMipmap_(...) timeGenerateMipmap(__VA_ARGS__)

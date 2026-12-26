@@ -1465,6 +1465,17 @@ ICOMMAND(0, setpostfx, "sffff", (char *name, float *x, float *y, float *z, float
     if(name[0]) addpostfx(name, 0, 0, 1, 1, vec4(*x, *y, *z, *w));
 });
 
+// a program is only used once something has been drawn with it
+void countshaders(int &programs, int &used)
+{
+    enumerate(shaders, Shader, s,
+    {
+        if(!s.program) continue;
+        programs++;
+        if(s.used) used++;
+    });
+}
+
 void cleanupshaders()
 {
     cleanuppostfx(true);

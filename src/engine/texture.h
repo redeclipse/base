@@ -1272,6 +1272,7 @@ extern bool shouldreuseparams(Slot &s, VSlot &p);
 extern void setupshaders();
 extern void reloadshaders();
 extern void cleanupshaders();
+extern void countshaders(int &programs, int &used);
 
 ENUM_VAR(MAXBLURRADIUS, 7);
 

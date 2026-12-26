@@ -15,6 +15,10 @@
 #include <unistd.h>
 #endif
 
+#ifdef __linux__
+#include <sys/resource.h>
+#endif
+
 #ifndef GL_TEXTURE_BINDING_RECTANGLE
 #define GL_TEXTURE_BINDING_RECTANGLE 0x84F6
 #endif
@@ -400,7 +404,45 @@ static bool budgetstuck = false; // and there was nothing left to free
 static size_t budgetram = 0;
 static int evictions = 0, reloads = 0, lowerings = 0, raisings = 0; // since the world was loaded, the last two of what's in view
 
-void assetreloaded() { reloads++; }
+#define RECENTSECONDS 30
+
+// how often something happened lately, which shows whether it settles
+struct recentcount
+{
+    int counts[RECENTSECONDS], second; // the last one counted in
+
+    recentcount() : second(0) { memset(counts, 0, sizeof(counts)); }
+
+    void add(int n)
+    {
+        int now = getclockticks()/1000;
+        if(now - second >= RECENTSECONDS) memset(counts, 0, sizeof(counts));
+        else while(second < now) counts[++second%RECENTSECONDS] = 0;
+        second = now;
+        counts[now%RECENTSECONDS] += n;
+    }
+
+    int total()
+    {
+        add(0);
+        int n = 0;
+        loopi(RECENTSECONDS) n += counts[i];
+        return n;
+    }
+};
+static recentcount recentevictions, recentreloads;
+
+static void addevictions(int n)
+{
+    evictions += n;
+    if(n) recentevictions.add(n);
+}
+
+void assetreloaded()
+{
+    reloads++;
+    recentreloads.add(1);
+}
 void detailraised() { raisings++; }
 
 static size_t budgetsize() // MiB
@@ -456,7 +498,7 @@ static void updatebudget()
     else if(overbudget)
     {
         int num = evicttextures(done);
-        evictions += num;
+        addevictions(num);
         bool stuck = false;
         if(done && budgetexcess()) lowerings += lowerdetail(done, stuck);
         budgetstuck = stuck;
@@ -464,7 +506,7 @@ static void updatebudget()
     else
     {
         budgetstuck = false;
-        evictions += raisedetail(done);
+        addevictions(raisedetail(done));
     }
     sharpendetail();
     measureneeds = getdetailstage() > 0;
@@ -586,6 +628,7 @@ void nextassetworld()
     clearmdlrecords();
     burst.on = burst.played = false;
     evictions = reloads = lowerings = raisings = 0;
+    recentevictions = recentreloads = recentcount();
     resetdetail();
     freed.textures = 0;
     freed.gpu = 0;
@@ -624,6 +667,7 @@ bool assetfile::find(const char *file, int pass, int passes)
     if(!found || !*found) return false;
     string fname; // finding a file in a zip looks for others
     copystring(fname, found);
+    calltimer timer("opening the file");
     SDL_RWops *f = SDL_RWFromFile(fname, "rb");
     if(f)
     {
@@ -772,15 +816,37 @@ static loadrecord loads[2] = { loadrecord("Startup"), loadrecord("Map") };
 static loadrecord *curload = NULL, *lastload = NULL;
 static assetloads *curloads = NULL;
 static int curstage = -1, timekind = LOADTIME_NONE;
+static const char *timename = NULL; // what the innermost timer that has one is for
 static Uint64 timemark = 0, frameticks[LOADTIME_MAX] = { 0 };
 static size_t stagegpu = 0, stageram = 0;
 
+struct frameload
+{
+    string name;
+    Uint64 ticks;
+    double cpu; // milliseconds
+    int pushed; // times something else was given the processor meanwhile
+};
+
+// a call that only waits spends little of its time on the processor, unlike a driver that's busy
+struct slowcall
+{
+    const char *call;
+    string name;
+    size_t size;
+    Uint64 ticks;
+    double cpu; // milliseconds
+    int pushed;
+};
+
 // loading during play since the map was loaded
-static struct playloads
+struct playloads
 {
     int frames, slow, slowshader;
     Uint64 total, totalshader, worst, worstshader;
-    string worstname, worstshadername;
+    frameload worstload;
+    string worstshadername;
+    slowcall call;
     int times[ASSETFRAMETIMES+1];
     Uint64 worsttime;
 
@@ -791,14 +857,19 @@ static struct playloads
         loopi(ASSETFRAMETIMES+1) if((found += times[i]) >= need) return i;
         return ASSETFRAMETIMES;
     }
-} plays;
-
-struct frameload
-{
-    string name;
-    Uint64 ticks;
 };
-static frameload framelongest = { "", 0 }, frameshader = { "", 0 }; // the longest single load this frame
+static playloads playstages[2]; // before the player is in the game, when loading may take longer, and since
+
+static playloads &curplays() { return playstages[burst.played ? 1 : 0]; }
+
+static frameload framelongest = { "", 0, 0, 0 }, frameshader = { "", 0, 0, 0 }; // the longest single load this frame
+static slowcall framecall = { NULL, "", 0, 0, 0, 0 };
+
+static struct redraws
+{
+    int count, pending; // frames still to look at for its effect
+    Uint64 total, worst, frame; // frame is the longest of those
+} redrawn[REDRAW_MAX];
 
 // frees what only the last map used while the next one loads, if there isn't room for both
 static void trimloads()
@@ -832,11 +903,37 @@ static void marktime()
     timemark = now;
 }
 
-loadtimer::loadtimer(int kind, const char *name) : old(timekind), name(name)
+// milliseconds the main thread has had a processor for, or 0 if it isn't known
+static double cputime()
+{
+#ifdef WIN32
+    FILETIME created, exited, kernel, user;
+    if(!GetThreadTimes(GetCurrentThread(), &created, &exited, &kernel, &user)) return 0;
+    return (double(kernel.dwHighDateTime) + user.dwHighDateTime)*429496.7296 + (double(kernel.dwLowDateTime) + user.dwLowDateTime)/10000;
+#else
+    struct timespec t;
+    return clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t) ? 0 : t.tv_sec*1000.0 + t.tv_nsec/1000000.0;
+#endif
+}
+
+// how often it lost it to something else, rather than waiting
+static int timespushed()
+{
+#ifdef __linux__
+    struct rusage r;
+    if(!getrusage(RUSAGE_THREAD, &r)) return int(r.ru_nivcsw);
+#endif
+    return 0;
+}
+
+loadtimer::loadtimer(int kind, const char *name) : old(timekind), name(name), oldname(timename)
 {
     marktime();
     timekind = kind;
+    if(name) timename = name;
     start = timemark;
+    pushed = timespushed();
+    cpustart = cputime();
 }
 
 loadtimer::~loadtimer()
@@ -848,10 +945,50 @@ loadtimer::~loadtimer()
         if(timemark - start > f.ticks)
         {
             f.ticks = timemark - start;
+            f.cpu = cputime() - cpustart;
+            f.pushed = timespushed() - pushed;
             copystring(f.name, name);
         }
     }
     timekind = old;
+    timename = oldname;
+}
+
+calltimer::calltimer(const char *call, size_t size) : call(NULL), size(size)
+{
+    switch(timekind)
+    {
+        case LOADTIME_NONE: case LOADTIME_SHADER: case LOADTIME_SCREEN: case LOADTIME_WAIT: return;
+    }
+    this->call = call;
+    pushed = timespushed();
+    cpustart = cputime();
+    start = SDL_GetPerformanceCounter();
+}
+
+calltimer::~calltimer()
+{
+    if(!call) return;
+    Uint64 ticks = SDL_GetPerformanceCounter() - start;
+    if(ticks <= framecall.ticks) return;
+    framecall.call = call;
+    framecall.size = size;
+    framecall.ticks = ticks;
+    framecall.cpu = cputime() - cpustart;
+    framecall.pushed = timespushed() - pushed;
+    copystring(framecall.name, timename ? timename : "");
+}
+
+redrawtimer::redrawtimer(int kind) : kind(kind), start(SDL_GetPerformanceCounter()) {}
+
+redrawtimer::~redrawtimer()
+{
+    redraws &r = redrawn[kind];
+    Uint64 ticks = SDL_GetPerformanceCounter() - start;
+    r.count++;
+    r.pending = 2; // the GPU can hold up the frame after
+    r.total += ticks;
+    r.worst = max(r.worst, ticks);
 }
 
 static void switchstage(int n)
@@ -965,6 +1102,21 @@ static void reportload(loadrecord &l)
     }
 }
 
+static void reportplays(const playloads &p, const char *when)
+{
+    if(p.frames) conoutf(colourwhite, "Frames %s: median %d ms, 99%% within %d ms, worst %.0f ms", when, p.timewithin(0.5f), p.timewithin(0.99f), ticksms(p.worsttime));
+    conoutf(colourwhite, "Loading %s: %d frames, %d over %d ms, %.1f ms in total, worst %.2f ms (%s)", when, p.frames, p.slow, ASSETSLOWFRAME, ticksms(p.total), ticksms(p.worst), p.worstload.name);
+    if(p.worstload.ticks) conoutf(colourwhite, "  Longest load then: %.2f ms, %.2f of them on the processor, interrupted %d times (%s)", ticksms(p.worstload.ticks), p.worstload.cpu, p.worstload.pushed, p.worstload.name);
+    const slowcall &c = p.call;
+    if(c.call)
+    {
+        string size = "";
+        if(c.size) formatstring(size, " of %.2f MiB", ASSETMIB(c.size));
+        conoutf(colourwhite, "  Longest call: %.2f ms, %.2f of them on the processor, interrupted %d times, %s%s (%s)", ticksms(c.ticks), c.cpu, c.pushed, c.call, size, c.name);
+    }
+    conoutf(colourwhite, "Shaders %s: %d over %d ms, %.1f ms in total, worst %.2f ms (%s)", when, p.slowshader, ASSETSLOWFRAME, ticksms(p.totalshader), ticksms(p.worstshader), p.worstshadername);
+}
+
 static void assetreport()
 {
     marktime();
@@ -979,7 +1131,7 @@ static void assetreport()
     conoutf(colourwhite, "Memory budget: %.0f of %d MiB, %s%s%s", ASSETMIB(budgetused()), int(budgetsize()), budget.shared ? "for the whole game" : "for GPU memory", assetbudget ? "" : ", automatic",
         !overbudget ? "" : (budgetstuck ? ", over it with nothing left to free" : ", over it"));
     if(!assetbudget && budget.gpulimit) conoutf(colourwhite, "  GPU memory: %.0f of %d MiB at most", ASSETMIB(budgetgpu()), int(budget.gpulimit));
-    conoutf(colourwhite, "  Evicted during play: %d, loaded again: %d", evictions, reloads);
+    conoutf(colourwhite, "  Evicted during play: %d, loaded again: %d; in the last %d seconds: %d and %d", evictions, reloads, RECENTSECONDS, recentevictions.total(), recentreloads.total());
     int lowered = 0, inview = 0;
     countdetail(lowered, inview);
     conoutf(colourwhite, "  In view: %d of %d textures lowered, stage %d; lowered %d times, brought back %d", lowered, inview, getdetailstage(), lowerings, raisings);
@@ -1003,14 +1155,23 @@ static void assetreport()
     assetjobs.getstats(j);
     conoutf(colourwhite, "Loading in the background: %d queued, %d running, %d to apply, %.1f MiB, %d workers", j.queued, j.running, j.finished, ASSETMIB(j.bytes), j.workers);
 
+    int programs = 0, usedprograms = 0;
+    countshaders(programs, usedprograms);
+    conoutf(colourwhite, "Shader programs: %d, %d of them used", programs, usedprograms);
+
     loopi(2) reportload(loads[i]);
 
     conoutf(colourwhite, "Freed by the last map change: %d textures, %.1f MiB of GPU memory", freed.textures, ASSETMIB(freed.gpu));
     conoutf(colourwhite, "Loaded again during play: %d%s%s", freed.restored, freed.restored ? ": " : "", freed.names);
 
-    if(plays.frames) conoutf(colourwhite, "Frames during play: median %d ms, 99%% within %d ms, worst %.0f ms", plays.timewithin(0.5f), plays.timewithin(0.99f), ticksms(plays.worsttime));
-    conoutf(colourwhite, "Loading during play: %d frames, %d over %d ms, %.1f ms in total, worst %.2f ms (%s)", plays.frames, plays.slow, ASSETSLOWFRAME, ticksms(plays.total), ticksms(plays.worst), plays.worstname);
-    conoutf(colourwhite, "Shaders during play: %d over %d ms, %.1f ms in total, worst %.2f ms (%s)", plays.slowshader, ASSETSLOWFRAME, ticksms(plays.totalshader), ticksms(plays.worstshader), plays.worstshadername);
+    reportplays(playstages[0], "before spawning");
+    reportplays(playstages[1], "during play");
+    static const char * const redrawnames[REDRAW_MAX] = { "Minimap", "Environment map sides" };
+    loopi(REDRAW_MAX)
+    {
+        redraws &r = redrawn[i];
+        if(r.count) conoutf(colourwhite, "%s drawn again: %d, %.1f ms in total, worst %.2f ms, longest frame with one %.1f ms", redrawnames[i], r.count, ticksms(r.total), ticksms(r.worst), ticksms(r.frame));
+    }
 }
 COMMAND(0, assetreport, "");
 ICOMMAND(0, getassetbudgetshared, "", (), { budgetsize(); intret(budget.shared ? 1 : 0); });
@@ -1070,9 +1231,9 @@ static void getassetstats()
         addmem("Waiting to be applied", j.bytes);
         formatstring(value, "%.0f ms", ticksms(loads[1].playable));
         addstat("Map load", value);
-        formatstring(value, "%.1f ms", ticksms(plays.worst));
+        formatstring(value, "%.1f ms", ticksms(curplays().worst));
         addstat("Worst load in a frame", value);
-        formatstring(value, "%.1f ms", ticksms(plays.worstshader));
+        formatstring(value, "%.1f ms", ticksms(curplays().worstshader));
         addstat("Worst shaders in a frame", value);
         statlist.add('\0');
         statlist.pop();
@@ -1093,30 +1254,41 @@ void assetframe()
     {
         lastload->playable = timemark - lastload->start;
         lastload->waiting = false;
-        if(lastload == &loads[1]) memset(&plays, 0, sizeof(plays));
+        if(lastload == &loads[1])
+        {
+            memset(playstages, 0, sizeof(playstages));
+            memset(redrawn, 0, sizeof(redrawn));
+        }
         if(assetstats) reportload(*lastload);
     }
     else if(!assetphase::loaded)
     {
+        playloads &p = curplays();
         Uint64 total = 0, shader = frameticks[LOADTIME_SHADER];
         loopi(LOADTIME_MAX) if(i != LOADTIME_NONE && i != LOADTIME_SHADER && i != LOADTIME_SCREEN) total += frameticks[i];
-        plays.frames++;
+        p.frames++;
         if(lastframe)
         {
             Uint64 time = timemark - lastframe;
-            plays.times[clamp(int(ticksms(time) + 0.5), 0, ASSETFRAMETIMES)]++;
-            plays.worsttime = max(plays.worsttime, time);
+            p.times[clamp(int(ticksms(time) + 0.5), 0, ASSETFRAMETIMES)]++;
+            p.worsttime = max(p.worsttime, time);
+            loopi(REDRAW_MAX) if(redrawn[i].pending > 0)
+            {
+                redrawn[i].pending--;
+                redrawn[i].frame = max(redrawn[i].frame, time);
+            }
         }
-        plays.total += total;
-        plays.totalshader += shader;
-        if(ticksms(total) > ASSETSLOWFRAME) plays.slow++;
-        if(ticksms(shader) > ASSETSLOWFRAME) plays.slowshader++;
-        if(total > plays.worst) { plays.worst = total; copystring(plays.worstname, framelongest.name); }
-        if(shader > plays.worstshader) { plays.worstshader = shader; copystring(plays.worstshadername, frameshader.name); }
+        p.total += total;
+        p.totalshader += shader;
+        if(ticksms(total) > ASSETSLOWFRAME) p.slow++;
+        if(ticksms(shader) > ASSETSLOWFRAME) p.slowshader++;
+        if(total > p.worst) { p.worst = total; p.worstload = framelongest; }
+        if(shader > p.worstshader) { p.worstshader = shader; copystring(p.worstshadername, frameshader.name); }
+        if(framecall.ticks > p.call.ticks) p.call = framecall;
     }
     lastframe = timemark;
     assetphase::loaded = false;
     memset(frameticks, 0, sizeof(frameticks));
-    framelongest.ticks = frameshader.ticks = 0;
+    framelongest.ticks = frameshader.ticks = framecall.ticks = 0;
     framelongest.name[0] = frameshader.name[0] = '\0';
 }
