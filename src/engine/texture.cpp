@@ -2471,10 +2471,11 @@ struct imagelook : assetjob
     bool apply()
     {
         ended();
+        if(gen != imageplaces.gen || imageplaces.sources != filesources) return true; // whoever needs them looks for them then
         loopv(images)
         {
             image &m = *images[i];
-            if(!m.path || gen != imageplaces.gen) continue; // whoever needs it looks for it then
+            if(!m.path) continue;
             imageplace *p = imageplaces.add(m.name, m.path);
             if(!p) continue;
             p->w = m.w;
