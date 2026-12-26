@@ -1129,13 +1129,13 @@ namespace projs
                     if(isweap(proj.weap))
                     {
                         proj.mdlname = weaptype[proj.weap].eprj[WS(proj.flags) ? 1 : 0].count ? weaptype[proj.weap].eprj[WS(proj.flags) ? 1 : 0].name[rnd(weaptype[proj.weap].eprj[WS(proj.flags) ? 1 : 0].count)] : "";
-                        if(!proj.mdlname || !*proj.mdlname) proj.mdlname = "projectiles/catridge";
+                        if(!proj.mdlname || !*proj.mdlname) proj.mdlname = "projectiles/cartridge";
                         proj.lifesize = weaptype[proj.weap].esize;
                         proj.material = bvec::fromcolor(W(proj.weap, colour));
                     }
                     else
                     {
-                        proj.mdlname = "projectiles/catridge";
+                        proj.mdlname = "projectiles/cartridge";
                         proj.lifesize = 1;
                     }
                     if(proj.owner) proj.lifesize *= proj.owner->curscale;
