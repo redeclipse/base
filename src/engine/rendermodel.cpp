@@ -883,15 +883,23 @@ animmodel::meshgroup *animmodel::takeparsed(const char *name, const char *skel, 
     return group;
 }
 
+struct modelreads
+{
+    char *name;
+    vector<char *> files; // the meshes being read for it and what comes with it
+
+    modelreads() : name(NULL) {}
+};
+
 // has workers read what models are made of before they're loaded
 static struct modelparses
 {
-    hashset<char *> noted;
+    hashnameset<modelreads> noted; // until they're deleted or the world changes
     vector<meshjob *> skeletons; // those with a named skeleton, until every model that shares it is known
 
     void clear()
     {
-        enumerate(noted, char *, name, delete[] name);
+        enumerate(noted, modelreads, n, { delete[] n.name; n.files.deletearrays(); });
         noted.clear();
         loopv(skeletons) delete skeletons[i];
         skeletons.setsize(0);
@@ -943,8 +951,19 @@ static struct modelparses
     void add(const char *name, vector<char *> &files)
     {
         if(!name || !*name || assetsync || models.access(name) || failedmodels.find(name, NULL) || !sandboxpath(name)) return;
-        if(noted.access(name)) return;
-        noted.add(newstring(name));
+        if(modelreads *n = noted.access(name)) { addfiles(files, n->files); return; }
+        char *key = newstring(name);
+        noted[key].name = key;
+        vector<char *> found;
+        note(name, found);
+        addfiles(files, found);
+        noted[key].files.move(found);
+    }
+
+    static void addfiles(vector<char *> &files, const vector<char *> &from) { loopv(from) files.add(newstring(from[i])); }
+
+    void note(const char *name, vector<char *> &files)
+    {
         loadtimer timer(LOADTIME_MODEL, name);
         bool configured = false;
         loopj(2) loopi(NUMMODELTYPES) // those without a config can be made of files with set names
@@ -971,15 +990,20 @@ static struct modelparses
         skeletons.setsize(0);
     }
 
-    // once it has been loaded, or can't be
-    void done(const char *name, const vector<char *> &files)
+    // when it's deleted, so it's read again if it's asked for again
+    void forget(const char *name)
     {
-        if(char **n = noted.access(name))
-        {
-            char *old = *n;
-            noted.remove(name);
-            delete[] old;
-        }
+        modelreads *n = noted.access(name);
+        if(!n) return;
+        char *old = n->name;
+        n->files.deletearrays();
+        noted.remove(name);
+        delete[] old;
+    }
+
+    // once what they were read for has been loaded, or can't be
+    void done(const vector<char *> &files)
+    {
         loopv(files) if(meshslot *m = meshslots.access(files[i])) if(!m->job && !m->held)
         {
             char *old = m->name;
@@ -1098,7 +1122,7 @@ static void finishmodel(modelask *a)
         conoutf(colourred, "Could not load model: %s", a->name);
     }
     loadingnow--;
-    parses.done(a->name, a->files);
+    parses.done(a->files);
     delete a;
 }
 
@@ -1498,6 +1522,7 @@ static void deletemodels(vector<model *> &gone)
         if(m->haslod()) loopv(gone) m->forgetlod(gone[i]);
     });
     loopv(gone) models.remove(gone[i]->name);
+    loopv(gone) parses.forget(gone[i]->name);
     loopv(gone) delete gone[i];
     putmapmodels(taken);
     changedmapmodels();
