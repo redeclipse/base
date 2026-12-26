@@ -1037,7 +1037,7 @@ Shader *shader(int type, char *name, char *vs, char *ps, bool mapdef, bool overw
         }
         o->cleanup(true);
     }
-    if(!initshaders) progress(loadprogress, "Loading shader: %s", name);
+    if(!initshaders && assetsloading.scopes) progress(loadprogress, "Loading shader: %s", name);
     vector<char> vsbuf, psbuf, vsbak, psbak;
 #define GENSHADER(cond, body) \
     if(cond) \
@@ -1094,7 +1094,7 @@ Shader *variantshader(int type, char *name, int row, char *vs, char *ps, int max
     int defsrc, defline, fromsrc, fromline;
     bool defined = scriptdefinedat(vs, defsrc, defline, &fromsrc, &fromline);
     defformatstring(varname, "<variant:%d,%d>%s", s->numvariants(row), row, name);
-    if(maxvariants > 0) progress(min(s->variants.length() / float(maxvariants), 1.0f), "Generating shader: %s", name);
+    if(maxvariants > 0 && assetsloading.scopes) progress(min(s->variants.length() / float(maxvariants), 1.0f), "Generating shader: %s", name);
     vector<char> vsbuf, psbuf, vsbak, psbak;
     GENSHADER(s->defaultparams.length(), genuniformdefs(vsbuf, psbuf, vs, ps, s));
     GENSHADER(strstr(vs, "//:fog") || strstr(ps, "//:fog"), genfogshader(vsbuf, psbuf, vs, ps));

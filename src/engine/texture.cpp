@@ -2124,7 +2124,7 @@ static bool texturedata(ImageData &d, const char *tname, int textype, bool msg, 
     if(!file) { if(msg) conoutf(colourred, "Could not load texture: %s", tname); return false; }
 
     loadtimer timer(LOADTIME_IMAGE, file);
-    if(msg) progress(loadprogress, "Loading texture: %s", file);
+    if(msg && assetsloading.scopes) progress(loadprogress, "Loading texture: %s", file);
 
     // one that's gone can be redirected to another kind of image, which loadsurface follows
     if(ddsname(file) && loaddds(file, d)) { if(compress) *compress = compressscale; }

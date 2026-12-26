@@ -8940,7 +8940,7 @@ namespace UI
         if(tsize <= 0) tsize = compositesize;
         else if(tsize < 1<<1) tsize = 1<<1;
 
-        if(msg) progress(0, "Compositing texture: %s (%s)", cname, args && *args ? args : "-");
+        if(msg && assetsloading.scopes) progress(0, "Compositing texture: %s (%s)", cname, args && *args ? args : "-");
         if(compositedebug) conoutf(colourwhite, "Compositing texture: %s (%s)", cname, args && *args ? args : "-");
         assetowner owner(assetowner::current == ASSET_OTHER ? int(ASSET_IMAGE) : assetowner::current);
         loadtimer timer(LOADTIME_UPLOAD, name);
@@ -9043,7 +9043,7 @@ namespace UI
         renderfbo = oldfbo;
         glViewport(0, 0, hudw, hudh);
 
-        if(msg) progress(1, "Compositing texture: %s (%s)", cname, args && *args ? args : "-");
+        if(msg && assetsloading.scopes) progress(1, "Compositing texture: %s (%s)", cname, args && *args ? args : "-");
 
         list.deletearrays();
         popsurface();
