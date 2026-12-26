@@ -1664,6 +1664,7 @@ particle *newparticle(const vec &o, const vec &d, int fade, int type, int color,
         return &dummy;
     }
     if(fade + emitoffset < 0) return &dummy;
+    if(paused && fade > 5) return &dummy; // those already there don't fade until time moves again, so more would only pile up
     addedparticles++;
 
     particle *newpart = parts[type]->addpart(o, d, fade, color, size, blend, hintcolor, hintblend, gravity, collide, val, pl, envcolor, envblend);
