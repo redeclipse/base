@@ -172,7 +172,7 @@ struct iqm : skelloader<iqm>
             lilswap((uint *)&buf[hdr.ofs_joints], hdr.num_joints*sizeof(iqmjoint)/sizeof(uint));
             if(!checkmeshes(hdr, buf))
             {
-                conoutf(colourred, "Damaged meshes in %s", filename);
+                mesherror("Damaged meshes in %s", filename);
                 return false;
             }
 
@@ -185,7 +185,7 @@ struct iqm : skelloader<iqm>
                 iqmvertexarray &va = vas[i];
                 if(va.type <= IQM_COLOR && (va.size > 4 || !infile(hdr, va.offset, hdr.num_vertexes, max(va.size, 1U)*(va.format == IQM_FLOAT ? sizeof(float) : 1))))
                 {
-                    conoutf(colourred, "Damaged vertices in %s", filename);
+                    mesherror("Damaged vertices in %s", filename);
                     return false;
                 }
                 switch(va.type)
@@ -217,21 +217,17 @@ struct iqm : skelloader<iqm>
                         boneinfo &b = skel->bones[i];
                         if(!b.name) b.name = newstring(&str[j.name]);
                         b.parent = j.parent;
-                        if(skel->shared <= 1)
-                        {
-                            j.pos.y = -j.pos.y;
-                            j.orient.x = -j.orient.x;
-                            j.orient.z = -j.orient.z;
-                            j.orient.normalize();
-                            b.base = dualquat(j.orient, j.pos);
-                            if(b.parent >= 0) b.base.mul(skel->bones[b.parent].base, dualquat(b.base));
-                            (b.invbase = b.base).invert();
-                        }
+                        j.pos.y = -j.pos.y;
+                        j.orient.x = -j.orient.x;
+                        j.orient.z = -j.orient.z;
+                        j.orient.normalize();
+                        b.base = dualquat(j.orient, j.pos);
+                        if(b.parent >= 0) b.base.mul(skel->bones[b.parent].base, dualquat(b.base));
+                        (b.invbase = b.base).invert();
                     }
-                }
-
-                if(skel->shared <= 1)
                     skel->linkchildren();
+                    skel->based = true;
+                }
             }
             if(skel->numbones <= 0) vindex = vweight = NULL; // nothing to follow
 
@@ -323,21 +319,21 @@ struct iqm : skelloader<iqm>
                 }
                 if(!m->numtris || !m->numverts)
                 {
-                    conoutf(colourred, "Empty mesh in %s", filename);
+                    mesherror("Empty mesh in %s", filename);
                     meshes.removeobj(m);
                     delete m;
                     continue;
                 }
                 if(badtris)
                 {   // it would read outside of its vertices
-                    conoutf(colourred, "Mesh %s has triangles outside of its own vertices in %s", m->name, filename);
+                    mesherror("Mesh %s has triangles outside of its own vertices in %s", m->name, filename);
                     meshes.removeobj(m);
                     delete m;
                     continue;
                 }
                 if(badbones)
                 {
-                    conoutf(colourred, "Mesh %s uses bones its skeleton doesn't have in %s", m->name, filename);
+                    mesherror("Mesh %s uses bones its skeleton doesn't have in %s", m->name, filename);
                     meshes.removeobj(m);
                     delete m;
                     continue;
@@ -357,7 +353,7 @@ struct iqm : skelloader<iqm>
             lilswap((ushort *)&buf[hdr.ofs_frames], hdr.num_frames*hdr.num_framechannels);
             if(!checkanims(hdr, buf))
             {
-                conoutf(colourred, "Damaged animations, or ones for another skeleton, in %s", filename);
+                mesherror("Damaged animations, or ones for another skeleton, in %s", filename);
                 return false;
             }
 
@@ -410,7 +406,7 @@ struct iqm : skelloader<iqm>
                             if(p.mask&0x200) animdata++;
                         }
                         dualquat dq(orient, pos);
-                        if(adjustments.inrange(k)) adjustments[k].adjust(dq);
+                        if(!reader && adjustments.inrange(k)) adjustments[k].adjust(dq);
                         boneinfo &b = skel->bones[k];
                         dq.mul(b.invbase);
                         dualquat &dst = frame[k];
@@ -426,7 +422,7 @@ struct iqm : skelloader<iqm>
 
         bool loadiqm(const char *filename, bool doloadmesh, bool doloadanim)
         {
-            stream *f = openfile(filename, "rb");
+            stream *f = openmesh(filename, "rb");
             if(!f) return false;
 
             uchar *buf = NULL;
@@ -440,7 +436,7 @@ struct iqm : skelloader<iqm>
             memcpy(buf, &hdr, sizeof(hdr)); // as a damaged file can point at it
             if(!checkheader(hdr, buf))
             {
-                conoutf(colourred, "Damaged header in %s", filename);
+                mesherror("Damaged header in %s", filename);
                 goto error;
             }
 
@@ -481,6 +477,12 @@ struct iqm : skelloader<iqm>
     };
 
     skelmeshgroup *newmeshes() { return new iqmmeshgroup; }
+
+    void defaultfiles(modelnotes &notes)
+    {
+        const char *fname = strrchr(name, '/');
+        notedefault(notes, tempformatstring("%s/%s.iqm", name, fname ? fname+1 : name));
+    }
 
     bool loaddefaultparts()
     {

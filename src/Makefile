@@ -1029,7 +1029,7 @@ engine/rendermodel.o: engine/model.h engine/sound.h engine/soundenvprop.h engine
 engine/rendermodel.o: engine/ragdoll.h engine/animmodel.h engine/vertmodel.h
 engine/rendermodel.o: engine/skelmodel.h engine/hitzone.h engine/md2.h
 engine/rendermodel.o: engine/md3.h engine/md5.h engine/obj.h engine/smd.h
-engine/rendermodel.o: engine/iqm.h shared/assetstats.h
+engine/rendermodel.o: engine/iqm.h shared/assetstats.h engine/modelparse.h
 engine/renderparticles.o: engine/engine.h engine/version.h shared/cube.h
 engine/renderparticles.o: shared/tools.h shared/command.h shared/enum.h
 engine/renderparticles.o: shared/geom.h shared/prop.h shared/ents.h

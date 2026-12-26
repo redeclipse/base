@@ -6,6 +6,7 @@ VAR(0, animationinterpolationtime, 0, 200, 1000);
 model *loadingmodel = NULL;
 
 #include "ragdoll.h"
+#include "modelparse.h"
 #include "animmodel.h"
 #include "vertmodel.h"
 #include "skelmodel.h"
@@ -40,7 +41,7 @@ MODELTYPE(MDL_OBJ, obj);
 MODELTYPE(MDL_SMD, smd);
 MODELTYPE(MDL_IQM, iqm);
 
-#define checkmdl if(!loadingmodel) { conoutf(colourred, "Not loading a model"); return; }
+#define checkmdl checknoted; if(!loadingmodel) { conoutf(colourred, "Not loading a model"); return; }
 
 void mdlwind(float *wind)
 {
@@ -107,10 +108,11 @@ COMMAND(0, mdlellipsecollide, "i");
 
 void mdltricollide(char *collide)
 {
-    checkmdl;
-    DELETEA(loadingmodel->collidemodel);
     char *end = NULL;
     int val = strtol(collide, &end, 0);
+    if(notedmodel) { if(*end) notedmodel->addmodel(collide); return; }
+    checkmdl;
+    DELETEA(loadingmodel->collidemodel);
     if(*end) { val = 1; loadingmodel->collidemodel = newstring(collide); }
     loadingmodel->collide = val ? COLLIDE_TRI : COLLIDE_NONE;
 }
@@ -271,8 +273,14 @@ void mdlextendbb(float *x, float *y, float *z)
 }
 COMMAND(0, mdlextendbb, "fff");
 
+static void notelod(const char *name)
+{
+    if(*name) notedmodel->addmodel(tempformatstring("%s/%s", loadingmodel->name, name));
+}
+
 void mdllod(char *name, float *dist)
 {
+    if(notedmodel) { notelod(name); return; }
     checkmdl;
     loadingmodel->addlod(name, 0, *dist);
 }
@@ -280,6 +288,7 @@ COMMAND(0, mdllod, "sf");
 
 void mdllodpixels(char *name, float *pixels)
 {
+    if(notedmodel) { notelod(name); return; }
     checkmdl;
     loadingmodel->addlod(name, *pixels, 0);
 }
@@ -298,7 +307,7 @@ COMMAND(0, mdlparenttag, "sffffff");
 
 void mdlname()
 {
-    checkmdl;
+    if(!loadingmodel) { conoutf(colourred, "Not loading a model"); return; }
     result(loadingmodel->name);
 }
 COMMAND(0, mdlname, "");
@@ -506,6 +515,116 @@ static void modelmissing(const char *name)
     if(fileredirectmissing && !fileexists(findfile(name, "d"), "d")) filemissing(name);
 }
 
+// the scripts models are loaded with, read ahead as finding and opening one can wait for the disk to wake
+
+#define MODELSCRIPTDEPTH 16 // folders deep they're looked for
+
+static const char * const modelformats[NUMMODELTYPES] = { "md2", "md3", "md5", "obj", "smd", "iqm" };
+
+static struct modelscriptcache
+{
+    hashtable<const char *, char *> scripts;
+    hashset<char *> folders; // looked through, so a script that wasn't in one isn't there
+    int sources, listed; // filesources when these were read, and when every folder was looked through
+
+    modelscriptcache() : sources(-1), listed(-1) {}
+
+    void clear()
+    {
+        enumeratekt(scripts, const char *, name, char *, buf, { delete[] name; delete[] buf; });
+        scripts.clear();
+        enumerate(folders, char *, name, delete[] name);
+        folders.clear();
+        sources = filesources;
+        listed = -1;
+    }
+
+    static bool isformat(const char *name)
+    {
+        loopi(NUMMODELTYPES) if(!strcmp(name, modelformats[i])) return true;
+        return false;
+    }
+
+    // whether looking through its folder would have found it, unless someone is making models
+    bool missing(const char *file)
+    {
+        if(editmode) return false;
+        const char *name = strrchr(file, PATHDIV), *ext = strrchr(file, '.');
+        if(!name || !ext || ext < name) return false;
+        string s;
+        copystring(s, name + 1, min(int(ext - name), int(MAXSTRLEN)));
+        if(!isformat(s)) return false;
+        copystring(s, file, min(int(name - file) + 1, int(MAXSTRLEN)));
+        return folders.access(s) && !findzipfile(file);
+    }
+
+    const char *read(const char *name)
+    {
+        if(sources != filesources) clear();
+        name = copypath(name);
+        if(char **buf = scripts.access(name)) return *buf;
+        string file; // as opening one uses what copypath returned
+        copystring(file, name);
+        int prevpass = REDIRECT_PASS_ALL;
+        bool gone = missing(file);
+        if(gone)
+        {
+            if(!hasredirects()) return NULL;
+            prevpass = startredirectpass(1, 2);
+        }
+        char *buf = loadfile(file, NULL);
+        if(gone) endredirectpass(prevpass);
+        if(buf) scripts[newstring(file)] = buf;
+        return buf;
+    }
+
+    void find(const char *dir, int depth = 0)
+    {
+        vector<char *> names;
+        listfiles(dir, "cfg", names, LIST_FILES);
+        loopv(names) if(isformat(names[i]))
+        {
+            defformatstring(name, "%s/%s.cfg", dir, names[i]);
+            read(name);
+        }
+        names.deletearrays();
+        const char *folder = copypath(dir);
+        if(!folders.access(folder)) folders.add(newstring(folder));
+        if(depth < MODELSCRIPTDEPTH) findin(dir, depth);
+    }
+
+    void findin(const char *dir, int depth)
+    {
+        vector<char *> dirs;
+        listfiles(dir, NULL, dirs, LIST_DIRS);
+        dirs.sort();
+        loopv(dirs) if(dirs[i][0] != '.' && (!i || strcmp(dirs[i], dirs[i-1])))
+        {
+            string name;
+            if(strcmp(dir, ".")) formatstring(name, "%s/%s", dir, dirs[i]);
+            else if(ispackagedir(dirs[i])) continue; // what's in it is found without its name
+            else copystring(name, dirs[i]);
+            find(name, depth+1);
+        }
+        dirs.deletearrays();
+    }
+} modelscripts;
+
+// reads every one there is, unless nothing can have moved since
+void findmodelscripts()
+{
+    if(modelscripts.sources == filesources && modelscripts.listed == filesources) return;
+    if(modelscripts.sources != filesources) modelscripts.clear();
+    modelscripts.findin(".", 0);
+    modelscripts.listed = filesources;
+}
+
+char *loadmodelscript(const char *name)
+{
+    const char *buf = modelscripts.read(name);
+    return buf ? newstring(buf) : NULL;
+}
+
 // quiet models are optional, so not finding one isn't an error
 void preloadmodel(const char *name, bool quiet)
 {
@@ -524,13 +643,214 @@ int modelanimlength(const char *name, int anim, dynent *d, int basetime)
     return m && *m ? (*m)->animlength(anim, d, basetime) : 0;
 }
 
+// meshes and animations read by workers, for the models of one load
+
+#define MESHJOBBYTES (1<<18) // a guess at what one takes in memory, as its size isn't known until it's opened
+
+struct parsedmesh
+{
+    char *name, *skel; // skel is NULL for a skeleton of its own
+    float smooth;
+    vector<char *> anims;
+    meshreader reader;
+    animmodel::meshgroup *group;
+    bool loaded;
+
+    parsedmesh(const modelnotes::meshfile &f, animmodel::meshgroup *group) : name(newstring(f.name)), skel(f.skel ? newstring(f.skel) : NULL), smooth(f.smooth), group(group), loaded(false)
+    {
+        reader.add(name);
+        loopv(f.anims)
+        {
+            anims.add(newstring(f.anims[i]));
+            string file;
+            copystring(file, f.anims[i]);
+            if(char *clip = strchr(file, ':')) *clip = '\0'; // one of several in the file
+            reader.add(file);
+        }
+    }
+
+    ~parsedmesh()
+    {
+        DELETEA(name);
+        DELETEA(skel);
+        anims.deletearrays();
+        DELETEP(group);
+    }
+
+    // on a worker
+    void parse()
+    {
+        group->reader = &reader;
+        loaded = group->load(name, smooth);
+        if(loaded) loopv(anims)
+        {
+            int errors = reader.errors.length();
+            if(group->parseanim(anims[i])) continue;
+            while(reader.errors.length() > errors) delete[] reader.errors.pop();
+            break; // the config reads it again and says what's wrong, with the rest after it so they stay in order
+        }
+        group->reader = NULL;
+    }
+};
+
+struct meshslot
+{
+    char *name;
+    uint job; // that reads it, until it's done
+    parsedmesh *mesh; // since then
+};
+static hashnameset<meshslot> meshslots;
+
+// what one worker reads in order: a single mesh, or all those that share a skeleton, as each adds to it
+struct meshjob : assetjob
+{
+    vector<parsedmesh *> meshes; // its own until it's applied, as a worker can still be reading one that's cancelled
+
+    meshjob() : assetjob(MESHJOBBYTES) {}
+    ~meshjob() { meshes.deletecontents(); }
+
+    void run() { loopv(meshes) if(!cancelled()) meshes[i]->parse(); }
+
+    void dropped() { assetsloading.ended(JOB_MODEL); }
+
+    bool apply()
+    {
+        assetsloading.ended(JOB_MODEL);
+        assetsloading.loaded("model", meshes.last()->name);
+        loopv(meshes)
+        {
+            meshslot *s = meshslots.access(meshes[i]->name);
+            if(!s) { delete meshes[i]; continue; }
+            s->job = 0;
+            s->mesh = meshes[i];
+        }
+        meshes.setsize(0);
+        return true;
+    }
+};
+
+// what a worker has read of a mesh the config being run asks for, or NULL if it has to be read now
+animmodel::meshgroup *animmodel::takeparsed(const char *name, const char *skel, float smooth)
+{
+    meshslot *s = meshslots.access(name);
+    if(!s) return NULL;
+    if(s->job)
+    {
+        loadtimer timer(LOADTIME_WAIT);
+        assetjobs.finish(s->job);
+        s = meshslots.access(name);
+        if(!s) return NULL;
+    }
+    parsedmesh *m = s->mesh;
+    s->mesh = NULL;
+    if(!m) return NULL;
+    // the first config to load it decides how, and another may have been noted first
+    bool same = m->loaded && m->smooth == smooth && (skel ? m->skel && !strcmp(m->skel, skel) : !m->skel);
+    meshgroup *group = NULL;
+    if(same && m->group->claimskeleton())
+    {
+        group = m->group;
+        m->group = NULL;
+        loopv(m->reader.errors) conoutf(colourred, "%s", m->reader.errors[i]);
+    }
+    delete m;
+    return group;
+}
+
+// while one is in scope, what models are made of can be read by workers before they're loaded
+struct modelparses
+{
+    vector<char *> noted;
+    vector<meshjob *> skeletons; // those with a named skeleton, until every model that shares it is known
+
+    ~modelparses()
+    {
+        noted.deletearrays();
+        enumerate(meshslots, meshslot, s,
+        {
+            if(s.job) assetjobs.cancel(s.job);
+            DELETEP(s.mesh);
+            DELETEA(s.name);
+        });
+        meshslots.clear();
+    }
+
+    void submit(meshjob *job)
+    {
+        assetsloading.started(JOB_MODEL);
+        uint id = assetjobs.submit(job, JOB_MODEL, REQUEST_NEEDED);
+        if(!id) return; // too late for more, and it's gone
+        loopv(job->meshes) meshslots[job->meshes[i]->name].job = id;
+    }
+
+    void read(animmodel *m, const modelnotes::meshfile &f)
+    {
+        if(animmodel::meshgroups.access(f.name) || meshslots.access(f.name)) return;
+        if(f.skel && skelmodel::skeletons.access(f.skel)) return; // one in use can't be added to from another thread
+        meshjob *job = NULL;
+        if(f.skel) loopv(skeletons) if(!strcmp(skeletons[i]->meshes[0]->skel, f.skel)) { job = skeletons[i]; break; }
+        animmodel::meshgroup *group = m->newmeshgroup();
+        group->newskeleton(f.skel, job ? job->meshes[0]->group : NULL);
+        if(!job)
+        {
+            job = new meshjob;
+            if(f.skel) skeletons.add(job);
+        }
+        job->meshes.add(new parsedmesh(f, group));
+        meshslot s;
+        s.name = newstring(f.name);
+        s.job = 0;
+        s.mesh = NULL;
+        meshslots.add(s);
+        if(!f.skel) submit(job);
+    }
+
+    // runs the config of a model to find what it's made of, along with its LODs and what it collides as
+    void add(const char *name)
+    {
+        if(!name || !*name || !assetsloading.background() || models.access(name) || failedmodels.find(name, NULL) || !sandboxpath(name)) return;
+        loopv(noted) if(!strcmp(noted[i], name)) return;
+        noted.add(newstring(name));
+        loadtimer timer(LOADTIME_MODEL, name);
+        loopj(2) loopi(NUMMODELTYPES) // those without a config can be made of files with set names
+        {
+            animmodel *m = (animmodel *)modeltypes[i](name);
+            modelnotes notes;
+            loadingmodel = m;
+            if(j) m->defaultfiles(notes);
+            else LIFTMAP(m->note(notes));
+            loadingmodel = NULL;
+            loopvk(notes.files) read(m, *notes.files[k]);
+            delete m;
+            if(notes.files.empty()) continue;
+            loopvk(notes.models) add(notes.models[k]);
+            return;
+        }
+    }
+
+    // once every model has been added
+    void start()
+    {
+        loopv(skeletons) submit(skeletons[i]);
+        skeletons.setsize(0);
+    }
+};
+
 void flushpreloadedmodels(bool msg)
 {
+    modelparses parses;
+    loopv(preloadmodels)
+    {
+        loadstep step(preloadsteps[i]);
+        parses.add(preloadmodels[i]);
+    }
+    parses.start();
     vector<model *> loaded;
     loopv(preloadmodels)
     {
         loadstep step(preloadsteps[i]);
         loadprogress = float(i+1)/preloadmodels.length();
+        applyloads(1); // so workers never run out of room for more
         loaded.add(loadmodel(preloadmodels[i], -1, msg));
     }
     loadprogress = 0;
@@ -560,25 +880,37 @@ void flushpreloadedmodels(bool msg)
 void preloadusedmapmodels(bool msg, bool bih)
 {
     vector<extentity *> &ents = entities::getents();
-    vector<int> used;
+    vector<int> used, unused;
     loopv(ents)
     {
         extentity &e = *ents[i];
-        if(e.type != ET_MAPMODEL || e.flags&EF_VIRTUAL || e.attrs[0] < 0 || used.find(e.attrs[0]) >= 0 || !entities::isallowed(e)) continue;
-        used.add(e.attrs[0]);
+        if(e.type != ET_MAPMODEL || e.attrs[0] < 0) continue;
+        vector<int> &list = !(e.flags&EF_VIRTUAL) && entities::isallowed(e) ? used : unused;
+        if(list.find(e.attrs[0]) < 0) list.add(e.attrs[0]);
     }
+
+    modelparses parses;
+    loopv(used) if(mapmodels.inrange(used[i])) parses.add(mapmodels[used[i]].name);
+    loopv(unused) if(mapmodels.inrange(unused[i])) parses.add(mapmodels[unused[i]].name);
+    parses.start();
 
     vector<const char *> col;
     vector<model *> loaded;
     loopv(used)
     {
         loadprogress = float(i+1)/used.length();
+        applyloads(1);
         model *m = mapmodels.inrange(used[i]) && mapmodels[used[i]].name[0] ? loadmodel(NULL, used[i], msg) : NULL;
         loaded.add(m);
         if(m && m->collidemodel && col.htfind(m->collidemodel) < 0) col.add(m->collidemodel);
     }
     vector<model *> colloaded;
     loopv(col) colloaded.add(loadmodel(col[i], -1, msg));
+    loopv(unused) if(mapmodels.inrange(unused[i]) && mapmodels[unused[i]].name[0])
+    {
+        applyloads(1);
+        loadmodel(NULL, unused[i], msg); // the octree needs the bounds of these too
+    }
     loadprogress = 0;
     loopv(loaded) if(loaded[i]) loaded[i]->needskins();
     loopv(colloaded) if(colloaded[i]) colloaded[i]->needskins();
@@ -619,6 +951,14 @@ void preloadusedmapmodels(bool msg, bool bih)
         else if(!m->bih) m->setBIH();
     }
     loadprogress = 0;
+}
+
+// for what the map now allows or no longer does, before the world is built again
+void reloadmapmodels()
+{
+    if(maploading || !connected()) return;
+    assetloads loads;
+    preloadusedmapmodels();
 }
 
 model *loadmodel(const char *name, int i, bool msg, model *parent)
@@ -892,28 +1232,45 @@ void wantmodel(model *m)
     m->wanttextures();
 }
 
-// frees the buffers of every model the world just loaded didn't ask for, which are made again if it's drawn
+static void deletemodels(vector<model *> &gone)
+{
+    if(gone.empty()) return;
+    resetmodelbatches(); // nothing drawn before now is drawn again
+    clearauramodels();
+    loopv(mapmodels)
+    {
+        mapmodelinfo &mmi = mapmodels[i];
+        if(gone.find(mmi.m) >= 0) mmi.m = NULL;
+        if(gone.find(mmi.collide) >= 0) mmi.collide = NULL;
+    }
+    enumerate(models, model *, m,
+    {
+        if(m->parentlod && gone.find(m->parentlod) >= 0) m->parentlod = NULL;
+        if(m->haslod()) loopv(gone) m->forgetlod(gone[i]);
+    });
+    loopv(gone) models.remove(gone[i]->name);
+    loopv(gone) delete gone[i];
+    changedmapmodels();
+}
+
+namespace modeledit { static bool touched(const char *name); }
+
+// deletes every model the world just loaded didn't ask for, along with the meshes and skeletons only they used
 void freemodels()
 {
-    enumerate(models, model *, m, if(m->wanted != assetworld) m->cleanup());
-    enumerate(models, model *, m, if(m->wanted == assetworld) m->preloadmeshes()); // models can share meshes with one that was cleaned up
+    vector<model *> gone;
+    enumerate(models, model *, m, if(m->wanted != assetworld && !modeledit::touched(m->name)) gone.add(m));
+    deletemodels(gone);
 }
 
 void clearmodel(const char *name, bool msg)
 {
     model *m = models.find(name, NULL);
     if(!m) { if(msg) conoutf(colourred, "Model %s is not loaded", name); return; }
-    loopv(mapmodels)
-    {
-        mapmodelinfo &mmi = mapmodels[i];
-        if(mmi.m == m) mmi.m = NULL;
-        if(mmi.collide == m) mmi.collide = NULL;
-    }
-    enumerate(models, model *, om, { om->forgetlod(m); if(om->parentlod == m) om->parentlod = NULL; });
-    models.remove(name);
-    m->cleanup();
-    delete m;
-    changedmapmodels();
+    vector<model *> gone;
+    gone.add(m);
+    deletemodels(gone);
+    modelscripts.clear(); // its config may have been changed
     if(msg) conoutf(colouryellow, "Cleared model %s", name);
 }
 
@@ -2260,7 +2617,6 @@ namespace modeledit
 {
     enum { SCALE = 0, X, Y, Z, YAW, PITCH, ROLL, NUMFIELDS };
     static const char * const fieldnames[NUMFIELDS] = { "scale", "x", "y", "z", "yaw", "pitch", "roll" };
-    static const char * const formatnames[NUMMODELTYPES] = { "md2", "md3", "md5", "obj", "smd", "iqm" };
 
     // the editor's setup, kept for next time: the host model, its attachments as model and tag pairs, its animation, and where to save
     SVAR(IDF_PERSIST, modeledithost, "actors/player/male/hwep");
@@ -2281,17 +2637,17 @@ namespace modeledit
     struct savedskel
     {
         skelmodel::skeleton *skel;
-        bool shared; // a shared skeleton outlives its models, so is always there to put back
+        uint key; // of the skeleton, as another could be put where it was
         vector<savedtag> tags;
     };
 
     struct tagangles
     {
-        skelmodel::skeleton *skel;
+        uint skel; // the key of the skeleton
         char *name;
         vec rot;
 
-        tagangles() : skel(NULL), name(NULL), rot(0, 0, 0) {}
+        tagangles() : skel(0), name(NULL), rot(0, 0, 0) {}
         ~tagangles() { DELETEA(name); }
     };
 
@@ -2363,10 +2719,10 @@ namespace modeledit
 
     static void saveskel(skelmodel::skeleton *skel)
     {
-        loopv(st.skels) if(st.skels[i]->skel == skel) return;
+        loopv(st.skels) if(st.skels[i]->key == skel->key) return;
         savedskel *s = st.skels.add(new savedskel);
         s->skel = skel;
-        s->shared = skel->shared > 0;
+        s->key = skel->key;
         loopv(skel->tags)
         {
             savedtag &t = s->tags.add();
@@ -2402,23 +2758,22 @@ namespace modeledit
         }
     }
 
-    // whether a skeleton saved before is still there, as one a model cleared some other way took with it isn't
+    // whether a skeleton saved before is still there, as it goes along with the last model that has it
     static bool liveskel(savedskel *s)
     {
-        if(s->shared) return true;
         bool live = false;
         enumerate(models, model *, m,
         {
             vector<skelmodel::skeleton *> skels;
             getskels(m, skels);
-            if(skels.find(s->skel) >= 0) live = true;
+            loopv(skels) if(skels[i]->key == s->key) live = true;
         });
         return live;
     }
 
     static void clearangles(skelmodel::skeleton *skel)
     {
-        loopvrev(st.angles) if(!skel || st.angles[i].skel == skel) st.angles.remove(i);
+        loopvrev(st.angles) if(!skel || st.angles[i].skel == skel->key) st.angles.remove(i);
     }
 
     // puts back a model, or every model the editor changed
@@ -2432,7 +2787,7 @@ namespace modeledit
             {
                 vector<skelmodel::skeleton *> skels;
                 getskels(m, skels);
-                loopvj(skels) loopvkrev(st.skels) if(st.skels[k]->skel == skels[j])
+                loopvj(skels) loopvkrev(st.skels) if(st.skels[k]->key == skels[j]->key)
                 {
                     restoreskel(st.skels[k]);
                     clearangles(skels[j]);
@@ -2487,7 +2842,7 @@ namespace modeledit
     // the angles iqmtag takes, the inverse of how it builds the tag's rotation
     static vec tagrot(skelmodel::skeleton *skel, const skelmodel::tag &t)
     {
-        loopv(st.angles) if(st.angles[i].skel == skel && !strcmp(st.angles[i].name, t.name)) return st.angles[i].rot;
+        loopv(st.angles) if(st.angles[i].skel == skel->key && !strcmp(st.angles[i].name, t.name)) return st.angles[i].rot;
         quat q(t.matrix);
         float rx = atan2f(2*(q.w*q.x + q.y*q.z), 1 - 2*(q.x*q.x + q.y*q.y)),
               ry = asinf(clamp(2*(q.w*q.y - q.z*q.x), -1.0f, 1.0f)),
@@ -2500,11 +2855,11 @@ namespace modeledit
     static void settagrot(skelmodel::skeleton *skel, skelmodel::tag &t, const vec &rot)
     {
         tagangles *a = NULL;
-        loopv(st.angles) if(st.angles[i].skel == skel && !strcmp(st.angles[i].name, t.name)) { a = &st.angles[i]; break; }
+        loopv(st.angles) if(st.angles[i].skel == skel->key && !strcmp(st.angles[i].name, t.name)) { a = &st.angles[i]; break; }
         if(!a)
         {
             a = &st.angles.add();
-            a->skel = skel;
+            a->skel = skel->key;
             a->name = newstring(t.name);
         }
         a->rot = rot;
@@ -2532,7 +2887,7 @@ namespace modeledit
             skelmodel::tag &t = skels[i]->tags[j];
             vec rot = tagrot(skels[i], t);
             const char *bone = skels[i]->bones[t.bone].name;
-            formatstring(line, "%stag %s", formatnames[m->type()], escapestring(bone ? bone : ""));
+            formatstring(line, "%stag %s", modelformats[m->type()], escapestring(bone ? bone : ""));
             concformatstring(line, " %s", escapestring(t.name));
             concformatstring(line, " %s", floatstr(t.matrix.d.x));
             concformatstring(line, " %s", floatstr(t.matrix.d.y));
@@ -2572,7 +2927,7 @@ namespace modeledit
     ICOMMAND(0, modeleditformat, "s", (char *name),
     {
         model *m = getmodel(name);
-        result(m ? formatnames[m->type()] : "");
+        result(m ? modelformats[m->type()] : "");
     });
 
     ICOMMAND(0, modeleditget, "ss", (char *name, char *field),

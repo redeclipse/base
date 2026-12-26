@@ -742,11 +742,14 @@ struct animmodel : model
     struct meshgroup
     {
         meshgroup *next;
-        int shared, mempass; // the last count of memory it was in
+        int shared; // parts using it, the last of which takes it along
+        int mempass; // the last count of memory it was in
+        uint key; // see animkey
         char *name;
         vector<mesh *> meshes;
+        meshreader *reader; // while a worker loads it
 
-        meshgroup() : next(NULL), shared(0), mempass(0), name(NULL)
+        meshgroup() : next(NULL), shared(0), mempass(0), key(nextanimkey()), name(NULL), reader(NULL)
         {
         }
 
@@ -761,6 +764,20 @@ struct animmodel : model
         {
             loopv(meshes) m.meshes += meshes[i]->memsize();
         }
+
+        stream *openmesh(const char *file, const char *mode) { return reader ? reader->open(file, mode) : openfile(file, mode); }
+
+        void mesherror(const char *fmt, ...) PRINTFARGS(2, 3)
+        {
+            defvformatbigstring(msg, fmt, fmt);
+            if(reader) reader->error(msg);
+            else conoutf(colourred, "%s", msg);
+        }
+
+        virtual bool load(const char *name, float smooth) = 0;
+        virtual bool parseanim(const char *name) { return true; }
+        virtual void newskeleton(const char *name, meshgroup *prev) {} // before a worker loads it, sharing the skeleton of the group before
+        virtual bool claimskeleton() { return true; } // once it has been, false if there's another of that name by now
 
         virtual int findtag(const char *name) { return -1; }
         virtual const char *tagname(int i) { return NULL; } // NULL past the last tag
@@ -789,7 +806,7 @@ struct animmodel : model
             looprendermeshes(mesh, m, m.genshadowmesh(tris, t));
         }
 
-        virtual void *animkey() { return this; }
+        virtual uint animkey() { return key; }
         virtual bool instanceable() const { return false; } // nothing it draws differs between instances but their records
         virtual int totalframes() const { return 1; }
         bool hasframe(int i) const { return i>=0 && i<totalframes(); }
@@ -880,6 +897,16 @@ struct animmodel : model
 
     static hashnameset<meshgroup *> meshgroups;
 
+    static meshgroup *takeparsed(const char *name, const char *skel, float smooth);
+    virtual meshgroup *newmeshgroup() { return NULL; }
+
+    static void releasemeshes(meshgroup *group)
+    {
+        if(--group->shared > 0) return;
+        meshgroups.remove(group->name);
+        delete group;
+    }
+
     struct linkedpart
     {
         part *p;
@@ -910,6 +937,7 @@ struct animmodel : model
         virtual ~part()
         {
             loopk(MAXANIMPARTS) DELETEA(anims[k]);
+            if(meshes) releasemeshes(meshes);
         }
 
         virtual void cleanup()
@@ -1111,7 +1139,7 @@ struct animmodel : model
             {
                 animinterpinfo &ai = d->animinterp[interp];
                 if((info.anim&(ANIM_LOOP|ANIM_CLAMP))==ANIM_CLAMP) aitime = min(aitime, int(info.range*info.speed*0.5f));
-                void *ak = meshes->animkey();
+                uint ak = meshes->animkey();
                 if(d->ragdoll && d->ragdoll->millis != lastmillis)
                 {
                     ai.prev.range = ai.cur.range = 0;
@@ -1467,7 +1495,6 @@ struct animmodel : model
 
         virtual void loaded()
         {
-            meshes->shared++;
             loopv(skins) skins[i].setkey();
         }
     };
@@ -1905,7 +1932,7 @@ struct animmodel : model
         return false;
     }
 
-    void *animkey() { return parts.empty() || !parts[0]->meshes ? this : parts[0]->meshes->animkey(); }
+    uint animkey() { return parts.empty() || !parts[0]->meshes ? key : parts[0]->meshes->animkey(); }
 
     bool windonly() const
     {
@@ -1943,6 +1970,26 @@ struct animmodel : model
     virtual bool loaddefaultparts() { return false; }
     virtual void startload() {}
     virtual void endload() {}
+    virtual void defaultfiles(modelnotes &notes) {} // those loaddefaultparts() would load, if they're there
+
+    static bool notedefault(modelnotes &notes, const char *file)
+    {
+        string s;
+        copystring(s, file);
+        if(!findfile(path(s), "e")) return false;
+        notes.addmesh(s);
+        return true;
+    }
+
+    bool note(modelnotes &notes)
+    {
+        startload();
+        notedmodel = &notes;
+        bool found = loadconfig();
+        notedmodel = NULL;
+        endload();
+        return found && notes.files.length();
+    }
 
     bool load(model *parent)
     {
@@ -2416,6 +2463,7 @@ template<class MDL, class MESH> struct modelcommands
     }
 
     #define loopmeshes(meshname, m, body) do { \
+        checknoted; \
         if(!MDL::loading || MDL::loading->parts.empty()) { conoutf(colourred, "Not loading an %s", MDL::formatname()); return; } \
         part &mdl = *MDL::loading->parts.last(); \
         if(!mdl.meshes) return; \
@@ -2513,6 +2561,7 @@ template<class MDL, class MESH> struct modelcommands
 
     static void setenvmap(char *meshname, char *envmap, float *envmapmin, float *envmapmax)
     {
+        checknoted;
         Texture *tex = cubemapload(envmap);
         loopskins(meshname, s,
         {
@@ -2524,6 +2573,7 @@ template<class MDL, class MESH> struct modelcommands
 
     static void setbumpmap(char *meshname, char *normalmapfile)
     {
+        checknoted;
         Texture *normalmaptex = textureload(makerelpath(MDL::dir, normalmapfile), 0, true, false, false, TEXKIND_NORMAL);
         loopskins(meshname, s, s.normalmap = normalmaptex);
     }
@@ -2531,6 +2581,7 @@ template<class MDL, class MESH> struct modelcommands
     // each channel of a mixer is a colour, so a single channel texture can't be one
     static void setmixertex(char *meshname, char *mixerfile)
     {
+        checknoted;
         Texture *mixertex = textureload(makerelpath(MDL::dir, mixerfile), 0, true, false, false, TEXKIND_DATA);
         if(mixertex == notexture) return;
         if((!mixertex->loading || mixertex->bpp) && mixertex->bpp <= 2) // otherwise checktextures looks once it has
@@ -2599,6 +2650,7 @@ template<class MDL, class MESH> struct modelcommands
 
     static void setlink(int *parent, int *child, char *tagname, float *x, float *y, float *z, float *yaw, float *pitch, float *roll)
     {
+        checknoted;
         if(!MDL::loading) { conoutf(colourred, "Not loading an %s", MDL::formatname()); return; }
         if(!MDL::loading->parts.inrange(*parent) || !MDL::loading->parts.inrange(*child)) { conoutf(colourred, "No models loaded to link in %s", MDL::loading->name); return; }
         if(!MDL::loading->parts[*parent]->link(MDL::loading->parts[*child], tagname, vec(*x, *y, *z), vec(*yaw, *pitch, *roll))) conoutf(colourred, "Could not link model %s", MDL::loading->name);

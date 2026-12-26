@@ -30,7 +30,7 @@ struct obj : vertloader<obj>
             int len = strlen(filename);
             if(len < 4 || strcasecmp(&filename[len-4], ".obj")) return false;
 
-            stream *file = openfile(filename, "rb");
+            stream *file = openmesh(filename, "rb");
             if(!file) return false;
 
             name = newstring(filename);
@@ -118,7 +118,7 @@ struct obj : vertloader<obj>
                     curmesh->calctangents(); \
                     if(!curmesh->numtris) \
                     { \
-                        conoutf(colourred, "Empty mesh in %s", filename); \
+                        mesherror("Empty mesh in %s", filename); \
                         meshes.removeobj(curmesh); \
                         delete curmesh; \
                     } \
@@ -215,6 +215,11 @@ struct obj : vertloader<obj>
     };
 
     vertmeshgroup *newmeshes() { return new objmeshgroup; }
+
+    void defaultfiles(modelnotes &notes)
+    {
+        if(!notedefault(notes, tempformatstring("%s/tris.obj", name))) notedefault(notes, tempformatstring("%s/tris.obj", parentdir(name)));
+    }
 
     bool loaddefaultparts()
     {

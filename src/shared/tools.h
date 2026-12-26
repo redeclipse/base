@@ -2258,6 +2258,7 @@ extern void sethomedir(const char *dir);
 extern void printhomedir();
 extern void appendhomedir(const char *dir);
 extern int filesources;
+extern bool ispackagedir(const char *dir);
 extern void addpackagedir(const char *dir, int flags = 0);
 extern int maskpackagedirs(int flags);
 // whether a texture is drawn by a UI, as <comp:1,1,2>smoke is; <compress> is a command for an image
@@ -2298,6 +2299,8 @@ struct optionalprobe
 };
 extern bool findzipfile(const char *filename);
 extern stream *openrawfile(const char *filename, const char *mode);
+extern void filepaths(const char *filename, vector<char *> &paths);
+extern stream *openpath(const char *path, const char *mode);
 extern stream *openzipfile(const char *filename, const char *mode);
 extern stream *openfile(const char *filename, const char *mode);
 extern stream *opentempfile(const char *filename, const char *mode);

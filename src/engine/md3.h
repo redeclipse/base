@@ -56,7 +56,7 @@ struct md3 : vertloader<md3>
     {
         bool load(const char *path, float smooth)
         {
-            stream *f = openfile(path, "rb");
+            stream *f = openmesh(path, "rb");
             if(!f) return false;
             md3header header;
             bool complete = f->read(&header, sizeof(md3header)) == sizeof(md3header);
@@ -65,7 +65,7 @@ struct md3 : vertloader<md3>
             if(!complete || strncmp(header.id, "IDP3", 4) != 0 || header.version != 15) // header check
             {
                 delete f;
-                conoutf(colourred, "Md3: corrupted header");
+                mesherror("Md3: corrupted header");
                 return false;
             }
 
@@ -73,7 +73,7 @@ struct md3 : vertloader<md3>
             if(header.numframes <= 0 || header.numframes > MAXFRAMEVERTS || header.numtags < 0 ||
                !infile(size, header.ofs_tags, stream::offset(header.numframes)*header.numtags, sizeof(md3tag)))
             {
-                conoutf(colourred, "Damaged header in %s", path);
+                mesherror("Damaged header in %s", path);
                 delete f;
                 return false;
             }
@@ -93,13 +93,13 @@ struct md3 : vertloader<md3>
                    !infile(size, mesh_offset + mheader.ofs_uv, mheader.numvertices, 2*sizeof(float)) ||
                    !infile(size, mesh_offset + mheader.ofs_vertices, stream::offset(numframes)*mheader.numvertices, sizeof(md3vertex)))
                 {
-                    conoutf(colourred, "Damaged meshes in %s", path);
+                    mesherror("Damaged meshes in %s", path);
                     delete f;
                     return false;
                 }
                 if(!mheader.numtriangles || !mheader.numvertices)
                 {
-                    conoutf(colourred, "Empty mesh in %s", path);
+                    mesherror("Empty mesh in %s", path);
                     mesh_offset += mheader.meshsize;
                     continue;
                 }
@@ -132,7 +132,7 @@ struct md3 : vertloader<md3>
                 }
                 if(badtris)
                 {   // it would read outside of its vertices
-                    conoutf(colourred, "Mesh %s has triangles outside of its own vertices in %s", m.name, path);
+                    mesherror("Mesh %s has triangles outside of its own vertices in %s", m.name, path);
                     meshes.removeobj(&m);
                     delete &m;
                     mesh_offset += mheader.meshsize;
@@ -205,6 +205,11 @@ struct md3 : vertloader<md3>
     };
 
     vertmeshgroup *newmeshes() { return new md3meshgroup; }
+
+    void defaultfiles(modelnotes &notes)
+    {
+        if(!notedefault(notes, tempformatstring("%s/tris.md3", name))) notedefault(notes, tempformatstring("%s/tris.md3", parentdir(name)));
+    }
 
     bool loaddefaultparts()
     {

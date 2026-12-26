@@ -36,14 +36,16 @@ struct md5 : skelloader<md5>
         md5weight *weightinfo;
         int numweights;
         md5vert *vertinfo;
+        char *skinname; // the exporter's own path
 
-        md5mesh() : weightinfo(NULL), numweights(0), vertinfo(NULL)
+        md5mesh() : weightinfo(NULL), numweights(0), vertinfo(NULL), skinname(NULL)
         {
         }
 
         ~md5mesh()
         {
             cleanup();
+            DELETEA(skinname);
         }
 
         void cleanup()
@@ -121,13 +123,8 @@ struct md5 : skelloader<md5>
                     char *start = strchr(buf, '"'), *end = start ? strchr(start+1, '"') : NULL;
                     if(start && end)
                     {
-                        char *texname = newstring(start+1, end-(start+1));
-                        part *p = loading->parts.last();
-                        p->initskins(notexture, notexture, group->meshes.length());
-                        skin &s = p->skins.last();
-                        optionalprobe probe; // the exporter's own path, which the model's config replaces with its skin
-                        s.tex = textureload(makerelpath(dir, texname), 0, true, false, false, TEXKIND_COLOUR);
-                        delete[] texname;
+                        DELETEA(skinname);
+                        skinname = newstring(start+1, end-(start+1));
                     }
                 }
                 else if(sscanf(buf, " numverts %d", &numverts)==1)
@@ -188,7 +185,7 @@ struct md5 : skelloader<md5>
 
         bool loadmesh(const char *filename, float smooth)
         {
-            stream *f = openfile(filename, "r");
+            stream *f = openmesh(filename, "r");
             if(!f) return false;
 
             char buf[512];
@@ -255,7 +252,7 @@ struct md5 : skelloader<md5>
                     names.deletearrays();
                     if(!valid)
                     {
-                        conoutf(colourred, "Damaged joints in %s", filename);
+                        mesherror("Damaged joints in %s", filename);
                         delete f;
                         return false;
                     }
@@ -267,13 +264,13 @@ struct md5 : skelloader<md5>
                     meshes.add(m);
                     if(!m->load(f, buf, sizeof(buf)))
                     {
-                        conoutf(colourred, "Damaged meshes in %s", filename);
+                        mesherror("Damaged meshes in %s", filename);
                         delete f;
                         return false;
                     }
                     if(!m->numtris || !m->numverts)
                     {
-                        conoutf(colourred, "Empty mesh in %s", filename);
+                        mesherror("Empty mesh in %s", filename);
                         meshes.removeobj(m);
                         delete m;
                         continue;
@@ -282,15 +279,16 @@ struct md5 : skelloader<md5>
                     loopi(m->numtris) loopk(3) if(m->tris[i].vert[k] >= m->numverts) badtris = true;
                     if(badtris)
                     {   // it would read outside of its vertices
-                        conoutf(colourred, "Mesh %s has triangles outside of its own vertices in %s", m->name ? m->name : "<unnamed>", filename);
+                        mesherror("Mesh %s has triangles outside of its own vertices in %s", m->name ? m->name : "<unnamed>", filename);
                         meshes.removeobj(m);
                         delete m;
                     }
                 }
             }
 
-            if(skel->shared <= 1)
+            if(!skel->based)
             {
+                skel->based = skel->numbones > 0;
                 skel->linkchildren();
                 loopv(basejoints)
                 {
@@ -305,7 +303,7 @@ struct md5 : skelloader<md5>
                 md5mesh &m = *(md5mesh *)meshes[i];
                 if(!m.validweights(basejoints.length()))
                 {
-                    conoutf(colourred, "Mesh %s uses weights or bones that aren't there in %s", m.name ? m.name : "<unnamed>", filename);
+                    mesherror("Mesh %s uses weights or bones that aren't there in %s", m.name ? m.name : "<unnamed>", filename);
                     meshes.remove(i--);
                     delete &m;
                     continue;
@@ -323,12 +321,19 @@ struct md5 : skelloader<md5>
             return true;
         }
 
+        void loadskins(part *p)
+        {
+            optionalprobe probe; // the model's config replaces them with its skin
+            loopv(meshes) if(const char *skin = ((md5mesh *)meshes[i])->skinname)
+                p->skins[i].tex = textureload(makerelpath(dir, skin), 0, true, false, false, TEXKIND_COLOUR);
+        }
+
         skelanimspec *loadanim(const char *filename)
         {
             skelanimspec *sa = skel->findskelanim(filename);
             if(sa) return sa;
 
-            stream *f = openfile(filename, "r");
+            stream *f = openmesh(filename, "r");
             if(!f) return NULL;
 
             vector<md5hierarchy> hierarchy;
@@ -380,7 +385,7 @@ struct md5 : skelloader<md5>
                             loopi(6) if(h.flags&(1<<i)) used++;
                             if(k >= skel->numbones || h.start < 0 || (used && h.start > animdatalen - used))
                             {
-                                conoutf(colourred, "Damaged hierarchy in %s", filename);
+                                mesherror("Damaged hierarchy in %s", filename);
                                 delete f;
                                 return NULL;
                             }
@@ -453,7 +458,7 @@ struct md5 : skelloader<md5>
                         }
                         dualquat dq(j.orient, j.pos);
                         int k = h.bone;
-                        if(adjustments.inrange(k)) adjustments[k].adjust(dq);
+                        if(!reader && adjustments.inrange(k)) adjustments[k].adjust(dq);
                         boneinfo &b = skel->bones[k];
                         dq.mul(b.invbase);
                         dualquat &dst = frame[k];
@@ -481,6 +486,15 @@ struct md5 : skelloader<md5>
 
     skelmeshgroup *newmeshes() { return new md5meshgroup; }
 
+    void defaultfiles(modelnotes &notes)
+    {
+        const char *fname = strrchr(name, '/');
+        fname = fname ? fname+1 : name;
+        if(!notedefault(notes, tempformatstring("%s/%s.md5mesh", name, fname))) return;
+        defformatstring(animname, "%s/%s.md5anim", name, fname);
+        notes.addanim(path(animname));
+    }
+
     bool loaddefaultparts()
     {
         skelpart &mdl = addpart();
@@ -492,6 +506,7 @@ struct md5 : skelloader<md5>
         if(!mdl.meshes) return false;
         mdl.initanimparts();
         mdl.initskins();
+        ((md5meshgroup *)mdl.meshes)->loadskins(&mdl);
         defformatstring(animname, "%s/%s.md5anim", name, fname);
         ((md5meshgroup *)mdl.meshes)->loadanim(path(animname));
         return true;

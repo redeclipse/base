@@ -224,8 +224,8 @@ struct smd : skelloader<smd>
             {
                 data.finalize();
                 if(data.mesh->numtris && !data.badbones) continue;
-                if(data.badbones) conoutf(colourred, "Mesh %s uses bones its skeleton doesn't have in %s", data.mesh->name, this->name);
-                else conoutf(colourred, "Empty mesh in %s", this->name);
+                if(data.badbones) mesherror("Mesh %s uses bones its skeleton doesn't have in %s", data.mesh->name, this->name);
+                else mesherror("Empty mesh in %s", this->name);
                 meshes.removeobj(data.mesh);
                 delete data.mesh;
             });
@@ -267,7 +267,7 @@ struct smd : skelloader<smd>
 
         bool loadmesh(const char *filename)
         {
-            stream *f = openfile(filename, "r");
+            stream *f = openmesh(filename, "r");
             if(!f) return false;
 
             char buf[512];
@@ -286,7 +286,7 @@ struct smd : skelloader<smd>
                     vector<smdbone> bones;
                     if(!readnodes(f, buf, sizeof(buf), bones))
                     {
-                        conoutf(colourred, "Damaged nodes in %s", filename);
+                        mesherror("Damaged nodes in %s", filename);
                         delete f;
                         return false;
                     }
@@ -306,8 +306,12 @@ struct smd : skelloader<smd>
                     readtriangles(f, buf, sizeof(buf));
                 else if(!strncmp(curbuf, "skeleton", 8))
                 {
-                    if(skel->shared > 1) skipsection(f, buf, sizeof(buf));
-                    else readskeleton(f, buf, sizeof(buf));
+                    if(skel->based) skipsection(f, buf, sizeof(buf));
+                    else
+                    {
+                        readskeleton(f, buf, sizeof(buf));
+                        skel->based = skel->numbones > 0;
+                    }
                 }
                 else if(!strncmp(curbuf, "vertexanimation", 15))
                     skipsection(f, buf, sizeof(buf));
@@ -358,7 +362,7 @@ struct smd : skelloader<smd>
                                  -(cx*cy*sz - sx*sy*cz),
                                  cx*cy*cz + sx*sy*sz),
                             pos);
-                if(adjustments.inrange(bone)) adjustments[bone].adjust(dq);
+                if(!reader && adjustments.inrange(bone)) adjustments[bone].adjust(dq);
                 smdbone &h = bones[bone];
                 boneinfo &b = skel->bones[bone];
                 dq.mul(b.invbase);
@@ -376,7 +380,7 @@ struct smd : skelloader<smd>
             skelanimspec *sa = skel->findskelanim(filename);
             if(sa || skel->numbones <= 0) return sa;
 
-            stream *f = openfile(filename, "r");
+            stream *f = openmesh(filename, "r");
             if(!f) return NULL;
 
             char buf[512];
@@ -401,7 +405,7 @@ struct smd : skelloader<smd>
                 {
                     if(bones.length() != skel->numbones || !animbones.empty() || readframes(f, buf, sizeof(buf), bones, animbones) < 0)
                     {
-                        conoutf(colourred, "Damaged frames in %s", filename);
+                        mesherror("Damaged frames in %s", filename);
                         delete f;
                         return NULL;
                     }
@@ -438,6 +442,12 @@ struct smd : skelloader<smd>
     };
 
     skelmeshgroup *newmeshes() { return new smdmeshgroup; }
+
+    void defaultfiles(modelnotes &notes)
+    {
+        const char *fname = strrchr(name, '/');
+        notedefault(notes, tempformatstring("%s/%s.smd", name, fname ? fname+1 : name));
+    }
 
     bool loaddefaultparts()
     {

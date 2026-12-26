@@ -12,9 +12,12 @@ struct parenttag
     ~parenttag() { DELETEA(name); }
 };
 
+static inline uint nextanimkey() { static uint last = 0; return ++last; } // never used again, unlike an address
+
 struct model
 {
     char *name;
+    uint key; // see animkey
     float spinyaw, spinpitch, spinroll, offsetyaw, offsetpitch, offsetroll;
     bool shadow, alphashadow;
     float wind, scale;
@@ -31,7 +34,7 @@ struct model
     int wanted; // the world it was last asked for in, see assetworld
     int skinned; // the world its skins had all loaded in, so they needn't be asked for again
 
-    model(const char *name) : name(name ? newstring(name) : NULL), spinyaw(0), spinpitch(0), spinroll(0), offsetyaw(0), offsetpitch(0), offsetroll(0),
+    model(const char *name) : name(name ? newstring(name) : NULL), key(nextanimkey()), spinyaw(0), spinpitch(0), spinroll(0), offsetyaw(0), offsetpitch(0), offsetroll(0),
         shadow(true), alphashadow(true),
         wind(0.0f), scale(1.0f), translate(0, 0, 0), windback(0, 0, 0), bih(0),
             bbcenter(0, 0, 0), bbradius(-1, -1, -1), bbextend(0, 0, 0), collidecenter(0, 0, 0), collideradius(-1, -1, -1), rejectradius(-1),
@@ -54,7 +57,7 @@ struct model
     }
     virtual bool windonly() const { return wind && !spinyaw && !spinpitch && !spinroll; } // the wind is all that moves it
     bool spins() const { return spinyaw || spinpitch || spinroll; } // it turns with the time by itself
-    virtual void *animkey() { return this; } // what a dynent's animation blending belongs to, shared by detail levels with one skeleton
+    virtual uint animkey() { return key; } // what a dynent's animation blending belongs to, shared by detail levels with one skeleton
     virtual int animlength(int anim, dynent *d = NULL, int basetime = 0) const { return 0; }
     virtual bool pitched() const { return true; }
     virtual bool alphatested() const { return false; }

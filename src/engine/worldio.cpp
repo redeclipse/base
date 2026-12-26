@@ -24,11 +24,12 @@ void changemapvariant(int variant)
         mapvariant = variant;
         removemapsounds();
         initskybox();
+        reloadmapmodels();
         allchanged(true);
     }
 }
 
-VARF(IDF_PERSIST, mapeffects, 1, 3, 3, allchanged(true));
+VARF(IDF_PERSIST, mapeffects, 1, 3, 3, { reloadmapmodels(); allchanged(true); });
 
 bool checkmapeffects(int fxlevel)
 {
@@ -1856,6 +1857,7 @@ bool load_world(const char *mname, int crc, int variant, stream *snapmap, const 
             loadstep step("Images");
             preloadtextures(IDF_GAMEPRELOAD);
             findimages(); // which only does anything if they could have moved since
+            findmodelscripts(); // likewise
         }
 
         progress(0, "Starting map..");

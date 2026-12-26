@@ -581,6 +581,16 @@ int maskpackagedirs(int flags)
     return oldmask;
 }
 
+// whether a folder is one that files are found in without its name
+bool ispackagedir(const char *dir)
+{
+    string s;
+    formatstring(s, "%s%c", dir, PATHDIV);
+    path(s);
+    loopv(packagedirs) if(!strcmp(packagedirs[i].name, s)) return true;
+    return false;
+}
+
 void addpackagedir(const char *dir, int flags)
 {
     packagedir &pdir = packagedirs.add();
@@ -1767,6 +1777,32 @@ stream *openrawfile(const char *filename, const char *mode)
     if(!found) return NULL;
     filestream *file = new filestream;
     if(!file->open(found, mode)) { delete file; return NULL; }
+    return file;
+}
+
+// everywhere findfile() looks for a file to read, in the same order, for something else to try as that needs the main thread
+void filepaths(const char *filename, vector<char *> &paths)
+{
+    string s;
+    if(homedir[0])
+    {
+        formatstring(s, "%s%s", homedir, filename);
+        paths.add(newstring(path(s)));
+    }
+    copystring(s, filename);
+    paths.add(newstring(path(s)));
+    loopvrev(packagedirs) if((packagedirs[i].flags & packagedirmask) == packagedirs[i].flags)
+    {
+        formatstring(s, "%s%s", packagedirs[i].name, filename);
+        paths.add(newstring(path(s)));
+    }
+}
+
+// opens exactly this file, which any thread can do
+stream *openpath(const char *path, const char *mode)
+{
+    filestream *file = new filestream;
+    if(!file->open(path, mode)) { delete file; return NULL; }
     return file;
 }
 

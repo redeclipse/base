@@ -452,9 +452,9 @@ struct animinterpinfo // used for animation blending of animated characters
     animinfo prev, cur;
     int lastswitch, blendtime, setmillis;
     float prevrate, currate; // how fast a held animation's time was moving, so it keeps moving while blended out
-    void *lastmodel;
+    uint lastmodel; // its animkey
 
-    animinterpinfo() : lastswitch(-1), blendtime(0), setmillis(-1), prevrate(0), currate(0), lastmodel(NULL) {}
+    animinterpinfo() : lastswitch(-1), blendtime(0), setmillis(-1), prevrate(0), currate(0), lastmodel(0) {}
 
     // the animation being blended out, a held one carried on from where it was left at the rate it was moving, wrapping round
     // its frames as held animations are looped with a closing frame matching the first

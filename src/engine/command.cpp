@@ -4352,7 +4352,11 @@ bool execfile(const char *cfgfile, bool msg, int flags)
 {
     string s;
     copystring(s, cfgfile);
+#ifdef STANDALONE
     char *buf = loadfile(s, NULL);
+#else
+    char *buf = loadingmodel ? loadmodelscript(s) : loadfile(s, NULL);
+#endif
     if(!buf)
     {
         if(msg || verbose >= 2) conoutf(colourred, "Could not read %s", cfgfile);

@@ -1561,6 +1561,7 @@ int main(int argc, char **argv)
         restorevsync();
         initgbuffer();
         { loadstep step("Shaders"); loadshaders(); }
+        { loadstep step("Model configs"); findmodelscripts(); }
         { loadstep step("Images"); preloadtextures(); preloadstylefonts(); findimages(); }
         { loadstep step("Particles and stains"); initparticles(); initstains(); }
         finishtextures(); // the start of a world cancels what's left

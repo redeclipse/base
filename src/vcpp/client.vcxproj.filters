@@ -119,6 +119,9 @@
     <ClInclude Include="..\engine\model.h">
       <Filter>Header Files\engine</Filter>
     </ClInclude>
+    <ClInclude Include="..\engine\modelparse.h">
+      <Filter>Header Files\engine</Filter>
+    </ClInclude>
     <ClInclude Include="..\engine\mpr.h">
       <Filter>Header Files\engine</Filter>
     </ClInclude>

@@ -130,7 +130,7 @@ struct md2 : vertloader<md2>
 
         bool load(const char *filename, float smooth)
         {
-            stream *file = openfile(filename, "rb");
+            stream *file = openmesh(filename, "rb");
             if(!file) return false;
 
             md2_header header;
@@ -155,7 +155,7 @@ struct md2 : vertloader<md2>
                !infile(size, header.offsetframes, header.numframes, header.framesize) ||
                !infile(size, header.offsetglcommands, header.numglcommands, sizeof(int)))
             {
-                conoutf(colourred, "Damaged header in %s", filename);
+                mesherror("Damaged header in %s", filename);
                 delete file;
                 return false;
             }
@@ -177,7 +177,7 @@ struct md2 : vertloader<md2>
             delete[] glcommands;
             if(!generated || trigen.empty() || tcgen.length() > MAXFRAMEVERTS/numframes)
             {
-                conoutf(colourred, "Damaged meshes in %s", filename);
+                mesherror("Damaged meshes in %s", filename);
                 delete file;
                 return false;
             }
@@ -232,6 +232,11 @@ struct md2 : vertloader<md2>
     vertmeshgroup *newmeshes() { return new md2meshgroup; }
 
     bool loadconfig() { return false; }
+
+    void defaultfiles(modelnotes &notes)
+    {
+        if(!notedefault(notes, tempformatstring("%s/tris.md2", name))) notedefault(notes, tempformatstring("%s/tris.md2", parentdir(name)));
+    }
 
     bool loaddefaultparts()
     {

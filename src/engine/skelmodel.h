@@ -459,8 +459,10 @@ struct skelmodel : animmodel
     struct skeleton
     {
         char *name;
-        int shared;
-        vector<skelmeshgroup *> users;
+        uint key; // see animkey
+        int shared; // groups that have it, the last of which takes it along
+        bool based; // its bones are where the first mesh that had any put them
+        vector<skelmeshgroup *> users; // those in use
         boneinfo *bones;
         int numbones, numinterpbones, numgpubones, numframes;
         dualquat *framebones;
@@ -477,7 +479,7 @@ struct skelmodel : animmodel
         vector<skelcacheentry> skelcache;
         hashtable<GLuint, int> blendoffsets;
 
-        skeleton() : name(NULL), shared(0), bones(NULL), numbones(0), numinterpbones(0), numgpubones(0), numframes(0), framebones(NULL), mempass(0), ragdoll(NULL), usegpuskel(false), blendoffsets(32)
+        skeleton() : name(NULL), key(nextanimkey()), shared(0), based(false), bones(NULL), numbones(0), numinterpbones(0), numgpubones(0), numframes(0), framebones(NULL), mempass(0), ragdoll(NULL), usegpuskel(false), blendoffsets(32)
         {
         }
 
@@ -486,6 +488,7 @@ struct skelmodel : animmodel
             DELETEA(name);
             DELETEA(bones);
             DELETEA(framebones);
+            if(ragdoll) dropragdolls(ragdoll);
             DELETEP(ragdoll);
             loopv(skelcache)
             {
@@ -1177,8 +1180,12 @@ struct skelmodel : animmodel
         {
             if(skel)
             {
-                if(skel->shared) skel->users.removeobj(this);
-                else DELETEP(skel);
+                skel->users.removeobj(this);
+                if(--skel->shared <= 0)
+                {
+                    if(skel->name && skeletons.find(skel->name, NULL) == skel) skeletons.remove(skel->name);
+                    DELETEP(skel);
+                }
             }
             if(ebuf) glDeleteBuffers_(1, &ebuf);
             loopi(MAXBLENDCACHE)
@@ -1195,22 +1202,41 @@ struct skelmodel : animmodel
 
         void shareskeleton(const char *name)
         {
-            if(!name)
+            skel = name ? skeletons.find(name, NULL) : NULL;
+            if(!skel)
             {
                 skel = new skeleton;
-                skel->users.add(this);
-                return;
-            }
-
-            if(skeletons.access(name)) skel = skeletons[name];
-            else
-            {
-                skel = new skeleton;
-                skel->name = newstring(name);
-                skeletons.add(skel);
+                if(name)
+                {
+                    skel->name = newstring(name);
+                    skeletons.add(skel);
+                }
             }
             skel->users.add(this);
             skel->shared++;
+        }
+
+        void newskeleton(const char *name, meshgroup *prev)
+        {
+            if(prev) skel = ((skelmeshgroup *)prev)->skel;
+            else
+            {
+                skel = new skeleton;
+                if(name) skel->name = newstring(name);
+            }
+            skel->shared++;
+        }
+
+        bool claimskeleton()
+        {
+            if(skel->name)
+            {
+                skeleton *named = skeletons.find(skel->name, NULL);
+                if(!named) skeletons.add(skel);
+                else if(named != skel) return false;
+            }
+            skel->users.add(this);
+            return true;
         }
 
         int findtag(const char *name)
@@ -1220,10 +1246,12 @@ struct skelmodel : animmodel
 
         const char *tagname(int i) { return skel->tags.inrange(i) ? skel->tags[i].name : NULL; }
 
-        void *animkey() { return skel; }
+        uint animkey() { return skel->key; }
         int totalframes() const { return max(skel->numframes, 1); }
 
         virtual skelanimspec *loadanim(const char *filename) { return NULL; }
+        bool parseanim(const char *filename) { return loadanim(filename) != NULL; }
+        virtual void loadskins(part *p) {} // those the mesh file itself names
 
         void countmem(modelmem &m)
         {
@@ -1589,16 +1617,16 @@ struct skelmodel : animmodel
 
             if(as->cur.anim&ANIM_RAGDOLL && skel->ragdoll && !d->ragdoll)
             {
-                d->ragdoll = new ragdolldata(skel->ragdoll, p->model->scale);
+                d->ragdoll = new ragdolldata(skel->ragdoll, d, p->model->scale);
                 skel->initragdoll(*d->ragdoll, sc, p);
                 d->ragdoll->init(d);
             }
         }
 
-        virtual bool load(const char *name, float smooth) = 0;
     };
 
     virtual skelmeshgroup *newmeshes() = 0;
+    meshgroup *newmeshgroup() { return newmeshes(); }
 
     meshgroup *loadmeshes(const char *name, const char *skelname = NULL, float smooth = 2)
     {
@@ -1610,13 +1638,16 @@ struct skelmodel : animmodel
 
     meshgroup *sharemeshes(const char *name, const char *skelname = NULL, float smooth = 2)
     {
-        if(!meshgroups.access(name))
+        meshgroup *group = meshgroups.find(name, NULL);
+        if(!group)
         {
-            meshgroup *group = loadmeshes(name, skelname, smooth);
+            group = takeparsed(name, skelname, smooth);
+            if(!group) group = loadmeshes(name, skelname, smooth);
             if(!group) return NULL;
             meshgroups.add(group);
         }
-        return meshgroups[name];
+        group->shared++;
+        return group;
     }
 
     struct animpartmask
@@ -1778,19 +1809,23 @@ template<class MDL> struct skelcommands : modelcommands<MDL, struct MDL::skelmes
     {
         if(!MDL::loading) { conoutf(colourred, "Not loading an %s", MDL::formatname()); return; }
         defformatstring(filename, "%s/%s", MDL::dir, meshfile);
+        float smoothing = *smooth > 0 ? cosf(clamp(*smooth, 0.0f, 180.0f)*RAD) : 2;
+        if(notedmodel) { notedmodel->addmesh(path(filename), skelname, smoothing); return; }
         part &mdl = MDL::loading->addpart();
-        mdl.meshes = MDL::loading->sharemeshes(path(filename), skelname[0] ? skelname : NULL, *smooth > 0 ? cosf(clamp(*smooth, 0.0f, 180.0f)*RAD) : 2);
+        mdl.meshes = MDL::loading->sharemeshes(path(filename), skelname[0] ? skelname : NULL, smoothing);
         if(!mdl.meshes) conoutf(colourred, "Could not load %s in %s", filename, MDL::loading->name);
         else
         {
             if(mdl.meshes && ((meshgroup *)mdl.meshes)->skel->numbones > 0) mdl.disablepitch();
             mdl.initanimparts();
             mdl.initskins();
+            ((meshgroup *)mdl.meshes)->loadskins(&mdl);
         }
     }
 
     static void settag(char *name, char *tagname, float *tx, float *ty, float *tz, float *rx, float *ry, float *rz)
     {
+        checknoted;
         if(!MDL::loading || MDL::loading->parts.empty()) { conoutf(colourred, "Not loading an %s", MDL::formatname()); return; }
         part &mdl = *(part *)MDL::loading->parts.last();
         int i = mdl.meshes ? ((meshgroup *)mdl.meshes)->skel->findbone(name) : -1;
@@ -1809,6 +1844,7 @@ template<class MDL> struct skelcommands : modelcommands<MDL, struct MDL::skelmes
 
     static void setpitch(char *name, float *pitchscale, float *pitchoffset, float *pitchmin, float *pitchmax)
     {
+        checknoted;
         if(!MDL::loading || MDL::loading->parts.empty()) { conoutf(colourred, "Not loading an %s", MDL::formatname()); return; }
         part &mdl = *(part *)MDL::loading->parts.last();
 
@@ -1855,8 +1891,15 @@ template<class MDL> struct skelcommands : modelcommands<MDL, struct MDL::skelmes
         conoutf(colourred, "Could not find bone matching %s to pitch in %s", name, MDL::loading->name);
     }
 
+    static void noteanim(const char *animfile)
+    {
+        defformatstring(filename, "%s/%s", MDL::dir, animfile);
+        notedmodel->addanim(path(filename));
+    }
+
     static void setpitchtarget(char *name, char *animfile, int *frameoffset, float *pitchmin, float *pitchmax)
     {
+        if(notedmodel) { noteanim(animfile); return; }
         if(!MDL::loading || MDL::loading->parts.empty()) { conoutf(colourred, "Not loading an %s", MDL::formatname()); return; }
         part &mdl = *(part *)MDL::loading->parts.last();
         if(!mdl.meshes) return;
@@ -1888,6 +1931,7 @@ template<class MDL> struct skelcommands : modelcommands<MDL, struct MDL::skelmes
 
     static void setpitchcorrect(char *name, char *targetname, float *scale, float *pitchmin, float *pitchmax)
     {
+        checknoted;
         if(!MDL::loading || MDL::loading->parts.empty()) { conoutf(colourred, "Not loading an %s", MDL::formatname()); return; }
         part &mdl = *(part *)MDL::loading->parts.last();
         if(!mdl.meshes) return;
@@ -1919,10 +1963,11 @@ template<class MDL> struct skelcommands : modelcommands<MDL, struct MDL::skelmes
 
     static void setanim(char *anim, char *animfile, float *speed, int *priority, int *startoffset, int *endoffset)
     {
-        if(!MDL::loading || MDL::loading->parts.empty()) { conoutf(colourred, "Not loading an %s", MDL::formatname()); return; }
-
         vector<int> anims;
         game::findanims(anim, anims);
+        if(notedmodel) { if(anims.length()) noteanim(animfile); return; }
+        if(!MDL::loading || MDL::loading->parts.empty()) { conoutf(colourred, "Not loading an %s", MDL::formatname()); return; }
+
         if(anims.empty()) conoutf(colourred, "Could not find animation %s in %s", anim, MDL::loading->name);
         else
         {
@@ -1946,6 +1991,7 @@ template<class MDL> struct skelcommands : modelcommands<MDL, struct MDL::skelmes
 
     static void setanimpart(char *maskstr)
     {
+        checknoted;
         if(!MDL::loading || MDL::loading->parts.empty()) { conoutf(colourred, "Not loading an %s", MDL::formatname()); return; }
 
         part *p = (part *)MDL::loading->parts.last();
@@ -1977,6 +2023,7 @@ template<class MDL> struct skelcommands : modelcommands<MDL, struct MDL::skelmes
 
     static void setadjust(char *name, float *yaw, float *pitch, float *roll, float *tx, float *ty, float *tz)
     {
+        if(notedmodel) { if(notedmodel->files.length()) notedmodel->files.last()->adjusted = true; return; }
         if(!MDL::loading || MDL::loading->parts.empty()) { conoutf(colourred, "Not loading an %s", MDL::formatname()); return; }
         part &mdl = *(part *)MDL::loading->parts.last();
 
@@ -1999,6 +2046,7 @@ template<class MDL> struct skelcommands : modelcommands<MDL, struct MDL::skelmes
 
     static void sethitzone(int *id, char *maskstr)
     {
+        checknoted;
         if(!MDL::loading || MDL::loading->parts.empty()) { conoutf(colourred, "Not loading an %s", MDL::formatname()); return; }
         if(*id >= 0x80) { conoutf(colourred, "Invalid hit zone id %d in %s", *id, MDL::loading->name); return; }
 
