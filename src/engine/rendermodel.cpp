@@ -3374,6 +3374,13 @@ namespace modeledit
         if(!*file) file = *modeleditfile ? modeleditfile : (char *)"mdledit.cfg";
         vector<char *> list;
         explodelist(names, list);
+        loopv(list) if(!modelready(list[i]))
+        {
+            conoutf(colourred, "Model %s is still loading, so nothing was saved", list[i]);
+            list.deletearrays();
+            intret(0);
+            return;
+        }
         vector<char> buf;
         loopv(list)
         {

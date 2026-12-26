@@ -2000,7 +2000,8 @@ void writecollideobj(char *name)
     if(!m)
     {
         mapmodelinfo *mmi = getmminfo(mm->attrs[0]);
-        if(mmi) conoutf(colourred, "Could not load map model: %s", mmi->name);
+        if(mmi && !modelready(mmi->name)) conoutf(colouryellow, "Map model %s is still loading, try again", mmi->name);
+        else if(mmi) conoutf(colourred, "Could not load map model: %s", mmi->name);
         else conoutf(colourred, "Could not find map model: %d", mm->attrs[0]);
         return;
     }
