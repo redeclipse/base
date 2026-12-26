@@ -4209,7 +4209,7 @@ namespace game
                 anims.add(i);
     }
 
-    void getplayermaterials(gameent *d, modelstate &mdl)
+    void getplayermaterials(gameent *d, modelstate &mdl, int weap)
     {
         #define TONEFX(name, var) \
             mdl.material[var] = bvec::fromcolor(getcolour(d, playertone##name, playertone##name##level, playertone##name##mix)); \
@@ -4226,36 +4226,37 @@ namespace game
             mdl.matbright[0] += flash * A(d->actortype, fuseflashbright);
         }
 
-        if(isweap(d->weapselect))
+        if(!isweap(weap)) weap = d->weapselect;
+        if(isweap(weap))
         {
-            vec color = vec::fromcolor(W(d->weapselect, colour));
+            vec color = vec::fromcolor(W(weap, colour));
             if(d != previewent)
             {
                 bool secondary = physics::secondaryweap(d);
-                if((d->weapstate[d->weapselect] == W_S_POWER || d->weapstate[d->weapselect] == W_S_ZOOM) && W2(d->weapselect, colourcook, secondary) != 0)
+                if((d->weapstate[weap] == W_S_POWER || d->weapstate[weap] == W_S_ZOOM) && W2(weap, colourcook, secondary) != 0)
                 {
-                    float amt = clamp(float(lastmillis-d->weaptime[d->weapselect])/max(d->weapwait[d->weapselect], 1), 0.f, 1.f);
-                    color.mul(1-amt).add(vec(WPCOL(d, d->weapselect, colourcook, secondary)).mul(amt)).clamp(0.f, 1.f);
+                    float amt = clamp(float(lastmillis-d->weaptime[weap])/max(d->weapwait[weap], 1), 0.f, 1.f);
+                    color.mul(1-amt).add(vec(WPCOL(d, weap, colourcook, secondary)).mul(amt)).clamp(0.f, 1.f);
                 }
-                else if(d->weapselect >= W_OFFSET && d->weapselect < W_ITEM && (W2(d->weapselect, ammosub, false) || W2(d->weapselect, ammosub, true)))
+                else if(weap >= W_OFFSET && weap < W_ITEM && (W2(weap, ammosub, false) || W2(weap, ammosub, true)))
                 {
-                    int ammo = d->weapammo[d->weapselect][W_A_CLIP], maxammo = max(W(d->weapselect, ammoclip), 1);
+                    int ammo = d->weapammo[weap][W_A_CLIP], maxammo = max(W(weap, ammoclip), 1);
                     float scale = 1;
-                    switch(d->weapstate[d->weapselect])
+                    switch(d->weapstate[weap])
                     {
                         case W_S_RELOAD:
                         {
-                            int millis = lastmillis-d->weaptime[d->weapselect], check = d->weapwait[d->weapselect]/2;
+                            int millis = lastmillis-d->weaptime[weap], check = d->weapwait[weap]/2;
                             scale = millis >= check ? float(millis-check)/check : 0.f;
-                            if(d->weapload[d->weapselect][W_A_CLIP] > 0)
-                                scale = max(scale, float(ammo - d->weapload[d->weapselect][W_A_CLIP])/maxammo);
+                            if(d->weapload[weap][W_A_CLIP] > 0)
+                                scale = max(scale, float(ammo - d->weapload[weap][W_A_CLIP])/maxammo);
                             break;
                         }
                         default: scale = float(ammo)/maxammo; break;
                     }
                     if(scale < 1) color.mul(scale);
                 }
-                if(W(d->weapselect, lightpersist)&2) color.max(WPCOL(d, d->weapselect, lightcol, physics::secondaryweap(d)));
+                if(W(weap, lightpersist)&2) color.max(WPCOL(d, weap, lightcol, physics::secondaryweap(d)));
             }
             mdl.material[3] = bvec::fromcolor(color);
         }
@@ -4338,7 +4339,7 @@ namespace game
         return len;
     }
 
-    const char *getplayerstate(gameent *d, modelstate &mdl, int third, float size, int flags, modelattach *mdlattach, bool vanitypoints)
+    const char *getplayerstate(gameent *d, modelstate &mdl, int third, float size, int flags, modelattach *mdlattach, bool vanitypoints, int *renderedweap)
     {
         int atype = clamp(d->actortype, 0, A_MAX - 1);
         if(!actors[atype].isplayer && third != 1) return NULL; // only the player model supports first person views
@@ -4348,6 +4349,7 @@ namespace game
         if(!mdlname || !*mdlname) return NULL; // null model, bail out
 
         int weap = d->weapselect, ai = 0;
+        if(renderedweap) *renderedweap = weap;
 
         mdl.anim = ANIM_IDLE|ANIM_LOOP;
         mdl.flags = flags;
@@ -4414,6 +4416,7 @@ namespace game
                             if(isweap(lastweap) && millis <= off)
                             {
                                 weap = lastweap;
+                                if(renderedweap) *renderedweap = weap;
                                 weapscale *= 1.f - (millis / float(off));
                             }
                             else if(!d->hasweap(weap, m_weapon(d->actortype, gamemode, mutators))) showweap = false;
@@ -5069,12 +5072,13 @@ namespace game
         modelstate mdl;
         modelattach mdlattach[VANITYMAX + ATTACHMENTMAX];
         dynent *e = third ? (third != 2 ? (dynent *)d : (dynent *)&bodymodel) : (dynent *)&avatarmodel;
-        const char *mdlname = getplayerstate(d, mdl, third, size, flags, mdlattach, vanitypoints);
+        int weap = -1;
+        const char *mdlname = getplayerstate(d, mdl, third, size, flags, mdlattach, vanitypoints, &weap);
         if(!mdlname || !*mdlname) return;
 
         mdl.color = color;
         getplayermixer(d, mdl, third);
-        getplayermaterials(d, mdl);
+        getplayermaterials(d, mdl, weap);
         getplayerstreak(d, mdl, third);
 
         if(actors[d->actortype].mdlflags > 0) mdl.flags |= actors[d->actortype].mdlflags;
