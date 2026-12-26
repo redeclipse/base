@@ -323,6 +323,7 @@ bool addzip(const char *name, const char *mount = NULL, const char *strip = NULL
     arch->data = f;
     mountzip(*arch, files, mount, strip);
     archives.add(arch);
+    filesources++;
 
     conoutf(colourwhite, "Added zip %s", pname);
     return true;
@@ -353,6 +354,7 @@ bool removezip(const char *name)
     }
     conoutf(colourwhite, "Removed zip %s", exists->name);
     archives.removeobj(exists);
+    filesources++;
     delete exists;
     return true;
 }

@@ -554,8 +554,11 @@ size_t fixdir(char *dir)
     return len;
 }
 
+int filesources = 0; // goes up whenever a name can come to mean another file, for what remembers where files are
+
 void sethomedir(const char *dir)
 {
+    filesources++;
     fixdir(copystring(homedir, dir));
 }
 
@@ -568,6 +571,7 @@ void appendhomedir(const char *dir)
 {
     concformatstring(homedir, "%c%s", PATHDIV, dir);
     fixdir(homedir);
+    filesources++;
 }
 
 int maskpackagedirs(int flags)
@@ -582,6 +586,7 @@ void addpackagedir(const char *dir, int flags)
     packagedir &pdir = packagedirs.add();
     fixdir(copystring(pdir.name, dir));
     pdir.flags = flags;
+    filesources++;
     conoutf(colourwhite, "Added package: %s", pdir.name);
 }
 
@@ -624,6 +629,7 @@ static struct redirectstate
 
     void clear()
     {
+        if(defs.length()) filesources++;
         loopv(defs)
         {
             DELETEA(defs[i].removed);
@@ -820,6 +826,7 @@ static void fileredirect(const char *removed, const char *replacement, int *colo
     redirectkey(removed, key);
     if(!redirectvalid(key, replacement)) return;
     redirects.clearcache();
+    filesources++;
     bool pattern = strpbrk(key, "*?|") != NULL;
     int *index = pattern ? NULL : redirects.exact.access(key);
     if(pattern) loopv(redirects.patterns) if(!strcmp(redirects.defs[redirects.patterns[i]].removed, key))

@@ -2169,9 +2169,92 @@ static const char *const textureexts[] = { "", ".png", ".tga", ".jpg", ".bmp" };
 
 #define IMAGEHEADERMAX 1024 // most parts of a JPEG looked through for its size, as a damaged one can seem to have millions
 
+// where images were found and what their headers said. Both read from the disk, which can take tens of milliseconds to wake if
+// it saves power, so what a match can ask for is found while loading and asking for it again never waits for the disk
+struct imageplace
+{
+    char *path;
+    int w, h, bpp;
+    bool read, sized; // whether the header has been, and gave a size
+};
+
+static struct imageplaces
+{
+    hashtable<const char *, imageplace> places;
+    int sources, listed; // filesources when these were found, and when those the packs list were
+
+    imageplaces() : sources(-1), listed(-1) {}
+
+    void clear()
+    {
+        enumeratekt(places, const char *, name, imageplace, p, { delete[] name; delete[] p.path; });
+        places.clear();
+        sources = filesources;
+        listed = -1;
+    }
+
+    imageplace *find(const char *name)
+    {
+        if(sources != filesources) clear();
+        return places.access(copypath(name));
+    }
+
+    void add(const char *name, const char *path)
+    {
+        if(find(name)) return;
+        imageplace &p = places[newstring(copypath(name))];
+        p.path = newstring(path);
+        p.w = p.h = p.bpp = 0;
+        p.read = p.sized = false;
+    }
+
+    // for one that turned out not to be there or may have changed, which the next to ask for it looks for again
+    void forget(const char *name)
+    {
+        imageplace *p = find(name);
+        if(!p) return;
+        DELETEA(p->path);
+        p->read = false;
+    }
+
+    // for one that's about to be written, which can be asked for with its extension or without
+    void forgetfile(const char *file)
+    {
+        forget(file);
+        const char *dot = strrchr(file, '.');
+        if(!dot) return;
+        string name;
+        copystring(name, file, min(int(dot - file) + 1, int(MAXSTRLEN)));
+        forget(name);
+    }
+} imageplaces;
+
+// finds the images any menu or match can show, so that none are looked for in the middle of one
+void findimages()
+{
+    if(imageplaces.sources == filesources && imageplaces.listed == filesources) return;
+    vector<char *> names;
+    listedimages("textures", names);
+    listedimages("mixers", names);
+    loopv(names)
+    {
+        imagefile f(names[i]);
+        int w, h, bpp;
+        if(f.find()) f.getsize(w, h, bpp);
+    }
+    names.deletearrays();
+    imageplaces.listed = filesources;
+}
+
 // looks where loadsurface does, for the first one that's there
 bool imagefile::find()
 {
+    imageplace *known = imagecolourwarn ? NULL : imageplaces.find(name);
+    if(known && known->path)
+    {
+        path = newstring(known->path);
+        return true;
+    }
     int passes = redirectpasses();
     loopj(passes) loopi(sizeof(textureexts)/sizeof(textureexts[0]))
     {
@@ -2183,6 +2266,8 @@ bool imagefile::find()
             if(dot) ext = newstring(dot+1);
         }
         if(imagecolourwarn && !j) listed = newstring(::path(file));
+        if(known) known->path = path ? newstring(path) : NULL;
+        else if(path) imageplaces.add(name, path); // those in a zip archive have been read whole by now
         return true;
     }
     return false;
@@ -2223,17 +2308,17 @@ static bool pngtransparent(SDL_RWops *f)
 }
 
 // the size in an image's header, false if it isn't a kind this knows, and the channels it will load with, or 0 if it doesn't say
-bool imagefile::getsize(int &w, int &h, int &bpp) const
+static bool readsize(const imagefile &image, int &w, int &h, int &bpp)
 {
     calltimer timer("reading the header");
-    SDL_RWops *f = open();
+    SDL_RWops *f = image.open();
     if(!f) return false;
     static const uchar png[8] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' };
     uchar b[26];
     w = h = bpp = 0;
     if(SDL_RWread(f, b, 1, sizeof(b)) == sizeof(b))
     {
-        const char *file = path ? path : zipped, *dot = strrchr(file, '.');
+        const char *file = image.path ? image.path : image.zipped, *dot = strrchr(file, '.');
         if(!memcmp(b, png, sizeof(png)))
         {
             w = (b[16]<<24)|(b[17]<<16)|(b[18]<<8)|b[19];
@@ -2292,6 +2377,21 @@ bool imagefile::getsize(int &w, int &h, int &bpp) const
     return w > 0 && h > 0 && max(w, h) <= (1<<12);
 }
 
+bool imagefile::getsize(int &w, int &h, int &bpp) const
+{
+    imageplace *known = path ? imageplaces.find(name) : NULL;
+    if(!known || !known->path || strcmp(known->path, path)) return readsize(*this, w, h, bpp);
+    if(!known->read)
+    {
+        known->sized = readsize(*this, known->w, known->h, known->bpp);
+        known->read = true;
+    }
+    w = known->w;
+    h = known->h;
+    bpp = known->bpp;
+    return known->sized;
+}
+
 static void collapsespec(ImageData &s);
 static void mergespec(ImageData &c, ImageData &s);
 static void mergedepth(ImageData &c, ImageData &z);
@@ -2338,6 +2438,7 @@ struct texload
     bool loadnow(bool msg);
     bool getsize(int &w, int &h, int &bpp, size_t &pixels) const;
     void findcolours();
+    void forget() const;
     bvec4 colour() const;
     void checkcolours()
     {
@@ -2399,6 +2500,14 @@ bool texload::find()
     if(!file) return false;
     if(combine && !(combinefile = findimage(combine))) return false;
     return true;
+}
+
+// has the files looked for again by the next that needs them
+void texload::forget() const
+{
+    if(file) imageplaces.forget(file->name);
+    if(combinefile) imageplaces.forget(combinefile->name);
+    loopv(blends) imageplaces.forget(blends[i]->name);
 }
 
 // the size the image will be, and how many pixels it's made from, false if that isn't known without loading it
@@ -2599,6 +2708,7 @@ struct texjob : assetjob
             load->checkcolours();
             // there may be another file it can come from, which also says what's wrong
             bool play = !assetsloading.scopes; // which has no loading screen to say it on
+            if(error[0]) load->forget();
             if(error[0] && !load->loadnow(msg && !play))
             {
                 if(msg && play) conoutf(colourred, "%s", error);
@@ -7247,6 +7357,7 @@ void reloadtex(char *name)
     canceltexture(t);
     DELETEA(t->alphamask);
     t->maskless = false;
+    imageplaces.clear(); // whichever files it's made from may have changed
     Texture oldtex = *t;
     t->coloured = false;
     t->frames.shrink(0);
@@ -7270,6 +7381,8 @@ COMMAND(0, reloadtex, "s");
 
 void reloadtextures()
 {
+    imageplaces.clear(); // any of the files may have changed
+    findimages();
     texturequeue queue;
     int reloaded = 0;
     enumerate(textures, Texture, tex,
@@ -7589,6 +7702,7 @@ void savepng(const char *filename, ImageData &image, int compress, bool flip)
         case 4: ctype = 6; break;
         default: conoutf(colourred, "Failed saving png to %s", filename); return;
     }
+    imageplaces.forgetfile(filename);
     stream *f = openfile(filename, "wb");
     if(!f) { conoutf(colourred, "Could not write to %s", filename); return; }
 
@@ -7695,6 +7809,7 @@ void savetga(const char *filename, ImageData &image, int compress, bool flip)
         case 3: case 4: break;
         default: conoutf(colourred, "Failed saving tga to %s", filename); return;
     }
+    imageplaces.forgetfile(filename);
 
     stream *f = openfile(filename, "wb");
     if(!f) { conoutf(colourred, "Could not write to %s", filename); return; }
@@ -7785,6 +7900,7 @@ void saveimage(const char *fname, ImageData &image, int format, int compress, bo
             if(flip) texflip(flipped);
             SDL_Surface *s = wrapsurface(flipped.data, flipped.w, flipped.h, flipped.bpp);
             if(!s) break;
+            imageplaces.forgetfile(filename);
             stream *f = openfile(filename, "wb");
             if(f)
             {

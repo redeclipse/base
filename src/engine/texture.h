@@ -1174,6 +1174,7 @@ extern void scaleimage(ImageData &s, int w, int h);
 extern void texcrop(ImageData &s, ImageData &d, int x, int y, int w, int h);
 extern void texmad(ImageData &s, const vec &mul, const vec &add = vec(0 , 0, 0));
 extern void preloadtextures(uint flags = IDF_PRELOAD);
+extern void findimages();
 extern void finishtexture(Texture *t);
 extern bool texturebroken(Texture *t);
 extern bool texturepending(Texture *t);

@@ -6,6 +6,7 @@
 VAR(0, imagecolourwarn, 0, 0, 1); // prints the line to list for each image loaded that isn't listed, or has changed since it was
 
 extern char *datapackage;
+extern size_t fixdir(char *dir);
 
 // never list the images in maps/, and never run a list there: it would have the path of the script of a map named colours, which
 // would then be run as the game starts, outside the Sandbox. They are only pictures of the maps, which don't need a colour
@@ -42,6 +43,22 @@ ICOMMANDN(0, imagecolour, imagecolour_, "siib", (char *file, int *colour, int *c
     c.checksum = uint(*checksum);
     setimagecolour(file, c);
 });
+
+// the images listed in a folder and those in it, by the name they're usually asked for with, which leaves out the extension
+void listedimages(const char *folder, vector<char *> &names)
+{
+    string prefix;
+    copystring(prefix, folder);
+    fixdir(prefix);
+    size_t len = strlen(prefix);
+    enumeratekt(imagecolours, const char *, file, imagecolour, c,
+    {
+        (void)c;
+        if(strncmp(file, prefix, len)) continue;
+        const char *dot = strrchr(file, '.');
+        names.add(dot ? newstring(file, dot - file) : newstring(file));
+    });
+}
 
 // averages the values as they are stored, as mipmaps do, so it's what the image looks like from far away; what can't be seen
 // counts for less, and only an image with no transparency at all has an alpha of 255

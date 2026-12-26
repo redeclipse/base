@@ -415,6 +415,7 @@ struct imagecolour
 
 extern int imagecolourwarn;
 extern bool averagecolour(const ImageData &d, bvec4 &colour); // can be used by a worker
+extern void listedimages(const char *folder, vector<char *> &names);
 extern bool findimagecolour(const char *name, bvec4 &colour);
 extern void checkimagecolour(const char *file, const imagecolour &c);
 extern void commandcolour(bvec4 &colour, const char *cmds);

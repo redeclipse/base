@@ -1855,6 +1855,7 @@ bool load_world(const char *mname, int crc, int variant, stream *snapmap, const 
         {
             loadstep step("Images");
             preloadtextures(IDF_GAMEPRELOAD);
+            findimages(); // which only does anything if they could have moved since
         }
 
         progress(0, "Starting map..");
