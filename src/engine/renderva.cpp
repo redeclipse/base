@@ -2019,7 +2019,7 @@ static void changebatchtmus(renderstate &cur, int pass, geombatch &b)
     }
 }
 
-static inline void bindslottex(renderstate &cur, int type, Texture *tex, GLenum target = GL_TEXTURE_2D)
+static inline void bindslottex(renderstate &cur, int type, Texture *tex)
 {
     if(tex->freed && !wanttexture(tex)) tex = notexture;
     if(cur.textures[type] != tex->id || tex->loading) // which can share its placeholder with others, but still has to be marked as used
@@ -2032,6 +2032,22 @@ static inline void bindslottex(renderstate &cur, int type, Texture *tex, GLenum 
         settexture(tex);
         cur.textures[type] = tex->id;
     }
+}
+
+// a slot's own cubemap, with the sky's in its place until it's there
+template<class T> static inline void bindslotenvmap(T &cur, Texture *tex)
+{
+    if(tex->freed) wanttexture(tex);
+    if(tex->id) { bindslottex(cur, TEX_ENVMAP, tex); return; }
+    prioritizetexture(tex, REQUEST_SEEN);
+    GLuint id = lookupenvmap(ushort(EMID_SKY));
+    if(cur.textures[TEX_ENVMAP] == id) return;
+    if(cur.tmu != TEX_ENVMAP)
+    {
+        cur.tmu = TEX_ENVMAP;
+        glActiveTexture_(GL_TEXTURE0 + TEX_ENVMAP);
+    }
+    glBindTexture(GL_TEXTURE_CUBE_MAP, cur.textures[TEX_ENVMAP] = id);
 }
 
 static inline void bindslotcolour(renderstate &cur, int type, Texture *tex)
@@ -2364,7 +2380,7 @@ static void changeslottmus(renderstate &cur, int pass, Slot &slot, VSlot &vslot)
         switch(t.type)
         {
             case TEX_ENVMAP:
-                if(t.t) bindslottex(cur, t.type, t.t, GL_TEXTURE_CUBE_MAP);
+                if(t.t) bindslotenvmap(cur, t.t);
                 break;
             case TEX_NORMAL:
             case TEX_GLOW:
@@ -3276,7 +3292,7 @@ static void changebatchtmus(decalrenderer &cur, int pass, decalbatch &b)
     }
 }
 
-static inline void bindslottex(decalrenderer &cur, int type, Texture *tex, GLenum target = GL_TEXTURE_2D)
+static inline void bindslottex(decalrenderer &cur, int type, Texture *tex)
 {
     if(tex->freed && !wanttexture(tex)) tex = notexture;
     if(cur.textures[type] != tex->id || tex->loading) // which can share its placeholder with others, but still has to be marked as used
@@ -3322,7 +3338,7 @@ static void changeslottmus(decalrenderer &cur, int pass, DecalSlot &slot)
         switch(t.type)
         {
             case TEX_ENVMAP:
-                if(t.t) bindslottex(cur, t.type, t.t, GL_TEXTURE_CUBE_MAP);
+                if(t.t) bindslotenvmap(cur, t.t);
                 break;
             case TEX_NORMAL:
             case TEX_GLOW:

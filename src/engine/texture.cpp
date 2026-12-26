@@ -2240,6 +2240,7 @@ void findimages()
     vector<char *> names;
     listedimages("textures", names);
     listedimages("mixers", names);
+    listedimages("skyboxes", names);
     vector<char *> maps; // which have no list, and menus show the pictures of
     listfiles("maps", "png", maps, LIST_FILES);
     loopv(maps) names.add(newstring(tempformatstring("maps/%s", maps[i])));
@@ -6802,7 +6803,7 @@ static bool checkcubeside(const ImageData &s, const ImageData &first, const char
     return false;
 }
 
-// a cubemap a model asks for during play, which has the closest environment map in its place until then
+// a cubemap a model or slot asks for during play, which has the closest environment map in its place until then
 struct cubejob : assetjob
 {
     Texture *t;
@@ -6928,7 +6929,7 @@ Texture *cubemaploadwildcard(Texture *t, const char *name, bool mipit, bool msg,
             return wanttexture(t) ? t : NULL;
         }
     }
-    bool later = !assetsloading.scopes && !transient && texturequeue::allowed() && (!name || assetowner::current == ASSET_SKIN);
+    bool later = !assetsloading.scopes && !transient && texturequeue::allowed() && (!name || assetowner::current == ASSET_SKIN || assetowner::current == ASSET_SLOT);
     assetowner owner(ASSET_SKY);
     char *wildcard = strchr(tname, '*');
     if(later)
