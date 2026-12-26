@@ -157,10 +157,15 @@ struct iqm : skelloader<iqm>
                             j.orient.z = -j.orient.z;
                             j.orient.normalize();
                             b.base = dualquat(j.orient, j.pos);
-                            if(b.parent >= 0) b.base.mul(skel->bones[b.parent].base, dualquat(b.base));
+                            if(b.parent >= 0 && b.parent < i) b.base.mul(skel->bones[b.parent].base, dualquat(b.base));
                             (b.invbase = b.base).invert();
                         }
                     }
+                }
+                else if((int)hdr.num_joints != skel->numbones)
+                {
+                    conoutf(colourred, "Error: %s has %u joints, expected %d for skeleton %s", filename, hdr.num_joints, skel->numbones, skel->name ? skel->name : "");
+                    return false;
                 }
 
                 if(skel->shared <= 1)
@@ -227,7 +232,15 @@ struct iqm : skelloader<iqm>
                     {
                         blendcombo c;
                         int sorted = 0;
-                        loopk(4) sorted = c.addweight(sorted, mweight[k], mindex[k]);
+                        loopk(4)
+                        {
+                            if(mweight[k] && (skel->numbones <= 0 || mindex[k] >= skel->numbones))
+                            {
+                                conoutf(colourred, "Error: %s references invalid bone %u (skeleton has %d bones)", filename, mindex[k], skel->numbones);
+                                return false;
+                            }
+                            sorted = c.addweight(sorted, mweight[k], mindex[k]);
+                        }
                         mweight += 4;
                         mindex += 4;
                         c.finalize(sorted);
@@ -263,6 +276,12 @@ struct iqm : skelloader<iqm>
 
         bool loadiqmanims(const char *filename, const iqmheader &hdr, uchar *buf)
         {
+            if(skel->numbones <= 0 || (int)hdr.num_poses != skel->numbones)
+            {
+                conoutf(colourred, "Error: %s has %u poses, expected %d for skeleton %s", filename, hdr.num_poses, skel->numbones, skel->name ? skel->name : "");
+                return false;
+            }
+
             lilswap((uint *)&buf[hdr.ofs_poses], hdr.num_poses*sizeof(iqmpose)/sizeof(uint));
             lilswap((uint *)&buf[hdr.ofs_anims], hdr.num_anims*sizeof(iqmanim)/sizeof(uint));
             lilswap((ushort *)&buf[hdr.ofs_frames], hdr.num_frames*hdr.num_framechannels);
@@ -284,7 +303,7 @@ struct iqm : skelloader<iqm>
                 sa->frame = skel->numframes;
                 sa->range = a.num_frames;
                 dualquat *animbones = new dualquat[(skel->numframes+a.num_frames)*skel->numbones];
-                if(skel->bones)
+                if(skel->framebones)
                 {
                     memcpy(animbones, skel->framebones, skel->numframes*skel->numbones*sizeof(dualquat));
                     delete[] skel->framebones;
@@ -320,7 +339,7 @@ struct iqm : skelloader<iqm>
                         boneinfo &b = skel->bones[k];
                         dq.mul(b.invbase);
                         dualquat &dst = frame[k];
-                        if(p.parent < 0) dst = dq;
+                        if(p.parent < 0 || p.parent >= skel->numbones) dst = dq;
                         else dst.mul(skel->bones[p.parent].base, dq);
                         dst.fixantipodal(skel->framebones[k]);
                     }
