@@ -5,6 +5,10 @@
 #include <malloc.h>
 #endif
 
+#ifdef WIN32
+#include <dxgi1_4.h>
+#endif
+
 #ifdef __APPLE__
 #include <mach/mach.h>
 #elif !defined(WIN32)
@@ -257,6 +261,87 @@ static size_t processmemory()
 #endif
 }
 
+// what Windows says of the GPU, which OpenGL has no way to ask for on every driver
+
+#ifdef WIN32
+static struct dxgimemory
+{
+    bool tried;
+    IDXGIAdapter3 *adapter;
+    size_t own; // bytes
+
+    dxgimemory() : tried(false), adapter(NULL), own(0) {}
+
+    // whether an adapter is the one OpenGL draws with, as laptops can have two
+    static bool matches(const DXGI_ADAPTER_DESC1 &desc, const LUID *luid)
+    {
+        if(luid) return desc.AdapterLuid.LowPart == luid->LowPart && desc.AdapterLuid.HighPart == luid->HighPart;
+        const char *renderer = (const char *)glGetString(GL_RENDERER);
+        char name[4*sizeof(desc.Description)/sizeof(desc.Description[0]) + 1];
+        if(!renderer || !WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, name, sizeof(name), NULL, NULL) || !name[0]) return false;
+        return strstr(renderer, name) || (renderer[0] && strstr(name, renderer));
+    }
+
+    void find()
+    {
+        if(tried) return;
+        tried = true;
+        static const GUID factoryid = { 0x770aae78, 0xf26f, 0x4dba, { 0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87 } }, // IDXGIFactory1
+                          adapterid = { 0x645967a4, 0x1392, 0x4310, { 0xa7, 0x98, 0x80, 0x53, 0xce, 0x3e, 0x93, 0xfd } }; // IDXGIAdapter3
+        typedef HRESULT (WINAPI *createfunc)(REFIID, void **);
+        HMODULE lib = LoadLibraryA("dxgi.dll"); // kept, as the adapter is
+        createfunc create = lib ? (createfunc)(void *)GetProcAddress(lib, "CreateDXGIFactory1") : NULL;
+        IDXGIFactory1 *factory = NULL;
+        if(!create || FAILED(create(factoryid, (void **)&factory)) || !factory) return;
+
+        LUID luid;
+        bool known = false;
+        if(hasext("GL_EXT_memory_object_win32") || hasext("GL_EXT_semaphore_win32"))
+        {
+            typedef void (APIENTRY *getbytesfunc)(GLenum, GLubyte *);
+            getbytesfunc getbytes = (getbytesfunc)SDL_GL_GetProcAddress("glGetUnsignedBytevEXT");
+            if(getbytes)
+            {
+                memset(&luid, 0, sizeof(luid));
+                getbytes(0x9599, (GLubyte *)&luid); // GL_DEVICE_LUID_EXT
+                known = luid.LowPart || luid.HighPart;
+            }
+        }
+
+        IDXGIAdapter1 *found = NULL, *a = NULL;
+        for(UINT i = 0; !found && SUCCEEDED(factory->EnumAdapters1(i, &a)); i++)
+        {
+            DXGI_ADAPTER_DESC1 desc;
+            if(SUCCEEDED(a->GetDesc1(&desc)) && !(desc.Flags&DXGI_ADAPTER_FLAG_SOFTWARE) && matches(desc, known ? &luid : NULL))
+            {
+                found = a;
+                own = desc.DedicatedVideoMemory;
+            }
+            else a->Release();
+        }
+        if(found)
+        {
+            if(FAILED(found->QueryInterface(adapterid, (void **)&adapter))) adapter = NULL; // before Windows 10
+            found->Release();
+        }
+        factory->Release();
+    }
+
+    // what it's willing to let the game have and what the game takes, in the GPU's own memory and with what it shares of the system's
+    bool get(size_t &ownlimit, size_t &limit, size_t &used)
+    {
+        find();
+        DXGI_QUERY_VIDEO_MEMORY_INFO local, shared;
+        if(!adapter || FAILED(adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &local)) ||
+            FAILED(adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &shared))) return false;
+        ownlimit = local.Budget;
+        limit = local.Budget + shared.Budget;
+        used = local.CurrentUsage + shared.CurrentUsage;
+        return limit > 0;
+    }
+} dxgi;
+#endif
+
 // memory budget
 
 extern bool mesa, intel, nvidia;
@@ -288,10 +373,22 @@ struct memorybudget
         if(hasext("GL_NVX_gpu_memory_info")) glGetIntegerv(0x9047, kb); // GL_GPU_MEMORY_INFO_DEDICATED_VIDMEM_NVX
         else if(hasext("GL_ATI_meminfo")) glGetIntegerv(0x87FC, kb); // GL_TEXTURE_FREE_MEMORY_ATI, all there is to go by
         own = size_t(max(kb[0], 0))/1024;
+#ifdef WIN32
+        dxgi.find();
+        if(dxgi.own) own = dxgi.own>>20;
+#endif
         // Mesa gives system memory as the GPU's own for Intel chips, which share it
         shared = !own || (!nvidia && own < BUDGETOWNMIN) || (mesa && intel && own >= system/4 && own <= system);
         automatic = (shared ? system*BUDGETSYSTEMSHARE : own*BUDGETOWNSHARE)/100;
         gpulimit = own ? 0 : BUDGETUNKNOWN;
+#ifdef WIN32
+        size_t ownlimit = 0, limit = 0, used = 0;
+        if(dxgi.get(ownlimit, limit, used))
+        {
+            if(!shared) { if(ownlimit) automatic = min(automatic, ownlimit>>20); }
+            else gpulimit = limit>>20;
+        }
+#endif
     }
 };
 static memorybudget budget;
@@ -880,6 +977,11 @@ static void assetreport()
     int lowered = 0, inview = 0;
     countdetail(lowered, inview);
     conoutf(colourwhite, "  In view: %d of %d textures lowered, stage %d; lowered %d times, brought back %d", lowered, inview, getdetailstage(), lowerings, raisings);
+#ifdef WIN32
+    size_t ownlimit = 0, gpulimit = 0, gpuused = 0;
+    if(dxgi.get(ownlimit, gpulimit, gpuused)) conoutf(colourwhite, "GPU memory Windows counts for the game: %.1f of %.0f MiB, %.0f of them the GPU's own", ASSETMIB(gpuused), ASSETMIB(gpulimit), ASSETMIB(ownlimit));
+    else conoutf(colourwhite, "GPU memory Windows counts for the game: not known");
+#endif
 
     rammem m;
     countram(m);
