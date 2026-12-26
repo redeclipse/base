@@ -3404,7 +3404,7 @@ int evicttextures(bool &done, size_t extra)
             float keep = evict[i].size/float(max(t.detail ? t.detail : max(t.w, t.h), 1));
             spare += size_t(texturememory(t.id)*(1 - keep*keep));
         }
-        if(!budgetroom(extra > spare ? extra - spare : 0)) return 0;
+        if(!budgetroom(extra, spare)) return 0;
     }
     evict.sort(evictable::cmp);
     Uint64 start = SDL_GetPerformanceCounter(), limit = SDL_GetPerformanceFrequency()*EVICTTIME/1000;

@@ -464,12 +464,13 @@ bool budgetexcess()
     return budgetused() > size<<20 || (!assetbudget && budget.gpulimit && budgetgpu() > budget.gpulimit<<20);
 }
 
-// whether that much more GPU memory by our own count would leave room to spare
-bool budgetroom(size_t extra)
+// whether that much more GPU memory by our own count would leave room to spare, once some has been freed
+bool budgetroom(size_t extra, size_t freed)
 {
     size_t size = budgetsize();
     extra = drivertakes(extra);
-    return budgetused() + extra <= (size<<20)/100*BUDGETROOM && (assetbudget || !budget.gpulimit || budgetgpu() + extra <= (budget.gpulimit<<20)/100*BUDGETROOM);
+    freed = drivertakes(freed);
+    return budgetused() + extra <= (size<<20)/100*BUDGETROOM + freed && (assetbudget || !budget.gpulimit || budgetgpu() + extra <= (budget.gpulimit<<20)/100*BUDGETROOM + freed);
 }
 
 static void checkbudget()
