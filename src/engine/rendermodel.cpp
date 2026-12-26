@@ -1176,6 +1176,8 @@ void reloadmapmodels()
     preloadusedmapmodels();
 }
 
+VARF(0, modeldissolve, 0, 1, 1, initwarning("model setup", INIT_LOAD, CHANGE_SHADERS)); // models that arrive during play dissolve in
+
 model *loadmodel(const char *name, int i, bool msg, model *parent)
 {
     if(!name)
@@ -1236,7 +1238,7 @@ model *loadmodel(const char *name, int i, bool msg, model *parent)
         }
         models.access(m->name, m);
         m->wanted = assetworld;
-        if(!assetsync && !assetsloading.scopes) m->arrived = max(int(getclockticks()), 1);
+        if(modeldissolve && !assetsync && !assetsloading.scopes) m->arrived = max(int(getclockticks()), 1);
         m->loadlods(msg);
         loadingnow--;
     }
@@ -1254,7 +1256,6 @@ void clear_models()
 #define MDLRECORDLIMIT (1<<29) // the most texels the stream holds, as list entries keep their top 3 bits for a shadow side
 
 VARR(mdlrecordtexels, int(sizeof(mdlrecord)/16));
-VARF(0, modeldissolve, 0, 1, 1, initwarning("model setup", INIT_LOAD, CHANGE_SHADERS)); // models that arrive during play dissolve in
 VARR(mdlrimbrightmax, 4); // the brightest a rim light can be, which its strength in a model's record is a fraction of
 
 int mdlrecordgen = 1; // changes whenever the records already uploaded can't be used again, which a frame starts afresh and orphaning the buffer does
@@ -1844,7 +1845,7 @@ static struct mdlinstancer
             if(rec >= 0) inst.record = rec;
             else
             {
-                int hold = inst.ent >= 0 && !d && !inst.m->spins() && !inst.m->arrived ? mapmodelhold(inst.ent) : -1; // a model that spins by itself turns every frame
+                int hold = inst.ent >= 0 && !d && !inst.m->spins() && arrivefade(inst.m->arrived) >= 1 ? mapmodelhold(inst.ent) : -1; // a model that spins by itself turns every frame
                 if(hold >= 0) while(mapmodelheld.length() <= inst.ent) mapmodelheld.add();
                 const mdlrecord *held = hold >= 0 ? mapmodelheld[inst.ent].find(inst.m, hold) : NULL;
                 if(held)
