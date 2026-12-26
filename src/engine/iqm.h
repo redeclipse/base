@@ -437,6 +437,7 @@ struct iqm : skelloader<iqm>
             if(hdr.filesize < sizeof(hdr) || hdr.filesize > (16<<20)) goto error; // sanity check... don't load files bigger than 16 MB
             buf = new (false) uchar[hdr.filesize];
             if(!buf || f->read(buf + sizeof(hdr), hdr.filesize - sizeof(hdr)) != hdr.filesize - sizeof(hdr)) goto error;
+            memcpy(buf, &hdr, sizeof(hdr)); // as a damaged file can point at it
             if(!checkheader(hdr, buf))
             {
                 conoutf(colourred, "Damaged header in %s", filename);
