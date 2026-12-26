@@ -202,7 +202,7 @@ struct smd : skelloader<smd>
                         tweight += weight;
                         if(bone < 0 || bone >= skel->numbones)
                         {
-                            if(skel->numbones > 0) curmesh->badbones = true;
+                            if(skel->numbones > 0 && weight > 1e-3f) curmesh->badbones = true; // less than that isn't used
                             continue; // not kept, as the group keeps them all
                         }
                         if(bone == parent) pweight += weight;
