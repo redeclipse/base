@@ -59,13 +59,22 @@ struct md3 : vertloader<md3>
             stream *f = openfile(path, "rb");
             if(!f) return false;
             md3header header;
-            f->read(&header, sizeof(md3header));
+            bool complete = f->read(&header, sizeof(md3header)) == sizeof(md3header);
             lilswap(&header.version, 1);
             lilswap(&header.flags, 9);
-            if(strncmp(header.id, "IDP3", 4) != 0 || header.version != 15) // header check
+            if(!complete || strncmp(header.id, "IDP3", 4) != 0 || header.version != 15) // header check
             {
                 delete f;
                 conoutf(colourred, "Md3: corrupted header");
+                return false;
+            }
+
+            stream::offset size = f->size();
+            if(header.numframes <= 0 || header.numframes > MAXFRAMEVERTS || header.numtags < 0 ||
+               !infile(size, header.ofs_tags, stream::offset(header.numframes)*header.numtags, sizeof(md3tag)))
+            {
+                conoutf(colourred, "Damaged header in %s", path);
+                delete f;
                 return false;
             }
 
@@ -73,18 +82,33 @@ struct md3 : vertloader<md3>
 
             numframes = header.numframes;
 
-            int mesh_offset = header.ofs_meshes;
+            stream::offset mesh_offset = header.ofs_meshes;
             loopi(header.nummeshes)
             {
+                md3meshheader mheader;
+                complete = infile(size, mesh_offset, 1, sizeof(md3meshheader)) && f->seek(mesh_offset, SEEK_SET) && f->read(&mheader, sizeof(md3meshheader)) == sizeof(md3meshheader);
+                if(complete) lilswap(&mheader.flags, 10);
+                if(!complete || mheader.meshsize < int(sizeof(md3meshheader)) || mheader.numvertices < 0 || mheader.numvertices > MAXFRAMEVERTS/numframes ||
+                   !infile(size, mesh_offset + mheader.ofs_triangles, mheader.numtriangles, sizeof(md3triangle)) ||
+                   !infile(size, mesh_offset + mheader.ofs_uv, mheader.numvertices, 2*sizeof(float)) ||
+                   !infile(size, mesh_offset + mheader.ofs_vertices, stream::offset(numframes)*mheader.numvertices, sizeof(md3vertex)))
+                {
+                    conoutf(colourred, "Damaged meshes in %s", path);
+                    delete f;
+                    return false;
+                }
+                if(!mheader.numtriangles || !mheader.numvertices)
+                {
+                    conoutf(colourred, "Empty mesh in %s", path);
+                    mesh_offset += mheader.meshsize;
+                    continue;
+                }
+
                 vertmesh &m = *new vertmesh;
                 m.group = this;
                 meshes.add(&m);
 
-                md3meshheader mheader;
-                f->seek(mesh_offset, SEEK_SET);
-                f->read(&mheader, sizeof(md3meshheader));
-                lilswap(&mheader.flags, 10);
-
+                mheader.name[sizeof(mheader.name)-1] = '\0';
                 m.name = newstring(mheader.name);
 
                 m.numtris = mheader.numtriangles;
@@ -160,7 +184,8 @@ struct md3 : vertloader<md3>
                         break;
                     }
                     lilswap(tag.translation, 12);
-                    if(tag.name[0] && i<header.numtags) tags[i].name = newstring(tag.name);
+                    tag.name[sizeof(tag.name)-1] = '\0';
+                    if(i<header.numtags) tags[i].name = newstring(tag.name); // one without a name still needs to be compared
                     matrix4x3 &m = tags[i].matrix;
                     tag.translation[1] *= -1;
                     // undo the -y
