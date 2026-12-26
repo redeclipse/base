@@ -238,8 +238,10 @@ struct iqm : skelloader<iqm>
                 m->numtris = im.num_triangles;
                 if(m->numtris) m->tris = new tri[m->numtris];
                 iqmtriangle *mtris = tris + im.first_triangle;
+                bool badtris = false;
                 loopj(im.num_triangles)
                 {
+                    loopk(3) if(mtris->vertex[k] - fv >= im.num_vertexes) badtris = true; // unsigned, so also those before the first
                     tri &t = m->tris[j];
                     t.vert[0] = mtris->vertex[0] - fv;
                     t.vert[1] = mtris->vertex[1] - fv;
@@ -249,6 +251,13 @@ struct iqm : skelloader<iqm>
                 if(!m->numtris || !m->numverts)
                 {
                     conoutf(colourred, "Empty mesh in %s", filename);
+                    meshes.removeobj(m);
+                    delete m;
+                    continue;
+                }
+                if(badtris)
+                {   // it would read outside of its vertices
+                    conoutf(colourred, "Mesh %s has triangles outside of its own vertices in %s", m->name, filename);
                     meshes.removeobj(m);
                     delete m;
                     continue;
