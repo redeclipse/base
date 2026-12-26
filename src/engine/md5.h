@@ -230,6 +230,15 @@ struct md5 : skelloader<md5>
                         conoutf(colourred, "Empty mesh in %s", filename);
                         meshes.removeobj(m);
                         delete m;
+                        continue;
+                    }
+                    bool badtris = false;
+                    loopi(m->numtris) loopk(3) if(m->tris[i].vert[k] >= m->numverts) badtris = true;
+                    if(badtris)
+                    {   // it would read outside of its vertices
+                        conoutf(colourred, "Mesh %s has triangles outside of its own vertices in %s", m->name ? m->name : "<unnamed>", filename);
+                        meshes.removeobj(m);
+                        delete m;
                     }
                 }
             }
