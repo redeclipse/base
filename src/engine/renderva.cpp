@@ -241,7 +241,7 @@ void visiblecubes(bool cull)
 }
 
 // how many pixels something one unit wide covers from one unit away
-float screenscale() { return viewh/(2*tanf(fovy/2*RAD)); }
+float screenscale() { return (drawtex == DRAWTEX_MODELPREVIEW ? viewh*modelpreview::tilesy : viewh)/(2*tanf(fovy/2*RAD)); }
 
 #define SLOTPRIORITYTIME 100 // milliseconds between looking at what's on screen
 

@@ -1709,7 +1709,7 @@ void renderauramaskbatches()
 // finds how many pixels the skins of a model on screen need
 static inline void measuredrawn(model *m, const modelstate &state, const modelattach *attached)
 {
-    if(!measureneeds || drawtex) return;
+    if(!measureneeds || (drawtex && drawtex != DRAWTEX_MODELPREVIEW)) return;
     float pixels = screenscale()*state.size/max(camera1->o.dist(state.center) - state.radius, 1.f);
     m->measureskins(pixels, state.mixer);
     if(attached) for(int i = 0; attached[i].tag; i++) if(attached[i].m) attached[i].m->measureskins(pixels*max(attached[i].sizescale, 0.f), state.mixer);
