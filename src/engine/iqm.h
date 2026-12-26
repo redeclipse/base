@@ -107,10 +107,10 @@ struct iqm : skelloader<iqm>
         {
         }
 
-        // whether that many of something are inside of the file
+        // whether that many of something are inside of the file, where the offset means nothing if there are none
         static bool infile(const iqmheader &hdr, uint offset, uint num, uint size)
         {
-            return offset <= hdr.filesize && num <= (hdr.filesize - offset)/size;
+            return !num || (offset <= hdr.filesize && num <= (hdr.filesize - offset)/size);
         }
 
         static bool inrange(uint first, uint num, uint total) { return first <= total && num <= total - first; }

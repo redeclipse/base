@@ -475,10 +475,10 @@ struct vertmodel : animmodel
 
         #define MAXFRAMEVERTS (1<<23) // vertices in all the frames of a mesh, far more than any real one has
 
-        // whether that many of something are inside of a file
+        // whether that many of something are inside of a file, where the offset means nothing if there are none
         static bool infile(stream::offset size, stream::offset offset, stream::offset num, stream::offset each)
         {
-            return offset >= 0 && num >= 0 && each > 0 && offset <= size && num <= (size - offset)/each;
+            return !num || (offset >= 0 && num > 0 && each > 0 && offset <= size && num <= (size - offset)/each);
         }
 
         virtual bool load(const char *name, float smooth) = 0;
