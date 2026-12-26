@@ -641,6 +641,7 @@ model *loadmodel(const char *name, int i, bool msg, model *parent)
             if(msg) progress(loadprogress, "Loading model: %s", name);
             wantmodel(m);
         }
+        if(parent && !m->parentlod) m->parentlod = parent; // cleared since this LOD loaded
     }
     else
     {
@@ -908,7 +909,7 @@ void clearmodel(const char *name, bool msg)
         if(mmi.m == m) mmi.m = NULL;
         if(mmi.collide == m) mmi.collide = NULL;
     }
-    enumerate(models, model *, om, om->forgetlod(m));
+    enumerate(models, model *, om, { om->forgetlod(m); if(om->parentlod == m) om->parentlod = NULL; });
     models.remove(name);
     m->cleanup();
     delete m;
