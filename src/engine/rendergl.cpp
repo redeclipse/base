@@ -827,7 +827,7 @@ struct timer
     uint starttime;
     float result, print;
 };
-static vector<timer *> timers; // each on its own, as one can be added while others are running
+static vector<timer *> timers; // never freed, as others can be added or all of them reset while one is running
 static vector<int> timerorder;
 static int timercycle = 0;
 
@@ -839,6 +839,7 @@ timer *findtimer(const char *name, bool gpu)
     {
         timerorder.removeobj(i);
         timerorder.add(i);
+        if(gpu && !timers[i]->query[0]) glGenQueries_(timer::MAXQUERY, timers[i]->query);
         return timers[i];
     }
     timerorder.add(timers.length());
@@ -905,9 +906,11 @@ void cleanuptimers()
     loopv(timers)
     {
         timer &t = *timers[i];
-        if(t.gpu) glDeleteQueries_(timer::MAXQUERY, t.query);
+        if(t.query[0]) glDeleteQueries_(timer::MAXQUERY, t.query);
+        memset(t.query, 0, sizeof(t.query));
+        t.waiting = 0;
+        t.result = t.print = -1;
     }
-    timers.deletecontents();
     timerorder.shrink(0);
 }
 
