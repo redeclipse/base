@@ -1278,7 +1278,7 @@ namespace physics
             gameent *e = (gameent *)d;
             if(dopitch)
             {
-                if(e->action[AC_JUMP] || e->action[AC_CROUCH])
+                if(e->action[AC_JUMP] || (!onfloor && e->action[AC_CROUCH]))
                     vecfromyawpitch(d->yaw, clamp(d->pitch + (e->action[AC_JUMP] ? 90.0f : -90.0f), -89.9f, 89.9f), 1, d->strafe, m);
             }
             else
