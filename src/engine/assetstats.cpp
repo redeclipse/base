@@ -828,7 +828,7 @@ struct frameload
     string name;
     Uint64 ticks;
     double cpu; // milliseconds
-    int pushed; // times something else was given the processor meanwhile
+    int pushed, faults; // times something else was given the processor meanwhile, and that memory had to be read from the disk
 };
 
 // a call that only waits spends little of its time on the processor, unlike a driver that's busy
@@ -847,6 +847,8 @@ struct playloads
 {
     int frames, slow, slowshader;
     Uint64 total, totalshader, worst, worstshader;
+    Uint64 worstkinds[LOADTIME_MAX]; // what the worst frame's loading went to
+    int worstfaults;
     frameload worstload;
     string worstshadername;
     slowcall call;
@@ -865,7 +867,7 @@ static playloads playstages[2]; // before the player is in the game, when loadin
 
 static playloads &curplays() { return playstages[burst.played ? 1 : 0]; }
 
-static frameload framelongest = { "", 0, 0, 0 }, frameshader = { "", 0, 0, 0 }; // the longest single load this frame
+static frameload framelongest = { "", 0, 0, 0, 0 }, frameshader = { "", 0, 0, 0, 0 }; // the longest single load this frame
 static slowcall framecall = { NULL, "", 0, 0, 0, 0 };
 
 static struct redraws
@@ -929,6 +931,16 @@ static int timespushed()
     return 0;
 }
 
+// how often it had to wait for part of its memory to come from the disk, such as code or a file that wasn't in memory any more
+static int timesfaulted()
+{
+#ifdef __linux__
+    struct rusage r;
+    if(!getrusage(RUSAGE_THREAD, &r)) return int(r.ru_majflt);
+#endif
+    return 0;
+}
+
 loadtimer::loadtimer(int kind, const char *name) : old(timekind), name(name), oldname(timename)
 {
     marktime();
@@ -936,6 +948,7 @@ loadtimer::loadtimer(int kind, const char *name) : old(timekind), name(name), ol
     if(name) timename = name;
     start = timemark;
     pushed = timespushed();
+    faults = timesfaulted();
     cpustart = cputime();
 }
 
@@ -950,6 +963,7 @@ loadtimer::~loadtimer()
             f.ticks = timemark - start;
             f.cpu = cputime() - cpustart;
             f.pushed = timespushed() - pushed;
+            f.faults = timesfaulted() - faults;
             copystring(f.name, name);
         }
     }
@@ -1109,7 +1123,14 @@ static void reportplays(const playloads &p, const char *when)
 {
     if(p.frames) conoutf(colourwhite, "Frames %s: median %d ms, 99%% within %d ms, worst %.0f ms", when, p.timewithin(0.5f), p.timewithin(0.99f), ticksms(p.worsttime));
     conoutf(colourwhite, "Loading %s: %d frames, %d over %d ms, %.1f ms in total, worst %.2f ms (%s)", when, p.frames, p.slow, ASSETSLOWFRAME, ticksms(p.total), ticksms(p.worst), p.worstload.name);
-    if(p.worstload.ticks) conoutf(colourwhite, "  Longest load then: %.2f ms, %.2f of them on the processor, interrupted %d times (%s)", ticksms(p.worstload.ticks), p.worstload.cpu, p.worstload.pushed, p.worstload.name);
+    if(p.worst)
+    {
+        string kinds = "";
+        loopi(LOADTIME_MAX) if(i != LOADTIME_NONE && i != LOADTIME_SHADER && i != LOADTIME_SCREEN && ticksms(p.worstkinds[i]) >= 0.05)
+            concformatstring(kinds, "%s%s %.1f", kinds[0] ? ", " : "", timenames[i], ticksms(p.worstkinds[i]));
+        conoutf(colourwhite, "  That frame: %s ms, memory read from the disk %d times", kinds, p.worstfaults);
+    }
+    if(p.worstload.ticks) conoutf(colourwhite, "  Longest load then: %.2f ms, %.2f of them on the processor, interrupted %d times, memory read from the disk %d times (%s)", ticksms(p.worstload.ticks), p.worstload.cpu, p.worstload.pushed, p.worstload.faults, p.worstload.name);
     const slowcall &c = p.call;
     if(c.call)
     {
@@ -1120,7 +1141,7 @@ static void reportplays(const playloads &p, const char *when)
     conoutf(colourwhite, "Shaders %s: %d over %d ms, %.1f ms in total, worst %.2f ms (%s)", when, p.slowshader, ASSETSLOWFRAME, ticksms(p.totalshader), ticksms(p.worstshader), p.worstshadername);
 }
 
-static void assetreport()
+static void assetreport(int *restart)
 {
     marktime();
     int used = 0, total = 0;
@@ -1175,8 +1196,11 @@ static void assetreport()
         redraws &r = redrawn[i];
         if(r.count) conoutf(colourwhite, "%s drawn again: %d, %.1f ms in total, worst %.2f ms, longest frame with one %.1f ms", redrawnames[i], r.count, ticksms(r.total), ticksms(r.worst), ticksms(r.frame));
     }
+    if(!*restart) return;
+    memset(playstages, 0, sizeof(playstages));
+    memset(redrawn, 0, sizeof(redrawn));
 }
-COMMAND(0, assetreport, "");
+COMMAND(0, assetreport, "i");
 ICOMMAND(0, getassetbudgetshared, "", (), { budgetsize(); intret(budget.shared ? 1 : 0); });
 
 // one row of the readout for each pair in the list
@@ -1252,6 +1276,8 @@ COMMAND(0, getassetstats, "");
 void assetframe()
 {
     static Uint64 lastframe = 0;
+    static int lastfaults = 0;
+    int faults = timesfaulted();
     marktime();
     if(lastload && lastload->waiting && renderedframe && (lastload != &loads[1] || !hasnoview()))
     {
@@ -1285,11 +1311,18 @@ void assetframe()
         p.totalshader += shader;
         if(ticksms(total) > ASSETSLOWFRAME) p.slow++;
         if(ticksms(shader) > ASSETSLOWFRAME) p.slowshader++;
-        if(total > p.worst) { p.worst = total; p.worstload = framelongest; }
+        if(total > p.worst)
+        {
+            p.worst = total;
+            p.worstload = framelongest;
+            memcpy(p.worstkinds, frameticks, sizeof(p.worstkinds));
+            p.worstfaults = faults - lastfaults;
+        }
         if(shader > p.worstshader) { p.worstshader = shader; copystring(p.worstshadername, frameshader.name); }
         if(framecall.ticks > p.call.ticks) p.call = framecall;
     }
     lastframe = timemark;
+    lastfaults = faults;
     assetphase::loaded = false;
     memset(frameticks, 0, sizeof(frameticks));
     framelongest.ticks = frameshader.ticks = framecall.ticks = 0;

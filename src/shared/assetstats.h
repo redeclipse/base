@@ -70,7 +70,7 @@ struct loadtimer
     const char *name, *oldname;
     Uint64 start;
     double cpustart;
-    int pushed;
+    int pushed, faults;
 
     loadtimer(int kind, const char *name = NULL);
     ~loadtimer();

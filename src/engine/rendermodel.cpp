@@ -627,7 +627,7 @@ static struct modelscriptcache
         script *s = scripts.access(file);
         if(s && !s->buf && s->job)
         {
-            loadtimer timer(LOADTIME_WAIT);
+            loadtimer timer(LOADTIME_WAIT, name);
             assetjobs.finish(s->job);
             s = scripts.access(file);
         }
@@ -862,7 +862,7 @@ animmodel::meshgroup *animmodel::takeparsed(const char *name, const char *skel, 
     if(!s) return NULL;
     if(s->job)
     {
-        loadtimer timer(LOADTIME_WAIT);
+        loadtimer timer(LOADTIME_WAIT, name);
         assetjobs.finish(s->job);
         s = meshslots.access(name);
         if(!s) return NULL;
