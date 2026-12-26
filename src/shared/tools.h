@@ -929,6 +929,7 @@ template <class T> struct vector
 
     void shrink(int i) { ASSERT(i<=ulen); if(isclass<T>::no) ulen = i; else while(ulen>i) drop(); }
     void setsize(int i) { ASSERT(i<=ulen); ulen = i; }
+    void release() { shrink(0); delete[] (uchar *)buf; buf = NULL; alen = 0; } // gives its memory back too
 
     void deletecontents(int n = 0) { while(ulen > n) delete pop(); }
     void deletearrays(int n = 0) { while(ulen > n) delete[] pop(); }

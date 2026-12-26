@@ -1819,7 +1819,7 @@ void findtjoints()
     gencubeedges();
     tjoints.setsize(0);
     enumeratekt(edgegroups, edgegroup, g, int, e, findtjoints(e, g));
-    cubeedges.setsize(0);
+    cubeedges.release(); // several megabytes on a large map
     edgegroups.clear();
 }
 
@@ -1833,6 +1833,7 @@ void octarender()                               // creates va s for all leaf cub
     updateva(worldroot, ivec(0, 0, 0), worldsize/2, csi-1);
     loadprogress = 0;
     flushvbo();
+    vc.matsurfs.release();
 
     explicitsky = touchtexfaces = 0;
     loopv(valist)

@@ -1336,8 +1336,8 @@ void clearblendtextures()
 {
     if(blendtex.indextex) { glDeleteTextures(1, &blendtex.indextex); blendtex.indextex = 0; }
     if(blendtex.atlastex) { glDeleteTextures(1, &blendtex.atlastex); blendtex.atlastex = 0; }
-    blendtex.index.setsize(0);
-    blendtex.atlas.setsize(0);
+    blendtex.index.release(); // or they'd stay as large as the largest map needed
+    blendtex.atlas.release();
     blendtex.tilechains.clear();
     blendtex.tilenext.setsize(0);
     blendtex.tilerefs.setsize(0);
