@@ -330,7 +330,7 @@ struct smd : skelloader<smd>
                 if(sscanf(curbuf, " time %d", &nextframe) == 1)
                 {
                     for(; lastbone < skel->numbones; lastbone++) animbones[frame*skel->numbones + lastbone] = animbones[lastbone];
-                    if(nextframe < 0 || !skel->validframes(nextframe + 1)) return -1;
+                    if(nextframe < 0 || nextframe >= MAXFRAMEBONES || !skel->validframes(nextframe + 1)) return -1;
                     for(; numframes <= nextframe; numframes++) loopi(skel->numbones) // those that are left out are like the first
                     {
                         dualquat dq = animbones.length() >= skel->numbones ? animbones[i] : dualquat(quat(0, 0, 0, 1), vec(0, 0, 0));
