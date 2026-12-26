@@ -191,7 +191,7 @@ struct partrenderer
     {
         if(step)
         {
-            if(p->enviro) numenvparts++;
+            if(p->enviro && !paused) numenvparts++; // updateparticles() doesn't start the count again while paused
             p->prev = p->o;
         }
 
