@@ -1586,7 +1586,7 @@ static void packvslots(cube &c, vector<uchar> &buf, vector<ushort> &used)
     else loopi(6)
     {
         ushort index = c.texture[i];
-        if(vslots.inrange(index) && vslots[index]->changed && used.find(index) < 0)
+        if(vslots.inrange(index) && vslots[index]->changed && vslots[index]->slot && used.find(index) < 0)
         {
             used.add(index);
             VSlot &vs = *vslots[index];
@@ -1707,10 +1707,12 @@ static bool unpackvslots(block3 &b, ucharbuf &buf)
         vslothdr &hdr = *(vslothdr *)buf.pad(sizeof(vslothdr));
         lilswap(&hdr.index, 2);
         if(!hdr.index) { ended = true; break; }
-        VSlot &vs = *lookupslot(hdr.slot, false).variants;
+        Slot &s = lookupslot(hdr.slot, false);
         VSlot ds;
         if(!unpackvslot(buf, ds, false) || buf.overread()) break;
-        if(vs.index < 0 || vs.index == DEFAULT_SKY) continue;
+        if(!s.variants) continue;
+        VSlot &vs = *s.variants;
+        if(!vs.slot || vs.index < 0 || vs.index == DEFAULT_SKY) continue;
         editingvslot(ds.layer, ds.detail, ds.touchtex);
         VSlot *edit = editvslot(vs, ds);
         unpackingvslots.add(vslotmap(hdr.index, edit ? edit : &vs));
@@ -3511,7 +3513,7 @@ static VSlot *remapvslot(int index, bool delta, const VSlot &ds)
 {
     loopv(remappedvslots) if(remappedvslots[i].index == index) return remappedvslots[i].vslot;
     VSlot &vs = lookupvslot(index, false);
-    if(vs.index < 0 || vs.index == DEFAULT_SKY) return NULL;
+    if(!vs.slot || vs.index < 0 || vs.index == DEFAULT_SKY) return NULL;
     VSlot *edit = NULL;
     if(delta)
     {
@@ -4456,8 +4458,10 @@ static int unpacktex(int &tex, ucharbuf &buf, bool insert = true)
     if(tex < 0x10000) return true;
     VSlot ds;
     if(!unpackvslot(buf, ds, false, insert)) return false;
-    VSlot &vs = *lookupslot(tex & 0xFFFF, false).variants;
-    if(vs.index < 0 || vs.index == DEFAULT_SKY) return false;
+    Slot &s = lookupslot(tex & 0xFFFF, false);
+    if(!s.variants) return false;
+    VSlot &vs = *s.variants;
+    if(!vs.slot || vs.index < 0 || vs.index == DEFAULT_SKY) return false;
     editingvslot(ds.layer, ds.detail, ds.touchtex);
     VSlot *edit = insert ? editvslot(vs, ds) : findvslot(*vs.slot, vs, ds);
     if(!edit) return false;
@@ -4477,7 +4481,7 @@ int shouldpacktex(int index)
     if(vslots.inrange(index))
     {
         VSlot &vs = *vslots[index];
-        if(vs.changed) return 0x10000 + vs.slot->index;
+        if(vs.changed && vs.slot) return 0x10000 + vs.slot->index;
     }
     return 0;
 }
