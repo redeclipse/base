@@ -330,8 +330,7 @@ struct skelhitzone
 
     ~skelhitzone()
     {
-        if(!numchildren) { DELETEP(bih); }
-        else { DELETEA(tris); }
+        if(!numchildren) DELETEP(bih); // the triangles of the others belong to the skelhitdata
     }
 
     static bool triintersect(skelmodel::skelmeshgroup *m, skelmodel::skin *s, const dualquat *bdata1, const dualquat *bdata2, int numblends, const tri &t, const vec &o, const vec &ray);
