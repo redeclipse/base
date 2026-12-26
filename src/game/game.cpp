@@ -4036,6 +4036,7 @@ namespace game
             }
         }
         projs::requestgibs();
+        requesttexture(textureload(hud::zoomtex, 3, true, false), REQUEST_PROP); // without it there's nothing around a scope to hide the view
     }
 
     void updateworld() // main game update loop
