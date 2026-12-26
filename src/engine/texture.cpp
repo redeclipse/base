@@ -7362,6 +7362,7 @@ void reloadtex(char *name)
     DELETEA(t->alphamask);
     t->maskless = false;
     imageplaces.clear(); // whichever files it's made from may have changed
+    findimages();
     Texture oldtex = *t;
     t->coloured = false;
     t->frames.shrink(0);
