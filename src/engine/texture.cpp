@@ -3197,9 +3197,10 @@ bool wanttexture(Texture *t)
 
     // it can be wanted in the middle of drawing something, which has other textures bound and its own viewport
     texturestate state;
+    bool evicted = t->evicted; // which one that's loaded at once no longer is
     if(reloadtexture(t, !play) && (t->id || t->loading)) // a message is shown on the loading screen, which play has none of
     {
-        if(t->evicted) assetreloaded();
+        if(evicted) assetreloaded();
         else if(t->owner != ASSET_SKIN) assetrestored(t->name);
         t->evicted = false;
     }
