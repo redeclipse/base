@@ -323,9 +323,12 @@ struct md5 : skelloader<md5>
 
         void loadskins(part *p)
         {
-            optionalprobe probe; // the model's config replaces them with its skin
-            loopv(meshes) if(const char *skin = ((md5mesh *)meshes[i])->skinname)
-                p->skins[i].tex = textureload(makerelpath(dir, skin), 0, true, false, false, TEXKIND_COLOUR);
+            optionalprobe probe; // most are only a path on the computer it was made on
+            loopv(meshes)
+            {
+                const char *skin = ((md5mesh *)meshes[i])->skinname;
+                if(skin && *skin && p->skins[i].tex == notexture) p->skins[i].tex = textureload(makerelpath(dir, skin), 0, true, false, false, TEXKIND_COLOUR);
+            }
         }
 
         skelanimspec *loadanim(const char *filename)
@@ -507,7 +510,6 @@ struct md5 : skelloader<md5>
         if(!mdl.meshes) return false;
         mdl.initanimparts();
         mdl.initskins();
-        ((md5meshgroup *)mdl.meshes)->loadskins(&mdl);
         defformatstring(animname, "%s/%s.md5anim", name, fname);
         ((md5meshgroup *)mdl.meshes)->loadanim(path(animname));
         return true;

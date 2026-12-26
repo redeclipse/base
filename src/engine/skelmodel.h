@@ -1280,7 +1280,7 @@ struct skelmodel : animmodel
             list[bone] = skeladjustment(v[0], v[1], v[2], vec(v[3]/4, v[4]/4, v[5]/4));
         }
 
-        virtual void loadskins(part *p) {} // those the mesh file itself names
+        virtual void loadskins(part *p) {} // those the mesh file itself names, for what the config gave none
 
         void countmem(modelmem &m)
         {
@@ -1798,6 +1798,11 @@ template<class MDL> struct skelloader : modelloader<MDL, skelmodel>
             skelmodel::skelmeshgroup *m = (skelmodel::skelmeshgroup *)p->meshes;
             if(m) m->buildhitdata(collidezones.getbuf());
         }
+        if(skelmodel::parts.length())
+        {
+            skelmodel::skelpart *p = (skelmodel::skelpart *)skelmodel::parts.last();
+            if(p->meshes) ((skelmodel::skelmeshgroup *)p->meshes)->loadskins(p);
+        }
 
         adjustments.setsize(0);
         collidezones.setsize(0);
@@ -1834,7 +1839,6 @@ template<class MDL> struct skelcommands : modelcommands<MDL, struct MDL::skelmes
             if(mdl.meshes && ((meshgroup *)mdl.meshes)->skel->numbones > 0) mdl.disablepitch();
             mdl.initanimparts();
             mdl.initskins();
-            ((meshgroup *)mdl.meshes)->loadskins(&mdl);
         }
     }
 
