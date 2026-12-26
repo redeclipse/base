@@ -582,14 +582,19 @@ static struct modelscriptcache
     {
         vector<char *> names;
         listfiles(dir, "cfg", names, LIST_FILES);
-        loopv(names) if(isformat(names[i]))
+        bool sure = true;
+        loopv(names)
         {
-            defformatstring(name, "%s/%s.cfg", dir, names[i]);
-            read(name);
+            if(isformat(names[i]))
+            {
+                defformatstring(name, "%s/%s.cfg", dir, names[i]);
+                read(name);
+            }
+            else loopj(NUMMODELTYPES) if(!strcasecmp(names[i], modelformats[j])) sure = false; // the same file on some systems
         }
         names.deletearrays();
         const char *folder = copypath(dir);
-        if(!folders.access(folder)) folders.add(newstring(folder));
+        if(sure && !folders.access(folder)) folders.add(newstring(folder));
         if(depth < MODELSCRIPTDEPTH) findin(dir, depth);
     }
 
