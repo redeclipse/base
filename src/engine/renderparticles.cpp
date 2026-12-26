@@ -2300,9 +2300,11 @@ void makeparticle(const vec &o, attrvector &attr)
         {
             const int typemap[] = { PART_FLAME, PART_SMOKE }, colormap[] = { 0xF05010, 0x101008 }, fademap[] = { 500, 1000 }, densitymap[] = { 3, 1 }, gravitymap[] = { -5, -10 };
             const float sizemap[] = { 2, 2 }, velmap[] = { 25, 50 };
-            float hintblend = attr[18] > 0 ? attr[18]/100.f : 0.f;
+            float radius = attr[1] > 0 ? float(attr[1])/100.0f : 1.5f,
+                  height = attr[2] > 0 ? float(attr[2])/100.0f : radius*3,
+                  hintblend = attr[18] > 0 ? attr[18]/100.f : 0.f;
             int color = attr[3] ? attr[3] : colormap[attr[0]-14], hintcolor = attr[17] > 0 ? attr[17] : vec::fromcolor(color).neg().tohexcolor();
-            regularflame(typemap[attr[0]-14], o, float(attr[1])/100.0f, float(attr[2])/100.0f, partcolour(color, attr[8], attr[9]), densitymap[attr[0]-14], attr[4] > 0 ? attr[4] : fademap[attr[0]-14], attr[5] != 0 ? attr[5]/100.f : sizemap[attr[0]-14], attr[10] > 0 ? attr[10]/100.f : 1.f, hintcolor, hintblend, attr[6] != 0 ? attr[6] : gravitymap[attr[0]-14], 0, attr[7] != 0 ? attr[7] : velmap[attr[0]-14]);
+            regularflame(typemap[attr[0]-14], o, radius, height, partcolour(color, attr[8], attr[9]), densitymap[attr[0]-14], attr[4] > 0 ? attr[4] : fademap[attr[0]-14], attr[5] != 0 ? attr[5]/100.f : sizemap[attr[0]-14], attr[10] > 0 ? attr[10]/100.f : 1.f, hintcolor, hintblend, attr[6] != 0 ? attr[6] : gravitymap[attr[0]-14], 0, attr[7] != 0 ? attr[7] : velmap[attr[0]-14]);
             break;
         }
         case 6: // meter, metervs - <percent> <rgb> <rgb2>
