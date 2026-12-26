@@ -1834,6 +1834,7 @@ bool load_world(const char *mname, int crc, int variant, stream *snapmap, const 
         progress(0, "Preloading map models..");
         {
             loadstep step("Map models");
+            findmodelscripts(); // which only does anything if they could have moved since
             preloadusedmapmodels(true);
         }
         conoutf(colourwhite, "Loaded %s (\fs%s\fS by \fs%s\fS) v.%d:%d(r%d) [0x%.8x] in %.1fs", mapname, *maptitle ? maptitle : "Untitled", *mapauthor ? mapauthor : "Unknown", hdr.version, hdr.gamever, hdr.revision, mapcrc, (getclockticks()-loadingstart)/1000.0f);
@@ -1857,7 +1858,6 @@ bool load_world(const char *mname, int crc, int variant, stream *snapmap, const 
             loadstep step("Images");
             preloadtextures(IDF_GAMEPRELOAD);
             findimages(); // which only does anything if they could have moved since
-            findmodelscripts(); // likewise
         }
 
         progress(0, "Starting map..");
