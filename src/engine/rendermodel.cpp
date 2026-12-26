@@ -1516,6 +1516,8 @@ static void deletemodels(vector<model *> &gone)
         }
         if(gone.find(mmi.collide) >= 0) mmi.collide = NULL;
     }
+    const vector<extentity *> &ents = entities::getents();
+    loopv(taken) if(ents[taken[i]]->flags&EF_SHADOWMESH) { remakeshadowmeshes(); break; } // they hold the shape it had, which can be another when it's back
     enumerate(models, model *, m,
     {
         if(m->parentlod && gone.find(m->parentlod) >= 0) m->parentlod = NULL;
