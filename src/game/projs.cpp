@@ -442,6 +442,18 @@ namespace projs
         return false;
     }
 
+    // when the list of vanities goes, as those dropped have the names of their models from it
+    void removevanities()
+    {
+        loopvrev(projs) if(projs[i]->projtype == PROJ_VANITY)
+        {
+            junkprojs.removeobj(projs[i]);
+            typeprojs[PROJ_VANITY].removeobj(projs[i]);
+            delete projs[i];
+            projs.removeunordered(i);
+        }
+    }
+
     void removeplayer(gameent *d)
     {
         loopv(projs)

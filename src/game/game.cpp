@@ -590,6 +590,7 @@ namespace game
     void vanityreset()
     {
         vanitygen++;
+        projs::removevanities();
         loopvrev(vanities) vanities.remove(i);
         loopv(players) if(players[i]) players[i]->vitems.shrink(0);
         player1->vitems.shrink(0);
