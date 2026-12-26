@@ -6789,6 +6789,7 @@ static void uploadcubeside(Texture *t, GLuint id, ImageData &s, int i, int compr
     if(component == GL_RGB) component = hasES2 ? GL_RGB565 : GL_RGB5;
     const cubemapside &side = cubemapsides[i];
     texreorient(s, side.flipx, side.flipy, side.swapxy);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, id); // only the first binds it, and others can be bound before the next
     createtexture(id, w, h, s.data, i ? -1 : 3, t->mipmap ? 2 : 1, component, side.target, s.w, s.h, s.pitch, false, t->format, true);
 }
 
