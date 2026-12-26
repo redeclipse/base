@@ -2299,7 +2299,7 @@ void gl_drawview()
     GLERROR;
 
     if(!drawtex) game::renderpost();
-    if(fogmat) setfog(fogmat, fogbelow, 1, abovemat);
+    if(fogmat) setfog(fogmat, fogbelow, clamp(fogbelow, 0.0f, 1.0f), abovemat);
 
     rendervolumetric();
     GLERROR;
