@@ -7179,7 +7179,7 @@ void queuemapviews(Texture *t)
 }
 
 // the minimap was just drawn, which has only the colours of what's still loading; those that are listed do for something so small
-void drewminimap() { mapviews.minimap = assetsloading.map > 0 && mapviews.guessed; }
+void drewminimap() { mapviews.minimap = (assetsloading.map > 0 && mapviews.guessed) || mapmodelsasked(); }
 
 void initenvmaps()
 {
@@ -7205,7 +7205,7 @@ void genenvmaps()
     texturewhole whole;
     texturequeue queue(!recorder::isrecording());
     mapviews.restart();
-    mapviews.envmaps = assetsloading.map > 0;
+    mapviews.envmaps = assetsloading.map > 0 || mapmodelsasked();
     progress(0, "Generating environment maps..");
     loopv(envmaps)
     {
@@ -7218,10 +7218,10 @@ void genenvmaps()
     }
 }
 
-// draws what was drawn with placeholders again, a little each frame, once the last of the map's textures is there
+// draws what was drawn with placeholders or without some models again, a little each frame, once the last of the map's models and textures is there
 void updatemapviews()
 {
-    if(assetsloading.map > 0 || assetsloading.scopes || hasnoview()) return;
+    if(assetsloading.map > 0 || mapmodelsasked() || assetsloading.scopes || hasnoview()) return;
     if(mapviews.shadows)
     {
         mapviews.shadows = mapviews.guessed = false;
