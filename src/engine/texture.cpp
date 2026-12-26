@@ -1365,8 +1365,9 @@ static void setuptexture(Texture *t, int tclamp, bool mipit, bool canreduce, boo
 struct texupload
 {
     int frame, level, row; // rows of pixels, or of blocks
+    bool made; // the frame's texture
 
-    texupload() : frame(0), level(0), row(0) {}
+    texupload() : frame(0), level(0), row(0), made(false) {}
 };
 
 // uploads the next part of an image to its texture, true once it has all of it
@@ -1384,13 +1385,15 @@ static bool uploadteximage(Texture *t, teximage &i, texupload &u, size_t maxbyte
         texlevels &l = i.levels[frame];
         if(bytes && bytes + min(l.levelbytes(level), maxbytes) > maxbytes) return false; // before making its texture, which is only done once
         while(!t->frames.inrange(frame)) t->frames.add(0);
-        if(!level && !row)
+        if(!u.made)
         {
+            u.made = true;
             glGenTextures(1, &t->frames[frame]);
             setuptexparameters(t->frames[frame], l.base, i.tclamp, filter, t->format, GL_TEXTURE_2D, !(i.tclamp&0x10000));
             if(p.swizzle) glTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_RGBA, p.sources);
             if(prealloc) glTexStorage2D_(GL_TEXTURE_2D, l.levels, sizedformat(component), l.w, l.h);
             if(verbose >= 3) conoutf(colourgrey, "Adding frame: %s (%d) [%d,%d:%d,%d]", t->name, frame+1, t->w, t->h, t->xs, t->ys);
+            if(prealloc && l.levelbytes(0) >= maxbytes) return false; // this alone can take milliseconds, and can't be split
         }
         else glBindTexture(GL_TEXTURE_2D, t->frames[frame]);
         for(; level < l.levels; level++, row = 0)
@@ -1419,6 +1422,7 @@ static bool uploadteximage(Texture *t, teximage &i, texupload &u, size_t maxbyte
             }
         }
         level = 0;
+        u.made = false;
         frame++;
     }
     return true;
