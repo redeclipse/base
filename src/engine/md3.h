@@ -89,6 +89,7 @@ struct md3 : vertloader<md3>
 
                 m.numtris = mheader.numtriangles;
                 m.tris = new tri[m.numtris];
+                bool badtris = false;
                 f->seek(mesh_offset + mheader.ofs_triangles, SEEK_SET);
                 loopj(m.numtris)
                 {
@@ -99,7 +100,19 @@ struct md3 : vertloader<md3>
                         break;
                     }
                     lilswap(tri.vertexindices, 3);
-                    loopk(3) m.tris[j].vert[k] = (ushort)tri.vertexindices[k];
+                    loopk(3)
+                    {
+                        if(tri.vertexindices[k] < 0 || tri.vertexindices[k] >= mheader.numvertices) badtris = true;
+                        m.tris[j].vert[k] = (ushort)tri.vertexindices[k];
+                    }
+                }
+                if(badtris)
+                {   // it would read outside of its vertices
+                    conoutf(colourred, "Mesh %s has triangles outside of its own vertices in %s", m.name, path);
+                    meshes.removeobj(&m);
+                    delete &m;
+                    mesh_offset += mheader.meshsize;
+                    continue;
                 }
 
                 m.numverts = mheader.numvertices;
