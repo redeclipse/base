@@ -3283,7 +3283,7 @@ int freeoldtextures()
     int freed = 0;
     loopv(old)
     {
-        if(!budgetexcess()) break;
+        if(budgetroom(0)) break;
         freetexture(*old[i]);
         freed++;
     }

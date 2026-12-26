@@ -874,7 +874,7 @@ static struct redraws
     Uint64 total, worst, frame; // frame is the longest of those
 } redrawn[REDRAW_MAX];
 
-// frees what only the last map used while the next one loads, if there isn't room for both
+// frees what only the last map used while the next one loads, before there isn't room for both
 static void trimloads()
 {
     static int lastcheck = 0;
@@ -883,12 +883,12 @@ static void trimloads()
     if(ticks - lastcheck < BUDGETTIME) return;
     lastcheck = ticks;
     checkbudget();
-    if(!overbudget) return;
+    if(budgetroom(0)) return;
     texturestate state;
     size_t before = gltotal.size;
     freed.textures += freeoldtextures();
     freed.gpu += before - min(before, gltotal.size);
-    if(!budget.shared || !budgetexcess()) return;
+    if(!budget.shared || budgetroom(0)) return;
     freesounds();
 }
 
