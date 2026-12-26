@@ -2169,7 +2169,7 @@ namespace ai
         setspot(d, getbottom(d));
 
         int weap = m_weapon(d->actortype, game::gamemode, game::mutators);
-        bool wantsfire = false, hastrigger = false, hasspawned = false, alt = false;;
+        bool wantsfire = false, hastrigger = false, hasspawned = false, alt = false;
 
         if(entities::ents.inrange(d->spawnpoint))
         {
@@ -2185,12 +2185,25 @@ namespace ai
             }
 
             weap = clamp(e.attrs[6] - 1, int(W_CLAW), int(W_MAX)-1);
-            switch(e.attrs[9])
+            if(isweap(weap) && weap == d->weapselect && (d->weapstate[weap] == W_S_POWER || d->weapstate[weap] == W_S_ZOOM))
+                alt = d->weapstate[weap] == W_S_ZOOM || physics::secondaryweap(d);
+            else switch(e.attrs[9])
             {
                 case 0: case 1: alt = false; break;
                 case 2: alt = true; break;
-                case 3: alt = abs(d->actiontime[AC_PRIMARY]) > abs(d->actiontime[AC_SECONDARY]); break;
-                default: alt = rnd(2) != 0; break;
+                case 3:
+                    if((!d->action[AC_PRIMARY] && !d->action[AC_SECONDARY]) || d->lastshoot >= d->ai->lastaction)
+                        alt = d->actiontime[AC_PRIMARY] > d->actiontime[AC_SECONDARY];
+                    else alt = d->action[AC_SECONDARY];
+                    break;
+                default:
+                    if((!d->action[AC_PRIMARY] && !d->action[AC_SECONDARY]) || d->lastshoot >= d->ai->lastaction)
+                    {
+                        alt = rnd(2) != 0;
+                        d->ai->lastaction = lastmillis;
+                    }
+                    else alt = d->action[AC_SECONDARY];
+                    break;
             }
 
             int abilities = A(d->actortype, abilities); // fall back to whichever fire mode is allowed
@@ -2209,26 +2222,25 @@ namespace ai
             weapons::weapselect(d, weap, (1<<W_S_SWITCH)|(1<<W_S_RELOAD));
         }
 
-        if(wantsfire && (!W2(weap, cooktime, alt) || !W2(weap, cooked, alt) || !d->action[alt ? AC_SECONDARY : AC_PRIMARY]))
+        bool zooming = wantsfire && alt && (W2(weap, cooked, true)&W_C_ZOOM) != 0,
+             zoomfire = zooming && d->weapstate[weap] == W_S_ZOOM && lastmillis - d->weaptime[weap] >= W2(weap, cooktime, true),
+             releasecook = W2(weap, cooktime, alt) && W2(weap, cooked, alt) && !weapholds(weap, alt) && d->weapstate[weap] == W_S_POWER;
+
+        if(wantsfire && !releasecook)
         {
-            if(!d->action[alt ? AC_SECONDARY : AC_PRIMARY])
+            int act = (alt && !zoomfire) ? AC_SECONDARY : AC_PRIMARY,
+                other = act == AC_SECONDARY ? AC_PRIMARY : AC_SECONDARY;
+            if(!d->action[act])
             {
-                d->action[alt ? AC_SECONDARY : AC_PRIMARY] = true;
-                d->actiontime[alt ? AC_SECONDARY : AC_PRIMARY] = lastmillis;
+                d->action[act] = true;
+                if(!zoomfire) d->actiontime[act] = lastmillis;
                 d->ai->lastaction = lastmillis;
             }
-            if(d->action[alt ? AC_PRIMARY : AC_SECONDARY])
-            { // disengage the other firing mode
-                d->action[alt ? AC_PRIMARY : AC_SECONDARY] = true;
-                d->actiontime[alt ? AC_PRIMARY : AC_SECONDARY] = -lastmillis;
-            }
+            if(d->action[other]) d->action[other] = false;
             firing = occupied = true;
         }
         else loopk(2) if(d->action[k ? AC_SECONDARY : AC_PRIMARY])
-        {
             d->action[k ? AC_SECONDARY : AC_PRIMARY] = false;
-            d->actiontime[k ? AC_SECONDARY : AC_PRIMARY] = -lastmillis;
-        }
 
         float oldyaw = d->yaw, oldpitch = d->pitch;
         if(!entities::getdynamic(d->spawnpoint, d->o, &d->yaw, &d->pitch))
