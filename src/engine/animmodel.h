@@ -1976,11 +1976,13 @@ struct animmodel : model
     {
         string s;
         copystring(s, file);
-        if(!findfile(path(s), "e")) return false;
+        path(s);
+        if(!findzipfile(s) && !findfile(s, "e")) return false;
         notes.addmesh(s);
         return true;
     }
 
+    // whether there's a config, which needn't name any files
     bool note(modelnotes &notes)
     {
         startload();
@@ -1988,7 +1990,7 @@ struct animmodel : model
         bool found = loadconfig();
         notedmodel = NULL;
         endload();
-        return found && notes.files.length();
+        return found;
     }
 
     bool load(model *parent)

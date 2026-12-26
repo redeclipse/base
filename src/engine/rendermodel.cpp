@@ -765,12 +765,12 @@ animmodel::meshgroup *animmodel::takeparsed(const char *name, const char *skel, 
 // while one is in scope, what models are made of can be read by workers before they're loaded
 struct modelparses
 {
-    vector<char *> noted;
+    hashset<char *> noted;
     vector<meshjob *> skeletons; // those with a named skeleton, until every model that shares it is known
 
     ~modelparses()
     {
-        noted.deletearrays();
+        enumerate(noted, char *, name, delete[] name);
         enumerate(meshslots, meshslot, s,
         {
             if(s.job) assetjobs.cancel(s.job);
@@ -814,16 +814,17 @@ struct modelparses
     void add(const char *name)
     {
         if(!name || !*name || !assetsloading.background() || models.access(name) || failedmodels.find(name, NULL) || !sandboxpath(name)) return;
-        loopv(noted) if(!strcmp(noted[i], name)) return;
+        if(noted.access(name)) return;
         noted.add(newstring(name));
         loadtimer timer(LOADTIME_MODEL, name);
+        bool configured = false;
         loopj(2) loopi(NUMMODELTYPES) // those without a config can be made of files with set names
         {
             animmodel *m = (animmodel *)modeltypes[i](name);
             modelnotes notes;
             loadingmodel = m;
             if(j) m->defaultfiles(notes);
-            else LIFTMAP(m->note(notes));
+            else LIFTMAP(if(m->note(notes)) configured = true);
             loadingmodel = NULL;
             loopvk(notes.files) read(m, *notes.files[k]);
             delete m;
@@ -831,6 +832,7 @@ struct modelparses
             loopvk(notes.models) add(notes.models[k]);
             return;
         }
+        if(!configured) failedmodels.add(newstring(name)); // there's nothing to load, so it isn't looked for again
     }
 
     // once every model has been added
