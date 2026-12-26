@@ -3634,6 +3634,7 @@ int raisedetail(bool &done)
     int evicted = 0;
     if(extra && !budgetroom(extra)) // one that nothing in view has less for is only in the way of what comes into it
     {
+        if(detailstage == 1) return 0; // all it lacks is what the screen can't show, and what's out of view may be turned back to
         evicted = evicttextures(done, extra);
         if(!budgetroom(extra)) return evicted;
     }
