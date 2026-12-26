@@ -83,15 +83,16 @@ struct md2 : vertloader<md2>
 
     struct md2meshgroup : vertmeshgroup
     {
-        void genverts(int *glcommands, vector<tcvert> &tcverts, vector<ushort> &vindexes, vector<tri> &tris)
+        bool genverts(const int *glcommands, int numglcommands, int numvertices, vector<tcvert> &tcverts, vector<ushort> &vindexes, vector<tri> &tris)
         {
             hashtable<ivec, int> tchash;
             vector<ushort> idxs;
-            for(int *command = glcommands; (*command)!=0;)
+            for(const int *command = glcommands, *end = &glcommands[numglcommands]; command < end && *command;)
             {
                 int numvertex = *command++;
                 bool isfan = numvertex<0;
-                if(isfan) numvertex = -numvertex;
+                if(isfan) numvertex = numvertex > -numglcommands ? -numvertex : numglcommands;
+                if(numvertex > (end - command)/3) return false;
                 idxs.setsize(0);
                 loopi(numvertex)
                 {
@@ -99,6 +100,7 @@ struct md2 : vertloader<md2>
                     u.i = *command++;
                     v.i = *command++;
                     int vindex = *command++;
+                    if(vindex < 0 || vindex >= numvertices) return false;
                     ivec tckey(u.i, v.i, vindex);
                     int *idx = tchash.access(tckey);
                     if(!idx)
@@ -123,6 +125,7 @@ struct md2 : vertloader<md2>
                     else loopk(3) t.vert[k] = idxs[i&1 && k ? i+(1-(k-1))+1 : i+k];
                 }
             }
+            return true;
         }
 
         bool load(const char *filename, float smooth)
@@ -131,7 +134,11 @@ struct md2 : vertloader<md2>
             if(!file) return false;
 
             md2_header header;
-            file->read(&header, sizeof(md2_header));
+            if(file->read(&header, sizeof(md2_header)) != sizeof(md2_header))
+            {
+                delete file;
+                return false;
+            }
             lilswap(&header.magic, sizeof(md2_header)/sizeof(int));
 
             if(header.magic!=844121161 || header.version!=8 ||
@@ -143,13 +150,19 @@ struct md2 : vertloader<md2>
                 return false;
             }
 
+            stream::offset size = file->size();
+            if(header.framesize < int(sizeof(md2_frame) + header.numvertices*sizeof(md2_vertex)) ||
+               !infile(size, header.offsetframes, header.numframes, header.framesize) ||
+               !infile(size, header.offsetglcommands, header.numglcommands, sizeof(int)))
+            {
+                conoutf(colourred, "Damaged header in %s", filename);
+                delete file;
+                return false;
+            }
+
             name = newstring(filename);
 
             numframes = header.numframes;
-
-            vertmesh &m = *new vertmesh;
-            m.group = this;
-            meshes.add(&m);
 
             int *glcommands = new int[header.numglcommands];
             file->seek(header.offsetglcommands, SEEK_SET);
@@ -160,8 +173,18 @@ struct md2 : vertloader<md2>
             vector<tcvert> tcgen;
             vector<ushort> vgen;
             vector<tri> trigen;
-            genverts(glcommands, tcgen, vgen,trigen);
+            bool generated = genverts(glcommands, header.numglcommands, header.numvertices, tcgen, vgen, trigen);
             delete[] glcommands;
+            if(!generated || trigen.empty() || tcgen.length() > MAXFRAMEVERTS/numframes)
+            {
+                conoutf(colourred, "Damaged meshes in %s", filename);
+                delete file;
+                return false;
+            }
+
+            vertmesh &m = *new vertmesh;
+            m.group = this;
+            meshes.add(&m);
 
             m.numverts = tcgen.length();
 
