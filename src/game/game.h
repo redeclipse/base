@@ -2756,7 +2756,7 @@ struct projent : dynent
     vec from, dest, norm, inertia, sticknrm, stickpos, effectpos, trailpos, lastgood;
     int addtime, lifetime, lifemillis, waittime, spawntime, fadetime, lastradial, lastgrass, lasteffect, lastbounce, beenused, extinguish, stuck;
     float movement, distance, lifespan, lifesize, speedmin, speedmax;
-    bool local, limited, escaped, child, bounced;
+    bool local, limited, escaped, child, bounced, sized; // sized: by its model, once that's there
     int projtype, projcollide, interacts;
     float elasticity, relativity, liquidcoast;
     int seqid, schan, id, weap, flags, fromweap, fromflags, value, collidezones;
@@ -2808,7 +2808,7 @@ struct projent : dynent
         movement = distance = lifespan = speedmin = speedmax = 0;
         curscale = lifesize = 1;
         extinguish = stuck = interacts = 0;
-        limited = escaped = child = bounced = false;
+        limited = escaped = child = bounced = sized = false;
         projcollide = BOUNCE_GEOM|BOUNCE_PLAYER;
         material = bvec(255, 255, 255);
         if(effect) effect->unhook();

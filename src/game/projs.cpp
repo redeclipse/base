@@ -884,7 +884,9 @@ namespace projs
                         break;
                     }
                 } // all falls through to ..
-            default: return false;
+            default:
+                if(proj.sized || modelready(proj.mdlname) <= 0) return false;
+                break; // its model wasn't there to size it by until now
         }
         size = clamp(size*proj.curscale, 0.1f, 1.f);
         model *m = NULL;
@@ -909,6 +911,7 @@ namespace projs
                 proj.yradius = radius.y;
             }
             proj.height = proj.zradius = proj.aboveeye = radius.z;
+            proj.sized = true;
         }
         else switch(proj.projtype)
         {
