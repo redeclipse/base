@@ -68,7 +68,7 @@ struct smd : skelloader<smd>
             *curname = '\0';
         }
 
-        void readnodes(stream *f, char *buf, size_t bufsize, vector<smdbone> &bones)
+        bool readnodes(stream *f, char *buf, size_t bufsize, vector<smdbone> &bones)
         {
             while(f->getline(buf, bufsize))
             {
@@ -85,6 +85,9 @@ struct smd : skelloader<smd>
                 copystring(bone.name, name);
                 bone.parent = parent;
             }
+            vector<int> parents;
+            loopv(bones) parents.add(bones[i].parent);
+            return skel->validparents(parents.getbuf(), parents.length());
         }
 
         void readmaterial(char *&curbuf, char *name, size_t namesize)
@@ -110,6 +113,9 @@ struct smd : skelloader<smd>
             smdmesh *mesh;
             vector<vert> verts;
             vector<tri> tris;
+            bool badbones;
+
+            smdmeshdata() : mesh(NULL), badbones(false) {}
 
             void finalize()
             {
@@ -194,11 +200,17 @@ struct smd : skelloader<smd>
                         if(sscanf(curbuf, " %d %f%n", &bone, &weight, &len) < 2) break;
                         curbuf += len;
                         tweight += weight;
+                        if(bone < 0 || bone >= skel->numbones)
+                        {
+                            if(skel->numbones > 0) curmesh->badbones = true;
+                            continue; // not kept, as the group keeps them all
+                        }
                         if(bone == parent) pweight += weight;
                         else sorted = c.addweight(sorted, weight, bone);
                     }
                     if(tweight < 1) pweight += 1 - tweight;
-                    if(pweight > 0) sorted = c.addweight(sorted, pweight, parent);
+                    if(skel->numbones > 0 && pweight > 1e-3f && (parent < 0 || parent >= skel->numbones)) curmesh->badbones = true;
+                    else if(skel->numbones > 0 && pweight > 0) sorted = c.addweight(sorted, pweight, parent);
                     c.finalize(sorted);
                     key.blend = curmesh->mesh->addblendcombo(c);
                     int index = verts.access(key, curmesh->verts.length());
@@ -208,7 +220,15 @@ struct smd : skelloader<smd>
                 curmesh->tris.add(curtri);
             }
         endsection:
-            enumerate(materials, smdmeshdata, data, data.finalize());
+            enumerate(materials, smdmeshdata, data,
+            {
+                data.finalize();
+                if(data.mesh->numtris && !data.badbones) continue;
+                if(data.badbones) conoutf(colourred, "Mesh %s uses bones its skeleton doesn't have in %s", data.mesh->name, this->name);
+                else conoutf(colourred, "Empty mesh in %s", this->name);
+                meshes.removeobj(data.mesh);
+                delete data.mesh;
+            });
         }
 
         void readskeleton(stream *f, char *buf, size_t bufsize)
@@ -264,7 +284,12 @@ struct smd : skelloader<smd>
                 {
                     if(skel->numbones > 0) { skipsection(f, buf, sizeof(buf)); continue; }
                     vector<smdbone> bones;
-                    readnodes(f, buf, sizeof(buf), bones);
+                    if(!readnodes(f, buf, sizeof(buf), bones))
+                    {
+                        conoutf(colourred, "Damaged nodes in %s", filename);
+                        delete f;
+                        return false;
+                    }
                     if(bones.empty()) continue;
                     skel->numbones = bones.length();
                     skel->bones = new boneinfo[skel->numbones];
@@ -305,13 +330,11 @@ struct smd : skelloader<smd>
                 if(sscanf(curbuf, " time %d", &nextframe) == 1)
                 {
                     for(; lastbone < skel->numbones; lastbone++) animbones[frame*skel->numbones + lastbone] = animbones[lastbone];
-                    if(nextframe >= numframes)
+                    if(nextframe < 0 || !skel->validframes(nextframe + 1)) return -1;
+                    for(; numframes <= nextframe; numframes++) loopi(skel->numbones) // those that are left out are like the first
                     {
-                        databuf<dualquat> framebones = animbones.reserve(skel->numbones * (nextframe + 1 - numframes));
-                        loopi(nextframe - numframes) framebones.put(animbones.getbuf(), skel->numbones);
-                        animbones.addbuf(framebones);
-                        animbones.advance(skel->numbones);
-                        numframes = nextframe + 1;
+                        dualquat dq = animbones.length() >= skel->numbones ? animbones[i] : dualquat(quat(0, 0, 0, 1), vec(0, 0, 0));
+                        animbones.add(dq);
                     }
                     frame = nextframe;
                     lastbone = 0;
@@ -322,7 +345,7 @@ struct smd : skelloader<smd>
                 vec pos, rot;
                 if(sscanf(curbuf, " %d %f %f %f %f %f %f", &bone, &pos.x, &pos.y, &pos.z, &rot.x, &rot.y, &rot.z) != 7)
                     continue;
-                if(bone < 0 || bone >= skel->numbones)
+                if(frame < 0 || bone < 0 || bone >= skel->numbones)
                     continue;
                 for(; lastbone < bone; lastbone++) animbones[frame*skel->numbones + lastbone] = animbones[lastbone];
                 lastbone++;
@@ -370,17 +393,24 @@ struct smd : skelloader<smd>
                 }
                 else if(!strncmp(curbuf, "nodes", 5))
                 {
-                    readnodes(f, buf, sizeof(buf), bones);
-                    if(bones.length() != skel->numbones) { delete f; return NULL; }
+                    if(!readnodes(f, buf, sizeof(buf), bones) || bones.length() != skel->numbones) { delete f; return NULL; }
                 }
                 else if(!strncmp(curbuf, "triangles", 9))
                     skipsection(f, buf, sizeof(buf));
                 else if(!strncmp(curbuf, "skeleton", 8))
-                    readframes(f, buf, sizeof(buf), bones, animbones);
+                {
+                    if(bones.length() != skel->numbones || !animbones.empty() || readframes(f, buf, sizeof(buf), bones, animbones) < 0)
+                    {
+                        conoutf(colourred, "Damaged frames in %s", filename);
+                        delete f;
+                        return NULL;
+                    }
+                }
                 else if(!strncmp(curbuf, "vertexanimation", 15))
                     skipsection(f, buf, sizeof(buf));
             }
             int numframes = animbones.length() / skel->numbones;
+            if(numframes <= 0) { delete f; return NULL; }
             dualquat *framebones = new dualquat[(skel->numframes+numframes)*skel->numbones];
             if(skel->framebones)
             {
