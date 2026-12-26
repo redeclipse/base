@@ -1012,7 +1012,8 @@ struct modelask
 static vector<modelask *> modelasks;
 static hashtable<const char *, modelask *> modelasked;
 static int loadingnow = 0; // while over 0, loadmodel loads a model rather than ask for it
-static bool lateshadows = false; // map models arrived that the shadow meshes were made without
+static bool lateshadows = false; // map models arrived that lights have cached shadows without
+static bool latemeshes = false; // the shadow meshes are to be made once every map model asked for is there
 
 static void askmodel(const char *name, int priority, bool msg)
 {
@@ -1033,8 +1034,24 @@ void clearmodelasks()
     modelasked.clear();
     modelasks.deletecontents();
     parses.clear();
-    lateshadows = false;
+    lateshadows = latemeshes = false;
 }
+
+// whether any of the map's models are still to come, which what's drawn once of the map waits for
+bool mapmodelsasked()
+{
+    loopv(modelasks) if(modelasks[i]->priority >= REQUEST_NEEDED) return true;
+    return false;
+}
+
+// has the shadow meshes made later if there are, as they'd only be made twice
+bool waitshadowmeshes()
+{
+    latemeshes = mapmodelsasked();
+    return latemeshes;
+}
+
+void remakeshadowmeshes() { latemeshes = true; }
 
 // gives a map model its slot, which has to happen here as the octree holds its entities by its bounds
 static void bindmapmodel(int n, model *m)
@@ -1072,6 +1089,7 @@ static void finishmodel(modelask *a)
         {
             m->requestskins(REQUEST_MAP, true);
             lateshadows = true;
+            if(makingshadowmeshes()) latemeshes = true; // those made so far lack it
         }
     }
     else if(a->msg)
@@ -1087,16 +1105,14 @@ static void finishmodel(modelask *a)
 // moves on what's been asked for, for about this long
 void updatemodelasks(int millis)
 {
-    if(modelasks.empty())
+    if((lateshadows || latemeshes) && !maploading && !mapmodelsasked())
     {
-        if(lateshadows && !maploading)
-        {
-            lateshadows = false;
-            clearshadowcache();
-            genshadowmeshes(false);
-        }
-        return;
+        if(latemeshes) queueshadowmeshes();
+        clearshadowmapcache();
+        lateshadows = latemeshes = false;
     }
+    if(modelasks.empty()) { updateshadowmeshes(millis); return; }
+    if(makingshadowmeshes() && !mapmodelsasked()) updateshadowmeshes(max(millis/2, 1));
     texturestate state;
     int start = getclockticks();
     bool more = false;

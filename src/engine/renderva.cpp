@@ -3727,8 +3727,11 @@ static void genshadowmesh(int idx, extentity &e)
     shadowmapping = 0;
 }
 
+static int nextshadowmesh = -1; // while they're made during play, the entity to go on from
+
 void clearshadowmeshes()
 {
+    nextshadowmesh = -1;
     changedmapmodels(); // shadows hold which map models have their own shadow mesh
     if(shadowvbos.length()) { glDeleteBuffers_(shadowvbos.length(), shadowvbos.getbuf()); shadowvbos.setsize(0); }
     if(shadowmeshes.numelems)
@@ -3747,14 +3750,8 @@ void clearshadowmeshes()
 
 VARF(0, smmesh, 0, 1, 1, { if(!smmesh) clearshadowmeshes(); });
 
-void genshadowmeshes(bool loading)
+static void linkshadowmeshes()
 {
-    assetowner owner(ASSET_WORLD);
-    clearshadowmeshes();
-    if(!smmesh) return;
-
-    if(loading) progress(0, "Generating shadow meshes..");
-
     vector<extentity *> &ents = entities::getents();
     shadowmeshlinked.setsize(0);
     loopv(ents) shadowmeshlinked.add(0);
@@ -3763,12 +3760,50 @@ void genshadowmeshes(bool loading)
         shadowmeshlinked[i] = 1;
         loopvj(ents[i]->links) if(shadowmeshlinked.inrange(ents[i]->links[j])) shadowmeshlinked[ents[i]->links[j]] = 1;
     }
-    loopv(ents)
+}
+
+static inline bool hasshadowmesh(const extentity &e) { return e.type == ET_LIGHT && !(e.flags&EF_VIRTUAL) && !(e.attrs[6]&L_COLOURONLY); }
+
+void genshadowmeshes(bool loading)
+{
+    assetowner owner(ASSET_WORLD);
+    clearshadowmeshes();
+    if(!smmesh || (loading && waitshadowmeshes())) return;
+
+    if(loading) progress(0, "Generating shadow meshes..");
+
+    linkshadowmeshes();
+    vector<extentity *> &ents = entities::getents();
+    loopv(ents) if(hasshadowmesh(*ents[i])) genshadowmesh(i, *ents[i]);
+}
+
+// starts making them again during play, where a light without one yet draws all of its shadow itself
+void queueshadowmeshes()
+{
+    clearshadowmeshes();
+    if(!smmesh) return;
+    linkshadowmeshes();
+    nextshadowmesh = 0;
+}
+
+bool makingshadowmeshes() { return nextshadowmesh >= 0; }
+
+// makes the next of them for about this long
+void updateshadowmeshes(int millis)
+{
+    if(nextshadowmesh < 0) return;
+    assetowner owner(ASSET_WORLD);
+    vector<extentity *> &ents = entities::getents();
+    int start = getclockticks();
+    while(ents.inrange(nextshadowmesh))
     {
-        extentity &e = *ents[i];
-        if(e.type != ET_LIGHT || e.flags&EF_VIRTUAL || e.attrs[6]&L_COLOURONLY) continue;
-        genshadowmesh(i, e);
+        int n = nextshadowmesh++;
+        if(!hasshadowmesh(*ents[n])) continue;
+        genshadowmesh(n, *ents[n]);
+        if(int(getclockticks()) - start >= millis) return;
     }
+    nextshadowmesh = -1;
+    changedmapmodels(); // what lights hold of them since the start doesn't say which have a mesh
 }
 
 // the LODs baked into them follow the shadow sizes, so they're made again when those change

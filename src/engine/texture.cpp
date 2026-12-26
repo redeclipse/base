@@ -1453,7 +1453,11 @@ static void startteximage(Texture *t, teximage &i)
     else t->type &= ~Texture::NOBLUE;
     if(alphaformat(t->format)) t->type |= Texture::ALPHA;
     else t->type &= ~Texture::ALPHA;
-    if(known && t->owner == ASSET_SKIN && alpha != ((t->type&Texture::ALPHA) != 0)) forgetskinshaders(); // chosen by what its header said
+    if(known && t->owner == ASSET_SKIN && alpha != ((t->type&Texture::ALPHA) != 0)) // chosen by what its header said
+    {
+        forgetskinshaders();
+        if(t->mapped) remakeshadowmeshes(); // which leave out what can be seen through
+    }
 
     t->delay = i.animated() ? i.anim.delay : 0;
     t->throb = i.animated() ? i.anim.throb : false;
