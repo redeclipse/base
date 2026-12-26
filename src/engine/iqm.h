@@ -107,12 +107,75 @@ struct iqm : skelloader<iqm>
         {
         }
 
+        // whether that many of something are inside of the file
+        static bool infile(const iqmheader &hdr, uint offset, uint num, uint size)
+        {
+            return offset <= hdr.filesize && num <= (hdr.filesize - offset)/size;
+        }
+
+        static bool inrange(uint first, uint num, uint total) { return first <= total && num <= total - first; }
+
+        #define IQM_MAXFRAMES (1<<16) // as frames without channels take nothing in the file
+
+        // whether everything the header points at is there
+        static bool checkheader(const iqmheader &hdr, const uchar *buf)
+        {
+            return infile(hdr, hdr.ofs_text, hdr.num_text, 1) && (!hdr.ofs_text || (hdr.num_text && !buf[hdr.ofs_text + hdr.num_text-1])) &&
+                infile(hdr, hdr.ofs_meshes, hdr.num_meshes, sizeof(iqmmesh)) &&
+                infile(hdr, hdr.ofs_vertexarrays, hdr.num_vertexarrays, sizeof(iqmvertexarray)) &&
+                infile(hdr, hdr.ofs_triangles, hdr.num_triangles, sizeof(iqmtriangle)) &&
+                infile(hdr, hdr.ofs_joints, hdr.num_joints, sizeof(iqmjoint)) &&
+                infile(hdr, hdr.ofs_poses, hdr.num_poses, sizeof(iqmpose)) &&
+                infile(hdr, hdr.ofs_anims, hdr.num_anims, sizeof(iqmanim)) &&
+                hdr.num_frames <= IQM_MAXFRAMES && hdr.num_framechannels <= 10*hdr.num_poses &&
+                (!hdr.num_framechannels || infile(hdr, hdr.ofs_frames, hdr.num_frames, hdr.num_framechannels*sizeof(ushort)));
+        }
+
+        static bool checkname(const iqmheader &hdr, uint name) { return name < (hdr.ofs_text ? hdr.num_text : 1); }
+
+        static bool checkmeshes(const iqmheader &hdr, const uchar *buf)
+        {
+            const iqmmesh *imeshes = (const iqmmesh *)&buf[hdr.ofs_meshes];
+            loopi(hdr.num_meshes)
+            {
+                const iqmmesh &im = imeshes[i];
+                if(!checkname(hdr, im.name) || !inrange(im.first_vertex, im.num_vertexes, hdr.num_vertexes) || !inrange(im.first_triangle, im.num_triangles, hdr.num_triangles)) return false;
+            }
+            const iqmjoint *joints = (const iqmjoint *)&buf[hdr.ofs_joints];
+            loopi(hdr.num_joints) if(!checkname(hdr, joints[i].name) || joints[i].parent >= int(i)) return false;
+            return true;
+        }
+
+        bool checkanims(const iqmheader &hdr, const uchar *buf)
+        {
+            const iqmanim *anims = (const iqmanim *)&buf[hdr.ofs_anims];
+            loopi(hdr.num_anims)
+            {
+                const iqmanim &a = anims[i];
+                if(!checkname(hdr, a.name) || !a.num_frames || !inrange(a.first_frame, a.num_frames, hdr.num_frames)) return false;
+            }
+            if(hdr.num_poses < uint(skel->numbones)) return false;
+            const iqmpose *poses = (const iqmpose *)&buf[hdr.ofs_poses];
+            uint channels = 0;
+            loopi(skel->numbones)
+            {
+                if(poses[i].parent >= skel->numbones) return false;
+                loopk(10) if(poses[i].mask&(1<<k)) channels++;
+            }
+            return channels <= hdr.num_framechannels;
+        }
+
         bool loadiqmmeshes(const char *filename, const iqmheader &hdr, uchar *buf)
         {
             lilswap((uint *)&buf[hdr.ofs_vertexarrays], hdr.num_vertexarrays*sizeof(iqmvertexarray)/sizeof(uint));
             lilswap((uint *)&buf[hdr.ofs_triangles], hdr.num_triangles*sizeof(iqmtriangle)/sizeof(uint));
             lilswap((uint *)&buf[hdr.ofs_meshes], hdr.num_meshes*sizeof(iqmmesh)/sizeof(uint));
             lilswap((uint *)&buf[hdr.ofs_joints], hdr.num_joints*sizeof(iqmjoint)/sizeof(uint));
+            if(!checkmeshes(hdr, buf))
+            {
+                conoutf(colourred, "Damaged meshes in %s", filename);
+                return false;
+            }
 
             const char *str = hdr.ofs_text ? (char *)&buf[hdr.ofs_text] : "";
             float *vpos = NULL, *vnorm = NULL, *vtan = NULL, *vtc = NULL;
@@ -121,6 +184,11 @@ struct iqm : skelloader<iqm>
             loopi(hdr.num_vertexarrays)
             {
                 iqmvertexarray &va = vas[i];
+                if(va.type <= IQM_COLOR && (va.size > 4 || !infile(hdr, va.offset, hdr.num_vertexes, max(va.size, 1U)*(va.format == IQM_FLOAT ? sizeof(float) : 1))))
+                {
+                    conoutf(colourred, "Damaged vertices in %s", filename);
+                    return false;
+                }
                 switch(va.type)
                 {
                     case IQM_POSITION: if(va.format != IQM_FLOAT || va.size != 3) return false; vpos = (float *)&buf[va.offset]; lilswap(vpos, 3*hdr.num_vertexes); break;
@@ -166,6 +234,7 @@ struct iqm : skelloader<iqm>
                 if(skel->shared <= 1)
                     skel->linkchildren();
             }
+            if(skel->numbones <= 0) vindex = vweight = NULL; // nothing to follow
 
             loopi(hdr.num_meshes)
             {
@@ -176,6 +245,7 @@ struct iqm : skelloader<iqm>
                 m->name = newstring(&str[im.name]);
                 m->numverts = im.num_vertexes;
                 int noblend = -1;
+                bool badbones = false;
                 if(m->numverts)
                 {
                     m->verts = new vert[m->numverts];
@@ -227,7 +297,11 @@ struct iqm : skelloader<iqm>
                     {
                         blendcombo c;
                         int sorted = 0;
-                        loopk(4) sorted = c.addweight(sorted, mweight[k], mindex[k]);
+                        loopk(4)
+                        {
+                            if(mweight[k] && mindex[k] >= skel->numbones) badbones = true; // not kept, as the group keeps them all
+                            else sorted = c.addweight(sorted, mweight[k], mindex[k]);
+                        }
                         mweight += 4;
                         mindex += 4;
                         c.finalize(sorted);
@@ -262,6 +336,13 @@ struct iqm : skelloader<iqm>
                     delete m;
                     continue;
                 }
+                if(badbones)
+                {
+                    conoutf(colourred, "Mesh %s uses bones its skeleton doesn't have in %s", m->name, filename);
+                    meshes.removeobj(m);
+                    delete m;
+                    continue;
+                }
                 if(vnorm && !vtan) m->calctangents();
             }
 
@@ -275,6 +356,11 @@ struct iqm : skelloader<iqm>
             lilswap((uint *)&buf[hdr.ofs_poses], hdr.num_poses*sizeof(iqmpose)/sizeof(uint));
             lilswap((uint *)&buf[hdr.ofs_anims], hdr.num_anims*sizeof(iqmanim)/sizeof(uint));
             lilswap((ushort *)&buf[hdr.ofs_frames], hdr.num_frames*hdr.num_framechannels);
+            if(!checkanims(hdr, buf))
+            {
+                conoutf(colourred, "Damaged animations, or ones for another skeleton, in %s", filename);
+                return false;
+            }
 
             const char *str = hdr.ofs_text ? (char *)&buf[hdr.ofs_text] : "";
             iqmpose *poses = (iqmpose *)&buf[hdr.ofs_poses];
@@ -349,9 +435,14 @@ struct iqm : skelloader<iqm>
             if(f->read(&hdr, sizeof(hdr)) != sizeof(hdr) || memcmp(hdr.magic, "INTERQUAKEMODEL", sizeof(hdr.magic))) goto error;
             lilswap(&hdr.version, (sizeof(hdr) - sizeof(hdr.magic))/sizeof(uint));
             if(hdr.version != 2) goto error;
-            if(hdr.filesize > (16<<20)) goto error; // sanity check... don't load files bigger than 16 MB
+            if(hdr.filesize < sizeof(hdr) || hdr.filesize > (16<<20)) goto error; // sanity check... don't load files bigger than 16 MB
             buf = new (false) uchar[hdr.filesize];
             if(!buf || f->read(buf + sizeof(hdr), hdr.filesize - sizeof(hdr)) != hdr.filesize - sizeof(hdr)) goto error;
+            if(!checkheader(hdr, buf))
+            {
+                conoutf(colourred, "Damaged header in %s", filename);
+                goto error;
+            }
 
             if(doloadmesh && !loadiqmmeshes(filename, hdr, buf)) goto error;
             if(doloadanim && !loadiqmanims(filename, hdr, buf)) goto error;
