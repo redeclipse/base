@@ -2634,7 +2634,7 @@ namespace entities
 
     int emitmapsound(gameentity &e, bool looping)
     {
-        if(issound(e.schan))
+        if(looping && issound(e.schan))
         {
             e.getcurpos();
             return e.schan;
