@@ -441,7 +441,7 @@ namespace weapons
     // asks for those the match can have, along with what they fire
     void preload(const bool *weaps)
     {
-        loopi(W_ALL) if(weaps[i])
+        loopi(W_MAX) if(weaps[i])
         {
             if(*weaptype[i].item) preloadmodel(weaptype[i].item);
             if(*weaptype[i].ammo) preloadmodel(weaptype[i].ammo);

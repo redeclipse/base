@@ -3015,7 +3015,7 @@ namespace game
     static void matchuses(bool *acts, bool *weaps)
     {
         loopi(A_MAX) acts[i] = i < A_ENEMY || (i == A_JANITOR && G(janitorlimit) > 0 && G(janitorbalance) > 0);
-        loopi(W_ALL) weaps[i] = false;
+        loopi(W_MAX) weaps[i] = false;
         loopv(entities::ents)
         {
             gameentity &e = *(gameentity *)entities::ents[i];
@@ -3026,13 +3026,13 @@ namespace game
                 continue;
             }
             int attr = m_attr(e.type, e.attrs[0]);
-            if(attr >= 0 && attr < W_ALL) weaps[attr] = true;
+            if(isweap(attr)) weaps[attr] = true;
         }
         loopi(A_MAX) if(acts[i])
         {
             int sweap = m_weapon(i, gamemode, mutators), deploy = A(i, weapondeploy);
-            if(sweap >= 0 && sweap < W_ALL) weaps[sweap] = true;
-            if(deploy >= 0 && deploy < W_ALL) weaps[deploy] = true;
+            if(isweap(sweap)) weaps[sweap] = true;
+            if(isweap(deploy)) weaps[deploy] = true;
         }
         int extra = m_insta(gamemode, mutators) ? 2 : 1;
         if(!W(W_MELEE, disabled)) weaps[W_MELEE] = true;
@@ -3046,7 +3046,7 @@ namespace game
     // asks for the shapes of what this match can have, which nothing waits for; it does nothing for those already there
     static void askmatch()
     {
-        bool acts[A_MAX], weaps[W_ALL];
+        bool acts[A_MAX], weaps[W_MAX];
         matchuses(acts, weaps);
         loopi(A_MAX) if(acts[i])
         {
