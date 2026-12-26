@@ -336,6 +336,7 @@ struct md5 : skelloader<md5>
             stream *f = openmesh(filename, "r");
             if(!f) return NULL;
 
+            vector<skeladjustment> &adjusts = reader ? adjusting : adjustments;
             vector<md5hierarchy> hierarchy;
             vector<md5joint> basejoints;
             int animdatalen = 0, animframes = 0;
@@ -458,7 +459,7 @@ struct md5 : skelloader<md5>
                         }
                         dualquat dq(j.orient, j.pos);
                         int k = h.bone;
-                        if(!reader && adjustments.inrange(k)) adjustments[k].adjust(dq);
+                        if(adjusts.inrange(k)) adjusts[k].adjust(dq);
                         boneinfo &b = skel->bones[k];
                         dq.mul(b.invbase);
                         dualquat &dst = frame[k];

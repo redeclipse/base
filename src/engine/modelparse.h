@@ -4,6 +4,17 @@
 // to note which files it names, which workers then read, and the second time to load the model, finding them there. What wasn't
 // noted, or a worker couldn't read, is read by the second run on the main thread, which also says what's wrong with it.
 
+// changes the animations read after it, for bones only the mesh has the names of
+struct meshadjust
+{
+    char *bones;
+    int anim; // the first it changes
+    float v[6];
+
+    meshadjust(const char *bones, int anim, const float *from) : bones(newstring(bones)), anim(anim) { loopi(6) v[i] = from[i]; }
+    ~meshadjust() { delete[] bones; }
+};
+
 // what a config names, while it's run to find out
 struct modelnotes
 {
@@ -12,10 +23,10 @@ struct modelnotes
         char *name, *skel;
         float smooth;
         vector<char *> anims;
-        bool adjusted; // changes the animations after this as they're read, which needs the names of the bones
+        vector<meshadjust *> adjusts;
 
-        meshfile(const char *name, const char *skel, float smooth) : name(newstring(name)), skel(skel && *skel ? newstring(skel) : NULL), smooth(smooth), adjusted(false) {}
-        ~meshfile() { DELETEA(name); DELETEA(skel); anims.deletearrays(); }
+        meshfile(const char *name, const char *skel, float smooth) : name(newstring(name)), skel(skel && *skel ? newstring(skel) : NULL), smooth(smooth) {}
+        ~meshfile() { DELETEA(name); DELETEA(skel); anims.deletearrays(); adjusts.deletecontents(); }
     };
 
     vector<meshfile *> files;
@@ -27,11 +38,13 @@ struct modelnotes
 
     void addanim(const char *name)
     {
-        if(files.empty() || files.last()->adjusted) return;
+        if(files.empty()) return;
         vector<char *> &anims = files.last()->anims;
         loopv(anims) if(!strcmp(anims[i], name)) return;
         anims.add(newstring(name));
     }
+
+    void addadjust(const char *bones, const float *v) { if(*bones && files.length()) files.last()->adjusts.add(new meshadjust(bones, files.last()->anims.length(), v)); }
 
     void addmodel(const char *name) { models.add(newstring(name)); }
 };

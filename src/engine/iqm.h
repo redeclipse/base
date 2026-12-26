@@ -361,6 +361,7 @@ struct iqm : skelloader<iqm>
             iqmpose *poses = (iqmpose *)&buf[hdr.ofs_poses];
             iqmanim *anims = (iqmanim *)&buf[hdr.ofs_anims];
             ushort *frames = (ushort *)&buf[hdr.ofs_frames];
+            vector<skeladjustment> &adjusts = reader ? adjusting : adjustments;
             loopi(hdr.num_anims)
             {
                 iqmanim &a = anims[i];
@@ -406,7 +407,7 @@ struct iqm : skelloader<iqm>
                             if(p.mask&0x200) animdata++;
                         }
                         dualquat dq(orient, pos);
-                        if(!reader && adjustments.inrange(k)) adjustments[k].adjust(dq);
+                        if(adjusts.inrange(k)) adjusts[k].adjust(dq);
                         boneinfo &b = skel->bones[k];
                         dq.mul(b.invbase);
                         dualquat &dst = frame[k];

@@ -8,6 +8,22 @@ VAR(0, maxskelanimdata, 1, 192, 0);
 
 struct skelhitdata;
 
+struct skeladjustment
+{
+    float yaw, pitch, roll;
+    vec translate;
+
+    skeladjustment(float yaw, float pitch, float roll, const vec &translate) : yaw(yaw), pitch(pitch), roll(roll), translate(translate) {}
+
+    void adjust(dualquat &dq)
+    {
+        if(yaw) dq.mulorient(quat(vec(0, 0, 1), yaw*RAD));
+        if(pitch) dq.mulorient(quat(vec(0, -1, 0), pitch*RAD));
+        if(roll) dq.mulorient(quat(vec(-1, 0, 0), roll*RAD));
+        if(!translate.iszero()) dq.translate(translate);
+    }
+};
+
 struct skelmodel : animmodel
 {
     struct vert { vec pos, norm; vec2 tc; quat tangent; int blend, interpindex; };
@@ -1153,6 +1169,7 @@ struct skelmodel : animmodel
     struct skelmeshgroup : meshgroup
     {
         skeleton *skel;
+        vector<skeladjustment> adjusting; // while a worker loads it
 
         vector<blendcombo> blendcombos;
         int numblends[4];
@@ -1251,6 +1268,18 @@ struct skelmodel : animmodel
 
         virtual skelanimspec *loadanim(const char *filename) { return NULL; }
         bool parseanim(const char *filename) { return loadanim(filename) != NULL; }
+        void parseadjust(const char *name, const float *v)
+        {
+            vector<int> elems;
+            if(skel->findbones(name, elems)) loopv(elems) setadjustment(adjusting, elems[i], v);
+        }
+
+        static void setadjustment(vector<skeladjustment> &list, int bone, const float *v)
+        {
+            while(!list.inrange(bone)) list.add(skeladjustment(0, 0, 0, vec(0, 0, 0)));
+            list[bone] = skeladjustment(v[0], v[1], v[2], vec(v[3]/4, v[4]/4, v[5]/4));
+        }
+
         virtual void loadskins(part *p) {} // those the mesh file itself names
 
         void countmem(modelmem &m)
@@ -1754,22 +1783,6 @@ struct skelmodel : animmodel
 
 hashnameset<skelmodel::skeleton *> skelmodel::skeletons;
 
-struct skeladjustment
-{
-    float yaw, pitch, roll;
-    vec translate;
-
-    skeladjustment(float yaw, float pitch, float roll, const vec &translate) : yaw(yaw), pitch(pitch), roll(roll), translate(translate) {}
-
-    void adjust(dualquat &dq)
-    {
-        if(yaw) dq.mulorient(quat(vec(0, 0, 1), yaw*RAD));
-        if(pitch) dq.mulorient(quat(vec(0, -1, 0), pitch*RAD));
-        if(roll) dq.mulorient(quat(vec(-1, 0, 0), roll*RAD));
-        if(!translate.iszero()) dq.translate(translate);
-    }
-};
-
 template<class MDL> struct skelloader : modelloader<MDL, skelmodel>
 {
     static vector<skeladjustment> adjustments;
@@ -2025,7 +2038,8 @@ template<class MDL> struct skelcommands : modelcommands<MDL, struct MDL::skelmes
 
     static void setadjust(char *name, float *yaw, float *pitch, float *roll, float *tx, float *ty, float *tz)
     {
-        if(notedmodel) { if(notedmodel->files.length()) notedmodel->files.last()->adjusted = true; return; }
+        float v[6] = { *yaw, *pitch, *roll, *tx, *ty, *tz };
+        if(notedmodel) { notedmodel->addadjust(name, v); return; }
         if(!MDL::loading || MDL::loading->parts.empty()) { conoutf(colourred, "Not loading an %s", MDL::formatname()); return; }
         part &mdl = *(part *)MDL::loading->parts.last();
 
@@ -2035,11 +2049,7 @@ template<class MDL> struct skelcommands : modelcommands<MDL, struct MDL::skelmes
             vector<int> elems;
             if(((meshgroup *)mdl.meshes)->skel->findbones(name, elems))
             {
-                loopv(elems)
-                {
-                    while(!MDL::adjustments.inrange(elems[i])) MDL::adjustments.add(skeladjustment(0, 0, 0, vec(0, 0, 0)));
-                    MDL::adjustments[elems[i]] = skeladjustment(*yaw, *pitch, *roll, vec(*tx/4, *ty/4, *tz/4));
-                }
+                loopv(elems) meshgroup::setadjustment(MDL::adjustments, elems[i], v);
                 return;
             }
         }

@@ -773,6 +773,7 @@ struct parsedmesh
     char *name, *skel; // skel is NULL for a skeleton of its own
     float smooth;
     vector<char *> anims;
+    vector<meshadjust *> adjusts;
     meshreader reader;
     animmodel::meshgroup *group;
     bool loaded;
@@ -780,6 +781,7 @@ struct parsedmesh
     parsedmesh(const modelnotes::meshfile &f, animmodel::meshgroup *group) : name(newstring(f.name)), skel(f.skel ? newstring(f.skel) : NULL), smooth(f.smooth), group(group), loaded(false)
     {
         reader.add(name);
+        loopv(f.adjusts) adjusts.add(new meshadjust(f.adjusts[i]->bones, f.adjusts[i]->anim, f.adjusts[i]->v));
         loopv(f.anims)
         {
             anims.add(newstring(f.anims[i]));
@@ -795,6 +797,7 @@ struct parsedmesh
         DELETEA(name);
         DELETEA(skel);
         anims.deletearrays();
+        adjusts.deletecontents();
         DELETEP(group);
     }
 
@@ -806,6 +809,7 @@ struct parsedmesh
         if(loaded) loopv(anims)
         {
             int errors = reader.errors.length();
+            loopvj(adjusts) if(adjusts[j]->anim == i) group->parseadjust(adjusts[j]->bones, adjusts[j]->v);
             if(group->parseanim(anims[i])) continue;
             while(reader.errors.length() > errors) delete[] reader.errors.pop();
             break; // the config reads it again and says what's wrong, with the rest after it so they stay in order

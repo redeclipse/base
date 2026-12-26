@@ -326,6 +326,7 @@ struct smd : skelloader<smd>
         int readframes(stream *f, char *buf, size_t bufsize, vector<smdbone> &bones, vector<dualquat> &animbones)
         {
             int frame = -1, numframes = 0, lastbone = skel->numbones;
+            vector<skeladjustment> &adjusts = reader ? adjusting : adjustments;
             while(f->getline(buf, bufsize))
             {
                 char *curbuf = buf;
@@ -362,7 +363,7 @@ struct smd : skelloader<smd>
                                  -(cx*cy*sz - sx*sy*cz),
                                  cx*cy*cz + sx*sy*sz),
                             pos);
-                if(!reader && adjustments.inrange(bone)) adjustments[bone].adjust(dq);
+                if(adjusts.inrange(bone)) adjusts[bone].adjust(dq);
                 smdbone &h = bones[bone];
                 boneinfo &b = skel->bones[bone];
                 dq.mul(b.invbase);

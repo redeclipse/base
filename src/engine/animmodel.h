@@ -781,6 +781,7 @@ struct animmodel : model
 
         virtual bool load(const char *name, float smooth) = 0;
         virtual bool parseanim(const char *name) { return true; }
+        virtual void parseadjust(const char *name, const float *v) {} // changes the animations after it
         virtual void newskeleton(const char *name, meshgroup *prev) {} // before a worker loads it, sharing the skeleton of the group before
         virtual bool claimskeleton() { return true; } // once it has been, false if there's another of that name by now
 
