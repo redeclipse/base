@@ -578,6 +578,7 @@ void nextassetworld()
     assetjobs.cancelall();
     requeuesounds(false);
     clearmapviews();
+    clearmdlrecords();
     burst.on = burst.played = false;
     evictions = reloads = lowerings = raisings = 0;
     resetdetail();

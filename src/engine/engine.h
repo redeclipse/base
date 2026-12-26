@@ -1324,6 +1324,7 @@ extern void wantmodel(model *m);
 extern void needmapskins();
 extern void forgetskinshaders();
 extern void freemodels();
+extern void clearmdlrecords();
 extern void clearmodel(const char *name, bool msg);
 extern int showmapmodels;
 namespace modeledit { extern void update(); extern void built(); }

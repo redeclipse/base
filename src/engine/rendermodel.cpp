@@ -788,6 +788,9 @@ static struct mdlrecordstream
     }
 } mdlrecords;
 
+// for the next world to start it afresh, or it would stay as large as the busiest one needed
+void clearmdlrecords() { mdlrecords.cleanup(); }
+
 mdlrecord &addmdlrecord() { return mdlrecords.addrecord(); }
 
 // where an instance's record is, for each of the last two models it was drawn with, while they can still be used
