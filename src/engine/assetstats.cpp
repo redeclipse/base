@@ -1128,7 +1128,7 @@ static void reportplays(const playloads &p, const char *when)
         string kinds = "";
         loopi(LOADTIME_MAX) if(i != LOADTIME_NONE && i != LOADTIME_SHADER && i != LOADTIME_SCREEN && ticksms(p.worstkinds[i]) >= 0.05)
             concformatstring(kinds, "%s%s %.1f", kinds[0] ? ", " : "", timenames[i], ticksms(p.worstkinds[i]));
-        conoutf(colourwhite, "  That frame: %s ms, memory read from the disk %d times", kinds, p.worstfaults);
+        if(kinds[0]) conoutf(colourwhite, "  That frame: %s ms, memory read from the disk %d times", kinds, p.worstfaults);
     }
     if(p.worstload.ticks) conoutf(colourwhite, "  Longest load then: %.2f ms, %.2f of them on the processor, interrupted %d times, memory read from the disk %d times (%s)", ticksms(p.worstload.ticks), p.worstload.cpu, p.worstload.pushed, p.worstload.faults, p.worstload.name);
     const slowcall &c = p.call;
