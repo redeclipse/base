@@ -704,18 +704,6 @@ namespace projs
         loopi(JANITORPARTS) requestmodel(janitorparts[i].filename, REQUEST_MAP);
     }
 
-    void preload()
-    {
-        loopi(W_ALL) loopj(2)
-        {
-            loopk(weaptype[i].proj[j].count) preloadmodel(weaptype[i].proj[j].name[k]);
-            loopk(weaptype[i].eprj[j].count) preloadmodel(weaptype[i].eprj[j].name[k]);
-        }
-        loopi(sizeof(gibmodels)/sizeof(gibmodels[0])) preloadmodel(gibmodels[i]);
-        loopi(PLAYERPARTS) preloadmodel(playerparts[i].filename);
-        loopi(JANITORPARTS) preloadmodel(janitorparts[i].filename);
-    }
-
     void reflect(projent &proj, vec &pos)
     {
         vec dir = vec(proj.vel).add(proj.falling);

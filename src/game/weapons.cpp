@@ -438,14 +438,16 @@ namespace weapons
             if(!W2(d->weapselect, fullauto, secondary)) d->action[secondary ? AC_SECONDARY : AC_PRIMARY] = false;
     }
 
-    void preload()
+    // asks for those the match can have, along with what they fire
+    void preload(const bool *weaps)
     {
-        loopi(W_ALL)
+        loopi(W_ALL) if(weaps[i])
         {
             if(*weaptype[i].item) preloadmodel(weaptype[i].item);
             if(*weaptype[i].ammo) preloadmodel(weaptype[i].ammo);
             if(*weaptype[i].vwep) preloadmodel(weaptype[i].vwep);
             if(*weaptype[i].hwep) preloadmodel(weaptype[i].hwep);
+            loopj(2) loopk(weaptype[i].proj[j].count) preloadmodel(weaptype[i].proj[j].name[k]);
         }
     }
 }

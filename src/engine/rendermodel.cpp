@@ -818,6 +818,7 @@ struct meshslot
 {
     char *name;
     uint job; // that reads it, until it's done
+    bool held; // until everything that shares its skeleton is known
     parsedmesh *mesh; // since then
 };
 static hashnameset<meshslot> meshslots;
@@ -878,15 +879,18 @@ animmodel::meshgroup *animmodel::takeparsed(const char *name, const char *skel, 
     return group;
 }
 
-// while one is in scope, what models are made of can be read by workers before they're loaded
-struct modelparses
+// has workers read what models are made of before they're loaded
+static struct modelparses
 {
     hashset<char *> noted;
     vector<meshjob *> skeletons; // those with a named skeleton, until every model that shares it is known
 
-    ~modelparses()
+    void clear()
     {
         enumerate(noted, char *, name, delete[] name);
+        noted.clear();
+        loopv(skeletons) delete skeletons[i];
+        skeletons.setsize(0);
         enumerate(meshslots, meshslot, s,
         {
             if(s.job) assetjobs.cancel(s.job);
@@ -898,15 +902,18 @@ struct modelparses
 
     void submit(meshjob *job)
     {
+        vector<meshslot *> slots;
+        loopv(job->meshes) if(meshslot *s = meshslots.access(job->meshes[i]->name)) { s->held = false; slots.add(s); }
         assetsloading.started(JOB_MODEL);
         uint id = assetjobs.submit(job, JOB_MODEL, REQUEST_NEEDED);
-        if(!id) return; // too late for more, and it's gone
-        loopv(job->meshes) meshslots[job->meshes[i]->name].job = id;
+        loopv(slots) slots[i]->job = id; // 0 when it's too late for more, and the job is gone
     }
 
-    void read(animmodel *m, const modelnotes::meshfile &f)
+    void read(animmodel *m, const modelnotes::meshfile &f, vector<char *> &files)
     {
-        if(animmodel::meshgroups.access(f.name) || meshslots.access(f.name)) return;
+        if(animmodel::meshgroups.access(f.name)) return;
+        files.add(newstring(f.name));
+        if(meshslots.access(f.name)) return;
         if(f.skel && skelmodel::skeletons.access(f.skel)) return; // one in use can't be added to from another thread
         meshjob *job = NULL;
         if(f.skel) loopv(skeletons) if(!strcmp(skeletons[i]->meshes[0]->skel, f.skel)) { job = skeletons[i]; break; }
@@ -921,15 +928,17 @@ struct modelparses
         meshslot s;
         s.name = newstring(f.name);
         s.job = 0;
+        s.held = f.skel != NULL;
         s.mesh = NULL;
         meshslots.add(s);
         if(!f.skel) submit(job);
     }
 
     // runs the config of a model to find what it's made of, along with its LODs and what it collides as
-    void add(const char *name)
+    // and lists the meshes being read for it
+    void add(const char *name, vector<char *> &files)
     {
-        if(!name || !*name || !assetsloading.background() || models.access(name) || failedmodels.find(name, NULL) || !sandboxpath(name)) return;
+        if(!name || !*name || assetsync || models.access(name) || failedmodels.find(name, NULL) || !sandboxpath(name)) return;
         if(noted.access(name)) return;
         noted.add(newstring(name));
         loadtimer timer(LOADTIME_MODEL, name);
@@ -942,10 +951,10 @@ struct modelparses
             if(j) m->defaultfiles(notes);
             else LIFTMAP(if(m->note(notes)) configured = true);
             loadingmodel = NULL;
-            loopvk(notes.files) read(m, *notes.files[k]);
+            loopvk(notes.files) read(m, *notes.files[k], files);
             delete m;
             if(notes.files.empty()) continue;
-            loopvk(notes.models) add(notes.models[k]);
+            loopvk(notes.models) add(notes.models[k], files);
             return;
         }
         if(!configured) failedmodels.add(newstring(name)); // there's nothing to load, so it isn't looked for again
@@ -957,123 +966,185 @@ struct modelparses
         loopv(skeletons) submit(skeletons[i]);
         skeletons.setsize(0);
     }
+
+    // once it has been loaded, or can't be
+    void done(const char *name, const vector<char *> &files)
+    {
+        if(char **n = noted.access(name))
+        {
+            char *old = *n;
+            noted.remove(name);
+            delete[] old;
+        }
+        loopv(files) if(meshslot *m = meshslots.access(files[i])) if(!m->job && !m->held)
+        {
+            char *old = m->name;
+            DELETEP(m->mesh);
+            meshslots.remove(files[i]);
+            delete[] old;
+        }
+    }
+} parses;
+
+// models asked for and not loaded yet, which nothing waits for
+
+struct modelask
+{
+    char *name;
+    vector<char *> files; // the meshes being read for it
+    int priority;
+    bool noted, msg;
+
+    modelask(const char *name, int priority) : name(newstring(name)), priority(priority), noted(false), msg(false) {}
+    ~modelask() { delete[] name; files.deletearrays(); }
+
+    bool ready() const
+    {
+        if(!noted) return false;
+        loopv(files) if(meshslot *m = meshslots.access(files[i])) if(m->job || m->held) return false;
+        return true;
+    }
 };
+static vector<modelask *> modelasks;
+static hashtable<const char *, modelask *> modelasked;
+static int loadingnow = 0; // while over 0, loadmodel loads a model rather than ask for it
+static bool lateshadows = false; // map models arrived that the shadow meshes were made without
+
+static void askmodel(const char *name, int priority, bool msg)
+{
+    if(modelask **old = modelasked.access(name))
+    {
+        (*old)->priority = max((*old)->priority, priority);
+        if(msg) (*old)->msg = true;
+        return;
+    }
+    modelask *a = new modelask(name, priority);
+    a->msg = msg;
+    modelasks.add(a);
+    modelasked[a->name] = a;
+}
+
+void clearmodelasks()
+{
+    modelasked.clear();
+    modelasks.deletecontents();
+    parses.clear();
+    lateshadows = false;
+}
+
+// gives a map model its slot, which has to happen here as the octree holds its entities by its bounds
+static void bindmapmodel(int n, model *m)
+{
+    loadingnow++;
+    if(m->collide) m->setBIH(); // rays need it whatever the shape it collides with
+    if(m->collidemodel) if(model *c = loadmodel(m->collidemodel)) if(!c->bih) c->setBIH();
+    loadingnow--;
+    vector<int> taken;
+    takemapmodel(n, taken);
+    mapmodels[n].m = m;
+    putmapmodels(taken);
+}
+
+static void finishmodel(modelask *a)
+{
+    modelasks.removeobj(a);
+    modelasked.remove(a->name);
+    loadingnow++;
+    model *m = loadmodel(a->name, -1);
+    if(m)
+    {
+        bool mapped = false;
+        loopv(mapmodels) if(!mapmodels[i].m && mapmodels[i].name[0])
+        {
+            model *mm = models.find(mapmodels[i].name, NULL); // also those that came along with it, such as its LODs
+            if(!mm) continue;
+            bindmapmodel(i, mm);
+            mapped = true;
+        }
+        m->preloadmeshes();
+        m->preloadshaders();
+        if(mapped)
+        {
+            m->requestskins(REQUEST_MAP, true);
+            lateshadows = true;
+        }
+    }
+    else if(a->msg)
+    {
+        modelmissing(a->name);
+        conoutf(colourred, "Could not load model: %s", a->name);
+    }
+    loadingnow--;
+    parses.done(a->name, a->files);
+    delete a;
+}
+
+// moves on what's been asked for, for about this long
+void updatemodelasks(int millis)
+{
+    if(modelasks.empty())
+    {
+        if(lateshadows && !maploading)
+        {
+            lateshadows = false;
+            clearshadowcache();
+            genshadowmeshes(false);
+        }
+        return;
+    }
+    texturestate state;
+    int start = getclockticks();
+    bool more = false;
+    for(;;) // the most wanted first, leaving half of the time for those already read
+    {
+        modelask *next = NULL;
+        loopv(modelasks) if(!modelasks[i]->noted && (!next || modelasks[i]->priority > next->priority)) next = modelasks[i];
+        if(!next) break;
+        if(int(getclockticks()) - start >= max(millis/2, 1)) { more = next->priority >= REQUEST_PLAYER; break; }
+        next->noted = true;
+        parses.add(next->name, next->files);
+    }
+    if(!more) parses.start(); // bodies share a skeleton, which is read in one go, so they have to be known by then
+    do
+    {
+        modelask *best = NULL;
+        loopv(modelasks) if((!best || modelasks[i]->priority > best->priority) && modelasks[i]->ready()) best = modelasks[i];
+        if(!best) break;
+        finishmodel(best);
+    }
+    while(int(getclockticks()) - start < millis);
+}
 
 void flushpreloadedmodels(bool msg)
 {
-    modelparses parses;
     loopv(preloadmodels)
     {
         loadstep step(preloadsteps[i]);
-        parses.add(preloadmodels[i]);
-    }
-    parses.start();
-    vector<model *> loaded;
-    loopv(preloadmodels)
-    {
-        loadstep step(preloadsteps[i]);
-        loadprogress = float(i+1)/preloadmodels.length();
-        applyloads(1); // so workers never run out of room for more
-        loaded.add(loadmodel(preloadmodels[i], -1, msg));
-    }
-    loadprogress = 0;
-    loopv(preloadmodels)
-    {
-        loadstep step(preloadsteps[i]);
-        loadprogress = float(i+1)/preloadmodels.length();
-        model *m = loaded[i];
-        if(!m)
-        {
-            if(preloadquiet[i]) continue;
-            modelmissing(preloadmodels[i]);
-            if(msg) conoutf(colourred, "Could not load model: %s", preloadmodels[i]);
-        }
-        else
-        {
-            m->preloadmeshes();
-            m->preloadshaders();
-        }
+        loadmodel(preloadmodels[i], -1, msg && !preloadquiet[i]);
     }
     preloadmodels.deletearrays();
     preloadquiet.setsize(0);
     preloadsteps.setsize(0);
-    loadprogress = 0;
 }
 
 void preloadusedmapmodels(bool msg, bool bih)
 {
     vector<extentity *> &ents = entities::getents();
-    vector<int> used, unused;
-    loopv(ents)
-    {
-        extentity &e = *ents[i];
-        if(e.type != ET_MAPMODEL || e.attrs[0] < 0) continue;
-        vector<int> &list = !(e.flags&EF_VIRTUAL) && entities::isallowed(e) ? used : unused;
-        if(list.find(e.attrs[0]) < 0) list.add(e.attrs[0]);
-    }
-
-    modelparses parses;
-    loopv(used) if(mapmodels.inrange(used[i])) parses.add(mapmodels[used[i]].name);
-    loopv(unused) if(mapmodels.inrange(unused[i])) parses.add(mapmodels[unused[i]].name);
-    parses.start();
-
-    vector<const char *> col;
-    vector<model *> loaded;
+    vector<int> used;
+    loopv(ents) if(ents[i]->type == ET_MAPMODEL && ents[i]->attrs[0] >= 0 && used.find(ents[i]->attrs[0]) < 0) used.add(ents[i]->attrs[0]);
     loopv(used)
     {
-        loadprogress = float(i+1)/used.length();
-        applyloads(1);
-        model *m = mapmodels.inrange(used[i]) && mapmodels[used[i]].name[0] ? loadmodel(NULL, used[i], msg) : NULL;
-        loaded.add(m);
-        if(m && m->collidemodel && col.htfind(m->collidemodel) < 0) col.add(m->collidemodel);
+        int n = used[i];
+        if(!mapmodels.inrange(n)) { if(msg) conoutf(colourred, "Could not find map model: %d", n); continue; }
+        if(!mapmodels[n].name[0]) continue;
+        model *m = loadmodel(NULL, n, msg);
+        if(!m) continue;
+        if(bih) m->preloadBIH();
+        else if(m->collide) m->setBIH();
+        m->preloadmeshes();
+        m->preloadshaders();
     }
-    vector<model *> colloaded;
-    loopv(col) colloaded.add(loadmodel(col[i], -1, msg));
-    loopv(unused) if(mapmodels.inrange(unused[i]) && mapmodels[unused[i]].name[0])
-    {
-        applyloads(1);
-        loadmodel(NULL, unused[i], msg); // the octree needs the bounds of these too
-    }
-    loadprogress = 0;
-    loopv(loaded) if(loaded[i]) loaded[i]->needskins();
-    loopv(colloaded) if(colloaded[i]) colloaded[i]->needskins();
-    finishneeded(); // rays go through their holes, and a flat colour in their place would hide what's behind them
-    loopv(used)
-    {
-        loadprogress = float(i+1)/used.length();
-        int mmindex = used[i];
-        if(!mapmodels.inrange(mmindex)) { if(msg) conoutf(colourred, "Could not find map model: %d", mmindex); continue; }
-        mapmodelinfo &mmi = mapmodels[mmindex];
-        if(!mmi.name[0]) continue;
-        model *m = loaded[i];
-        if(!m)
-        {
-            modelmissing(mmi.name);
-            if(msg) conoutf(colourred, "Could not load map model: %s", mmi.name);
-        }
-        else
-        {
-            if(bih) m->preloadBIH();
-            else if(m->collide) m->setBIH(); // rays need it whatever the shape it collides with, even with a model of its own for that
-            m->preloadmeshes();
-            m->preloadshaders();
-        }
-    }
-
     needmapskins();
-
-    loopv(col)
-    {
-        loadprogress = float(i+1)/col.length();
-        model *m = colloaded[i];
-        if(!m)
-        {
-            modelmissing(col[i]);
-            if(msg) conoutf(colourred, "Could not load collide model: %s", col[i]);
-        }
-        else if(!m->bih) m->setBIH();
-    }
-    loadprogress = 0;
 }
 
 // for what the map now allows or no longer does, before the world is built again
@@ -1109,10 +1180,17 @@ model *loadmodel(const char *name, int i, bool msg, model *parent)
     else
     {
         if(!name[0] || loadingmodel || failedmodels.find(name, NULL)) return NULL;
+        if(!loadingnow && !assetsync)
+        {
+            askmodel(name, i >= 0 ? REQUEST_NEEDED : REQUEST_PLAYER, msg);
+            return NULL;
+        }
+        loadingnow++; // its LODs come with it
         if(!sandboxpath(name))
         {
             conoutf(colourred, "Not loading model %s from outside the game's folders", name);
             failedmodels.add(newstring(name));
+            loadingnow--;
             return NULL;
         }
         assetowner owner(ASSET_SKIN);
@@ -1132,13 +1210,15 @@ model *loadmodel(const char *name, int i, bool msg, model *parent)
         if(!m)
         {
             failedmodels.add(newstring(name));
+            loadingnow--;
             return NULL;
         }
         models.access(m->name, m);
         m->wanted = assetworld;
         m->loadlods(msg);
+        loadingnow--;
     }
-    if(mapmodels.inrange(i) && !mapmodels[i].m) mapmodels[i].m = m;
+    if(mapmodels.inrange(i) && !mapmodels[i].m) bindmapmodel(i, m);
     return m;
 }
 
@@ -1318,12 +1398,16 @@ void cleanupmodels()
     mdlrecords.cleanup();
 }
 
-// asks for the skins of a model that will be drawn, if it has been loaded
+// asks for a model that will be drawn, and for its skins once it has been loaded
 void requestmodel(const char *name, int priority)
 {
     if(!name || !*name) return;
     model *m = models.find(name, NULL);
-    if(!m) return;
+    if(!m)
+    {
+        if(!assetsync && !loadingmodel && !failedmodels.find(name, NULL)) askmodel(name, priority, false);
+        return;
+    }
     if(priority > REQUEST_MAP && priority < REQUEST_SEEN) m->askskins();
     m->requestskins(priority);
 }
@@ -1360,10 +1444,15 @@ static void deletemodels(vector<model *> &gone)
     if(gone.empty()) return;
     resetmodelbatches(); // nothing drawn before now is drawn again
     clearauramodels();
+    vector<int> taken;
     loopv(mapmodels)
     {
         mapmodelinfo &mmi = mapmodels[i];
-        if(gone.find(mmi.m) >= 0) mmi.m = NULL;
+        if(mmi.m && gone.find(mmi.m) >= 0)
+        {
+            takemapmodel(i, taken);
+            mmi.m = NULL;
+        }
         if(gone.find(mmi.collide) >= 0) mmi.collide = NULL;
     }
     enumerate(models, model *, m,
@@ -1373,6 +1462,7 @@ static void deletemodels(vector<model *> &gone)
     });
     loopv(gone) models.remove(gone[i]->name);
     loopv(gone) delete gone[i];
+    putmapmodels(taken);
     changedmapmodels();
 }
 

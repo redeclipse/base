@@ -693,7 +693,7 @@ namespace game
         return playertypes[d->model%PLAYERTYPES][5];
     }
 
-    // shared by drawing and preloading, so both always build the same model name
+    // shared by drawing and asking for it early, so both always build the same model name
     const char *vanityfile(int n, int head, const char *mdl, const char *priv, bool proj)
     {
         const char *file = NULL;
@@ -729,37 +729,6 @@ namespace game
     const char *vanityfname(gameent *d, int n, int head, bool proj)
     {
         return vanityfile(n, head, vanitymodel(d), server::privnamex(d->privilege, d->actortype, true), proj);
-    }
-
-    // queue every model name a wearer can be drawn with, so nobody joining mid-match loads one while being drawn;
-    // not every combination has a model, and those draw nothing
-    void vanitypreload(const char *mdl, bool hashead, const vector<const char *> &privs)
-    {
-        vector<int> heads;
-        if(hashead) { loopv(vanities) if(!vanities[i].type) heads.add(i); }
-        else heads.add(-1);
-
-        loopv(vanities)
-        {
-            if(!vanities[i].type && !hashead) continue;
-            int numheads = vanities[i].style&VANITYSTYLE_HEAD ? heads.length() : 1, numprivs = vanities[i].style&VANITYSTYLE_PRIV ? privs.length() : 1;
-            loopj(numheads) loopk(numprivs)
-            {
-                preloadmodel(vanityfile(i, heads[j], mdl, privs[k], false), true);
-                if(vanities[i].cond&6) preloadmodel(vanityfile(i, heads[j], mdl, privs[k], true), true);
-            }
-        }
-    }
-
-    void vanitypreload()
-    {
-        vector<const char *> privs, botprivs;
-        loopi(PRIV_LAST+1) loopj(2) privs.add(server::privnamex(i|(j ? int(PRIV_LOCAL) : 0), A_PLAYER, true));
-        botprivs.add(server::privnamex(PRIV_NONE, A_BOT, true));
-        privs.add(botprivs[0]);
-
-        loopi(PLAYERTYPES) vanitypreload(playertypes[i][5], actors[A_PLAYER].hashead, privs);
-        vanitypreload(actors[A_JANITOR].name, actors[A_JANITOR].hashead, botprivs);
     }
 
     ICOMMAND(0, vanityfname, "i", (int *n), result(vanityfname(player1, *n, vanitybuild(player1), false)));
@@ -3042,32 +3011,63 @@ namespace game
         clearwindemitters();
     }
 
+    // which actors and weapons this match can have, weapons by spawning with them, choosing them or picking them up
+    static void matchuses(bool *acts, bool *weaps)
+    {
+        loopi(A_MAX) acts[i] = i < A_ENEMY || (i == A_JANITOR && G(janitorlimit) > 0 && G(janitorbalance) > 0);
+        loopi(W_ALL) weaps[i] = false;
+        loopv(entities::ents)
+        {
+            gameentity &e = *(gameentity *)entities::ents[i];
+            if((e.type != WEAPON && e.type != ACTOR) || !entities::isallowed(e)) continue;
+            if(e.type == ACTOR)
+            {
+                if(e.attrs[0] >= 0 && e.attrs[0] < A_TOTAL) acts[e.attrs[0] + A_ENEMY] = true;
+                continue;
+            }
+            int attr = m_attr(e.type, e.attrs[0]);
+            if(attr >= 0 && attr < W_ALL) weaps[attr] = true;
+        }
+        loopi(A_MAX) if(acts[i])
+        {
+            int sweap = m_weapon(i, gamemode, mutators), deploy = A(i, weapondeploy);
+            if(sweap >= 0 && sweap < W_ALL) weaps[sweap] = true;
+            if(deploy >= 0 && deploy < W_ALL) weaps[deploy] = true;
+        }
+        int extra = m_insta(gamemode, mutators) ? 2 : 1;
+        if(!W(W_MELEE, disabled)) weaps[W_MELEE] = true;
+        if(!W(W_CLAW, disabled) && (m_kaboom(gamemode, mutators) || m_insta(gamemode, mutators) || m_edit(gamemode))) weaps[W_CLAW] = true;
+        if(!W(W_GRENADE, disabled) && A(A_PLAYER, spawngrenades) >= extra) weaps[W_GRENADE] = true;
+        if(!W(W_MINE, disabled) && (m_kaboom(gamemode, mutators) || A(A_PLAYER, spawnmines) >= extra)) weaps[W_MINE] = true;
+        if(m_loadout(gamemode, mutators)) for(int i = W_OFFSET; i < W_ITEM; i++)
+            if(!W(i, disabled) && m_check(W(i, modes), W(i, muts), gamemode, mutators)) weaps[i] = true;
+    }
+
+    // asks for the shapes of what this match can have, which nothing waits for; it does nothing for those already there
+    static void askmatch()
+    {
+        bool acts[A_MAX], weaps[W_ALL];
+        matchuses(acts, weaps);
+        loopi(A_MAX) if(acts[i])
+        {
+            if(actors[i].isplayer) loopj(PLAYERTYPES) loopk(3) preloadmodel(playertypes[j][k]);
+            else preloadmodel(actors[i].mdl);
+        }
+        weapons::preload(weaps);
+        flushpreloadedmodels();
+    }
+
     void preload()
     {
         assetphase phase(ASSETPHASE_PRELOAD);
         ai::preload();
-        { loadstep step("Weapons"); weapons::preload(); }
-        { loadstep step("Projectiles"); projs::preload(); }
-        { loadstep step("Vanities"); vanitypreload(); }
+        askmatch();
         {
             loadstep step("Mode props");
             if(m_edit(gamemode) || m_capture(gamemode)) capture::preload();
             if(m_edit(gamemode) || m_defend(gamemode)) defend::preload();
             if(m_edit(gamemode) || m_bomber(gamemode)) bomber::preload();
         }
-        {
-            loadstep step("Actors");
-            loopi(A_MAX)
-            {
-                if(actors[i].isplayer)
-                {
-                    loopj(PLAYERTYPES) loopk(3) preloadmodel(playertypes[j][k]);
-                    continue;
-                }
-                preloadmodel(actors[i].mdl);
-            }
-        }
-
         flushpreloadedmodels();
     }
 
@@ -4002,7 +4002,12 @@ namespace game
             if(own) requestmodel(weaptype[i].hwep, priority);
         }
         int head = vanitybuild(d);
-        loopv(d->vitems) if(vanities.inrange(d->vitems[i])) requestmodel(vanityfname(d, d->vitems[i], head), priority);
+        bool worn = vanitycheck(d);
+        loopv(d->vitems) if(vanities.inrange(d->vitems[i]) && (vanities[d->vitems[i]].type ? worn : actors[atype].hashead))
+        {
+            requestmodel(vanityfname(d, d->vitems[i], head), priority);
+            if(vanities[d->vitems[i]].cond&6) requestmodel(vanityfname(d, d->vitems[i], head, true), REQUEST_PROP); // for when it comes off
+        }
     }
 
     // asks for the skins the match is likely to need before they're drawn, as models only wait for their geometry
@@ -4023,6 +4028,7 @@ namespace game
             weaps[attr] = true;
             requestmodel(entities::entmdlname(e.type, e.attrs), REQUEST_PROP);
         }
+        askmatch(); // as settings can change what it can have
         if(m_capture(gamemode)) requestmodel("props/flag", REQUEST_PROP);
         if(m_bomber(gamemode)) requestmodel("props/ball", REQUEST_PROP);
         if(m_capture(gamemode) || m_defend(gamemode) || m_bomber(gamemode)) requestmodel("props/point", REQUEST_PROP);

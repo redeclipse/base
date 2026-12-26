@@ -2957,7 +2957,6 @@ namespace projs
     extern void update();
     extern projent *findprojseq(int type, int id);
     extern projent *create(const vec &from, const vec &to, bool local, gameent *d, int type, int fromweap, int fromflags, int lifetime, int lifemillis, int waittime, int speed, int id = 0, int weap = -1, int value = -1, int flags = 0, float scale = 1, bool child = false, gameent *target = NULL);
-    extern void preload();
     extern void requestgibs();
     extern void removeplayer(gameent *d);
     extern void updateattract(gameent *d, gameent *v, int weap, int flags);
@@ -2980,7 +2979,7 @@ namespace weapons
     extern float accmodspread(gameent *d, int weap, bool secondary, bool zooming);
     extern bool doshot(gameent *d, vec &targ, int weap, bool pressed = false, bool secondary = false, int force = 0, gameent *v = NULL);
     extern void shoot(gameent *d, vec &targ, int force = 0);
-    extern void preload();
+    extern void preload(const bool *weaps);
     extern bool canuse(int weap);
 }
 

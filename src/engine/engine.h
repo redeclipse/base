@@ -1318,6 +1318,10 @@ extern void addmapmodelbatch(model *m, const entmodelstate &state, int visible, 
 extern void addshadowmapmodel(model *m, int ent, int visible, const vec &o, float radius, int bits);
 extern const entmodelstate &getshadowmapmodelstate(int n);
 extern void clearbatchedmapmodels();
+extern void takemapmodel(int index, vector<int> &taken);
+extern void putmapmodels(const vector<int> &taken);
+extern void updatemodelasks(int millis);
+extern void clearmodelasks();
 extern void preloadusedmapmodels(bool msg = false, bool bih = false);
 extern int batchedshadowmodels(uint *sides);
 extern int batcheddynamicmodelbounds(int mask, vec &bbmin, vec &bbmax);

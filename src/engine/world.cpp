@@ -36,6 +36,9 @@ static inline void decalboundbox(const entity &e, DecalSlot &s, vec &center, vec
     rotatebb(center, radius, e.attrs[1], e.attrs[2], e.attrs[3]);
 }
 
+// the model the octree has a map model's entities in as, which only bindmapmodel and deletemodels change, moving them
+static inline model *placedmapmodel(int n) { return mapmodels.inrange(n) ? mapmodels[n].m : NULL; }
+
 bool getentboundingbox(const extentity &e, ivec &o, ivec &r)
 {
     switch(e.type)
@@ -54,7 +57,7 @@ bool getentboundingbox(const extentity &e, ivec &o, ivec &r)
                 break;
             }
         case ET_MAPMODEL:
-            if(model *m = loadmapmodel(e.attrs[0]))
+            if(model *m = placedmapmodel(e.attrs[0]))
             {
                 vec center, radius;
                 mmboundbox(e, m, center, radius);
@@ -105,7 +108,7 @@ void modifyoctaentity(int flags, int id, extentity &e, cube *c, const ivec &cor,
                     oe.bbmax.max(br).min(ivec(oe.o).add(oe.size));
                     break;
                 case ET_MAPMODEL:
-                    if(loadmapmodel(e.attrs[0]))
+                    if(placedmapmodel(e.attrs[0]))
                     {
                         if(va)
                         {
@@ -152,7 +155,7 @@ void modifyoctaentity(int flags, int id, extentity &e, cube *c, const ivec &cor,
                     oe.bbmax.min(ivec(oe.o).add(oe.size));
                     break;
                 case ET_MAPMODEL:
-                    if(loadmapmodel(e.attrs[0]))
+                    if(placedmapmodel(e.attrs[0]))
                     {
                         oe.mapmodels.removeobj(id);
                         if(va)
@@ -203,7 +206,11 @@ int spotlights = 0, volumetriclights = 0, nospeclights = 0, smalphalights = 0, v
 static bool modifyoctaent(int flags, int id, extentity &e)
 {
     if(flags&MODOE_ADD ? e.flags&EF_OCTA : !(e.flags&EF_OCTA)) return false;
-    if(e.type == ET_MAPMODEL) changedmapmodels(id);
+    if(e.type == ET_MAPMODEL)
+    {
+        changedmapmodels(id);
+        if(flags&MODOE_ADD) loadmapmodel(e.attrs[0]); // or asks for it, which moves the entity once it's there
+    }
 
     ivec o, r;
     if(!getentboundingbox(e, o, r)) return false;
@@ -263,6 +270,19 @@ static inline void addentityedit(int id, bool fix = true)
 }
 static inline void removeentity(int id)     { modifyoctaent(MODOE_UPDATEBB, id); }
 static inline void removeentityedit(int id) { modifyoctaent(MODOE_UPDATEBB|MODOE_CHANGED, id); }
+
+// a map model's bounds decide which nodes hold its entities, so they're taken out before it comes or goes and put back after
+void takemapmodel(int index, vector<int> &taken)
+{
+    vector<extentity *> &ents = entities::getents();
+    loopv(ents) if(ents[i]->type == ET_MAPMODEL && ents[i]->attrs[0] == index && ents[i]->flags&EF_OCTA)
+    {
+        removeentity(i);
+        taken.add(i);
+    }
+}
+
+void putmapmodels(const vector<int> &taken) { loopv(taken) addentity(taken[i]); }
 
 void freeoctaentities(cube &c)
 {

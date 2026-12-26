@@ -614,6 +614,7 @@ void updateassetjobs()
             return;
         }
     }
+    updatemodelasks(burst.on ? max(int(assetuploadtime), BURSTUPLOADTIME) : int(assetuploadtime));
     updatemapviews();
     updatebudget();
 }
@@ -623,6 +624,7 @@ void nextassetworld()
 {
     assetworld++;
     assetjobs.cancelall();
+    clearmodelasks();
     requeuesounds(false);
     clearmapviews();
     clearmdlrecords();
