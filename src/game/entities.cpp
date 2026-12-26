@@ -2885,23 +2885,50 @@ namespace entities
         return false;
     }
 
-    void unlinkent(int index)
+    void unlinkent(int index, bool local)
     {
-        if(ents.inrange(index))
+        if(!ents.inrange(index)) return;
+
+        gameentity &e = *(gameentity *)ents[index];
+        bool changed = false;
+        vector<int> modified;
+
+        if(!e.links.empty())
         {
-            gameentity &e = *(gameentity *)ents[index];
-            if(e.links.empty()) return;
-
-            loopv(e.links) if(ents.inrange(e.links[i]))
+            if(local && m_edit(game::gamemode))
             {
-                gameentity &f = *(gameentity *)ents[e.links[i]];
-                if(f.links.empty()) continue;
-
-                int linkidx = f.links.find(index);
-                if(linkidx >= 0) f.links.remove(linkidx);
+                loopv(e.links) if(client::addmsg(N_EDITLINK, "ri3", 0, index, e.links[i]))
+                    client::addeditcost(EDITCOST_ENT);
             }
-
             e.links.shrink(0);
+            changed = true;
+        }
+
+        loopv(ents) if(i != index)
+        {
+            gameentity &f = *(gameentity *)ents[i];
+            int linkidx = -1;
+            bool removed = false;
+            while((linkidx = f.links.find(index)) >= 0)
+            {
+                f.links.remove(linkidx);
+                removed = true;
+            }
+            if(removed)
+            {
+                if(local && m_edit(game::gamemode) && client::addmsg(N_EDITLINK, "ri3", 0, i, index))
+                    client::addeditcost(EDITCOST_ENT);
+                if(f.type != NOTUSED) modified.add(i);
+                changed = true;
+            }
+        }
+
+        if(changed)
+        {
+            changedmapmodels();
+            loopv(modified) fixentity(modified[i], false);
+            if(e.type != NOTUSED) fixentity(index, false);
+            fixrails(index);
         }
     }
 

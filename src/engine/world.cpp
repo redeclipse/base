@@ -511,6 +511,7 @@ void pasteundoent(int idx, const entbase &ue, int *attrs, int numattrs)
     int entindex = -1, minattrs = entities::numattrs(ue.type);
     entedit(idx,
     {
+        if(ue.type == ET_EMPTY) entities::unlinkent(idx, true);
         (entbase &)e = ue;
         e.attrs.setsize(max(numattrs, minattrs), 0);
         loopk(numattrs) e.attrs[k] = *attrs++;
@@ -1498,8 +1499,9 @@ COMMAND(0, entlinkidx, "iiiN");
 
 void entunlink()
 {
+    if(noentedit()) return;
     loopv(entgroup)
-        entities::unlinkent(entgroup[i]);
+        entities::unlinkent(entgroup[i], true);
 }
 COMMAND(0, entunlink, "");
 
@@ -1907,11 +1909,12 @@ void mpeditent(int i, const vec &o, int type, attrvector &attr, bool local)
     {
         extentity &e = *ents[i];
         removeentityedit(i);
+        if(type == ET_EMPTY) entities::unlinkent(i, false);
         e.type = type;
         e.o = o;
         e.attrs.add(0, clamp(attr.length(), entities::numattrs(e.type), MAXENTATTRS) - e.attrs.length());
         loopk(min(attr.length(), e.attrs.length())) e.attrs[k] = attr[k];
-        addentityedit(i);
+        if(e.type != ET_EMPTY) addentityedit(i);
     }
     UI::closemapuis(i);
     entities::editent(i, local);
