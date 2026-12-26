@@ -1199,6 +1199,7 @@ static void assetreport(int *restart)
     if(!*restart) return;
     memset(playstages, 0, sizeof(playstages));
     memset(redrawn, 0, sizeof(redrawn));
+    assetphase::loaded = true; // printing this isn't part of what's measured
 }
 COMMAND(0, assetreport, "i");
 ICOMMAND(0, getassetbudgetshared, "", (), { budgetsize(); intret(budget.shared ? 1 : 0); });
