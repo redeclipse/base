@@ -601,8 +601,7 @@ void updateassetjobs()
     }
     static bool loading = false;
     if(assetsloading.left[JOB_TEXTURE] > 0) loading = true;
-    if(recorder::isrecording()) assetjobs.finishall(); // what a movie shows can't depend on how fast this machine loads
-    else assetjobs.update(burst.on ? max(int(assetuploadtime), BURSTUPLOADTIME) : int(assetuploadtime));
+    assetjobs.update(burst.on ? max(int(assetuploadtime), BURSTUPLOADTIME) : int(assetuploadtime));
     if(loading && !assetsloading.left[JOB_TEXTURE])
     {
         loading = false;

@@ -2953,8 +2953,7 @@ texturewhole::~texturewhole()
 bool texturequeue::allowed()
 {
     if(on) return true;
-    // a movie has everything in it from the first frame it's in, however fast this machine loads
-    return !denied && !assetsync && !assetsloading.scopes && assetphase::current == ASSETPHASE_PLAY && !recorder::isrecording();
+    return !denied && !assetsync && !assetsloading.scopes && assetphase::current == ASSETPHASE_PLAY;
 }
 
 
