@@ -487,7 +487,7 @@ struct skelzonekey
     void addbones(skelmodel::skelmesh *m, const skelmodel::tri &t)
     {
         skelmodel::skelmeshgroup *g = (skelmodel::skelmeshgroup *)m->group;
-        int b0 = m->verts[t.vert[0]].blend, b1 = m->verts[t.vert[1]].blend, b2 = m->verts[t.vert[1]].blend;
+        int b0 = m->verts[t.vert[0]].blend, b1 = m->verts[t.vert[1]].blend, b2 = m->verts[t.vert[2]].blend;
         const skelmodel::blendcombo &c0 = g->blendcombos[b0];
         loopi(4) if(c0.weights[i]) addbone(c0.bones[i]);
         if(b0 != b1 || b0 != b2)
@@ -636,7 +636,7 @@ uchar skelhitdata::chooseid(skelmodel::skelmeshgroup *g, skelmodel::skelmesh *m,
     {
         const skelmodel::vert &v = m->verts[t.vert[k]];
         const skelmodel::blendcombo &c = g->blendcombos[v.blend];
-        loopl(4) if(c.weights[l])
+        loopl(4) if(c.weights[l] && c.bones[l] < g->skel->numbones)
         {
             uchar id = ids[c.bones[l]];
             loopi(numused) if(used[i] == id) { weights[i] += c.weights[l]; goto nextbone; }
@@ -658,7 +658,7 @@ uchar skelhitdata::chooseid(skelmodel::skelmeshgroup *g, skelmodel::skelmesh *m,
 
 void skelhitdata::build(skelmodel::skelmeshgroup *g, const uchar *ids)
 {
-    if(numzones) return;
+    if(numzones || g->skel->numbones <= 0) return;
 
     hashset<skelzoneinfo> infomap(256);
     vector<skelzoneinfo *> info;
@@ -676,11 +676,11 @@ void skelhitdata::build(skelmodel::skelmeshgroup *g, const uchar *ids)
             {
                 const skelmodel::vert &v = m->verts[t.vert[k]];
                 const skelmodel::blendcombo &c = g->blendcombos[v.blend];
-                loopl(4) if(c.weights[l]) bounds[c.bones[l]].addvert(v.pos);
+                loopl(4) if(c.weights[l] && c.bones[l] < g->skel->numbones) bounds[c.bones[l]].addvert(v.pos);
             }
             skelzonekey key(m, t);
             skelzoneinfo &zi = infomap.access(key, key);
-            if(key.blend >= numblends && zi.index < 0)
+            if(key.blend >= numblends && zi.index < 0 && key.bones[0] < g->skel->numbones)
             {
                 bounds[key.bones[0]].owner = zi.index = info.length();
                 info.add(&zi);
@@ -791,7 +791,7 @@ void skelhitdata::build(skelmodel::skelmeshgroup *g, const uchar *ids)
         skelhitzone &z = zones[i];
         skelzoneinfo &zi = *info[info.length()-1 - i];
         memcpy(curtris, zi.tris.getbuf(), zi.tris.length()*sizeof(skelhitzone::tri));
-        if(zi.key.blend >= numblends)
+        if(zi.key.blend >= numblends && zi.key.bones[0] < g->skel->numbones)
         {
             z.blend = zi.key.bones[0] + numblends;
             if(zi.tris.length()) z.bih = new skelbih(g, zi.tris.length(), curtris);
