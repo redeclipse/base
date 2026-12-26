@@ -662,7 +662,7 @@ static struct modelscriptcache
         scriptjob *job = NULL;
         enumeratekt(scripts, const char *, name, script, s,
         {
-            if(s.buf || s.job) continue;
+            if(s.buf || s.job || findzipfile(name)) continue; // only the main thread can read what's in a zip, which comes before a file on disk
             if(!job) job = new scriptjob(gen);
             job->add(name);
             if(job->files.length() >= MODELSCRIPTBATCH) { submit(job); job = NULL; }
