@@ -216,6 +216,8 @@ struct md5 : skelloader<md5>
                     string name;
                     int parent;
                     md5joint j;
+                    vector<const char *> names;
+                    vector<int> parents;
                     while(f->getline(buf, sizeof(buf)) && buf[0]!='}')
                     {
                         char *curbuf = buf, *curname = name;
@@ -237,22 +239,23 @@ struct md5 : skelloader<md5>
                             j.pos.y = -j.pos.y;
                             j.orient.x = -j.orient.x;
                             j.orient.z = -j.orient.z;
-                            if(basejoints.length()<skel->numbones)
-                            {
-                                if(!skel->bones[basejoints.length()].name)
-                                    skel->bones[basejoints.length()].name = newstring(name);
-                                skel->bones[basejoints.length()].parent = parent;
-                            }
+                            names.add(newstring(name)); // kept until all of them are known to be good
+                            parents.add(parent);
                             j.orient.restorew();
                             basejoints.add(j);
                         }
                     }
-                    vector<int> parents;
-                    loopi(skel->numbones) parents.add(skel->bones[i].parent);
-                    if(basejoints.length()!=skel->numbones || !skel->validparents(parents.getbuf(), parents.length()))
+                    bool valid = basejoints.length()==skel->numbones && parents.length()==skel->numbones && skel->validparents(parents.getbuf(), parents.length());
+                    if(valid) loopv(parents) // only then, as others may share the skeleton
+                    {
+                        boneinfo &b = skel->bones[i];
+                        if(!b.name) swap(b.name, names[i]);
+                        b.parent = parents[i];
+                    }
+                    names.deletearrays();
+                    if(!valid)
                     {
                         conoutf(colourred, "Damaged joints in %s", filename);
-                        loopi(skel->numbones) skel->bones[i].parent = -1; // others may share the skeleton
                         delete f;
                         return false;
                     }
