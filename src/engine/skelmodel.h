@@ -192,6 +192,8 @@ struct skelmodel : animmodel
 
         size_t memsize() const { return numverts*(sizeof(vert) + (vcolors ? sizeof(bvec4) : 0)) + numtris*sizeof(tri); }
 
+        float calcskinsize() { return mesh::calcskinsize(verts, verts, numverts, tris, numtris); }
+
         int addblendcombo(const blendcombo &c)
         {
             maxweights = max(maxweights, c.size());

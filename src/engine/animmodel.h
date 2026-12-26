@@ -312,6 +312,12 @@ struct animmodel : model
             loopi(int(sizeof(texs)/sizeof(texs[0]))) if(texs[i]) texs[i]->asked = getclockticks();
         }
 
+        void measureskins(float pixels, Texture *drawnmixer)
+        {
+            Texture *texs[] = { tex, masks, normalmap, decal, mixer, flags&ALLOW_MIXER ? drawnmixer : NULL };
+            loopi(int(sizeof(texs)/sizeof(texs[0]))) if(texs[i]) needtexels(texs[i], pixels);
+        }
+
         bool requestskins(int priority, bool map)
         {
             Texture *texs[] = { tex, masks, normalmap, decal, mixer };
@@ -506,8 +512,9 @@ struct animmodel : model
         meshgroup *group;
         char *name;
         bool cancollide, canrender, noclip;
+        float skinsize; // how wide a skin is once it's on the mesh, or below 0 if that hasn't been worked out
 
-        mesh() : group(NULL), name(NULL), cancollide(true), canrender(true), noclip(false)
+        mesh() : group(NULL), name(NULL), cancollide(true), canrender(true), noclip(false), skinsize(-1)
         {
         }
 
@@ -518,6 +525,29 @@ struct animmodel : model
 
         virtual void calcbb(vec &bbmin, vec &bbmax, const matrix4x3 &m) {}
         virtual size_t memsize() const { return 0; }
+        virtual float calcskinsize() { return 0; }
+
+        float getskinsize()
+        {
+            if(skinsize < 0) skinsize = calcskinsize();
+            return skinsize;
+        }
+
+        // from the area of the triangles and how much of the skin they show
+        template<class V, class TC, class T> static float calcskinsize(const V *verts, const TC *tcverts, int numverts, const T *tris, int numtris)
+        {
+            float area = 0, tcarea = 0;
+            loopi(numtris)
+            {
+                const T &t = tris[i];
+                if(max(max(int(t.vert[0]), int(t.vert[1])), int(t.vert[2])) >= numverts) continue; // some files have triangles that aren't the mesh's own
+                const vec &p = verts[t.vert[0]].pos;
+                area += vec().cross(vec(verts[t.vert[1]].pos).sub(p), vec(verts[t.vert[2]].pos).sub(p)).magnitude();
+                vec2 tc = tcverts[t.vert[0]].tc, e1 = vec2(tcverts[t.vert[1]].tc).sub(tc), e2 = vec2(tcverts[t.vert[2]].tc).sub(tc);
+                tcarea += fabs(e1.x*e2.y - e1.y*e2.x);
+            }
+            return tcarea > 1e-6f ? sqrtf(area/tcarea) : 1e6f; // one that shows a single spot of it has no size to go by, so it keeps everything
+        }
 
         virtual void genBIH(BIH::mesh &m) {}
         void genBIH(skin &s, vector<BIH::mesh> &bih, const matrix4x3 &t)
@@ -1964,6 +1994,16 @@ struct animmodel : model
     void askskins()
     {
         loopv(parts) loopvj(parts[i]->skins) parts[i]->skins[j].askskins();
+    }
+
+    void measureskins(float pixels, Texture *mixer = NULL)
+    {
+        loopv(parts)
+        {
+            part *p = parts[i];
+            if(p->meshes) loopvj(p->skins) if(p->meshes->meshes.inrange(j) && p->meshes->meshes[j]->canrender)
+                p->skins[j].measureskins(pixels*scale*p->meshes->meshes[j]->getskinsize(), mixer);
+        }
     }
 
     bool requestskins(int priority, bool map = false)

@@ -240,6 +240,9 @@ void visiblecubes(bool cull)
     }
 }
 
+// how many pixels something one unit wide covers from one unit away
+float screenscale() { return viewh/(2*tanf(fovy/2*RAD)); }
+
 #define SLOTPRIORITYTIME 100 // milliseconds between looking at what's on screen
 
 static inline void raiseslot(Slot *slot, int priority)
@@ -258,7 +261,7 @@ void prioritizeslots()
     if(assetsloading.map <= 0 || totalmillis - lasttime < SLOTPRIORITYTIME) return;
     lasttime = totalmillis;
     loopv(slots) loopvj(slots[i]->sts) if(slots[i]->sts[j].t) slots[i]->sts[j].t->nextpriority = REQUEST_MAP;
-    float scale = viewh/(2*tanf(fovy/2*RAD));
+    float scale = screenscale();
     for(vtxarray *va = visibleva; va; va = va->next) if(va->texs && va->occluded < OCCLUDE_GEOM && va->curvfc < VFC_FOGGED)
     {
         float size = scale*va->size/max(va->distance, 1);
@@ -278,6 +281,36 @@ void prioritizeslots()
     {
         Texture *t = slots[i]->sts[j].t;
         if(t) prioritizetexture(t, t->nextpriority);
+    }
+}
+
+// scale is the pixels one unit covers
+static inline void measureslot(VSlot &vslot, float scale)
+{
+    Slot *slot = vslot.slot;
+    if(slot->sts.empty() || !slot->sts[0].t) return;
+    Texture *diffuse = slot->sts[0].t;
+    float pixels = scale*max(diffuse->xs, diffuse->ys)*vslot.scale/TEX_SCALE; // the others are stretched to the same size
+    loopv(slot->sts) needtexels(slot->sts[i].t, pixels);
+}
+
+// finds how many pixels the world's textures need, from the nearest surface that could have them
+void measureslots()
+{
+    if(!measureneeds) return;
+    float scale = screenscale();
+    for(vtxarray *va = visibleva; va; va = va->next) if(va->texelems && va->occluded < OCCLUDE_GEOM && va->curvfc < VFC_FOGGED)
+    {
+        float pixels = scale/max(camera1->o.dist_to_bb(va->bbmin, va->bbmax), 1.f);
+        int texs = va->texs + va->blends + va->alphaback + va->alphafront + va->refract;
+        loopi(texs)
+        {
+            if(i && va->texelems[i].texture == va->texelems[i-1].texture) continue;
+            VSlot &vslot = lookupvslot(va->texelems[i].texture, false);
+            measureslot(vslot, pixels);
+            if(vslot.layer) measureslot(lookupvslot(vslot.layer, false), pixels);
+            if(vslot.detail) measureslot(lookupvslot(vslot.detail, false), pixels);
+        }
     }
 }
 

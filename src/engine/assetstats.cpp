@@ -115,6 +115,12 @@ void glmemfree(int type, int n, const GLuint *ids)
     }
 }
 
+size_t texturememory(GLuint id)
+{
+    glmem *m = id ? glmems[GLMEM_TEXTURE].access(id) : NULL;
+    return m ? m->size() : 0;
+}
+
 // everything goes with the context
 void glmemclear()
 {
@@ -262,6 +268,7 @@ VAR(IDF_PERSIST, assetbudget, 0, 0, 1<<16); // MiB, 0 is worked out from the mac
 #define BUDGETOWNMIN 1536 // MiB a GPU's own memory has to be, as one that shares only has a small part set aside for it
 #define BUDGETUNKNOWN 2048 // MiB of GPU memory at most when nothing says how much there is
 #define BUDGETCOUNTED 87 // percent of what the driver gives us that our own count comes to
+#define BUDGETROOM 90 // percent of the budget that what's in view has to stay under for its detail to come back
 #define BUDGETTIME 100 // milliseconds between checks
 #define BUDGETSTALL 1000 // milliseconds between frames that count as nothing having been drawn
 #define BUDGETRESUME 2000 // milliseconds of drawing after that before anything is freed, so what's in view is known again
@@ -292,9 +299,10 @@ static memorybudget budget;
 static bool overbudget = false; // when last checked
 static bool budgetstuck = false; // and there was nothing left to free
 static size_t budgetram = 0;
-static int evictions = 0, reloads = 0; // since the world was loaded
+static int evictions = 0, reloads = 0, lowerings = 0, raisings = 0; // since the world was loaded, the last two of what's in view
 
 void assetreloaded() { reloads++; }
+void detailraised() { raisings++; }
 
 static size_t budgetsize() // MiB
 {
@@ -310,6 +318,14 @@ bool budgetexcess()
 {
     size_t size = budgetsize();
     return budgetused() > size<<20 || (!assetbudget && budget.gpulimit && budgetgpu() > budget.gpulimit<<20);
+}
+
+// whether that much more GPU memory by our own count would leave room to spare
+bool budgetroom(size_t extra)
+{
+    size_t size = budgetsize();
+    extra = extra/BUDGETCOUNTED*100;
+    return budgetused() + extra <= (size<<20)/100*BUDGETROOM && (assetbudget || !budget.gpulimit || budgetgpu() + extra <= (budget.gpulimit<<20)/100*BUDGETROOM);
 }
 
 static void checkbudget()
@@ -328,7 +344,8 @@ static void updatebudget()
     if(hasnoview() || ticks - lastframe > BUDGETSTALL) resumed = ticks;
     lastframe = ticks;
     resetsharpening();
-    if(recorder::isrecording()) { overbudget = budgetstuck = false; done = true; return; } // a movie shows everything in full
+    if(recorder::isrecording()) { overbudget = budgetstuck = false; done = true; resetdetail(); return; } // a movie shows everything in full
+    measureneeds = false;
     if(done && ticks - lastcheck < BUDGETTIME) return;
     lastcheck = ticks;
     checkbudget();
@@ -338,9 +355,17 @@ static void updatebudget()
     {
         int num = evicttextures(done);
         evictions += num;
-        budgetstuck = done && budgetexcess();
+        bool stuck = false;
+        if(done && budgetexcess()) lowerings += lowerdetail(done, stuck);
+        budgetstuck = stuck;
     }
-    else budgetstuck = false;
+    else
+    {
+        budgetstuck = false;
+        evictions += raisedetail(done);
+    }
+    sharpendetail();
+    measureneeds = getdetailstage() > 0;
 }
 
 struct rammem
@@ -457,7 +482,8 @@ void nextassetworld()
     requeuesounds(false);
     clearmapviews();
     burst.on = burst.played = false;
-    evictions = reloads = 0;
+    evictions = reloads = lowerings = raisings = 0;
+    resetdetail();
     freed.textures = 0;
     freed.gpu = 0;
     setloadpace();
@@ -851,6 +877,9 @@ static void assetreport()
         !overbudget ? "" : (budgetstuck ? ", over it with nothing left to free" : ", over it"));
     if(!assetbudget && budget.gpulimit) conoutf(colourwhite, "  GPU memory: %.0f of %d MiB at most", ASSETMIB(budgetgpu()), int(budget.gpulimit));
     conoutf(colourwhite, "  Evicted during play: %d, loaded again: %d", evictions, reloads);
+    int lowered = 0, inview = 0;
+    countdetail(lowered, inview);
+    conoutf(colourwhite, "  In view: %d of %d textures lowered, stage %d; lowered %d times, brought back %d", lowered, inview, getdetailstage(), lowerings, raisings);
 
     rammem m;
     countram(m);
@@ -913,6 +942,10 @@ static void getassetstats()
         addstat("Memory budget", value);
         formatstring(value, "%d / %d", evictions, reloads);
         addstat("Evicted, loaded again", value);
+        int lowered = 0, inview = 0;
+        countdetail(lowered, inview);
+        formatstring(value, "%d / %d, stage %d", lowered, inview, getdetailstage());
+        addstat("Lowered in view", value);
         addmem("GPU", gltotal.size);
         loopi(ASSET_OWNERS) if(glowners[i].size >= 1<<20) addmem(ownernames[i], glowners[i].size);
         rammem m;

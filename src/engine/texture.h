@@ -624,7 +624,11 @@ struct Texture
     bool maskless; // its alpha mask couldn't be made
     int priority, nextpriority; // while it's loading
     uint masking; // the job making its alpha mask
-    int detail; // the size it was lowered to by eviction, or 0 if it has all of it
+    int detail; // the size it was lowered to, or 0 if it has all of it
+    bool viewlowered; // that was for what's in view, rather than by eviction
+    int seen, seenstart; // when the main view last drew it, and since when it has without a break
+    float need; // the most pixels one repeat of it covered on screen lately, see needtexels()
+    int needtime; // when it last needed that many, or 0 if it isn't known
     GLuint blurry; // what it was lowered to, shown while the whole of it is loading
     int asked; // when the match last asked for it, which keeps more of its detail
     int evictions; // since the world was loaded
@@ -634,7 +638,7 @@ struct Texture
 
     Texture() : comp(NULL), args(NULL), bpp(0), used(0), frame(0), delay(0), last(0), rendered(0), canreduce(false), throb(false), mapdef(false), id(0), fbo(0), format(0), alphamask(NULL), owner(ASSET_OTHER), phase(ASSETPHASE_STARTUP), kind(TEXKIND_OTHER), wanted(0), failed(0), loading(0), shown(0), waiting(0), colour(128, 128, 128, 255), coloured(false), maskused(false), freed(false),
         needed(false), mapped(false), guessed(false), maskless(false), priority(0), nextpriority(0), masking(0),
-        detail(0), blurry(0), asked(0), evictions(0), whole(false), evicted(false), source(NULL)
+        detail(0), viewlowered(false), seen(0), seenstart(0), need(0), needtime(0), blurry(0), asked(0), evictions(0), whole(false), evicted(false), source(NULL)
     {
         frames.shrink(0);
     }

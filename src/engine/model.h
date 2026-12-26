@@ -83,6 +83,7 @@ struct model
     virtual void preloadmeshes() {}
     virtual void wanttextures() {}
     virtual void askskins() {} // says the match can show it at any moment
+    virtual void measureskins(float pixels, Texture *mixer = NULL) {} // notes how much of the screen they cover, for one unit covering that many pixels
     virtual bool requestskins(int priority, bool map = false) { return true; } // true once they're all there
     virtual void needskins() {} // has a load wait for those that can be seen through
     virtual void forgetshaders() {}

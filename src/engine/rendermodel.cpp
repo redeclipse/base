@@ -1706,6 +1706,15 @@ void renderauramaskbatches()
     }
 }
 
+// finds how many pixels the skins of a model on screen need
+static inline void measuredrawn(model *m, const modelstate &state, const modelattach *attached)
+{
+    if(!measureneeds || drawtex) return;
+    float pixels = screenscale()*state.size/max(camera1->o.dist(state.center) - state.radius, 1.f);
+    m->measureskins(pixels, state.mixer);
+    if(attached) for(int i = 0; attached[i].tag; i++) if(attached[i].m) attached[i].m->measureskins(pixels*max(attached[i].sizescale, 0.f), state.mixer);
+}
+
 // asks for the skins of a model on screen, those that take up more of it first
 static inline void requestdrawn(model *m, const modelstate &state, const modelattach *attached, int priority)
 {
@@ -1734,6 +1743,7 @@ void rendermapmodelbatches()
             if(!(bm.state.flags&MDL_ONLYSHADOW))
             {
                 if(b.m->skinned != assetworld) requestdrawn(b.m, bm.state, NULL, REQUEST_SEEN);
+                measuredrawn(b.m, bm.state, NULL);
                 mdlinstancer.add(b.m, bm, aamask);
             }
             j = bm.next;
@@ -1765,6 +1775,7 @@ void rendermodelbatches()
             bm.culled = cullmodel(b.m, bm.state.center, bm.state.radius, bm.state.flags, bm.d);
             if(bm.culled || bm.state.flags&MDL_ONLYSHADOW) continue;
             requestdrawn(b.m, bm.state, bm.attached >= 0 ? &modelattached[bm.attached] : NULL, REQUEST_BODY);
+            measuredrawn(b.m, bm.state, bm.attached >= 0 ? &modelattached[bm.attached] : NULL);
             if(bm.state.color.a < 1 || bm.state.flags&MDL_FORCETRANSPARENT)
             {
                 float sx1, sy1, sx2, sy2;
@@ -2134,6 +2145,7 @@ hasboundbox:
             return;
         }
         requestdrawn(m, state, state.attached, REQUEST_BODY);
+        measuredrawn(m, state, state.attached);
         enableaamask();
         if(state.flags&MDL_CULL_QUERY)
         {

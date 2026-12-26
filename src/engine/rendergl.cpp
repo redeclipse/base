@@ -2236,7 +2236,11 @@ void gl_drawview()
     ldrscaleb = ldrscale / 255;
 
     visiblecubes();
-    if(!drawtex) prioritizeslots();
+    if(!drawtex)
+    {
+        prioritizeslots();
+        measureslots();
+    }
 
     if(!drawtex && wireframe && editmode && !editinhibit) glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
 
