@@ -4045,6 +4045,7 @@ namespace game
         {
             if(!curtime || !client::isready)
             {
+                if(maptime > 0 && client::isready) requestassets(); // or while paused, bodies and weapons would lose the detail kept for the match
                 gets2c();
                 if(player1->clientnum >= 0) client::c2sinfo();
                 return;
