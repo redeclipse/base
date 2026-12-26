@@ -7881,7 +7881,7 @@ int guessimageformat(const char *filename, int format = IFMT_BMP)
     loopi(IFMT_MAX-1)
     {
         int extlen = strlen(ifmtexts[i+1]);
-        if(len >= extlen && !strcasecmp(&filename[len-extlen], ifmtexts[i+1])) return i;
+        if(len >= extlen && !strcasecmp(&filename[len-extlen], ifmtexts[i+1])) return i+1;
     }
     return format;
 }
