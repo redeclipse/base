@@ -3309,6 +3309,7 @@ int evicttextures(bool &done, size_t extra)
             t.whole = true;
             continue;
         }
+        t.viewlowered = false;
         t.evictions++;
         evicted++;
     }
