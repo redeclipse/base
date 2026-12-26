@@ -252,6 +252,7 @@ enum
 
 extern font *findfont(const char *name);
 extern font *findstylefont(int style, font *base = NULL);
+extern void preloadstylefonts();
 extern bool setfont(font *id);
 extern bool setfont(const char *name = NULL);
 extern bool pushfont(font *id);

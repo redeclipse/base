@@ -334,6 +334,13 @@ font *findstylefont(int style, font *base)
     return stylefontcache[ol][idx] ? stylefontcache[ol][idx] : base;
 }
 
+// loads those only text during a match first needs, as reading them then would hold up a frame
+void preloadstylefonts()
+{
+    font *f = loadfont(textfontoutline);
+    if(f) findstylefont(TEXT_BOLD, f);
+}
+
 static font *resolvefonttag(const char *name, font *base)
 {
     if(!name || !*name) return NULL;
