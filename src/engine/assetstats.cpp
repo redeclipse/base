@@ -353,6 +353,8 @@ VAR(IDF_PERSIST, assetbudget, 0, 0, 1<<16); // MiB, 0 is worked out from the mac
 #define BUDGETOWNMIN 1536 // MiB a GPU's own memory has to be, as one that shares only has a small part set aside for it
 #define BUDGETUNKNOWN 2048 // MiB of GPU memory at most when nothing says how much there is
 #define BUDGETCOUNTED 87 // percent of what the driver gives us that our own count comes to
+#define BUDGETSHAREDCOUNTED 90 // the same when the GPU shares system memory, on top of what the driver takes for itself
+#define BUDGETSHAREDDRIVER 130 // MiB of that, whatever is loaded
 #define BUDGETROOM 90 // percent of the budget that what's in view has to stay under for its detail to come back
 #define BUDGETTIME 100 // milliseconds between checks
 #define BUDGETSTALL 1000 // milliseconds between frames that count as nothing having been drawn
@@ -407,7 +409,10 @@ static size_t budgetsize() // MiB
     return assetbudget ? size_t(assetbudget) : budget.automatic;
 }
 
-static size_t budgetgpu() { return gltotal.size/BUDGETCOUNTED*100; }
+// what the driver takes for that much by our own count
+static size_t drivertakes(size_t size) { return size/(budget.shared ? BUDGETSHAREDCOUNTED : BUDGETCOUNTED)*100; }
+
+static size_t budgetgpu() { return drivertakes(gltotal.size) + (budget.shared ? size_t(BUDGETSHAREDDRIVER)<<20 : 0); }
 static size_t budgetused() { return budgetgpu() + (budget.shared ? budgetram : 0); }
 
 // whether the game takes more than its budget, going by the system memory found by the last checkbudget()
@@ -421,7 +426,7 @@ bool budgetexcess()
 bool budgetroom(size_t extra)
 {
     size_t size = budgetsize();
-    extra = extra/BUDGETCOUNTED*100;
+    extra = drivertakes(extra);
     return budgetused() + extra <= (size<<20)/100*BUDGETROOM && (assetbudget || !budget.gpulimit || budgetgpu() + extra <= (budget.gpulimit<<20)/100*BUDGETROOM);
 }
 
