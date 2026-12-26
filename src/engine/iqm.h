@@ -115,8 +115,6 @@ struct iqm : skelloader<iqm>
 
         static bool inrange(uint first, uint num, uint total) { return first <= total && num <= total - first; }
 
-        #define IQM_MAXFRAMES (1<<16) // as frames without channels take nothing in the file
-
         // whether everything the header points at is there
         static bool checkheader(const iqmheader &hdr, const uchar *buf)
         {
@@ -127,7 +125,7 @@ struct iqm : skelloader<iqm>
                 infile(hdr, hdr.ofs_joints, hdr.num_joints, sizeof(iqmjoint)) &&
                 infile(hdr, hdr.ofs_poses, hdr.num_poses, sizeof(iqmpose)) &&
                 infile(hdr, hdr.ofs_anims, hdr.num_anims, sizeof(iqmanim)) &&
-                hdr.num_frames <= IQM_MAXFRAMES && hdr.num_framechannels <= 10*hdr.num_poses &&
+                hdr.num_framechannels <= 10*hdr.num_poses &&
                 (!hdr.num_framechannels || infile(hdr, hdr.ofs_frames, hdr.num_frames, hdr.num_framechannels*sizeof(ushort)));
         }
 
@@ -152,7 +150,7 @@ struct iqm : skelloader<iqm>
             loopi(hdr.num_anims)
             {
                 const iqmanim &a = anims[i];
-                if(!checkname(hdr, a.name) || !a.num_frames || !inrange(a.first_frame, a.num_frames, hdr.num_frames)) return false;
+                if(!checkname(hdr, a.name) || a.num_frames > uint(MAXFRAMEBONES) || !skel->validframes(a.num_frames) || !inrange(a.first_frame, a.num_frames, hdr.num_frames)) return false;
             }
             if(hdr.num_poses < uint(skel->numbones)) return false;
             const iqmpose *poses = (const iqmpose *)&buf[hdr.ofs_poses];
