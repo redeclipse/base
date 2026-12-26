@@ -886,7 +886,7 @@ animmodel::meshgroup *animmodel::takeparsed(const char *name, const char *skel, 
 struct modelreads
 {
     char *name;
-    vector<char *> files; // the meshes being read for it and what comes with it
+    vector<char *> files; // the meshes being read for it and what comes with it, and the images being looked for
 
     modelreads() : name(NULL) {}
 };
@@ -977,6 +977,7 @@ static struct modelparses
             loopvk(notes.files) read(m, *notes.files[k], files);
             delete m;
             if(notes.files.empty()) continue;
+            lookforimages(notes.images, files);
             loopvk(notes.models) add(notes.models[k], files);
             return;
         }
@@ -1019,7 +1020,7 @@ static struct modelparses
 struct modelask
 {
     char *name;
-    vector<char *> files; // the meshes being read for it
+    vector<char *> files; // the meshes being read for it, and the images being looked for
     int priority;
     bool noted, msg;
 
@@ -1029,7 +1030,11 @@ struct modelask
     bool ready() const
     {
         if(!noted) return false;
-        loopv(files) if(meshslot *m = meshslots.access(files[i])) if(m->job || m->held) return false;
+        loopv(files)
+        {
+            if(meshslot *m = meshslots.access(files[i])) if(m->job || m->held) return false;
+            if(lookingforimage(files[i])) return false;
+        }
         return true;
     }
 };

@@ -31,8 +31,9 @@ struct modelnotes
 
     vector<meshfile *> files;
     vector<char *> models; // its LODs, and the one it collides as
+    vector<char *> images; // of its skins
 
-    ~modelnotes() { files.deletecontents(); models.deletearrays(); }
+    ~modelnotes() { files.deletecontents(); models.deletearrays(); images.deletearrays(); }
 
     void addmesh(const char *name, const char *skel = NULL, float smooth = 2) { files.add(new meshfile(name, skel, smooth)); }
 
@@ -47,6 +48,8 @@ struct modelnotes
     void addadjust(const char *bones, const float *v) { if(*bones && files.length()) files.last()->adjusts.add(new meshadjust(bones, files.last()->anims.length(), v)); }
 
     void addmodel(const char *name) { models.add(newstring(name)); }
+
+    void addimage(const char *dir, const char *name) { if(*name) images.add(newstring(makerelpath(dir, name))); }
 };
 
 modelnotes *notedmodel = NULL;

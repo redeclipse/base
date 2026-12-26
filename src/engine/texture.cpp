@@ -2190,13 +2190,15 @@ static struct imageplaces
 {
     hashtable<const char *, imageplace> places;
     int sources, listed; // filesources when these were found, and when those the packs list were
+    int gen; // changes when what a worker finds may be out of date
 
-    imageplaces() : sources(-1), listed(-1) {}
+    imageplaces() : sources(-1), listed(-1), gen(0) {}
 
     void clear()
     {
         enumeratekt(places, const char *, name, imageplace, p, { delete[] name; delete[] p.path; });
         places.clear();
+        gen++;
         sources = filesources;
         listed = -1;
     }
@@ -2207,18 +2209,20 @@ static struct imageplaces
         return places.access(copypath(name));
     }
 
-    void add(const char *name, const char *path)
+    imageplace *add(const char *name, const char *path)
     {
-        if(find(name)) return;
+        if(find(name)) return NULL;
         imageplace &p = places[newstring(copypath(name))];
         p.path = newstring(path);
         p.w = p.h = p.bpp = 0;
         p.read = p.sized = false;
+        return &p;
     }
 
     // for one that turned out not to be there or may have changed, which the next to ask for it looks for again
     void forget(const char *name)
     {
+        gen++;
         imageplace *p = find(name);
         if(!p) return;
         DELETEA(p->path);
@@ -2320,10 +2324,9 @@ static bool pngtransparent(SDL_RWops *f)
     return false;
 }
 
-// the size in an image's header, false if it isn't a kind this knows, and the channels it will load with, or 0 if it doesn't say
+// the size in an image's header, which a worker can read too, false if it isn't a kind this knows, and the channels it will load with, or 0 if it doesn't say
 static bool readsize(const imagefile &image, int &w, int &h, int &bpp)
 {
-    calltimer timer("reading the header");
     SDL_RWops *f = image.open();
     if(!f) return false;
     static const uchar png[8] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' };
@@ -2392,6 +2395,7 @@ static bool readsize(const imagefile &image, int &w, int &h, int &bpp)
 
 bool imagefile::getsize(int &w, int &h, int &bpp) const
 {
+    calltimer timer("reading the header");
     imageplace *known = path ? imageplaces.find(name) : NULL;
     if(!known || !known->path || strcmp(known->path, path)) return readsize(*this, w, h, bpp);
     if(!known->read)
@@ -2403,6 +2407,115 @@ bool imagefile::getsize(int &w, int &h, int &bpp) const
     h = known->h;
     bpp = known->bpp;
     return known->sized;
+}
+
+// has a worker find images, and read their headers, as the disk can hold up whoever does
+
+static hashset<char *> imagelooks; // the names being looked for
+
+struct imagelook : assetjob
+{
+    struct image
+    {
+        char *name, *path;
+        vector<char *> paths; // where it can be, in the order imagefile::find() looks
+        int w, h, bpp;
+        bool sized;
+
+        image(const char *name) : name(newstring(name)), path(NULL), w(0), h(0), bpp(0), sized(false) {}
+        ~image() { delete[] name; delete[] path; paths.deletearrays(); }
+    };
+
+    vector<image *> images;
+    int gen;
+
+    imagelook() : gen(imageplaces.gen) {}
+    ~imagelook() { images.deletecontents(); }
+
+    void run()
+    {
+        loopv(images)
+        {
+            image &m = *images[i];
+            loopvj(m.paths)
+            {
+                if(cancelled()) return;
+                SDL_RWops *f = SDL_RWFromFile(m.paths[j], "rb");
+                if(!f) continue;
+                uchar first; // a folder can be opened, but not read
+                bool readable = SDL_RWread(f, &first, 1, 1) == 1;
+                SDL_RWclose(f);
+                if(!readable) continue;
+                m.path = newstring(m.paths[j]);
+                imagefile file(m.name);
+                file.path = newstring(m.path);
+                m.sized = readsize(file, m.w, m.h, m.bpp);
+                break;
+            }
+        }
+    }
+
+    void ended()
+    {
+        assetsloading.ended(JOB_MODEL);
+        loopv(images) if(char **key = imagelooks.access(images[i]->name))
+        {
+            char *old = *key;
+            imagelooks.remove(images[i]->name);
+            delete[] old;
+        }
+    }
+
+    void dropped() { ended(); }
+
+    bool apply()
+    {
+        ended();
+        loopv(images)
+        {
+            image &m = *images[i];
+            if(!m.path || gen != imageplaces.gen) continue; // whoever needs it looks for it then
+            imageplace *p = imageplaces.add(m.name, m.path);
+            if(!p) continue;
+            p->w = m.w;
+            p->h = m.h;
+            p->bpp = m.bpp;
+            p->sized = m.sized;
+            p->read = true;
+        }
+        return true;
+    }
+};
+
+bool lookingforimage(const char *name) { return imagelooks.access(name) != NULL; }
+
+// has them looked for if they aren't known yet, and lists those to wait for by their file
+void lookforimages(const vector<char *> &names, vector<char *> &waiting)
+{
+    if(assetsync || imagecolourwarn) return;
+    imagelook *job = NULL;
+    loopv(names)
+    {
+        const char *name = names[i], *cmds = strrchr(name, '>');
+        if(compositename(name)) continue;
+        string file;
+        copystring(file, copypath(cmds ? cmds+1 : name));
+        if(!file[0] || ddsname(file) || !sandboxpath(file) || imageplaces.find(file)) continue;
+        if(!imagelooks.access(file))
+        {
+            bool zipped = false; // which only the main thread can read
+            loopj(sizeof(textureexts)/sizeof(textureexts[0])) if(findzipfile(tempformatstring("%s%s", file, textureexts[j]))) zipped = true;
+            if(zipped) continue;
+            if(!job) job = new imagelook;
+            imagelook::image *m = job->images.add(new imagelook::image(file));
+            loopj(sizeof(textureexts)/sizeof(textureexts[0])) filepaths(tempformatstring("%s%s", file, textureexts[j]), m->paths);
+            imagelooks.add(newstring(file));
+        }
+        waiting.add(newstring(file));
+    }
+    if(!job) return;
+    assetsloading.started(JOB_MODEL);
+    assetjobs.submit(job, JOB_MODEL, REQUEST_NEEDED);
 }
 
 static void collapsespec(ImageData &s);

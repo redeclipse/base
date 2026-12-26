@@ -2497,6 +2497,7 @@ template<class MDL, class MESH> struct modelcommands
 
     static void setskin(char *meshname, char *tex, char *masks, float *envmapmax, float *envmapmin)
     {
+        if(notedmodel) { notedmodel->addimage(MDL::dir, tex); notedmodel->addimage(MDL::dir, masks); return; }
         loopskins(meshname, s,
             s.tex = textureload(makerelpath(MDL::dir, tex), 0, true, false, false, TEXKIND_COLOUR);
             if(*masks)
@@ -2589,7 +2590,7 @@ template<class MDL, class MESH> struct modelcommands
 
     static void setbumpmap(char *meshname, char *normalmapfile)
     {
-        checknoted;
+        if(notedmodel) { notedmodel->addimage(MDL::dir, normalmapfile); return; }
         Texture *normalmaptex = textureload(makerelpath(MDL::dir, normalmapfile), 0, true, false, false, TEXKIND_NORMAL);
         loopskins(meshname, s, s.normalmap = normalmaptex);
     }
@@ -2597,7 +2598,7 @@ template<class MDL, class MESH> struct modelcommands
     // each channel of a mixer is a colour, so a single channel texture can't be one
     static void setmixertex(char *meshname, char *mixerfile)
     {
-        checknoted;
+        if(notedmodel) { notedmodel->addimage(MDL::dir, mixerfile); return; }
         Texture *mixertex = textureload(makerelpath(MDL::dir, mixerfile), 0, true, false, false, TEXKIND_DATA);
         if(mixertex == notexture) return;
         if((!mixertex->loading || mixertex->bpp) && mixertex->bpp <= 2) // otherwise checktextures looks once it has
@@ -2610,6 +2611,7 @@ template<class MDL, class MESH> struct modelcommands
 
     static void setdecal(char *meshname, char *decal)
     {
+        if(notedmodel) { notedmodel->addimage(MDL::dir, decal); return; }
         loopskins(meshname, s,
             s.decal = textureload(makerelpath(MDL::dir, decal), 0, true, false, false, TEXKIND_COLOUR);
         );

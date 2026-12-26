@@ -377,6 +377,8 @@ extern void assetrestored(const char *name);
 extern void assetreloaded();
 extern void detailraised();
 extern bool budgetexcess();
+extern void lookforimages(const vector<char *> &names, vector<char *> &waiting);
+extern bool lookingforimage(const char *name);
 extern bool budgetroom(size_t extra, size_t freed = 0);
 extern size_t texturememory(GLuint id);
 extern void nextassetworld();
