@@ -489,7 +489,7 @@ struct animmodel : model
             if(envmapped())
             {
                 if(envmap && envmap->freed) wanttexture(envmap);
-                GLuint emtex = envmap ? envmap->id : closestenvmaptex;
+                GLuint emtex = envmap && envmap->id ? envmap->id : closestenvmaptex; // which stands in for one still loading
                 if(lastenvmaptex!=emtex)
                 {
                     glActiveTexture_(GL_TEXTURE2);

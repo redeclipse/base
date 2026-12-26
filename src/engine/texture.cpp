@@ -2747,6 +2747,7 @@ struct texjob : assetjob
 };
 
 #define TEXJOBSIZE (size_t(1)<<24) // of an image whose size isn't known yet
+#define SKINBPP 3 // taken for a skin whose header doesn't say, as few have alpha then; its shader is chosen again if it does
 
 // textures of one pixel shown in place of those still loading, by their colour
 static hashtable<GLuint, GLuint> colourtextures;
@@ -2819,6 +2820,7 @@ static void queuetexture(Texture *t, texload *load, bool msg)
     int w = 0, h = 0, bpp = 0;
     size_t pixels = 0;
     bool sized = load->getsize(w, h, bpp, pixels);
+    if(sized && !bpp && t->owner == ASSET_SKIN) bpp = SKINBPP;
     texjob *job = new texjob(t, load, msg);
     job->bytes = sized ? pixels*4*7/3 : TEXJOBSIZE; // as it's decoded, and its levels
     if(sized && !t->blurry) sizetexture(t, w, h, bpp);
@@ -2835,12 +2837,13 @@ static void queuetexture(Texture *t, texload *load, bool msg)
     if(!sized) finishtexture(t);
 }
 
-// leaves a model's skin until something draws or asks for it, false if its header doesn't say enough for its shader to be chosen
+// leaves a model's skin until something draws or asks for it, false if its header doesn't give its size
 static bool deferskin(const char *name, texload *load, int tclamp, bool mipit, bool gc, int kind, Texture *&t)
 {
     int w = 0, h = 0, bpp = 0;
     size_t pixels = 0;
-    if(!load->getsize(w, h, bpp, pixels) || !bpp) return false;
+    if(!load->getsize(w, h, bpp, pixels)) return false;
+    if(!bpp) bpp = SKINBPP;
     t = addtexture(name);
     setuptexture(t, tclamp, mipit, false, false, gc, kind);
     sizetexture(t, w, h, bpp);
@@ -6753,6 +6756,156 @@ struct cubesideload
     }
 };
 
+// what a cubemap takes from its sides, before their upload
+static void startcubemap(Texture *t, const ImageData *surface, int tsize, bool mipit, bool transient)
+{
+    t->wanted = assetworld;
+    t->type = Texture::CUBEMAP;
+    if(transient) t->type |= Texture::TRANSIENT;
+    t->format = texformat(surface[0].bpp, true);
+    t->bpp = surface[0].bpp;
+    if(alphaformat(t->format)) t->type |= Texture::ALPHA;
+    t->mipmap = mipit;
+    t->tclamp = 3;
+    t->xs = t->ys = tsize;
+    t->w = t->h = min(1<<envmapsize, tsize);
+}
+
+static void uploadcubeside(Texture *t, GLuint id, ImageData &s, int i, int compress)
+{
+    int w = min(1<<envmapsize, t->xs), h = w;
+    texsizing sizing;
+    sizing.compress = usetexcompress != 0; // the driver compresses these
+    resizetexture(w, h, t->mipmap, false, GL_TEXTURE_CUBE_MAP, compress, w, h, sizing);
+    t->w = w;
+    t->h = h;
+    GLenum component = compressedformat(t->format, compress);
+    if(component == GL_RGB) component = hasES2 ? GL_RGB565 : GL_RGB5;
+    const cubemapside &side = cubemapsides[i];
+    texreorient(s, side.flipx, side.flipy, side.swapxy);
+    createtexture(id, w, h, s.data, i ? -1 : 3, t->mipmap ? 2 : 1, component, side.target, s.w, s.h, s.pitch, false, t->format, true);
+}
+
+// checks a side against the first, giving what's wrong with it
+static bool checkcubeside(const ImageData &s, const ImageData &first, const char *name, string &error)
+{
+    if(s.w != s.h) formatstring(error, "Cubemap texture %s does not have square size", name);
+    else if(s.bpp != first.bpp) formatstring(error, "Cubemap texture %s doesn't match other sides' format", name);
+    else return true;
+    return false;
+}
+
+// a cubemap a model asks for during play, which has the closest environment map in its place until then
+struct cubejob : assetjob
+{
+    Texture *t;
+    texload *sides[6];
+    ImageData surface[6];
+    int compress, side;
+    GLuint id;
+
+    cubejob(Texture *t) : assetjob(TEXJOBSIZE), t(t), compress(0), side(0), id(0) { loopi(6) sides[i] = NULL; }
+    ~cubejob() { loopi(6) delete sides[i]; }
+
+    bool find(const char *name, const char *wildcard)
+    {
+        loopi(6)
+        {
+            string sname;
+            cubesidename(sname, name, wildcard, i);
+            sides[i] = new texload(sname, 3, false, false);
+            if(!sides[i]->find()) return false;
+        }
+        return true;
+    }
+
+    void run()
+    {
+        bytes = 0;
+        loopi(6)
+        {
+            if(cancelled()) return;
+            texload &l = *sides[i];
+            const char *cmds = l.name[0] == '<' ? l.name : NULL;
+            if(!l.file->load(l.image.s, error) || !imagecommands(l.image.s, cmds, l.file->name, TEX_DIFFUSE, l.vars, &l.blends, error, &l.image.compress, NULL, NULL) || !l.image.s.data)
+            {
+                if(!error[0]) formatstring(error, "Could not load envmap side %s", l.name);
+                return;
+            }
+            surface[i].replace(l.image.s);
+            if(l.image.compress) compress = l.image.compress;
+            if(!checkcubeside(surface[i], surface[0], l.name, error)) return;
+            bytes += size_t(surface[i].w)*surface[i].h*surface[i].bpp;
+        }
+    }
+
+    void ended()
+    {
+        t->loading = 0;
+        if(t->needed) assetsloading.needed--;
+        if(t->mapped) assetsloading.map--;
+        t->needed = t->mapped = false;
+        assetsloading.ended(JOB_TEXTURE);
+    }
+
+    void dropped()
+    {
+        if(id) glDeleteTextures(1, &id);
+        ended();
+        t->freed = true; // so it's loaded if anything still wants it
+    }
+
+    bool apply()
+    {
+        assetowner owner(t->owner);
+        assetphase phase(t->phase, false);
+        if(error[0])
+        {
+            conoutf(colourred, "%s", error);
+            ended();
+            t->failed = assetworld;
+            t->freed = true;
+            return true;
+        }
+        if(!side)
+        {
+            loopi(6) sides[i]->checkcolours();
+            int tsize = 0;
+            loopi(6) tsize = max(tsize, surface[i].w);
+            startcubemap(t, surface, tsize, t->mipmap, false);
+            glGenTextures(1, &id);
+        }
+        loadtimer timer(LOADTIME_UPLOAD, t->name);
+        uploadcubeside(t, id, surface[side], side, compress);
+        surface[side].cleanup();
+        if(++side < 6) return false; // each is enough for one step
+        if(t->frames.empty()) t->frames.add(0);
+        t->id = t->frames[0] = id;
+        id = 0;
+        t->rendered = 1;
+        ended();
+        return true;
+    }
+};
+
+// false if it has to be loaded here
+static bool queuecubemap(Texture *t, const char *name, const char *wildcard, bool mipit)
+{
+    cubejob *job = new cubejob(t);
+    if(!job->find(name, wildcard)) { delete job; return false; }
+    t->type = Texture::CUBEMAP;
+    t->mipmap = mipit;
+    t->tclamp = 3;
+    t->id = 0;
+    t->wanted = assetworld;
+    t->freed = false;
+    t->failed = 0;
+    t->priority = REQUEST_MAP;
+    assetsloading.started(JOB_TEXTURE);
+    t->loading = assetjobs.submit(job, JOB_TEXTURE, t->priority);
+    return true;
+}
+
 Texture *cubemaploadwildcard(Texture *t, const char *name, bool mipit, bool msg, bool transient = false)
 {
     string tname;
@@ -6768,8 +6921,28 @@ Texture *cubemaploadwildcard(Texture *t, const char *name, bool mipit, bool msg,
             return wanttexture(t) ? t : NULL;
         }
     }
+    bool later = !assetsloading.scopes && !transient && texturequeue::allowed() && (!name || assetowner::current == ASSET_SKIN);
     assetowner owner(ASSET_SKY);
     char *wildcard = strchr(tname, '*');
+    if(later)
+    {
+        Texture *q = t;
+        if(name)
+        {
+            char *key = newstring(tname);
+            q = &textures[key];
+            q->owner = assetowner::current;
+            q->phase = assetphase::current;
+            q->name = key;
+        }
+        if(queuecubemap(q, tname, wildcard, mipit)) return q;
+        if(name)
+        {
+            char *key = q->name;
+            textures.remove(key);
+            delete[] key;
+        }
+    }
     ImageData surface[6];
     string sname;
     int tsize = 0, compress = 0;
@@ -6785,14 +6958,10 @@ Texture *cubemaploadwildcard(Texture *t, const char *name, bool mipit, bool msg,
         ImageData &s = surface[i];
         if(!sides[i].finish(s, compress)) texturedata(s, sname, TEX_DIFFUSE, msg, &compress);
         if(!s.data) return NULL;
-        if(s.w != s.h)
+        string error;
+        if(!checkcubeside(s, surface[0], sname, error))
         {
-            if(msg) conoutf(colourred, "Cubemap texture %s does not have square size", sname);
-            return NULL;
-        }
-        if(s.bpp!=surface[0].bpp)
-        {
-            if(msg) conoutf(colourred, "Cubemap texture %s doesn't match other sides' format", sname);
+            if(msg) conoutf(colourred, "%s", error);
             return NULL;
         }
         tsize = max(tsize, max(s.w, s.h));
@@ -6805,32 +6974,12 @@ Texture *cubemaploadwildcard(Texture *t, const char *name, bool mipit, bool msg,
         t->phase = assetphase::current;
         t->name = key;
     }
-    t->wanted = assetworld;
-    t->type = Texture::CUBEMAP;
-    if(transient) t->type |= Texture::TRANSIENT;
-    t->format = texformat(surface[0].bpp, true);
-    t->bpp = surface[0].bpp;
-    if(alphaformat(t->format)) t->type |= Texture::ALPHA;
-    t->mipmap = mipit;
-    t->tclamp = 3;
-    t->xs = t->ys = tsize;
-    t->w = t->h = min(1<<envmapsize, tsize);
-    texsizing sizing;
-    sizing.compress = usetexcompress != 0; // the driver compresses these
-    resizetexture(t->w, t->h, mipit, false, GL_TEXTURE_CUBE_MAP, compress, t->w, t->h, sizing);
-    GLenum component = compressedformat(t->format, compress);
-    if(component == GL_RGB) component = hasES2 ? GL_RGB565 : GL_RGB5;
+    startcubemap(t, surface, tsize, mipit, transient);
     loadtimer timer(LOADTIME_UPLOAD, t->name);
     if(t->frames.empty()) t->frames.add(0);
     glGenTextures(1, &t->frames[0]);
-    loopi(6)
-    {
-        ImageData &s = surface[i];
-        const cubemapside &side = cubemapsides[i];
-        texreorient(s, side.flipx, side.flipy, side.swapxy);
-        createtexture(t->frames[0], t->w, t->h, s.data, i ? -1 : 3, mipit ? 2 : 1, component, side.target, s.w, s.h, s.pitch, false, t->format, true);
-    }
-    t->id = t->frames.length() ? t->frames[0] : 0;
+    loopi(6) uploadcubeside(t, t->frames[0], surface[i], i, compress);
+    t->id = t->frames[0];
     t->rendered = 1;
     return t;
 }
@@ -7225,7 +7374,7 @@ GLuint lookupenvmap(Slot &slot)
     loopv(slot.sts) if(slot.sts[i].type==TEX_ENVMAP && slot.sts[i].t)
     {
         if(slot.sts[i].t->freed) wanttexture(slot.sts[i].t);
-        return slot.sts[i].t->id;
+        return slot.sts[i].t->id ? slot.sts[i].t->id : lookupskyenvmap();
     }
     return lookupskyenvmap();
 }
