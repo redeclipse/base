@@ -147,10 +147,11 @@ struct iqm : skelloader<iqm>
         bool checkanims(const iqmheader &hdr, const uchar *buf)
         {
             const iqmanim *anims = (const iqmanim *)&buf[hdr.ofs_anims];
+            int frames = 0; // of all of them, as they're kept together
             loopi(hdr.num_anims)
             {
                 const iqmanim &a = anims[i];
-                if(!checkname(hdr, a.name) || a.num_frames > uint(MAXFRAMEBONES) || !skel->validframes(a.num_frames) || !inrange(a.first_frame, a.num_frames, hdr.num_frames)) return false;
+                if(!checkname(hdr, a.name) || !a.num_frames || a.num_frames > uint(MAXFRAMEBONES) || !skel->validframes(frames += a.num_frames) || !inrange(a.first_frame, a.num_frames, hdr.num_frames)) return false;
             }
             if(hdr.num_poses < uint(skel->numbones)) return false;
             const iqmpose *poses = (const iqmpose *)&buf[hdr.ofs_poses];

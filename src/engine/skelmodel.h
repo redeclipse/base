@@ -817,9 +817,9 @@ struct skelmodel : animmodel
             return true;
         }
 
-        #define MAXFRAMEBONES (1<<22) // bones in all the frames of an animation, far more than any real one has
+        #define MAXFRAMEBONES (1<<22) // bones in all the frames of a skeleton's animations, far more than any real one has
 
-        bool validframes(int frames) const { return frames > 0 && frames <= MAXFRAMEBONES/max(numbones, 1); }
+        bool validframes(int frames) const { return frames > 0 && frames <= MAXFRAMEBONES/max(numbones, 1) - numframes; }
 
         void linkchildren()
         {
