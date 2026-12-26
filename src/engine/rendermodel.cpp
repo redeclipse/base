@@ -518,21 +518,82 @@ static void modelmissing(const char *name)
 // the scripts models are loaded with, read ahead as finding and opening one can wait for the disk to wake
 
 #define MODELSCRIPTDEPTH 16 // folders deep they're looked for
+#define MODELSCRIPTBATCH 32 // read by each job, as opening one takes far longer than reading it
+#define MODELSCRIPTBYTES (1<<16) // about what those come to
 
 static const char * const modelformats[NUMMODELTYPES] = { "md2", "md3", "md5", "obj", "smd", "iqm" };
 
 static struct modelscriptcache
 {
-    hashtable<const char *, char *> scripts;
-    hashset<char *> folders; // looked through, so a script that wasn't in one isn't there
-    int sources, listed; // filesources when these were read, and when every folder was looked through
+    struct script
+    {
+        char *buf; // NULL until it's read, though it's there
+        uint job; // that reads it
+    };
 
-    modelscriptcache() : sources(-1), listed(-1) {}
+    struct scriptjob : assetjob
+    {
+        struct file
+        {
+            char *name, *buf;
+            vector<char *> paths;
+        };
+
+        vector<file *> files;
+        int gen;
+
+        scriptjob(int gen) : assetjob(MODELSCRIPTBYTES), gen(gen) {}
+        ~scriptjob() { loopv(files) { delete[] files[i]->name; delete[] files[i]->buf; files[i]->paths.deletearrays(); delete files[i]; } }
+
+        void add(const char *name)
+        {
+            file *f = files.add(new file);
+            f->name = newstring(name);
+            f->buf = NULL;
+            filepaths(name, f->paths);
+        }
+
+        void run()
+        {
+            loopv(files) loopvj(files[i]->paths)
+            {
+                if(cancelled()) return;
+                stream *s = openpath(files[i]->paths[j], "rb");
+                if(!s) continue;
+                files[i]->buf = loadstream(s, NULL);
+                delete s;
+                break;
+            }
+        }
+
+        void dropped()
+        {
+            assetsloading.ended(JOB_MODEL);
+            done(false);
+        }
+
+        bool apply()
+        {
+            assetsloading.ended(JOB_MODEL);
+            done(true);
+            return true;
+        }
+
+        void done(bool read);
+    };
+
+    hashtable<const char *, script> scripts;
+    hashset<char *> folders; // looked through, so a script that wasn't in one isn't there
+    int sources, listed; // filesources when these were found, and when every folder was looked through
+    int gen; // changes when what's being read isn't wanted any more
+
+    modelscriptcache() : sources(-1), listed(-1), gen(0) {}
 
     void clear()
     {
-        enumeratekt(scripts, const char *, name, char *, buf, { delete[] name; delete[] buf; });
+        enumeratekt(scripts, const char *, name, script, s, { delete[] name; delete[] s.buf; });
         scripts.clear();
+        gen++;
         enumerate(folders, char *, name, delete[] name);
         folders.clear();
         sources = filesources;
@@ -561,12 +622,18 @@ static struct modelscriptcache
     const char *read(const char *name)
     {
         if(sources != filesources) clear();
-        name = copypath(name);
-        if(char **buf = scripts.access(name)) return *buf;
-        string file; // as opening one uses what copypath returned
-        copystring(file, name);
+        string file; // as opening one uses what copypath returns
+        copystring(file, copypath(name));
+        script *s = scripts.access(file);
+        if(s && !s->buf && s->job)
+        {
+            loadtimer timer(LOADTIME_WAIT);
+            assetjobs.finish(s->job);
+            s = scripts.access(file);
+        }
+        if(s && s->buf) return s->buf;
         int prevpass = REDIRECT_PASS_ALL;
-        bool gone = missing(file);
+        bool gone = !s && missing(file);
         if(gone)
         {
             if(!hasredirects()) return NULL;
@@ -574,8 +641,42 @@ static struct modelscriptcache
         }
         char *buf = loadfile(file, NULL);
         if(gone) endredirectpass(prevpass);
-        if(buf) scripts[newstring(file)] = buf;
+        if(buf) add(file)->buf = buf;
         return buf;
+    }
+
+    script *add(const char *file)
+    {
+        script *s = scripts.access(file);
+        if(s) return s;
+        s = &scripts[newstring(file)];
+        s->buf = NULL;
+        s->job = 0;
+        return s;
+    }
+
+    // has workers read what was found
+    void request()
+    {
+        if(assetsync) return; // each is read once it's needed
+        scriptjob *job = NULL;
+        enumeratekt(scripts, const char *, name, script, s,
+        {
+            if(s.buf || s.job) continue;
+            if(!job) job = new scriptjob(gen);
+            job->add(name);
+            if(job->files.length() >= MODELSCRIPTBATCH) { submit(job); job = NULL; }
+        });
+        if(job) submit(job);
+    }
+
+    void submit(scriptjob *job)
+    {
+        vector<script *> waiting;
+        loopv(job->files) waiting.add(scripts.access(job->files[i]->name));
+        assetsloading.started(JOB_MODEL);
+        uint id = assetjobs.submit(job, JOB_MODEL, REQUEST_NEEDED);
+        loopv(waiting) waiting[i]->job = id;
     }
 
     void find(const char *dir, int depth = 0)
@@ -588,7 +689,7 @@ static struct modelscriptcache
             if(isformat(names[i]))
             {
                 defformatstring(name, "%s/%s.cfg", dir, names[i]);
-                read(name);
+                add(copypath(name));
             }
             else loopj(NUMMODELTYPES) if(!strcasecmp(names[i], modelformats[j])) sure = false; // the same file on some systems
         }
@@ -615,13 +716,28 @@ static struct modelscriptcache
     }
 } modelscripts;
 
-// reads every one there is, unless nothing can have moved since
+void modelscriptcache::scriptjob::done(bool read)
+{
+    if(gen != modelscripts.gen) return;
+    loopv(files) if(script *s = modelscripts.scripts.access(files[i]->name))
+    {
+        s->job = 0;
+        if(!read || s->buf) continue;
+        s->buf = files[i]->buf;
+        files[i]->buf = NULL;
+    }
+}
+
+// finds every one there is, unless nothing can have moved since, and has those not read yet read
 void findmodelscripts()
 {
-    if(modelscripts.sources == filesources && modelscripts.listed == filesources) return;
     if(modelscripts.sources != filesources) modelscripts.clear();
-    modelscripts.findin(".", 0);
-    modelscripts.listed = filesources;
+    if(modelscripts.listed != filesources)
+    {
+        modelscripts.findin(".", 0);
+        modelscripts.listed = filesources;
+    }
+    modelscripts.request();
 }
 
 char *loadmodelscript(const char *name)
