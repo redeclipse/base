@@ -278,6 +278,7 @@ static float disttooutsideent(const vec &o, const vec &ray, float radius, int mo
 
 float raycube(const vec &o, const vec &ray, float radius, int mode, int size, vector<int> *t)
 {
+    hitents.setsize(0); // or it would pass through what the last one hit
     if(ray.iszero()) return 0;
 
     INITRAYCUBE;
