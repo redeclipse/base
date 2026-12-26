@@ -2236,6 +2236,10 @@ void findimages()
     vector<char *> names;
     listedimages("textures", names);
     listedimages("mixers", names);
+    vector<char *> maps; // which have no list, and menus show the pictures of
+    listfiles("maps", "png", maps, LIST_FILES);
+    loopv(maps) names.add(newstring(tempformatstring("maps/%s", maps[i])));
+    maps.deletearrays();
     loopv(names)
     {
         imagefile f(names[i]);
