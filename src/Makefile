@@ -403,7 +403,7 @@ ifeq (1,$(BUILD_WINDOWS))
     SERVER_INCLUDES = -DSTANDALONE $(INCLUDES) -Iinclude
     SERVER_LIBS = -mwindows $(STD_LIBS) $(SUP_LIBS) -lzlib1 -lenet -lws2_32 -lwinmm
     CTFONT_INCLUDES = -DSTANDALONE -Iinclude
-    CTFONT_LIBS = -mwindows $(STD_LIBS) $(SUP_LIBS) -lzlib1 -lfreetype
+    CTFONT_LIBS = $(STD_LIBS) $(SUP_LIBS) -lzlib1 -lfreetype
 
     ifneq (,$(findstring msvc,$(PLATFORM)))
         SERVER_LIBS += -ldbghelp -luser32 -lshell32
