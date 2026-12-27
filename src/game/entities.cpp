@@ -681,7 +681,7 @@ namespace entities
 
     void resetrails()
     {
-        railways.setsize(0);
+        railways.shrink(0); // along with their rails and what they carry
         railbuilt = 0;
     }
 
