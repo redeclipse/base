@@ -630,7 +630,7 @@ void resetgl()
     gl_init();
 
     inbetweenframes = false;
-    if(!reloadtexture(notexturetex) || !reloadtexture(blanktex))
+    if(!reloadtexture(notexturetex) || !reloadtexture(blanktex) || !reloadtexture(logotexttex)) // the loading screen draws the last while the rest are still to come
         fatal("Failed to reload core textures");
     reloadfonts();
     inbetweenframes = true;
