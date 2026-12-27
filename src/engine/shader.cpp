@@ -132,10 +132,12 @@ static void showglslinfo(GLenum type, GLuint obj, const char *name, const char *
 
 extern int amd_eal_bug;
 
-static void compileglslshader(Shader &s, GLenum type, GLuint &obj, const char *def, const char *name, bool msg = true)
+#define MAXGLSLPARTS 16
+
+// what a shader is compiled from, returning how many parts that is
+static int glslparts(GLenum type, const char *def, const char **parts)
 {
     const char *source = def + strspn(def, " \t\r\n");
-    const char *parts[16];
     int numparts = 0;
     parts[numparts++] = glslversion >= 400 ? "#version 400\n" : "#version 330\n";
     if(glslversion < 400)
@@ -180,19 +182,31 @@ static void compileglslshader(Shader &s, GLenum type, GLuint &obj, const char *d
     if(type == GL_FRAGMENT_SHADER) parts[numparts++] =
         "vec3 unpackbump(vec3 bump) { vec2 xy = bump.xy*2.0 - 1.0; return bump.z > 0.0 ? bump : vec3(bump.xy, sqrt(max(1.0 - dot(xy, xy), 0.0))*0.5 + 0.5); }\n";
     parts[numparts++] = source;
+    return numparts;
+}
 
-    obj = glCreateShader_(type);
+// has the driver compile a shader, without asking how it went as that waits for it
+static GLuint compileglslshader(GLenum type, const char *def)
+{
+    const char *parts[MAXGLSLPARTS];
+    int numparts = glslparts(type, def, parts);
+    GLuint obj = glCreateShader_(type);
     glShaderSource_(obj, numparts, (const GLchar **)parts, NULL);
     glCompileShader_(obj);
+    return obj;
+}
+
+// says what was wrong with a shader, if it was at fault
+static bool checkglslshader(GLenum type, GLuint obj, const char *def, const char *name)
+{
+    if(!obj) return false;
     GLint success;
     glGetShaderiv_(obj, GL_COMPILE_STATUS, &success);
-    if(!success)
-    {
-        if(msg) showglslinfo(type, obj, name, parts, numparts);
-        glDeleteShader_(obj);
-        obj = 0;
-    }
-    else if(dbgshader > 1 && msg) showglslinfo(type, obj, name, parts, numparts);
+    if(success && dbgshader <= 1) return true;
+    const char *parts[MAXGLSLPARTS];
+    int numparts = glslparts(type, def, parts);
+    showglslinfo(type, obj, name, parts, numparts);
+    return success != 0;
 }
 
 VAR(0, dbgubo, 0, 0, 1);
@@ -256,10 +270,9 @@ static void bindtexlocs(Shader &s)
     UNIFORMTEX("blendindex", TEX_BLENDINDEX);
 }
 
-static void linkglslprogram(Shader &s, bool msg = true)
+static void linkglslprogram(Shader &s)
 {
     s.program = s.vsobj && s.psobj ? glCreateProgram_() : 0;
-    GLint success = 0;
     if(s.program)
     {
         glAttachShader_(s.program, s.vsobj);
@@ -282,8 +295,14 @@ static void linkglslprogram(Shader &s, bool msg = true)
             else glBindFragDataLocation_(s.program, d.loc, d.name);
         }
         glLinkProgram_(s.program);
-        glGetProgramiv_(s.program, GL_LINK_STATUS, &success);
     }
+}
+
+// finds what a linked program takes, once the driver is done with it
+static void setupglslprogram(Shader &s)
+{
+    GLint success = 0;
+    if(s.program) glGetProgramiv_(s.program, GL_LINK_STATUS, &success);
     if(success)
     {
         glUseProgram_(s.program);
@@ -299,7 +318,7 @@ static void linkglslprogram(Shader &s, bool msg = true)
     }
     else if(s.program)
     {
-        if(msg) showglslinfo(GL_FALSE, s.program, s.name);
+        showglslinfo(GL_FALSE, s.program, s.name);
         glDeleteProgram_(s.program);
         s.program = 0;
     }
@@ -639,27 +658,162 @@ void Shader::setslotparams(Slot &slot, VSlot &vslot)
     }
 }
 
+static vector<Shader *> shaderqueue; // those asked for and not finished yet
+extern bool hasparallelshaders;
+VAR(0, parallelshaders, 0, 1, 1); // 0 has them compiled one by one as if the driver couldn't do it by itself
+
+static inline bool compilesparallel() { return hasparallelshaders && parallelshaders; }
+
+#ifndef GL_COMPLETION_STATUS_KHR
+#define GL_COMPLETION_STATUS_KHR 0x91B1
+#endif
+
 void Shader::bindprograms()
 {
     if(this == lastshader || !loaded()) return;
+    if(build != SHADER_BUILT && !finish())
+    { // so there's always one in use
+        if(nullshader && nullshader != this) nullshader->bindprograms();
+        return;
+    }
     glUseProgram_(program);
     lastshader = this;
 }
 
-bool Shader::compile()
+// has it compiled before it's drawn with, which would otherwise wait for it
+void Shader::ask()
 {
+    if(build != SHADER_UNBUILT || !loaded()) return;
+    build = SHADER_ASKED;
+    shaderqueue.add(this);
+    if(assetsloading.scopes && compilesparallel()) start(); // so the driver gets on with it during the rest of the load
+}
+
+vector<Shader *> *askedshaders = NULL; // takes note of what's asked for and isn't there yet
+
+void askshader(Shader *s)
+{
+    if(!s || !s->loaded()) return;
+    s->ask();
+    if(askedshaders && s->build != SHADER_BUILT && askedshaders->find(s) < 0) askedshaders->add(s);
+}
+
+// its own shader object, or that of the variant it shares one with
+GLuint Shader::getobj(bool vs)
+{
+    GLuint &obj = vs ? vsobj : psobj;
+    if(obj) return obj;
+    const char *str = vs ? vsstr : psstr;
+    Shader *reuse = vs ? reusevs : reuseps;
+    if(str) obj = compileglslshader(vs ? GL_VERTEX_SHADER : GL_FRAGMENT_SHADER, str);
+    else if(reuse && !reuse->invalid()) obj = reuse->getobj(vs);
+    return obj;
+}
+
+void Shader::start()
+{
+    if(build >= SHADER_STARTED || !loaded()) return;
     loadtimer timer(LOADTIME_SHADER, name);
-    if(!vsstr) vsobj = !reusevs || reusevs->invalid() ? 0 : reusevs->vsobj;
-    else compileglslshader(*this, GL_VERTEX_SHADER,   vsobj, vsstr, name, dbgshader || !variantshader);
-    if(!psstr) psobj = !reuseps || reuseps->invalid() ? 0 : reuseps->psobj;
-    else compileglslshader(*this, GL_FRAGMENT_SHADER, psobj, psstr, name, dbgshader || !variantshader);
-    linkglslprogram(*this, !variantshader);
-    return program!=0;
+    build = SHADER_STARTED;
+    getobj(true);
+    getobj(false);
+    linkglslprogram(*this);
+}
+
+// whether finishing it wouldn't wait for the driver
+bool Shader::compiled() const
+{
+    if(build != SHADER_STARTED || !program || !compilesparallel()) return build >= SHADER_STARTED;
+    GLint done = GL_TRUE;
+    glGetProgramiv_(program, GL_COMPLETION_STATUS_KHR, &done);
+    return done != GL_FALSE;
+}
+
+bool Shader::finish()
+{
+    if(build == SHADER_BUILT) return program != 0;
+    if(!loaded()) return false;
+    loadtimer timer(LOADTIME_SHADER, name);
+    start();
+    bool vsgood = !vsstr || checkglslshader(GL_VERTEX_SHADER, vsobj, vsstr, name),
+         psgood = !psstr || checkglslshader(GL_FRAGMENT_SHADER, psobj, psstr, name);
+    if(vsgood && psgood) setupglslprogram(*this);
+    else if(program)
+    {
+        glDeleteProgram_(program);
+        program = 0;
+    }
+    build = SHADER_BUILT;
+    if(!program) type |= SHADER_INVALID;
+    return program != 0;
+}
+
+#define SHADERSAHEAD 32 // the most shaders the driver is given at a time during play
+
+// moves on what's been asked for during play, for about this long
+void updateshaders(int millis)
+{
+    if(shaderqueue.empty()) return;
+    int start = getclockticks(), started = 0, kept = 0;
+    bool parallel = compilesparallel(), stop = false;
+    loopv(shaderqueue)
+    {
+        Shader *s = shaderqueue[i];
+        if(s->build != SHADER_ASKED && s->build != SHADER_STARTED) continue; // drawn with or gone since
+        if(!stop)
+        {
+            if(!parallel)
+            { // each takes as long as it takes, so there's only one a frame
+                s->finish();
+                stop = true;
+                continue;
+            }
+            if(s->build == SHADER_STARTED)
+            {
+                if(s->compiled())
+                {
+                    s->finish();
+                    stop = int(getclockticks()) - start >= millis;
+                    continue;
+                }
+                started++;
+            }
+            else if(started < SHADERSAHEAD)
+            {
+                s->start();
+                started++;
+                stop = int(getclockticks()) - start >= millis;
+            }
+        }
+        shaderqueue[kept++] = s;
+    }
+    shaderqueue.setsize(kept);
+}
+
+// waits for all that's been asked for, for the end of a load
+void finishshaders()
+{
+    if(shaderqueue.empty()) return;
+    loadstep step("Waiting for shaders");
+    int total = shaderqueue.length();
+    loopv(shaderqueue) if(shaderqueue[i]->build == SHADER_ASKED)
+    {
+        shaderqueue[i]->start();
+        progress(0.01f, "Loading shader: %s", shaderqueue[i]->name);
+    }
+    loopv(shaderqueue)
+    {
+        if(shaderqueue[i]->build != SHADER_STARTED) continue;
+        progress(i/float(total), "Loading shader: %s", shaderqueue[i]->name);
+        shaderqueue[i]->finish();
+    }
+    shaderqueue.setsize(0);
 }
 
 void Shader::cleanup(bool full)
 {
     used = false;
+    build = SHADER_UNBUILT;
     if(vsobj) { if(!reusevs) glDeleteShader_(vsobj); vsobj = 0; }
     if(psobj) { if(!reuseps) glDeleteShader_(psobj); psobj = 0; }
     if(program) { glDeleteProgram_(program); program = 0; }
@@ -727,10 +881,13 @@ Shader *newshader(int type, const char *name, const char *vs, const char *ps, bo
     char *rname = exists ? exists->name : newstring(name);
     Shader &s = shaders[rname];
     s.name = rname;
+    if(exists) s.cleanup(true); // what's left of the last one, whose objects would be taken for this one's
     s.vsstr = newstring(vs);
     s.psstr = newstring(ps);
     DELETEA(s.defer);
     s.type = type & ~(SHADER_INVALID | SHADER_DEFERRED);
+    s.build = SHADER_UNBUILT;
+    s.ondemand = variant ? variant->ondemand : (type&SHADER_ONDEMAND) != 0;
     s.variantshader = variant;
     s.standard = standardshaders;
     if(forceshaders) s.forced = true;
@@ -760,13 +917,15 @@ Shader *newshader(int type, const char *name, const char *vs, const char *ps, bo
     s.fragdatalocs.setsize(0);
     if(s.reuseps) s.fragdatalocs = s.reuseps->fragdatalocs;
     else findfragdatalocs(s, s.psstr);
-    if(!s.compile())
+    // only a map's own can be expected to be wrong, and has to be known to be
+    if((initshaders || mapdef) && !s.finish())
     {
         s.cleanup(true);
         if(variant) shaders.remove(rname);
         return NULL;
     }
     if(variant) variant->addvariant(row, &s);
+    if(!s.ondemand) s.ask();
     return &s;
 }
 
@@ -1501,13 +1660,13 @@ void reloadshaders()
         if(!s.standard && s.loaded() && !s.variantshader)
         {
             progress(0, "Loading shader: %s", s.name);
-            if(!s.compile()) s.cleanup(true);
+            if(!s.finish()) s.cleanup(true);
             loopv(s.variants)
             {
                 Shader *v = s.variants[i];
                 if((v->reusevs && v->reusevs->invalid()) ||
                    (v->reuseps && v->reuseps->invalid()) ||
-                   !v->compile())
+                   !v->finish())
                     v->cleanup(true);
             }
         }
@@ -1530,6 +1689,7 @@ void resetshaders()
     reloadshaders();
     resettingshaders = false;
     allchanged(true);
+    finishscene();
     GLERROR;
 }
 COMMAND(0, resetshaders, "");
@@ -1584,4 +1744,15 @@ void setblurshader(int pass, int size, int radius, float *weights, float *offset
     float scaledoffsets[MAXBLURRADIUS+1];
     loopk(radius+1) scaledoffsets[k] = offsets[k]/size;
     LOCALPARAMV(offsets, scaledoffsets, radius+1);
+}
+
+// has the ones that blur by this much compiled for a load
+void askblurshaders(int radius)
+{
+    if(radius < 1 || radius > MAXBLURRADIUS) return;
+    loopi(2)
+    {
+        defformatstring(name, "blur%c%drect", 'x' + i, radius);
+        if(Shader *s = useshaderbyname(name)) s->ask();
+    }
 }

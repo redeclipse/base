@@ -4051,10 +4051,10 @@ namespace game
     }
 
     // asks for the skins the match is likely to need before they're drawn, as models only wait for their geometry
-    static void requestassets()
+    static void requestassets(bool now = false)
     {
         static int lasttime = 0;
-        if(!resetrequests() && totalmillis - lasttime < REQUESTTIME) return;
+        if(!resetrequests() && !now && totalmillis - lasttime < REQUESTTIME) return;
         lasttime = totalmillis;
         bool weaps[W_ALL] = { false };
         if(player1->state != CS_SPECTATOR) requestplayer(player1, weaps);
@@ -4105,6 +4105,8 @@ namespace game
             }
             else if(maptime < 0)
             {
+                requestassets(true);
+                finishmatch(); // loading what those need now, rather than have the first of them drawn hold up the game
                 maptime = lastmillis ? lastmillis : 1;
                 mapstart = totalmillis ? totalmillis : 1;
                 RUNMAP("on_start");

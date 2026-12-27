@@ -389,6 +389,13 @@ struct skelmodel : animmodel
             }
         }
 
+        Shader *meshshader(Shader *s, int row)
+        {
+            skelmeshgroup *g = (skelmeshgroup *)group;
+            if(row) return s->pickvariant(g->skel->usegpuskel ? min(maxweights, g->vweights) : 0, row);
+            return g->skel->usegpuskel ? s->pickvariant(min(maxweights, g->vweights)-1, 0) : s;
+        }
+
         void setshader(Shader *s, int row)
         {
             skelmeshgroup *g = (skelmeshgroup *)group;

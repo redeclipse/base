@@ -101,10 +101,13 @@ struct SlotShaderParamState : LocalShaderParamState
 #define SHADER_ENUM(en, um) \
     en(um, Default, DEFAULT, 0) en(um, World, WORLD, 1<<0) en(um, Environment Map, ENVMAP, 1<<1) en(um, Refract, REFRACT, 1<<2) \
     en(um, Option, OPTION, 1<<3) en(um, Dynamic, DYNAMIC, 1<<4) en(um, Triplanar, TRIPLANAR, 1<<5) \
-    en(um, Invlaid, INVALID, 1<<6) en(um, Deferred, DEFERRED, 1<<7)
+    en(um, Invlaid, INVALID, 1<<6) en(um, Deferred, DEFERRED, 1<<7) \
+    en(um, On Demand, ONDEMAND, 1<<8)
 ENUM_ALN(SHADER);
 
 #define MAXVARIANTROWS 32
+
+enum { SHADER_UNBUILT = 0, SHADER_ASKED, SHADER_STARTED, SHADER_BUILT }; // how far a shader's program is: the driver may still be compiling one that's started
 
 struct Slot;
 struct VSlot;
@@ -139,7 +142,7 @@ struct Shader
 
     char *name, *vsstr, *psstr, *defer;
     int defsrc = -1, defline = 0, fromsrc = -1, fromline = 0; // the file and line that defined it, and that called the alias that did, for its compile errors
-    int type;
+    int type, build;
     GLuint program, vsobj, psobj;
     vector<SlotShaderParamState> defaultparams;
     vector<GlobalShaderParamUse> globalparams;
@@ -148,14 +151,14 @@ struct Shader
     Shader *variantshader;
     vector<Shader *> variants;
     ushort *variantrows;
-    bool standard, forced, used, mapdef, defermap;
+    bool standard, forced, used, mapdef, defermap, ondemand; // ondemand: neither it nor its variants are compiled until something asks for them
     Shader *reusevs, *reuseps;
     vector<UniformLoc> uniformlocs;
     vector<AttribLoc> attriblocs;
     vector<FragDataLoc> fragdatalocs;
     const void *owner;
 
-    Shader() : name(NULL), vsstr(NULL), psstr(NULL), defer(NULL), type(SHADER_DEFAULT), program(0), vsobj(0), psobj(0), variantshader(NULL), variantrows(NULL), standard(false), forced(false), used(false), mapdef(false), defermap(false), reusevs(NULL), reuseps(NULL), owner(NULL)
+    Shader() : name(NULL), vsstr(NULL), psstr(NULL), defer(NULL), type(SHADER_DEFAULT), build(SHADER_UNBUILT), program(0), vsobj(0), psobj(0), variantshader(NULL), variantrows(NULL), standard(false), forced(false), used(false), mapdef(false), defermap(false), ondemand(false), reusevs(NULL), reuseps(NULL), owner(NULL)
     {
     }
 
@@ -215,14 +218,20 @@ struct Shader
         for(int i = row+1; i <= MAXVARIANTROWS; ++i) ++variantrows[i];
     }
 
-    void setvariant_(int col, int row)
+    // the one drawn with for a variant, which can be a lower one
+    Shader *pickvariant(int col, int row)
     {
-        Shader *s = this;
         if(variantrows)
         {
             int start = variantrows[row], end = variantrows[row+1];
-            for(col = min(start + col, end-1); col >= start; --col) if(!variants[col]->invalid()) { s = variants[col]; break; }
+            for(col = min(start + col, end-1); col >= start; --col) if(!variants[col]->invalid()) return variants[col];
         }
+        return this;
+    }
+
+    void setvariant_(int col, int row)
+    {
+        Shader *s = pickvariant(col, row);
         if(lastshader!=s) s->bindprograms();
     }
 
@@ -277,7 +286,11 @@ struct Shader
         lastshader->setslotparams(slot, vslot);
     }
 
-    bool compile();
+    void ask();
+    void start();
+    bool compiled() const;
+    bool finish();
+    GLuint getobj(bool vs);
     void cleanup(bool full = false);
 
     static int uniformlocversion();
@@ -1275,6 +1288,10 @@ extern void setupshaders();
 extern void reloadshaders();
 extern void cleanupshaders();
 extern void countshaders(int &programs, int &used);
+extern void askshader(Shader *s);
+extern void updateshaders(int millis);
+extern void finishshaders();
+extern void askblurshaders(int radius);
 
 ENUM_VAR(MAXBLURRADIUS, 7);
 

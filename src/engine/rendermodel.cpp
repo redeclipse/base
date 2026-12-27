@@ -1015,7 +1015,8 @@ static struct modelparses
     }
 } parses;
 
-// models asked for and not loaded yet, which nothing waits for
+// models asked for and not loaded yet, which nothing waits for during play
+#define LOADMODELTIME 50 // milliseconds between updates of the loading screen
 
 struct modelask
 {
@@ -1023,13 +1024,20 @@ struct modelask
     vector<char *> files; // the meshes being read for it, and the images being looked for
     int priority;
     bool noted, msg;
+    model *m; // once it's loaded, while it's held until its shaders have been compiled
+    vector<Shader *> shaders;
 
-    modelask(const char *name, int priority) : name(newstring(name)), priority(priority), noted(false), msg(false) {}
-    ~modelask() { delete[] name; files.deletearrays(); }
+    modelask(const char *name, int priority) : name(newstring(name)), priority(priority), noted(false), msg(false), m(NULL) {}
+    ~modelask() { if(m) m->held = false; delete[] name; files.deletearrays(); }
 
     bool ready() const
     {
         if(!noted) return false;
+        if(m)
+        {
+            loopv(shaders) if(shaders[i]->build == SHADER_ASKED || shaders[i]->build == SHADER_STARTED) return false;
+            return true;
+        }
         loopv(files)
         {
             if(meshslot *m = meshslots.access(files[i])) if(m->job || m->held) return false;
@@ -1096,24 +1104,46 @@ static void bindmapmodel(int n, model *m)
     putmapmodels(taken);
 }
 
+extern vector<Shader *> *askedshaders;
+
 static void finishmodel(modelask *a)
 {
+    loadingnow++;
+    model *m = a->m;
+    if(!m && (m = loadmodel(a->name, -1)))
+    {
+        m->preloadmeshes();
+        loopv(mapmodels) if(mapmodels[i].name[0] && !strcmp(mapmodels[i].name, a->name)) { m->scenery = true; break; } // which needs fewer
+        askedshaders = &a->shaders;
+        m->preloadshaders();
+        askedshaders = NULL;
+        parses.done(a->files);
+        if(!assetsloading.scopes && a->shaders.length())
+        { // compiling them as it's drawn would hold up a frame
+            a->m = m;
+            m->held = true;
+            loadingnow--;
+            return;
+        }
+    }
+    else if(!m) parses.done(a->files);
     modelasks.removeobj(a);
     modelasked.remove(a->name);
-    loadingnow++;
-    model *m = loadmodel(a->name, -1);
     if(m)
     {
+        if(m->held)
+        {
+            m->held = false;
+            if(m->arrived) m->arrived = max(int(getclockticks()), 1);
+        }
         bool mapped = false;
         loopv(mapmodels) if(!mapmodels[i].m && mapmodels[i].name[0])
         {
             model *mm = models.find(mapmodels[i].name, NULL); // also those that came along with it, such as its LODs
-            if(!mm) continue;
+            if(!mm || mm->held) continue;
             bindmapmodel(i, mm);
             mapped = true;
         }
-        m->preloadmeshes();
-        m->preloadshaders();
         if(mapped)
         {
             m->requestskins(REQUEST_MAP, true);
@@ -1127,8 +1157,35 @@ static void finishmodel(modelask *a)
         conoutf(colourred, "Could not load model: %s", a->name);
     }
     loadingnow--;
-    parses.done(a->files);
+    a->m = NULL;
     delete a;
+}
+
+// loads all that's been asked for, for the end of a load, as the shaders to wait for can't be known before
+void finishmodelasks()
+{
+    if(modelasks.empty()) return;
+    loadstep step("Waiting for models");
+    int total = modelasks.length(), idle = 0;
+    while(modelasks.length() && idle < 1000)
+    {
+        int left = modelasks.length();
+        progress(clamp((total - left)/float(total), 0.01f, 1.f), "Loading model: %s", modelasks[0]->name);
+        updatemodelasks(LOADMODELTIME);
+        if(modelasks.length() < left || assetjobs.work(1)) idle = 0;
+        else idle++; // nothing is on its way, so what's left can't be loaded
+    }
+}
+
+// has what the world being loaded can draw compiled
+void askmodelshaders()
+{
+    vector<extentity *> &ents = entities::getents();
+    loopv(ents) if(ents[i]->type == ET_MAPMODEL && ents[i]->attrs[4] > 0 && ents[i]->attrs[4] < 100 && mapmodels.inrange(ents[i]->attrs[0]))
+    {
+        if(model *m = mapmodels[ents[i]->attrs[0]].m) m->faded = true;
+    }
+    enumerate(models, model *, m, if(m->wanted == assetworld) m->preloadshaders());
 }
 
 // moves on what's been asked for, for about this long
@@ -1227,6 +1284,7 @@ model *loadmodel(const char *name, int i, bool msg, model *parent)
             if(msg && assetsloading.scopes) progress(loadprogress, "Loading model: %s", name);
             wantmodel(m);
         }
+        if(m->held && !loadingnow && !assetsync) return NULL;
         if(parent && !m->parentlod) m->parentlod = parent; // cleared since this LOD loaded
     }
     else
@@ -1461,7 +1519,7 @@ int modelready(const char *name, bool msg)
 bool modelarriving(const char *name)
 {
     model *m = name && *name ? models.find(name, NULL) : NULL;
-    return m && arrivefade(m->arrived) < 1;
+    return m && !m->held && arrivefade(m->arrived) < 1;
 }
 
 // asks for a model that will be drawn, and for its skins once it has been loaded
@@ -1508,6 +1566,7 @@ void wantmodel(model *m)
 static void deletemodels(vector<model *> &gone)
 {
     if(gone.empty()) return;
+    loopv(modelasks) if(modelasks[i]->m && gone.find(modelasks[i]->m) >= 0) modelasks[i]->m = NULL; // loaded again
     resetmodelbatches(); // nothing drawn before now is drawn again
     clearauramodels();
     vector<int> taken;

@@ -8,6 +8,8 @@ int hasstencil = 0;
 
 VARR(glversion, 0);
 VARR(glslversion, 0);
+void (APIENTRY *glMaxShaderCompilerThreads_)(GLuint count) = NULL;
+bool hasparallelshaders = false; // the driver compiles on threads of its own and can say when it's done
 VARR(glvertexviewport, 0); // vertex shaders can pick their viewport: 1 by GL_ARB_shader_viewport_layer_array, 2 by GL_AMD_vertex_shader_viewport_index
 
 // GL_EXT_timer_query
@@ -747,6 +749,16 @@ void gl_checkextensions()
         hasCI = true;
         if(dbgexts) conoutf(colourred, "Using GL_NV_copy_image extension.");
     }
+
+    if(hasext("GL_KHR_parallel_shader_compile") || hasext("GL_ARB_parallel_shader_compile"))
+    {
+        bool khr = hasext("GL_KHR_parallel_shader_compile");
+        glMaxShaderCompilerThreads_ = (void (APIENTRY *)(GLuint))getprocaddress(khr ? "glMaxShaderCompilerThreadsKHR" : "glMaxShaderCompilerThreadsARB");
+        if(glMaxShaderCompilerThreads_) glMaxShaderCompilerThreads_(0xFFFFFFFF); // as many as it likes
+        hasparallelshaders = true;
+        if(dbgexts) conoutf(colourred, "Using %s extension.", khr ? "GL_KHR_parallel_shader_compile" : "GL_ARB_parallel_shader_compile");
+    }
+    else hasparallelshaders = false;
 
     if((glversion >= 410 || hasext("GL_ARB_viewport_array")) && (hasext("GL_ARB_shader_viewport_layer_array") || hasext("GL_AMD_vertex_shader_viewport_index")))
     {

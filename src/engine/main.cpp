@@ -646,6 +646,7 @@ void resetgl()
     engineready = oldengineready;
     if(engineready) game::preload();
 
+    finishscene();
     finishloads();
     startburst();
     freealphamasks();

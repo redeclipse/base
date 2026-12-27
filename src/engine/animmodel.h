@@ -222,6 +222,21 @@ struct animmodel : model
             if(envmapped()) LOCALPARAMF(envmapscale, envmapmin-envmapmax, envmapmax);
         }
 
+        Shader *loadrsmshader()
+        {
+            if(rsmshader) return rsmshader;
+
+            string opts;
+            int optslen = 0;
+            if(alphatested()) opts[optslen++] = 'a';
+            if(doublesided()) opts[optslen++] = 'c';
+            opts[optslen++] = '\0';
+
+            defformatstring(name, "rsmmodel%s", opts);
+            rsmshader = generateshader(name, "rsmmodelshader \"%s\"", opts);
+            return rsmshader;
+        }
+
         Shader *loadshader(bool force = false)
         {
             #define DOMODELSHADER(name, body) \
@@ -233,20 +248,7 @@ struct animmodel : model
             #define LOADMODELSHADER(name) DOMODELSHADER(name, return name##shader)
             #define SETMODELSHADER(m, name) DOMODELSHADER(name, (m).setshader(name##shader))
 
-            if(shadowmapping == SM_REFLECT)
-            {
-                if(rsmshader) return rsmshader;
-
-                string opts;
-                int optslen = 0;
-                if(alphatested()) opts[optslen++] = 'a';
-                if(doublesided()) opts[optslen++] = 'c';
-                opts[optslen++] = '\0';
-
-                defformatstring(name, "rsmmodel%s", opts);
-                rsmshader = generateshader(name, "rsmmodelshader \"%s\"", opts);
-                return rsmshader;
-            }
+            if(shadowmapping == SM_REFLECT) return loadrsmshader();
 
             if(!force && shader) return shader;
             checktextures();
@@ -347,23 +349,23 @@ struct animmodel : model
             if(alphatested()) loadalphamask(tex);
         }
 
-        void preloadshader()
+        // has what a mesh can be drawn with compiled, of which scenery that isn't see-through only needs some
+        void askshaders(mesh &m)
         {
-            loadshader();
+            #define ASKMODELSHADER(shader, row) do { if(Shader *s = shader) if(Shader *v = m.meshshader(s, row)) askshader(v); } while(0)
+            #define ASKNOSKINSHADER(type) ASKMODELSHADER(useshaderbyname(alphatested() && owner->model->alphashadow ? \
+                (owner->model->wind ? "wind" type : "alpha" type) : (owner->model->wind ? "windsolid" type : type)), 0)
 
-            if(alphatested() && owner->model->alphashadow)
-                useshaderbyname(owner->model->wind ? "windshadowmodel" : "alphashadowmodel");
-            else useshaderbyname(owner->model->wind ? "windsolidshadowmodel" : "shadowmodel");
-
-            if(useradiancehints()) useshaderbyname(alphatested() ? "rsmalphamodel" : "rsmmodel");
-
-            if(alphatested() && owner->model->alphashadow)
-                useshaderbyname(owner->model->wind ? "windauramodel" : "alphaauramodel");
-            else useshaderbyname(owner->model->wind ? "windsolidauramodel" : "auramodel");
-
-            if(alphatested() && owner->model->alphashadow)
-                useshaderbyname(owner->model->wind ? "windtransdepthmodel" : "alphatransdepthmodel");
-            else useshaderbyname(owner->model->wind ? "windsolidtransdepthmodel" : "transdepthmodel");
+            ASKMODELSHADER(loadshader(), 0);
+            ASKNOSKINSHADER("shadowmodel");
+            if(owner->model->scenery)
+            {
+                if(useradiancehints()) ASKMODELSHADER(loadrsmshader(), 0);
+                if(!owner->model->faded && !owner->model->alphablended()) return;
+            }
+            ASKMODELSHADER(loadshader(), 1);
+            ASKNOSKINSHADER("auramodel");
+            ASKNOSKINSHADER("transdepthmodel");
         }
 
         void setshader(mesh &m, const animstate *as, bool force = false)
@@ -576,6 +578,9 @@ struct animmodel : model
         }
 
         virtual void genshadowmesh(vector<triangle> &tris, const matrix4x3 &m) {}
+
+        // the one setshader draws it with
+        virtual Shader *meshshader(Shader *s, int row = 0) { return row ? s->pickvariant(0, row) : s; }
 
         virtual void setshader(Shader *s, int row = 0)
         {
@@ -810,6 +815,11 @@ struct animmodel : model
         void genshadowmesh(vector<triangle> &tris, const matrix4x3 &t)
         {
             looprendermeshes(mesh, m, m.genshadowmesh(tris, t));
+        }
+
+        void askshaders(vector<skin> &skins)
+        {
+            looprendermeshes(mesh, m, if(skins.inrange(i)) skins[i].askshaders(m));
         }
 
         virtual uint animkey() { return key; }
@@ -1062,7 +1072,7 @@ struct animmodel : model
 
         void preloadshaders()
         {
-            loopv(skins) skins[i].preloadshader();
+            if(meshes) meshes->askshaders(skins);
         }
 
         void preloadmeshes()

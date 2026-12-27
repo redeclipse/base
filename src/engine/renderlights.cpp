@@ -2848,6 +2848,29 @@ void loaddeferredlightshaders(bool nogi)
     else deferredlightshader[nogi] = loaddeferredlightshader(NULL, nogi);
 }
 
+static void asklightshader(Shader *s)
+{
+    if(!s) return;
+    loopi(MAXVARIANTROWS) loopj(s->numvariants(i)) askshader(s->getvariant(j, i)); // it was made without those the map's lights and the settings rule out
+}
+
+// has all that lighting the map can take compiled, as how many lights are batched together changes with the view
+void asklightshaders()
+{
+    if(!deferredlightshader[0]) loaddeferredlightshaders();
+    asklightshader(deferredlightshader[0]);
+    if(msaasamples)
+    {
+        asklightshader(deferredmsaapixelshader[0]);
+        asklightshader(deferredmsaasampleshader[0]);
+    }
+    if(!deferredminimapshader) deferredminimapshader = loaddeferredlightshader(msaalight ? "mM" : "m");
+    asklightshader(deferredminimapshader);
+    if(ao && !aobilateral) askblurshaders(aoblur);
+    if(bloom) askblurshaders(bloomblur);
+    if(volumetric && !volbilateral) askblurshaders(volblur);
+}
+
 static inline bool sortlights(int x, int y)
 {
     const lightinfo &xl = lights[x], &yl = lights[y];

@@ -1914,6 +1914,7 @@ void allchanged(bool load)
         PROGRESS(14); genshadowmeshes();
         PROGRESS(15); updateblendtextures();
         PROGRESS(16); seedparticles();
+        if(maploading) asklightshaders(); // which the driver can compile side by side, where drawing with them would have it do them in turn
         PROGRESS(17); { loadstep step("Environment maps"); genenvtexs(); }
         PROGRESS(18); drawminimap();
     }

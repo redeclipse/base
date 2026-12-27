@@ -450,6 +450,7 @@ enum
     REQUEST_NEEDED   // a load is waiting for it
 };
 extern void requestmodel(const char *name, int priority);
+extern void finishmatch();
 extern bool requesttexture(Texture *t, int priority);
 extern bool resetrequests();
 extern int modelanimlength(const char *name, int anim, dynent *d = NULL, int basetime = 0);

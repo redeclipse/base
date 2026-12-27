@@ -452,6 +452,7 @@ extern void finishtextures();
 extern void finishneeded();
 extern void finishsounds();
 extern void finishloads();
+extern void finishscene();
 extern void trimmemory();
 
 extern bool reloadtexture(Texture *t, bool msg = true);
@@ -1326,6 +1327,9 @@ extern void clearbatchedmapmodels();
 extern void takemapmodel(int index, vector<int> &taken);
 extern void putmapmodels(const vector<int> &taken);
 extern void updatemodelasks(int millis);
+extern void finishmodelasks();
+extern void askmodelshaders();
+extern void asklightshaders();
 extern void clearmodelasks();
 extern bool mapmodelsasked();
 extern bool waitshadowmeshes();

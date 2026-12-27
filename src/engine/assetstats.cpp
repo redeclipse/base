@@ -622,9 +622,22 @@ void updateassetjobs()
         trimmemory();
         return;
     }
+    updateshaders(max(millis - (int(getclockticks()) - start), 1));
     updatemodelasks(max(millis - (int(getclockticks()) - start), 1)); // with what's left of the time, though always some
     updatemapviews();
     updatebudget();
+}
+
+// waits for the shaders of all that the match can have on screen, as compiling one in the middle of it would hold up a frame
+void finishscene()
+{
+    if(!connected()) return;
+    finishmodelasks();
+    askmodelshaders();
+    asklightshaders();
+    static const char * const names[] = { "hazebend", "hazeapply" }; // what only comes up once something in the match does
+    loopi(int(sizeof(names)/sizeof(names[0]))) useshaderbyname(names[i]);
+    finishshaders();
 }
 
 // what the last world was still loading isn't wanted by the next
@@ -1071,9 +1084,23 @@ void loadbegin(bool map)
     curstage = 0;
 }
 
+// for once the server has said who and what is in the match, which is after the map has loaded
+void finishmatch()
+{
+    assetloads loads;
+    finishscene();
+}
+
 void loadend()
 {
     if(!curload) return;
+    if(curload == &loads[1]) finishscene();
+    else
+    {
+        static const char * const names[] = { "modelpreview", "uidepth", "area", "areadepth", "areaglass" }; // what the menus draw with
+        loopi(int(sizeof(names)/sizeof(names[0]))) useshaderbyname(names[i]);
+        finishshaders();
+    }
     DELETEP(curloads); // waits for what it needs
     startburst();
     freealphamasks();
