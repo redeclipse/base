@@ -2334,7 +2334,7 @@ static bool readsize(const imagefile &image, int &w, int &h, int &bpp)
             {
                 bool transparent = pngtransparent(f);
                 if(type == 3 || type == 2) bpp = transparent ? 4 : 3;
-                else if(!type && depth >= 8) bpp = transparent ? 4 : 1;
+                else if(!type) bpp = transparent ? 4 : (depth >= 8 ? 1 : 0);
             }
         }
         else if(b[0] == 0xFF && b[1] == 0xD8)
