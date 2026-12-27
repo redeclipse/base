@@ -458,6 +458,10 @@ SOUNDVOL(musicedit, musicedit, 0.25f);
 
 int musiccontext = MUSIC_MENU; // set by the game as it changes
 
+// whether sounds held whole are 16 bits a sample rather than 32
+VARF(IDF_INIT, soundcompact, 0, 0, 1, initwarning("sound configuration", INIT_RESET, CHANGE_SOUND));
+static inline int sampletype() { return al_ext_float32 && !soundcompact ? soundfile::FLOAT : soundfile::SHORT; }
+
 float soundmusicvolume()
 {
     switch(musiccontext)
@@ -941,7 +945,8 @@ void clearsound()
 soundfile *loadsoundfile(const char *name, int mixtype, bool streamed = false)
 {
     soundfile *w = new soundfile;
-    if(!w->setup(name, al_ext_float32 ? soundfile::FLOAT : soundfile::SHORT, mixtype, streamed))
+    bool whole = !streamed && mixtype != soundfile::MUSIC;
+    if(!w->setup(name, whole ? sampletype() : (al_ext_float32 ? soundfile::FLOAT : soundfile::SHORT), mixtype, streamed))
     {
         delete w;
         return NULL;
@@ -1181,7 +1186,7 @@ struct soundjob : assetjob
     soundfile sound;
     int type, mixtype;
 
-    soundjob(soundsample *sample) : sample(sample), type(al_ext_float32 ? soundfile::FLOAT : soundfile::SHORT), mixtype(al_soft_spatialize ? soundfile::SPATIAL : soundfile::MONO) {}
+    soundjob(soundsample *sample) : sample(sample), type(sampletype()), mixtype(al_soft_spatialize ? soundfile::SPATIAL : soundfile::MONO) {}
 
     bool find()
     {
@@ -1228,7 +1233,7 @@ struct soundjob : assetjob
     }
 };
 
-#define SOUNDJOBSCALE 9 // roughly how many times larger a sound is once it's decoded
+#define SOUNDJOBSCALE 9 // roughly how many times larger a sound is once it's decoded, as floats
 
 static bool queuesound(soundsample *sample)
 {
@@ -1241,7 +1246,7 @@ static bool queuesound(soundsample *sample)
     SDL_RWops *f = job->file.open();
     if(f)
     {
-        job->bytes = size_t(max(SDL_RWsize(f), Sint64(0)))*SOUNDJOBSCALE;
+        job->bytes = size_t(max(SDL_RWsize(f), Sint64(0)))*SOUNDJOBSCALE/(job->type == soundfile::SHORT ? 2 : 1);
         SDL_RWclose(f);
     }
     assetsloading.started(JOB_SOUND);
@@ -2107,6 +2112,7 @@ bool soundfile::start(const char *name, int t, int m, bool streamed, string &err
         return false;
     }
 
+    if(type == soundfile::SHORT) sf_command(sndfile, SFC_SET_CLIPPING, NULL, SF_TRUE); // or a peak over full volume wraps around
     return mixtype == soundfile::MUSIC || streamed ? setupmus() : setupsnd(error);
 }
 
@@ -2185,6 +2191,25 @@ bool soundfile::fillmus(bool retry)
     return true;
 }
 
+#define SHORTREADSAMPLES 4096
+
+// reads all of it as 16 bits by way of floats, as a peak over full volume could wrap around otherwise
+sf_count_t soundfile::readshorts()
+{
+    float buf[SHORTREADSAMPLES];
+    sf_count_t total = 0, step = max(SHORTREADSAMPLES/info.channels, 1);
+    if(info.channels > SHORTREADSAMPLES) return 0;
+    while(total < info.frames)
+    {
+        sf_count_t got = sf_readf_float(sndfile, buf, min(step, info.frames - total));
+        if(got <= 0) break;
+        short *dst = &data_s[total*info.channels];
+        loopi(int(got)*info.channels) dst[i] = short(floorf(clamp(buf[i]*32768.f + 0.5f, -32768.f, 32767.f)));
+        total += got;
+    }
+    return total;
+}
+
 bool soundfile::setupsnd(string &error)
 {
     // a sound held whole is counted in samples, and one longer than this is for streaming, as its header's count could be anything
@@ -2204,7 +2229,7 @@ bool soundfile::setupsnd(string &error)
         case soundfile::SHORT:
             data_s = new (false) short[samples];
             if(!data_s) return false;
-            frames = sf_readf_short(sndfile, data_s, info.frames);
+            frames = readshorts();
             break;
         default: return false;
     }

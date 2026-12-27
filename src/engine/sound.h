@@ -143,6 +143,7 @@ struct soundfile
     float time() { return info.samplerate > 0 ? info.frames / float(info.samplerate) : 0.f; }
     void seek(float secs);
     bool setupsnd(string &error);
+    sf_count_t readshorts();
     void reset();
     void clear();
 };
