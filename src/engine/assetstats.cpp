@@ -243,7 +243,7 @@ static size_t processmemory()
     static meminfofunc meminfo = (meminfofunc)(void *)GetProcAddress(GetModuleHandleA("kernel32.dll"), "K32GetProcessMemoryInfo");
     memset(&counters, 0, sizeof(counters));
     counters.size = sizeof(counters);
-    return meminfo && meminfo(GetCurrentProcess(), &counters, sizeof(counters)) ? counters.committed : 0;
+    return meminfo && meminfo(GetCurrentProcess(), &counters, sizeof(counters)) ? max(counters.committed, counters.pagefile) : 0; // the same, but Wine only gives the second
 #elif defined(__APPLE__)
     // compressed memory is in this too, and so is some of what the GPU uses when it shares memory with the system
     task_vm_info_data_t info;
