@@ -28,7 +28,7 @@ namespace docs
     SVAR(IDF_PERSIST, docfontmonobold, "");
     SVAR(IDF_PERSIST, docfontmonoitalic, "");
     SVAR(IDF_PERSIST, docfontmonobolditalic, "");
-    SVAR(IDF_PERSIST, docbullet, "textures/icons/dot");
+    SVAR(IDF_PERSIST, docbullet, "<grey>textures/icons/dot");
 
     VAR(IDF_PERSIST|IDF_HEX, doctextcolour, 0, 0xDDDDDD, 0xFFFFFF);
     VAR(IDF_PERSIST|IDF_HEX, docheadingcolour, 0, 0xFFFFFF, 0xFFFFFF);

@@ -103,7 +103,7 @@ namespace hud
 
     VAR(0, hidecrosshair, 0, 0, 1); // temporarily hides crosshair, needs to be set each frame you want it hidden
     FVAR(IDF_PERSIST, cursorsize, 0, 0.03f, 1000); // also keeps tooltips clear of the cursor
-    TVAR(IDF_PERSIST, zoomtex, "textures/hud/zoom", 3);
+    TVAR(IDF_PERSIST, zoomtex, "<grey>textures/hud/zoom", 3);
 
     TVAR(IDF_PERSIST, clawtex, "<grey>textures/weapons/claw", 3);
     TVAR(IDF_PERSIST, pistoltex, "<grey>textures/weapons/pistol", 3);
