@@ -438,7 +438,6 @@ namespace weapons
             if(!W2(d->weapselect, fullauto, secondary)) d->action[secondary ? AC_SECONDARY : AC_PRIMARY] = false;
     }
 
-    // asks for those the match can have, along with what they fire
     // asks for the models of these weapons and of what they fire
     void askmodels(const bool *weaps)
     {
