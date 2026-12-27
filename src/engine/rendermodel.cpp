@@ -1301,6 +1301,7 @@ void reloadmapmodels()
     if(maploading || !connected()) return;
     assetloads loads;
     preloadusedmapmodels();
+    finishshaders();
 }
 
 VARF(0, modeldissolve, 0, 1, 1, initwarning("model setup", INIT_LOAD, CHANGE_SHADERS)); // models that arrive during play dissolve in
