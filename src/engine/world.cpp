@@ -1746,7 +1746,7 @@ ICOMMAND(IDF_SAFE, resetmapvars, "", (), if(editmode || identflags&IDF_MAP) clea
 
 void resetmap(bool empty, int variant)
 {
-    progress(-22, "Resetting map..");
+    progresssteps steps(22, "Resetting map..");
     PROGRESS(0); fx::clear();
     PROGRESS(1); resetdecals();
     PROGRESS(2); resetmaterials();

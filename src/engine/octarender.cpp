@@ -1892,7 +1892,7 @@ void allchanged(bool load)
     if(!connected()) load = false;
     changedmapmodels();
     changedselchild();
-    progress(-20, "Recalculating world..");
+    progresssteps steps(21, "Recalculating world..");
     updateworldcols(); // the shaders, envmaps and minimap below are made from them
     PROGRESS(0); if(load) initlights();
     PROGRESS(1); clearvas(worldroot);

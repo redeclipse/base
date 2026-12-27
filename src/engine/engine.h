@@ -1165,13 +1165,25 @@ ENUM_DLN(PROGRESS);
 
 extern void setfullscreen(bool enable);
 
-extern int initing, fullscreen, fullscreendesktop, numcpus, noconfigfile, firstrun, progsteps, frameloops;
+extern int initing, fullscreen, fullscreendesktop, numcpus, noconfigfile, firstrun, frameloops;
 extern bool progressing, pixeling;
 extern float loadprogress, progressamt;
 extern char *progresstitle;
 
-#define PROGRESS(n) progress(((n) + 1) / float(max(progsteps, 1)), "%s", progresstitle)
 extern void progress(float amt, const char *s, ...) PRINTFARGS(2, 3);
+
+// something shown in steps, which goes on from where it was after a step that shows progress of its own
+struct progresssteps
+{
+    int total;
+    string title;
+
+    progresssteps(int numsteps, const char *name) { start(numsteps, name); }
+
+    void start(int numsteps, const char *name); // also for the next of several in a row
+    void step(int n);
+};
+#define PROGRESS(n) steps.step(n)
 extern void limitfps(int &millis, int curmillis);
 
 enum

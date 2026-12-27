@@ -1225,19 +1225,12 @@ FVAR(0, loadprogress, 0, 0, 1);
 SVAR(0, progresstitle, "");
 FVAR(0, progressamt, -1, 0, 1);
 VAR(IDF_PERSIST, progressfps, -1, -1, VAR_MAX);
-int lastprogress = 0, progsteps = 0;
+int lastprogress = 0;
 
 #define PROGRESSAPPLYTIME 5 // milliseconds given to textures the workers have finished each time, so they don't pile up
 
 void progress(float amt, const char *s, ...)
 {
-    if(amt < 0.0f)
-    {
-        amt = 0;
-        progsteps = int(amt);
-    }
-    else if(progsteps && (amt == 0.0f || amt == 1.0f)) progsteps = 0;
-
     bool oldconvars = consolevars;
     int oldflags = identflags;
     if(consolevars == 1 && consolerun) consolevars = 0;
@@ -1290,6 +1283,18 @@ void progress(float amt, const char *s, ...)
     identflags = oldflags;
 progresskip:
     consolevars = oldconvars;
+}
+
+void progresssteps::start(int numsteps, const char *name)
+{
+    total = max(numsteps, 1);
+    copystring(title, name);
+    progress(0, "%s", title);
+}
+
+void progresssteps::step(int n)
+{
+    progress(min((n + 1)/float(total), 1.0f), "%s", title);
 }
 
 

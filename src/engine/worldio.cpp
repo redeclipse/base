@@ -889,7 +889,7 @@ static void writeconfig(stream *h, bool header)
 
     // texture slots
     int nummats = sizeof(materialslots)/sizeof(materialslots[0]);
-    progress(-nummats, "Saving material slots..");
+    progresssteps steps(nummats, "Saving material slots..");
     lasttexgroup = NULL;
     loopi(nummats)
     {
@@ -911,7 +911,7 @@ static void writeconfig(stream *h, bool header)
     }
 
     int numslots = slots.length();
-    progress(-numslots, "Saving texture slots..");
+    steps.start(numslots, "Saving texture slots..");
     lasttexgroup = NULL;
     loopv(slots)
     {
@@ -922,7 +922,7 @@ static void writeconfig(stream *h, bool header)
     PROGRESS(numslots);
 
     numslots = decalslots.length();
-    progress(-numslots, "Saving decal slots..");
+    steps.start(numslots, "Saving decal slots..");
     lasttexgroup = NULL;
     loopv(decalslots)
     {
@@ -933,7 +933,7 @@ static void writeconfig(stream *h, bool header)
     PROGRESS(numslots);
 
     numslots = mapmodels.length();
-    progress(-numslots, "Saving mapmodel slots..");
+    steps.start(numslots, "Saving mapmodel slots..");
     loopv(mapmodels)
     {
         h->printf("mapmodel %s\n", escapestring(savepath(mapmodels[i].name)));
@@ -944,7 +944,7 @@ static void writeconfig(stream *h, bool header)
     PROGRESS(numslots);
 
     numslots = mapsounds.length();
-    progress(-numslots, "Saving mapsound slots..");
+    steps.start(numslots, "Saving mapsound slots..");
     loopv(mapsounds)
     {
         h->printf("mapsound %s", escapestring(savepath(mapsounds[i].name)));
@@ -986,7 +986,7 @@ void save_mapshot(char *mname, bool forcesave = false, int backuprev = -1)
     changemapvariant(MPV_DEFAULT);
 
     texturewhole whole;
-    progress(-5, "Saving map screenshot..");
+    progresssteps steps(6, "Saving map screenshot..");
 
     ViewSurface mapshot = ViewSurface(DRAWTEX_MAP);
     entities::getcamera(mapshot.worldpos, mapshot.yaw, mapshot.pitch, mapshot.fov);
