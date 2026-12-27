@@ -39,6 +39,13 @@ struct vertmodel : animmodel
             DELETEA(vcolors);
         }
 
+        size_t memsize() const
+        {
+            return numverts*(((vertmeshgroup *)group)->numframes*sizeof(vert) + sizeof(tcvert) + (vcolors ? sizeof(bvec4) : 0)) + numtris*sizeof(tri);
+        }
+
+        float calcskinsize() { return mesh::calcskinsize(verts, tcverts, numverts, tris, numtris); }
+
         void smoothnorms(float limit = 0, bool areaweight = true)
         {
             if(((vertmeshgroup *)group)->numframes == 1) mesh::smoothnorms(verts, numverts, tris, numtris, limit, areaweight);
@@ -308,8 +315,16 @@ struct vertmodel : animmodel
             matrix = matrix4(tag);
         }
 
+        void countmem(modelmem &m)
+        {
+            meshgroup::countmem(m);
+            if(vdata) m.meshes += vlen*vertsize;
+        }
+
         void genvbo(vbocacheentry &vc)
         {
+            assetowner owner(ASSET_MODEL);
+            loadtimer timer(LOADTIME_MODEL, name);
             if(!vc.vbuf) glGenBuffers_(1, &vc.vbuf);
             if(ebuf) return;
 
@@ -451,6 +466,7 @@ struct vertmodel : animmodel
 
             looprendermeshes(vertmesh, m,
             {
+                if(p->skins[i].hidden()) continue;
                 p->skins[i].bind(m, as, state);
                 m.render(as, p->skins[i], *vc);
             });
@@ -458,10 +474,18 @@ struct vertmodel : animmodel
             loopv(p->links) calctagmatrix(p, p->links[i].tag, *as, p->links[i].matrix);
         }
 
-        virtual bool load(const char *name, float smooth) = 0;
+        #define MAXFRAMEVERTS (1<<23) // vertices in all the frames of a mesh, far more than any real one has
+
+        // whether that many of something are inside of a file, where the offset means nothing if there are none
+        static bool infile(stream::offset size, stream::offset offset, stream::offset num, stream::offset each)
+        {
+            return !num || (offset >= 0 && num > 0 && each > 0 && offset <= size && num <= (size - offset)/each);
+        }
+
     };
 
     virtual vertmeshgroup *newmeshes() = 0;
+    meshgroup *newmeshgroup() { return newmeshes(); }
 
     meshgroup *loadmeshes(const char *name, float smooth = 2)
     {
@@ -472,13 +496,16 @@ struct vertmodel : animmodel
 
     meshgroup *sharemeshes(const char *name, float smooth = 2)
     {
-        if(!meshgroups.access(name))
+        meshgroup *group = meshgroups.find(name, NULL);
+        if(!group)
         {
-            meshgroup *group = loadmeshes(name, smooth);
+            group = takeparsed(name, NULL, smooth);
+            if(!group) group = loadmeshes(name, smooth);
             if(!group) return NULL;
             meshgroups.add(group);
         }
-        return meshgroups[name];
+        group->shared++;
+        return group;
     }
 
     vertmodel(const char *name) : animmodel(name)
@@ -501,15 +528,18 @@ template<class MDL> struct vertcommands : modelcommands<MDL, struct MDL::vertmes
     {
         if(!MDL::loading) { conoutf(colourred, "Not loading an %s", MDL::formatname()); return; }
         defformatstring(filename, "%s/%s", MDL::dir, model);
+        float smoothing = *smooth > 0 ? cosf(clamp(*smooth, 0.0f, 180.0f)*RAD) : 2;
+        if(notedmodel) { notedmodel->addmesh(path(filename), NULL, smoothing); return; }
         part &mdl = MDL::loading->addpart();
         if(mdl.index) mdl.disablepitch();
-        mdl.meshes = MDL::loading->sharemeshes(path(filename), *smooth > 0 ? cosf(clamp(*smooth, 0.0f, 180.0f)*RAD) : 2);
+        mdl.meshes = MDL::loading->sharemeshes(path(filename), smoothing);
         if(!mdl.meshes) conoutf(colourred, "Could not load %s in %s", filename, MDL::loading->name);
         else mdl.initskins();
     }
 
     static void settag(char *tagname, float *tx, float *ty, float *tz, float *rx, float *ry, float *rz)
     {
+        checknoted;
         if(!MDL::loading || MDL::loading->parts.empty()) { conoutf(colourred, "Not loading an %s", MDL::formatname()); return; }
         part &mdl = *(part *)MDL::loading->parts.last();
         float cx = *rx ? cosf(*rx/2*RAD) : 1, sx = *rx ? sinf(*rx/2*RAD) : 0,
@@ -522,6 +552,7 @@ template<class MDL> struct vertcommands : modelcommands<MDL, struct MDL::vertmes
 
     static void setpitch(float *pitchscale, float *pitchoffset, float *pitchmin, float *pitchmax)
     {
+        checknoted;
         if(!MDL::loading || MDL::loading->parts.empty()) { conoutf(colourred, "Not loading an %s", MDL::formatname()); return; }
         part &mdl = *MDL::loading->parts.last();
 
@@ -541,6 +572,7 @@ template<class MDL> struct vertcommands : modelcommands<MDL, struct MDL::vertmes
 
     static void setanim(char *anim, int *frame, int *range, float *speed, int *priority)
     {
+        checknoted;
         if(!MDL::loading || MDL::loading->parts.empty()) { conoutf(colourred, "Not loading an %s", MDL::formatname()); return; }
         vector<int> anims;
         game::findanims(anim, anims);

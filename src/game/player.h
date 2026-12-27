@@ -671,31 +671,35 @@ struct mixer
     }
 
     // each channel of a mixer is a colour, so a single channel texture can't be one
-    Texture *processtex(const char *texname)
+    void checktex(Texture *&t, const char *texname)
     {
-        Texture *t = textureload(texname, 0, true, false);
-        if(t && t != notexture && t->bpp <= 2)
+        if(!t || t == notexture) return;
+        t->wanted = assetworld;
+        if(texturebroken(t)) t = notexture;
+        else if(t->bpp && t->bpp <= 2) // which its header says before it has loaded
         {
             conoutf(colourred, "Error: mixer %s needs an RGBA texture: %s", id, texname);
-            return NULL;
+            t = NULL;
         }
-        return t;
     }
 
     Texture *loadtex(bool fp)
     {
+        assetowner owner(ASSET_SKIN);
         if(!engineready) return fp ? fptex : tptex;
 
         if(!tpload)
         {
-            tptex = processtex(tpname);
+            tptex = textureload(tpname, 0, true, false, false, TEXKIND_DATA);
             tpload = true;
         }
+        checktex(tptex, tpname);
         if(fp && !fpload)
         {
-            fptex = fpname && *fpname ? processtex(fpname) : tptex;
+            fptex = fpname && *fpname ? textureload(fpname, 0, true, false, false, TEXKIND_DATA) : tptex;
             fpload = true;
         }
+        if(fp) checktex(fptex, fpname && *fpname ? fpname : tpname);
 
         return fp ? fptex : tptex;
     }
@@ -716,9 +720,9 @@ extern vector<mixer> mixers;
 #endif
 
 // WARNING: ensure this value is less than or equal to TAG_MAX (see above)
-#define VANITYMAX 16
-// WARNING: ensure this value is at least equal to VANITYMAX (currently only needs 14 of them)
-#define ATTACHMENTMAX 16
+#define VANITYMAX 16 // at most MAXLOOKPARTS
+// WARNING: ensure this value is at least equal to VANITYMAX (currently only needs 14 of them), plus the vanities being replaced
+#define ATTACHMENTMAX (16+VANITYMAX)
 
 struct vanity
 {

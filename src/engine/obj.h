@@ -30,7 +30,7 @@ struct obj : vertloader<obj>
             int len = strlen(filename);
             if(len < 4 || strcasecmp(&filename[len-4], ".obj")) return false;
 
-            stream *file = openfile(filename, "rb");
+            stream *file = openmesh(filename, "rb");
             if(!file) return false;
 
             name = newstring(filename);
@@ -105,7 +105,7 @@ struct obj : vertloader<obj>
                         curmesh->tris = new tri[tris.length()]; \
                         loopv(tris) curmesh->tris[i] = tris[i]; \
                     } \
-                    if(!vcolors.empty()) \
+                    if(!vcolors.empty() && vcolors.length() == verts.length()) \
                     { \
                         curmesh->vcolors = new bvec4[vcolors.length()]; \
                         loopv(vcolors) curmesh->vcolors[i] = vcolors[i]; \
@@ -116,6 +116,12 @@ struct obj : vertloader<obj>
                         else curmesh->buildnorms(); \
                     } \
                     curmesh->calctangents(); \
+                    if(!curmesh->numtris) \
+                    { \
+                        mesherror("Empty mesh in %s", filename); \
+                        meshes.removeobj(curmesh); \
+                        delete curmesh; \
+                    } \
                 } while(0)
             #endif
             string meshname = "";
@@ -158,6 +164,7 @@ struct obj : vertloader<obj>
                         {
                             while(isspace(*c)) c++;
                             if(!*c) break;
+                            const char *start = c;
                             ivec vkey(-1, -1, -1);
                             loopi(3)
                             {
@@ -168,6 +175,7 @@ struct obj : vertloader<obj>
                                 if(*c!='/') break;
                                 c++;
                             }
+                            if(c == start) break; // not a number, so the rest can't be read
                             int *index = verthash.access(vkey);
                             if(!index)
                             {
@@ -207,6 +215,11 @@ struct obj : vertloader<obj>
     };
 
     vertmeshgroup *newmeshes() { return new objmeshgroup; }
+
+    void defaultfiles(modelnotes &notes)
+    {
+        if(!notedefault(notes, tempformatstring("%s/tris.obj", name))) notedefault(notes, tempformatstring("%s/tris.obj", parentdir(name)));
+    }
 
     bool loaddefaultparts()
     {

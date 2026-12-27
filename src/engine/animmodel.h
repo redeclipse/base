@@ -148,7 +148,11 @@ struct animmodel : model
         bool masked() const { return masks != notexture; }
         bool envmapped() const { return envmapmax>0; }
         bool bumpmapped() const { return normalmap != NULL; }
-        bool alphatested() const { return alphatest > 0 && tex->type&Texture::ALPHA && blendmode == MDL_BLEND_TEST; }
+        bool alphatested() const
+        {
+            if(tex->loading && !tex->bpp) finishtexture(tex); // the choices made from this last, and most images say what they have in their header
+            return alphatest > 0 && tex->type&Texture::ALPHA && blendmode == MDL_BLEND_TEST;
+        }
         bool alphablended() const { return blendmode == MDL_BLEND_ALPHA || blend < 1.0f; }
         bool dithered() const { return (flags&DITHER) != 0; }
         bool decaled() const { return decal != NULL; }
@@ -218,6 +222,21 @@ struct animmodel : model
             if(envmapped()) LOCALPARAMF(envmapscale, envmapmin-envmapmax, envmapmax);
         }
 
+        Shader *loadrsmshader()
+        {
+            if(rsmshader) return rsmshader;
+
+            string opts;
+            int optslen = 0;
+            if(alphatested()) opts[optslen++] = 'a';
+            if(doublesided()) opts[optslen++] = 'c';
+            opts[optslen++] = '\0';
+
+            defformatstring(name, "rsmmodel%s", opts);
+            rsmshader = generateshader(name, "rsmmodelshader \"%s\"", opts);
+            return rsmshader;
+        }
+
         Shader *loadshader(bool force = false)
         {
             #define DOMODELSHADER(name, body) \
@@ -229,22 +248,10 @@ struct animmodel : model
             #define LOADMODELSHADER(name) DOMODELSHADER(name, return name##shader)
             #define SETMODELSHADER(m, name) DOMODELSHADER(name, (m).setshader(name##shader))
 
-            if(shadowmapping == SM_REFLECT)
-            {
-                if(rsmshader) return rsmshader;
-
-                string opts;
-                int optslen = 0;
-                if(alphatested()) opts[optslen++] = 'a';
-                if(doublesided()) opts[optslen++] = 'c';
-                opts[optslen++] = '\0';
-
-                defformatstring(name, "rsmmodel%s", opts);
-                rsmshader = generateshader(name, "rsmmodelshader \"%s\"", opts);
-                return rsmshader;
-            }
+            if(shadowmapping == SM_REFLECT) return loadrsmshader();
 
             if(!force && shader) return shader;
+            checktextures();
 
             string opts;
             int optslen = 0;
@@ -273,28 +280,92 @@ struct animmodel : model
             if(shader && shader->standard) shader = NULL;
         }
 
-        void preloadBIH()
+        // what could only be told once they had loaded
+        void checktextures()
         {
-            if(alphatested() && !tex->alphamask) loadalphamask(tex);
+            Texture **texs[] = { &tex, &decal, &masks, &normalmap, &mixer };
+            loopi(int(sizeof(texs)/sizeof(texs[0])))
+            {
+                Texture *&t = *texs[i];
+                if(!t) continue;
+                if(!t->bpp) finishtexture(t);
+                if(texturebroken(t)) t = notexture;
+            }
+            if(alphatested()) tex->maskused = true; // rays go through its holes, and making the mask during play holds up a frame
+            if(!mixer || (mixer->freed && !mixer->bpp) || (mixer != notexture && mixer->bpp > 2)) return;
+            if(mixer != notexture) conoutf(colourred, "Error: %s mixer needs an RGBA texture: %s", owner->model->name, mixer->name);
+            mixer = NULL;
+            flags &= ~ENABLE_MIXER;
         }
 
-        void preloadshader()
+        void wanttextures()
         {
-            loadshader();
+            Texture *texs[] = { tex, decal, masks, envmap, normalmap, mixer };
+            loopi(int(sizeof(texs)/sizeof(texs[0]))) if(texs[i])
+            {
+                if(texs[i] == envmap) wanttexture(texs[i]);
+                else texs[i]->wanted = assetworld; // brought back if it's drawn
+            }
+        }
 
-            if(alphatested() && owner->model->alphashadow)
-                useshaderbyname(owner->model->wind ? "windshadowmodel" : "alphashadowmodel");
-            else useshaderbyname(owner->model->wind ? "windsolidshadowmodel" : "shadowmodel");
+        void askskins()
+        {
+            Texture *texs[] = { tex, masks, normalmap, decal, mixer };
+            loopi(int(sizeof(texs)/sizeof(texs[0]))) if(texs[i]) texs[i]->asked = getclockticks();
+        }
 
-            if(useradiancehints()) useshaderbyname(alphatested() ? "rsmalphamodel" : "rsmmodel");
+        void measureskins(float pixels, Texture *drawnmixer)
+        {
+            Texture *texs[] = { tex, masks, normalmap, decal, mixer, flags&ALLOW_MIXER ? drawnmixer : NULL };
+            loopi(int(sizeof(texs)/sizeof(texs[0]))) if(texs[i]) needtexels(texs[i], pixels);
+        }
 
-            if(alphatested() && owner->model->alphashadow)
-                useshaderbyname(owner->model->wind ? "windauramodel" : "alphaauramodel");
-            else useshaderbyname(owner->model->wind ? "windsolidauramodel" : "auramodel");
+        bool requestskins(int priority, bool map)
+        {
+            Texture *texs[] = { tex, masks, normalmap, decal, mixer };
+            bool ready = true;
+            loopi(int(sizeof(texs)/sizeof(texs[0]))) if(texs[i])
+            {
+                if(!requesttexture(texs[i], priority)) ready = false;
+                if(map) requestmaptexture(texs[i]);
+            }
+            return ready;
+        }
 
-            if(alphatested() && owner->model->alphashadow)
-                useshaderbyname(owner->model->wind ? "windtransdepthmodel" : "alphatransdepthmodel");
-            else useshaderbyname(owner->model->wind ? "windsolidtransdepthmodel" : "transdepthmodel");
+        void needskin()
+        {
+            if(alphatested()) tex->maskused = true;
+        }
+
+        // scenery that can be seen through isn't drawn until its skin is there, as what stands in for it would hide what's behind
+        bool hidden() const
+        {
+            if(!tex->loading && !tex->freed) return false;
+            return alphatested() && owner->model->isscenery() && texturepending(tex);
+        }
+
+        void preloadBIH()
+        {
+            if(alphatested()) loadalphamask(tex);
+        }
+
+        // has what a mesh can be drawn with compiled, of which scenery that isn't see-through only needs some
+        void askshaders(mesh &m)
+        {
+            #define ASKMODELSHADER(shader, row) do { if(Shader *s = shader) if(Shader *v = m.meshshader(s, row)) askshader(v); } while(0)
+            #define ASKNOSKINSHADER(type) ASKMODELSHADER(useshaderbyname(alphatested() && owner->model->alphashadow ? \
+                (owner->model->wind ? "wind" type : "alpha" type) : (owner->model->wind ? "windsolid" type : type)), 0)
+
+            ASKMODELSHADER(loadshader(), 0);
+            ASKNOSKINSHADER("shadowmodel");
+            if(owner->model->scenery)
+            {
+                if(useradiancehints()) ASKMODELSHADER(loadrsmshader(), 0);
+                if(!owner->model->faded && !owner->model->alphablended()) return;
+            }
+            ASKMODELSHADER(loadshader(), 1);
+            ASKNOSKINSHADER("auramodel");
+            ASKNOSKINSHADER("transdepthmodel");
         }
 
         void setshader(mesh &m, const animstate *as, bool force = false)
@@ -424,7 +495,8 @@ struct animmodel : model
 
             if(envmapped())
             {
-                GLuint emtex = envmap ? envmap->id : closestenvmaptex;
+                if(envmap && envmap->freed) wanttexture(envmap);
+                GLuint emtex = envmap && envmap->id ? envmap->id : closestenvmaptex; // which stands in for one still loading
                 if(lastenvmaptex!=emtex)
                 {
                     glActiveTexture_(GL_TEXTURE2);
@@ -447,8 +519,9 @@ struct animmodel : model
         meshgroup *group;
         char *name;
         bool cancollide, canrender, noclip;
+        float skinsize; // how wide a skin is once it's on the mesh, or below 0 if that hasn't been worked out
 
-        mesh() : group(NULL), name(NULL), cancollide(true), canrender(true), noclip(false)
+        mesh() : group(NULL), name(NULL), cancollide(true), canrender(true), noclip(false), skinsize(-1)
         {
         }
 
@@ -458,6 +531,30 @@ struct animmodel : model
         }
 
         virtual void calcbb(vec &bbmin, vec &bbmax, const matrix4x3 &m) {}
+        virtual size_t memsize() const { return 0; }
+        virtual float calcskinsize() { return 0; }
+
+        float getskinsize()
+        {
+            if(skinsize < 0) skinsize = calcskinsize();
+            return skinsize;
+        }
+
+        // from the area of the triangles and how much of the skin they show
+        template<class V, class TC, class T> static float calcskinsize(const V *verts, const TC *tcverts, int numverts, const T *tris, int numtris)
+        {
+            float area = 0, tcarea = 0;
+            loopi(numtris)
+            {
+                const T &t = tris[i];
+                if(max(max(int(t.vert[0]), int(t.vert[1])), int(t.vert[2])) >= numverts) continue; // some files have triangles that aren't the mesh's own
+                const vec &p = verts[t.vert[0]].pos;
+                area += vec().cross(vec(verts[t.vert[1]].pos).sub(p), vec(verts[t.vert[2]].pos).sub(p)).magnitude();
+                vec2 tc = tcverts[t.vert[0]].tc, e1 = vec2(tcverts[t.vert[1]].tc).sub(tc), e2 = vec2(tcverts[t.vert[2]].tc).sub(tc);
+                tcarea += fabs(e1.x*e2.y - e1.y*e2.x);
+            }
+            return tcarea > 1e-6f ? sqrtf(area/tcarea) : 1e6f; // one that shows a single spot of it has no size to go by, so it keeps everything
+        }
 
         virtual void genBIH(BIH::mesh &m) {}
         void genBIH(skin &s, vector<BIH::mesh> &bih, const matrix4x3 &t)
@@ -481,6 +578,9 @@ struct animmodel : model
         }
 
         virtual void genshadowmesh(vector<triangle> &tris, const matrix4x3 &m) {}
+
+        // the one setshader draws it with
+        virtual Shader *meshshader(Shader *s, int row = 0) { return row ? s->pickvariant(0, row) : s; }
 
         virtual void setshader(Shader *s, int row = 0)
         {
@@ -652,11 +752,14 @@ struct animmodel : model
     struct meshgroup
     {
         meshgroup *next;
-        int shared;
+        int shared; // parts using it, the last of which takes it along
+        int mempass; // the last count of memory it was in
+        uint key; // see animkey
         char *name;
         vector<mesh *> meshes;
+        meshreader *reader; // while a worker loads it
 
-        meshgroup() : next(NULL), shared(0), name(NULL)
+        meshgroup() : next(NULL), shared(0), mempass(0), key(nextanimkey()), name(NULL), reader(NULL)
         {
         }
 
@@ -666,6 +769,26 @@ struct animmodel : model
             meshes.deletecontents();
             DELETEP(next);
         }
+
+        virtual void countmem(modelmem &m)
+        {
+            loopv(meshes) m.meshes += meshes[i]->memsize();
+        }
+
+        stream *openmesh(const char *file, const char *mode) { return reader ? reader->open(file, mode) : openfile(file, mode); }
+
+        void mesherror(const char *fmt, ...) PRINTFARGS(2, 3)
+        {
+            defvformatbigstring(msg, fmt, fmt);
+            if(reader) reader->error(msg);
+            else conoutf(colourred, "%s", msg);
+        }
+
+        virtual bool load(const char *name, float smooth) = 0;
+        virtual bool parseanim(const char *name) { return true; }
+        virtual void parseadjust(const char *name, const float *v) {} // changes the animations after it
+        virtual void newskeleton(const char *name, meshgroup *prev) {} // before a worker loads it, sharing the skeleton of the group before
+        virtual bool claimskeleton() { return true; } // once it has been, false if there's another of that name by now
 
         virtual int findtag(const char *name) { return -1; }
         virtual const char *tagname(int i) { return NULL; } // NULL past the last tag
@@ -694,7 +817,12 @@ struct animmodel : model
             looprendermeshes(mesh, m, m.genshadowmesh(tris, t));
         }
 
-        virtual void *animkey() { return this; }
+        void askshaders(vector<skin> &skins)
+        {
+            looprendermeshes(mesh, m, if(skins.inrange(i)) skins[i].askshaders(m));
+        }
+
+        virtual uint animkey() { return key; }
         virtual bool instanceable() const { return false; } // nothing it draws differs between instances but their records
         virtual int totalframes() const { return 1; }
         bool hasframe(int i) const { return i>=0 && i<totalframes(); }
@@ -785,6 +913,16 @@ struct animmodel : model
 
     static hashnameset<meshgroup *> meshgroups;
 
+    static meshgroup *takeparsed(const char *name, const char *skel, float smooth);
+    virtual meshgroup *newmeshgroup() { return NULL; }
+
+    static void releasemeshes(meshgroup *group)
+    {
+        if(--group->shared > 0) return;
+        meshgroups.remove(group->name);
+        delete group;
+    }
+
     struct linkedpart
     {
         part *p;
@@ -815,6 +953,7 @@ struct animmodel : model
         virtual ~part()
         {
             loopk(MAXANIMPARTS) DELETEA(anims[k]);
+            if(meshes) releasemeshes(meshes);
         }
 
         virtual void cleanup()
@@ -933,7 +1072,7 @@ struct animmodel : model
 
         void preloadshaders()
         {
-            loopv(skins) skins[i].preloadshader();
+            if(meshes) meshes->askshaders(skins);
         }
 
         void preloadmeshes()
@@ -1016,7 +1155,7 @@ struct animmodel : model
             {
                 animinterpinfo &ai = d->animinterp[interp];
                 if((info.anim&(ANIM_LOOP|ANIM_CLAMP))==ANIM_CLAMP) aitime = min(aitime, int(info.range*info.speed*0.5f));
-                void *ak = meshes->animkey();
+                uint ak = meshes->animkey();
                 if(d->ragdoll && d->ragdoll->millis != lastmillis)
                 {
                     ai.prev.range = ai.cur.range = 0;
@@ -1215,6 +1354,8 @@ struct animmodel : model
                 r.streaksharp = half(max(state->streakshape.x, 0.5f));
                 r.streakglow = half(clamp(state->streakshape.y, 0.0f, 1.0f));
             }
+            if(model->arrived && modeldissolve && (drawtex == DRAWTEX_NONE || drawtex == DRAWTEX_MODELPREVIEW))
+                r.streakcolour |= uint((1 - arrivefade(model->arrived))*255)<<24;
             r.rimlight = 0;
             r.rimglow = half(0.0f);
             r.rimsharp = half(1.0f);
@@ -1372,7 +1513,6 @@ struct animmodel : model
 
         virtual void loaded()
         {
-            meshes->shared++;
             loopv(skins) skins[i].setkey();
         }
     };
@@ -1810,7 +1950,7 @@ struct animmodel : model
         return false;
     }
 
-    void *animkey() { return parts.empty() || !parts[0]->meshes ? this : parts[0]->meshes->animkey(); }
+    uint animkey() { return parts.empty() || !parts[0]->meshes ? key : parts[0]->meshes->animkey(); }
 
     bool windonly() const
     {
@@ -1831,6 +1971,12 @@ struct animmodel : model
         return parts[0]->pitchscale != 0;
     }
 
+    bool isscenery() const
+    {
+        for(const model *m = this; m; m = m->parentlod) if(m->scenery) return true;
+        return false;
+    }
+
     bool alphatested() const
     {
         loopv(parts) if(parts[i]->alphatested()) return true;
@@ -1848,6 +1994,28 @@ struct animmodel : model
     virtual bool loaddefaultparts() { return false; }
     virtual void startload() {}
     virtual void endload() {}
+    virtual void defaultfiles(modelnotes &notes) {} // those loaddefaultparts() would load, if they're there
+
+    static bool notedefault(modelnotes &notes, const char *file)
+    {
+        string s;
+        copystring(s, file);
+        path(s);
+        if(!findzipfile(s) && !findfile(s, "e")) return false;
+        notes.addmesh(s);
+        return true;
+    }
+
+    // whether there's a config, which needn't name any files
+    bool note(modelnotes &notes)
+    {
+        startload();
+        notedmodel = &notes;
+        bool found = loadconfig();
+        notedmodel = NULL;
+        endload();
+        return found;
+    }
 
     bool load(model *parent)
     {
@@ -1873,10 +2041,67 @@ struct animmodel : model
         loopv(lod) if(lod[i].m) lod[i].m->preloadshaders();
     }
 
+    void countmem(modelmem &m)
+    {
+        model::countmem(m);
+        loopv(parts) for(meshgroup *group = parts[i]->meshes; group; group = group->next)
+        {
+            if(group->mempass == m.pass) continue;
+            group->mempass = m.pass;
+            group->countmem(m);
+        }
+    }
+
     void preloadmeshes()
     {
         loopv(parts) parts[i]->preloadmeshes();
         loopv(lod) if(lod[i].m) lod[i].m->preloadmeshes();
+    }
+
+    void wanttextures()
+    {
+        loopv(parts) loopvj(parts[i]->skins) parts[i]->skins[j].wanttextures();
+        loopv(lod) if(lod[i].m) wantmodel(lod[i].m);
+    }
+
+    void askskins()
+    {
+        loopv(parts) loopvj(parts[i]->skins) parts[i]->skins[j].askskins();
+    }
+
+    void measureskins(float pixels, Texture *mixer = NULL)
+    {
+        loopv(parts)
+        {
+            part *p = parts[i];
+            if(p->meshes) loopvj(p->skins) if(p->meshes->meshes.inrange(j) && p->meshes->meshes[j]->canrender)
+                p->skins[j].measureskins(pixels*scale*p->meshes->meshes[j]->getskinsize(), mixer);
+        }
+    }
+
+    bool requestskins(int priority, bool map = false)
+    {
+        if(skinned == assetworld && !map) return true;
+        if(!texturequeue::allowed()) return false;
+        bool ready = true;
+        loopv(parts) loopvj(parts[i]->skins) if(!parts[i]->skins[j].requestskins(priority, map)) ready = false;
+        if(ready) skinned = assetworld;
+        return ready;
+    }
+
+    void needskins()
+    {
+        loopv(parts) loopvj(parts[i]->skins) parts[i]->skins[j].needskin();
+        loopv(lod) if(lod[i].m) lod[i].m->needskins();
+    }
+
+    void forgetshaders()
+    {
+        loopv(parts) loopvj(parts[i]->skins)
+        {
+            parts[i]->skins[j].cleanup();
+            parts[i]->skins[j].rsmshader = NULL;
+        }
     }
 
     void setshader(Shader *shader)
@@ -2264,6 +2489,7 @@ template<class MDL, class MESH> struct modelcommands
     }
 
     #define loopmeshes(meshname, m, body) do { \
+        checknoted; \
         if(!MDL::loading || MDL::loading->parts.empty()) { conoutf(colourred, "Not loading an %s", MDL::formatname()); return; } \
         part &mdl = *MDL::loading->parts.last(); \
         if(!mdl.meshes) return; \
@@ -2281,11 +2507,12 @@ template<class MDL, class MESH> struct modelcommands
 
     static void setskin(char *meshname, char *tex, char *masks, float *envmapmax, float *envmapmin)
     {
+        if(notedmodel) { notedmodel->addimage(MDL::dir, tex); notedmodel->addimage(MDL::dir, masks); return; }
         loopskins(meshname, s,
-            s.tex = textureload(makerelpath(MDL::dir, tex), 0, true, false);
+            s.tex = textureload(makerelpath(MDL::dir, tex), 0, true, false, false, TEXKIND_COLOUR);
             if(*masks)
             {
-                s.masks = textureload(makerelpath(MDL::dir, masks), 0, true, false);
+                s.masks = textureload(makerelpath(MDL::dir, masks), 0, true, false, false, TEXKIND_DATA);
                 s.envmapmax = *envmapmax;
                 s.envmapmin = *envmapmin;
             }
@@ -2361,6 +2588,7 @@ template<class MDL, class MESH> struct modelcommands
 
     static void setenvmap(char *meshname, char *envmap, float *envmapmin, float *envmapmax)
     {
+        checknoted;
         Texture *tex = cubemapload(envmap);
         loopskins(meshname, s,
         {
@@ -2372,16 +2600,18 @@ template<class MDL, class MESH> struct modelcommands
 
     static void setbumpmap(char *meshname, char *normalmapfile)
     {
-        Texture *normalmaptex = textureload(makerelpath(MDL::dir, normalmapfile), 0, true, false);
+        if(notedmodel) { notedmodel->addimage(MDL::dir, normalmapfile); return; }
+        Texture *normalmaptex = textureload(makerelpath(MDL::dir, normalmapfile), 0, true, false, false, TEXKIND_NORMAL);
         loopskins(meshname, s, s.normalmap = normalmaptex);
     }
 
     // each channel of a mixer is a colour, so a single channel texture can't be one
     static void setmixertex(char *meshname, char *mixerfile)
     {
-        Texture *mixertex = textureload(makerelpath(MDL::dir, mixerfile), 0, true, false);
+        if(notedmodel) { notedmodel->addimage(MDL::dir, mixerfile); return; }
+        Texture *mixertex = textureload(makerelpath(MDL::dir, mixerfile), 0, true, false, false, TEXKIND_DATA);
         if(mixertex == notexture) return;
-        if(mixertex->bpp <= 2)
+        if((!mixertex->loading || mixertex->bpp) && mixertex->bpp <= 2) // otherwise checktextures looks once it has
         {
             conoutf(colourred, "Error: %s mixer needs an RGBA texture: %s", MDL::formatname(), mixerfile);
             return;
@@ -2391,8 +2621,9 @@ template<class MDL, class MESH> struct modelcommands
 
     static void setdecal(char *meshname, char *decal)
     {
+        if(notedmodel) { notedmodel->addimage(MDL::dir, decal); return; }
         loopskins(meshname, s,
-            s.decal = textureload(makerelpath(MDL::dir, decal), 0, true, false);
+            s.decal = textureload(makerelpath(MDL::dir, decal), 0, true, false, false, TEXKIND_COLOUR);
         );
     }
 
@@ -2447,6 +2678,7 @@ template<class MDL, class MESH> struct modelcommands
 
     static void setlink(int *parent, int *child, char *tagname, float *x, float *y, float *z, float *yaw, float *pitch, float *roll)
     {
+        checknoted;
         if(!MDL::loading) { conoutf(colourred, "Not loading an %s", MDL::formatname()); return; }
         if(!MDL::loading->parts.inrange(*parent) || !MDL::loading->parts.inrange(*child)) { conoutf(colourred, "No models loaded to link in %s", MDL::loading->name); return; }
         if(!MDL::loading->parts[*parent]->link(MDL::loading->parts[*child], tagname, vec(*x, *y, *z), vec(*yaw, *pitch, *roll))) conoutf(colourred, "Could not link model %s", MDL::loading->name);

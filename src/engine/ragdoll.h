@@ -135,7 +135,10 @@ struct ragdolldata
         vert() : oldpos(0, 0, 0), pos(0, 0, 0), newpos(0, 0, 0), undo(0, 0, 0), weight(0), collided(false), stuck(true) {}
     };
 
+    static vector<ragdolldata *> all;
+
     ragdollskel *skel;
+    dynent *owner;
     int millis, collidemillis, collisions, floating, lastmove, unsticks;
     vec offset, center;
     float radius, ztop, zbottom, timestep, scale;
@@ -144,8 +147,9 @@ struct ragdolldata
     matrix4x3 *animjoints;
     dualquat *reljoints;
 
-    ragdolldata(ragdollskel *skel, float scale = 1)
+    ragdolldata(ragdollskel *skel, dynent *owner, float scale = 1)
         : skel(skel),
+          owner(owner),
           millis(lastmillis),
           collidemillis(0),
           collisions(0),
@@ -160,10 +164,12 @@ struct ragdolldata
           animjoints(!skel->animjoints || skel->joints.empty() ? NULL : new matrix4x3[skel->joints.length()]),
           reljoints(skel->reljoints.empty() ? NULL : new dualquat[skel->reljoints.length()])
     {
+        all.add(this);
     }
 
     ~ragdolldata()
     {
+        all.removeobj(this);
         delete[] verts;
         delete[] tris;
         if(animjoints) delete[] animjoints;
@@ -566,6 +572,14 @@ void moveragdoll(dynent *d)
 void cleanragdoll(dynent *d)
 {
     DELETEP(d->ragdoll);
+}
+
+vector<ragdolldata *> ragdolldata::all;
+
+// for a skeleton about to be deleted
+static void dropragdolls(ragdollskel *skel)
+{
+    loopvrev(ragdolldata::all) if(ragdolldata::all[i]->skel == skel) cleanragdoll(ragdolldata::all[i]->owner);
 }
 
 void warpragdoll(dynent *d, const vec &vel, const vec &offset)

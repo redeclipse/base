@@ -1248,6 +1248,7 @@ struct BlendBrush
 
     void gentex()
     {
+        assetowner owner(ASSET_IMAGE);
         if(!tex) glGenTextures(1, &tex);
         uchar *buf = new uchar[w*h];
         uchar *dst = buf, *src = data;
@@ -1331,12 +1332,15 @@ static struct blendtexstate
     GLuint indextex = 0, atlastex = 0;
 } blendtex;
 
+static void dropblendtiles();
+
 void clearblendtextures()
 {
+    dropblendtiles();
     if(blendtex.indextex) { glDeleteTextures(1, &blendtex.indextex); blendtex.indextex = 0; }
     if(blendtex.atlastex) { glDeleteTextures(1, &blendtex.atlastex); blendtex.atlastex = 0; }
-    blendtex.index.setsize(0);
-    blendtex.atlas.setsize(0);
+    blendtex.index.release(); // or they'd stay as large as the largest map needed
+    blendtex.atlas.release();
     blendtex.tilechains.clear();
     blendtex.tilenext.setsize(0);
     blendtex.tilerefs.setsize(0);
@@ -1353,6 +1357,7 @@ static int maxblendtexrows() { return max(min(hwtexsize, 1<<14), 1<<10); }
 // uploads what changed, remaking a texture when it has outgrown its rows
 static void uploadblendtextures()
 {
+    assetowner owner(ASSET_WORLD);
     int indexrows = (blendtex.numentries + BT_INDEX_WIDTH-1)/BT_INDEX_WIDTH, atlasrows = (blendtex.numtiles + BT_ATLAS_TILES-1)/BT_ATLAS_TILES;
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     if(!blendtex.indextex || indexrows > blendtex.indexrows)
@@ -1552,13 +1557,30 @@ static int blendpageentry(int dim, const ivec &page, bool make)
     return blendtableentry(entry, ivec(inregion).sub(ivec(chunk).mul(BT_CHUNK_PAGES)), make);
 }
 
-// rebuilds the slice block of one page along one axis, reusing its block where it already has one; the tiles it used
-// are released only once its new ones are in place, so a slice that hasn't changed keeps its tile
-static void buildblendpage(int dim, const ivec &page)
+// the texels of each slice of one page along one axis, one after another for those that need a tile
+struct BlendPageTiles
 {
-    int k0 = page[dim]*BT_PAGE_SLICES, r0 = page[R[dim]]*BT_PAGE_SIZE, c0 = page[C[dim]]*BT_PAGE_SIZE;
+    int vals[BT_PAGE_SLICES]; // what buildblendtile() returned
+    uchar texels[BT_PAGE_SLICES*BT_TILE_STRIDE*BT_TILE_STRIDE];
+
+    // can be used by a worker; returns how many of the texels are used
+    int build(int dim, const ivec &page)
+    {
+        int k0 = page[dim]*BT_PAGE_SLICES, r0 = page[R[dim]]*BT_PAGE_SIZE, c0 = page[C[dim]]*BT_PAGE_SIZE, used = 0;
+        loopi(BT_PAGE_SLICES)
+        {
+            vals[i] = buildblendtile(dim, k0 + i, r0, c0, &texels[used]);
+            if(vals[i] < 0) used += BT_TILE_STRIDE*BT_TILE_STRIDE;
+        }
+        return used;
+    }
+};
+
+// puts the slice block of one page along one axis in place, reusing its block where it already has one; the tiles it used
+// are released only once its new ones are in place, so a slice that hasn't changed keeps its tile
+static void placeblendpage(int dim, const ivec &page, const int *vals, const uchar *texels)
+{
     uint slices[BT_PAGE_SLICES], oldslices[BT_PAGE_SLICES];
-    uchar texels[BT_TILE_STRIDE*BT_TILE_STRIDE];
     int entry = blendpageentry(dim, page, false);
     uint old = entry >= 0 ? getblendindex(entry) : BT_UNPAINTED;
     int block = old >= BT_SOLID ? -1 : int(old);
@@ -1566,11 +1588,11 @@ static void buildblendpage(int dim, const ivec &page)
     bool solid = true;
     loopi(BT_PAGE_SLICES)
     {
-        int val = buildblendtile(dim, k0 + i, r0, c0, texels);
-        if(val >= 0) slices[i] = BT_SOLID | val;
+        if(vals[i] >= 0) slices[i] = BT_SOLID | vals[i];
         else
         {
             int tile = useblendtile(texels);
+            texels += BT_TILE_STRIDE*BT_TILE_STRIDE;
             slices[i] = tile >= 0 ? uint(tile) : BT_UNPAINTED;
         }
         if(slices[i] != slices[0]) solid = false;
@@ -1593,6 +1615,13 @@ static void buildblendpage(int dim, const ivec &page)
     if(block < 0) { releaseblendtiles(slices); return; }
     loopi(BT_PAGE_SLICES) setblendindex(block + i, slices[i]);
     releaseblendtiles(oldslices);
+}
+
+static void buildblendpage(int dim, const ivec &page)
+{
+    BlendPageTiles tiles;
+    tiles.build(dim, page);
+    placeblendpage(dim, page, tiles.vals, tiles.texels);
 }
 
 // adds the pages (along dim, in pages) whose tiles read samples of the node inside the rect, unless they are unpainted
@@ -1669,14 +1698,133 @@ void updateblendtextures(const ivec &bbmin, const ivec &bbmax)
     uploadblendtextures();
 }
 
+// a map's painted pages, found and built by the workers while the rest of it loads; the blendmap can't change until they're
+// finished or dropped
+#define BLENDTILEJOBS 32 // at most, as finished ones wait in the pool, which only holds so many
+
+struct BlendTileResult
+{
+    int dim;
+    vector<ivec> pages;
+    vector<int> vals; // BT_PAGE_SLICES for each page
+    vector<uchar> texels;
+};
+
+static vector<uint> blendtilejobs;
+static vector<BlendTileResult *> blendtileresults; // for each job, so they're used in the same order each time; NULL until it's applied
+
+struct blendtilejob : assetjob
+{
+    int dim, index;
+    vector<int> depths; // of the pages to build, in pages along dim
+    BlendTileResult *result;
+
+    blendtilejob(int dim, int index) : dim(dim), index(index), result(new BlendTileResult) { result->dim = dim; }
+    ~blendtilejob() { delete result; }
+
+    void run()
+    {
+        hashset<ivec> pages;
+        BlendPageTiles tiles;
+        loopv(depths)
+        {
+            if(cancelled()) return;
+            pages.clear();
+            loopk(BT_PAGE_SLICES)
+            {
+                BlendMapRoot *root = findblendslice(dim, depths[i]*BT_PAGE_SLICES + k);
+                if(root) findblendpages(root->type, *root, 0, 0, blendmapsize(), 0, 0, blendmapsize(), blendmapsize(), dim, depths[i], pages);
+            }
+            enumerate(pages, ivec, page,
+            {
+                int used = tiles.build(dim, page);
+                result->pages.add(page);
+                result->vals.put(tiles.vals, BT_PAGE_SLICES);
+                result->texels.put(tiles.texels, used);
+            });
+        }
+        bytes = result->pages.length()*sizeof(ivec) + result->vals.length()*sizeof(int) + result->texels.length();
+    }
+
+    bool apply()
+    {
+        blendtileresults[index] = result;
+        result = NULL;
+        return true;
+    }
+};
+
+// waits for those the workers have, as they read the blendmap
+static void waitblendtiles()
+{
+    loopv(blendtilejobs) assetjobs.finish(blendtilejobs[i]);
+    blendtilejobs.setsize(0);
+}
+
+static void dropblendtiles()
+{
+    waitblendtiles();
+    blendtileresults.deletecontents();
+}
+
+void startblendtiles()
+{
+    if(blendtex.built || blendtilejobs.length() || assetsync) return;
+    loopk(3)
+    {
+        vector<int> depths;
+        int numslices = min(blendmap.slices[k].length() - 1, numblendslices()); // the first is the one outside the world
+        loopi(max(numslices, 0)) if(findblendslice(k, i))
+        {
+            int depth = i/BT_PAGE_SLICES;
+            if(depths.empty() || depths.last() != depth) depths.add(depth);
+        }
+        int numjobs = min(depths.length(), BLENDTILEJOBS/3);
+        loopi(numjobs)
+        {
+            blendtilejob *job = new blendtilejob(k, blendtilejobs.length());
+            for(int j = i; j < depths.length(); j += numjobs) job->depths.add(depths[j]); // so what's painted close together is shared out
+            blendtileresults.add(NULL);
+            blendtilejobs.add(assetjobs.submit(job, JOB_WORLD, REQUEST_NEEDED));
+        }
+    }
+}
+
 static void buildblendtextures()
 {
+    // with nothing started, or if any were cancelled, all of them are built here
+    waitblendtiles();
+    bool ready = blendtileresults.length() && blendtileresults.find((BlendTileResult *)NULL) < 0;
+    vector<BlendTileResult *> results;
+    results.move(blendtileresults);
     clearblendtextures();
     blendtex.rootsize = max(worldsize/BT_REGION_SIZE, 1);
     allocblendindex(3*blendtex.rootsize*blendtex.rootsize*blendtex.rootsize, BT_UNPAINTED);
     blendtex.built = blendtex.overfull = true;
-    updateblendtextures(ivec(0, 0, 0), ivec(worldsize, worldsize, worldsize));
+    if(ready)
+    {
+        loopv(results)
+        {
+            BlendTileResult &r = *results[i];
+            const uchar *texels = r.texels.getbuf();
+            loopvj(r.pages)
+            {
+                const int *vals = &r.vals[j*BT_PAGE_SLICES];
+                placeblendpage(r.dim, r.pages[j], vals, texels);
+                loopk(BT_PAGE_SLICES) if(vals[k] < 0) texels += BT_TILE_STRIDE*BT_TILE_STRIDE;
+            }
+        }
+        uploadblendtextures();
+    }
+    else updateblendtextures(ivec(0, 0, 0), ivec(worldsize, worldsize, worldsize));
+    results.deletecontents();
     blendtex.overfull = blendtex.full;
+}
+
+// uses what startblendtiles() asked for, if anything
+void finishblendtiles()
+{
+    if(blendtilejobs.length()) buildblendtextures();
 }
 
 void bindblendtexture()

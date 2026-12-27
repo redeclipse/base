@@ -240,6 +240,80 @@ void visiblecubes(bool cull)
     }
 }
 
+// how many pixels something one unit wide covers from one unit away
+float screenscale() { return (drawtex == DRAWTEX_MODELPREVIEW ? viewh*modelpreview::tilesy : viewh)/(2*tanf(fovy/2*RAD)); }
+
+#define SLOTPRIORITYTIME 100 // milliseconds between looking at what's on screen
+
+static inline void raiseslot(Slot *slot, int priority)
+{
+    loopv(slot->sts)
+    {
+        Texture *t = slot->sts[i].t;
+        if(t && t->loading) t->nextpriority = max(t->nextpriority, priority);
+    }
+}
+
+// has the textures that take up the most of the screen load first
+void prioritizeslots()
+{
+    static int lasttime = 0;
+    if(assetsloading.map <= 0 || totalmillis - lasttime < SLOTPRIORITYTIME) return;
+    lasttime = totalmillis;
+    loopv(slots) loopvj(slots[i]->sts) if(slots[i]->sts[j].t) slots[i]->sts[j].t->nextpriority = REQUEST_MAP;
+    float scale = screenscale();
+    for(vtxarray *va = visibleva; va; va = va->next) if(va->texs && va->occluded < OCCLUDE_GEOM && va->curvfc < VFC_FOGGED)
+    {
+        float size = scale*va->size/max(va->distance, 1);
+        int indices = 0;
+        loopi(va->texs + va->blends) indices += va->texelems[i].length;
+        loopi(va->texs + va->blends)
+        {
+            const elementset &e = va->texelems[i];
+            int priority = REQUEST_SEEN + clamp(int(log2f(max(size*sqrtf(e.length/float(max(indices, 1))), 1.f))), 0, REQUEST_BODY - REQUEST_SEEN - 1);
+            VSlot &vslot = lookupvslot(e.texture, false);
+            raiseslot(vslot.slot, priority);
+            if(vslot.layer) raiseslot(lookupvslot(vslot.layer, false).slot, priority);
+            if(vslot.detail) raiseslot(lookupvslot(vslot.detail, false).slot, priority);
+        }
+    }
+    loopv(slots) loopvj(slots[i]->sts)
+    {
+        Texture *t = slots[i]->sts[j].t;
+        if(t) prioritizetexture(t, t->nextpriority);
+    }
+}
+
+// scale is the pixels one unit covers
+static inline void measureslot(VSlot &vslot, float scale)
+{
+    Slot *slot = vslot.slot;
+    if(slot->sts.empty() || !slot->sts[0].t) return;
+    Texture *diffuse = slot->sts[0].t;
+    float pixels = scale*max(diffuse->xs, diffuse->ys)*vslot.scale/TEX_SCALE; // the others are stretched to the same size
+    loopv(slot->sts) needtexels(slot->sts[i].t, pixels);
+}
+
+// finds how many pixels the world's textures need, from the nearest surface that could have them
+void measureslots()
+{
+    if(!measureneeds) return;
+    float scale = screenscale();
+    for(vtxarray *va = visibleva; va; va = va->next) if(va->texelems && va->occluded < OCCLUDE_GEOM && va->curvfc < VFC_FOGGED)
+    {
+        float pixels = scale/max(camera1->o.dist_to_bb(va->bbmin, va->bbmax), 1.f);
+        int texs = va->texs + va->blends + va->alphaback + va->alphafront + va->refract;
+        loopi(texs)
+        {
+            if(i && va->texelems[i].texture == va->texelems[i-1].texture) continue;
+            VSlot &vslot = lookupvslot(va->texelems[i].texture, false);
+            measureslot(vslot, pixels);
+            if(vslot.layer) measureslot(lookupvslot(vslot.layer, false), pixels);
+            if(vslot.detail) measureslot(lookupvslot(vslot.detail, false), pixels);
+        }
+    }
+}
+
 // views drawn into textures share the occlusion state of the vertex arrays, so keep the main view's across them
 struct savedocclusion
 {
@@ -332,12 +406,7 @@ void resetqueries()
 
 void clearqueries()
 {
-    if(globaloqstate) 
-    {
-        globaloqstate->cleanup();
-        delete globaloqstate;
-        globaloqstate = NULL;
-    }
+    if(globaloqstate) globaloqstate->cleanup(); // kept, as whatever was last queried still points to its queries
     loopv(activeoqstates) activeoqstates[i]->cleanup();
 }
 
@@ -1950,9 +2019,10 @@ static void changebatchtmus(renderstate &cur, int pass, geombatch &b)
     }
 }
 
-static inline void bindslottex(renderstate &cur, int type, Texture *tex, GLenum target = GL_TEXTURE_2D)
+static inline void bindslottex(renderstate &cur, int type, Texture *tex)
 {
-    if(cur.textures[type] != tex->id)
+    if(tex->freed && !wanttexture(tex)) tex = notexture;
+    if(cur.textures[type] != tex->id || tex->loading) // which can share its placeholder with others, but still has to be marked as used
     {
         if(cur.tmu != type)
         {
@@ -1962,6 +2032,34 @@ static inline void bindslottex(renderstate &cur, int type, Texture *tex, GLenum 
         settexture(tex);
         cur.textures[type] = tex->id;
     }
+}
+
+// a slot's own cubemap, with the sky's in its place until it's there
+template<class T> static inline void bindslotenvmap(T &cur, Texture *tex)
+{
+    if(tex->freed) wanttexture(tex);
+    if(tex->id) { bindslottex(cur, TEX_ENVMAP, tex); return; }
+    prioritizetexture(tex, REQUEST_SEEN);
+    GLuint id = lookupenvmap(ushort(EMID_SKY));
+    if(cur.textures[TEX_ENVMAP] == id) return;
+    if(cur.tmu != TEX_ENVMAP)
+    {
+        cur.tmu = TEX_ENVMAP;
+        glActiveTexture_(GL_TEXTURE0 + TEX_ENVMAP);
+    }
+    glBindTexture(GL_TEXTURE_CUBE_MAP, cur.textures[TEX_ENVMAP] = id);
+}
+
+static inline void bindslotcolour(renderstate &cur, int type, Texture *tex)
+{
+    GLuint id = slotcolour(tex);
+    if(cur.textures[type] == id) return;
+    if(cur.tmu != type)
+    {
+        cur.tmu = type;
+        glActiveTexture_(GL_TEXTURE0 + type);
+    }
+    glBindTexture(GL_TEXTURE_2D, cur.textures[type] = id);
 }
 
 VAR(0, blankgeom, 0, 0, 1);
@@ -2219,11 +2317,12 @@ static void settouchtex(const geombatch &b)
 
 static void changeslottmus(renderstate &cur, int pass, Slot &slot, VSlot &vslot)
 {
-    Texture *diffuse = blankgeom ? (blanktexture ? blanktexture : notexture) : (!slot.sts.empty() ? slot.sts[0].t : notexture);
+    Texture *diffuse = !slot.sts.empty() ? slot.sts[0].t : notexture;
 
     if(pass==RENDERPASS_GBUFFER || pass==RENDERPASS_RSM || pass==RENDERPASS_SMALPHA)
     {
-        bindslottex(cur, TEX_DIFFUSE, diffuse);
+        if(blankgeom) bindslotcolour(cur, TEX_DIFFUSE, diffuse);
+        else bindslottex(cur, TEX_DIFFUSE, diffuse);
 
         if(pass == RENDERPASS_GBUFFER)
         {
@@ -2281,7 +2380,7 @@ static void changeslottmus(renderstate &cur, int pass, Slot &slot, VSlot &vslot)
         switch(t.type)
         {
             case TEX_ENVMAP:
-                if(t.t) bindslottex(cur, t.type, t.t, GL_TEXTURE_CUBE_MAP);
+                if(t.t) bindslotenvmap(cur, t.t);
                 break;
             case TEX_NORMAL:
             case TEX_GLOW:
@@ -3193,9 +3292,10 @@ static void changebatchtmus(decalrenderer &cur, int pass, decalbatch &b)
     }
 }
 
-static inline void bindslottex(decalrenderer &cur, int type, Texture *tex, GLenum target = GL_TEXTURE_2D)
+static inline void bindslottex(decalrenderer &cur, int type, Texture *tex)
 {
-    if(cur.textures[type] != tex->id)
+    if(tex->freed && !wanttexture(tex)) tex = notexture;
+    if(cur.textures[type] != tex->id || tex->loading) // which can share its placeholder with others, but still has to be marked as used
     {
         if(cur.tmu != type)
         {
@@ -3238,7 +3338,7 @@ static void changeslottmus(decalrenderer &cur, int pass, DecalSlot &slot)
         switch(t.type)
         {
             case TEX_ENVMAP:
-                if(t.t) bindslottex(cur, t.type, t.t, GL_TEXTURE_CUBE_MAP);
+                if(t.t) bindslotenvmap(cur, t.t);
                 break;
             case TEX_NORMAL:
             case TEX_GLOW:
@@ -3643,8 +3743,11 @@ static void genshadowmesh(int idx, extentity &e)
     shadowmapping = 0;
 }
 
+static int nextshadowmesh = -1; // while they're made during play, the entity to go on from
+
 void clearshadowmeshes()
 {
+    nextshadowmesh = -1;
     changedmapmodels(); // shadows hold which map models have their own shadow mesh
     if(shadowvbos.length()) { glDeleteBuffers_(shadowvbos.length(), shadowvbos.getbuf()); shadowvbos.setsize(0); }
     if(shadowmeshes.numelems)
@@ -3663,13 +3766,8 @@ void clearshadowmeshes()
 
 VARF(0, smmesh, 0, 1, 1, { if(!smmesh) clearshadowmeshes(); });
 
-void genshadowmeshes(bool loading)
+static void linkshadowmeshes()
 {
-    clearshadowmeshes();
-    if(!smmesh) return;
-
-    if(loading) progress(0, "Generating shadow meshes..");
-
     vector<extentity *> &ents = entities::getents();
     shadowmeshlinked.setsize(0);
     loopv(ents) shadowmeshlinked.add(0);
@@ -3678,12 +3776,50 @@ void genshadowmeshes(bool loading)
         shadowmeshlinked[i] = 1;
         loopvj(ents[i]->links) if(shadowmeshlinked.inrange(ents[i]->links[j])) shadowmeshlinked[ents[i]->links[j]] = 1;
     }
-    loopv(ents)
+}
+
+static inline bool hasshadowmesh(const extentity &e) { return e.type == ET_LIGHT && !(e.flags&EF_VIRTUAL) && !(e.attrs[6]&L_COLOURONLY); }
+
+void genshadowmeshes(bool loading)
+{
+    assetowner owner(ASSET_WORLD);
+    clearshadowmeshes();
+    if(!smmesh || (loading && waitshadowmeshes())) return;
+
+    if(loading) progress(0, "Generating shadow meshes..");
+
+    linkshadowmeshes();
+    vector<extentity *> &ents = entities::getents();
+    loopv(ents) if(hasshadowmesh(*ents[i])) genshadowmesh(i, *ents[i]);
+}
+
+// starts making them again during play, where a light without one yet draws all of its shadow itself
+void queueshadowmeshes()
+{
+    clearshadowmeshes();
+    if(!smmesh) return;
+    linkshadowmeshes();
+    nextshadowmesh = 0;
+}
+
+bool makingshadowmeshes() { return nextshadowmesh >= 0; }
+
+// makes the next of them for about this long
+void updateshadowmeshes(int millis)
+{
+    if(nextshadowmesh < 0) return;
+    assetowner owner(ASSET_WORLD);
+    vector<extentity *> &ents = entities::getents();
+    int start = getclockticks();
+    while(ents.inrange(nextshadowmesh))
     {
-        extentity &e = *ents[i];
-        if(e.type != ET_LIGHT || e.flags&EF_VIRTUAL || e.attrs[6]&L_COLOURONLY) continue;
-        genshadowmesh(i, e);
+        int n = nextshadowmesh++;
+        if(!hasshadowmesh(*ents[n])) continue;
+        genshadowmesh(n, *ents[n]);
+        if(int(getclockticks()) - start >= millis) return;
     }
+    nextshadowmesh = -1;
+    changedmapmodels(); // what lights hold of them since the start doesn't say which have a mesh
 }
 
 // the LODs baked into them follow the shadow sizes, so they're made again when those change

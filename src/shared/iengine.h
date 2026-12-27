@@ -430,9 +430,30 @@ extern void interpolateorientation(dynent *d, float &interpyaw, float &interppit
 extern void setbbfrommodel(dynent *d, const char *mdl, float size = 1);
 extern const char *mapmodelname(int i);
 extern model *loadmodel(const char *name, int i = -1, bool msg = false, model *parent = NULL);
-extern void preloadmodel(const char *name, bool quiet = false);
+extern int modelready(const char *name, bool msg = false); // 1 if it's loaded, 0 having asked for it, -1 if it can't be, which msg says once
+extern bool modelarriving(const char *name); // it's still fading in
+
+// the order textures and sounds load in while nothing waits for them, later ones first; what's on screen is ordered by its size there too
+enum
+{
+    REQUEST_MAP = 0, // the rest of the map's
+    REQUEST_PROP,    // pickups, projectiles and the mode's props
+    REQUEST_PLAYER,  // everyone else in the match
+    REQUEST_OWN,     // the player's own body and weapons
+    REQUEST_SOUND,   // all of them, after the images a loading screen waits for
+    REQUEST_HUD,
+    REQUEST_SEEN,
+    REQUEST_BODY = REQUEST_SEEN + 16, // models that move, such as players and what they hold
+    REQUEST_ICON = REQUEST_BODY + 16, // images that show nothing until they're there
+    REQUEST_HEARD,   // sounds that should be playing
+    REQUEST_NEEDED   // a load is waiting for it
+};
+extern void requestmodel(const char *name, int priority);
+extern void finishscene();
+extern bool requesttexture(Texture *t, int priority);
+extern bool resetrequests();
 extern int modelanimlength(const char *name, int anim, dynent *d = NULL, int basetime = 0);
-extern void flushpreloadedmodels(bool msg = true);
+extern void forgetwornshaders();
 extern void resetmapmodels(int n = 0);
 
 // ragdoll
@@ -639,7 +660,7 @@ enum { CURSOR_DEFAULT = 0, CURSOR_HOVER, CURSOR_HIDDEN, CURSOR_MAX };
 
 // events scripts can follow with onevent: the engine's, then the game's
 #define CMD_EVENT_ENUM(en, um) \
-    en(um, mapload, MAPLOAD) en(um, firstrun, FIRSTRUN) en(um, setupdisplay, SETUPDISPLAY) \
+    en(um, mapload, MAPLOAD) en(um, firstrun, FIRSTRUN) en(um, config, CONFIG) en(um, setupdisplay, SETUPDISPLAY) \
     en(um, vote, GAME_VOTE) en(um, loadout, GAME_LOADOUT) en(um, guidelines, GAME_GUIDELINES) en(um, disconnect, GAME_DISCONNECT) \
     en(um, leave, GAME_LEAVE) en(um, joinlink, GAME_JOINLINK) en(um, queuepop, GAME_QUEUEPOP) \
     en(um, gameevent, GAME_EVENT) en(um, gamedeath, GAME_DEATH) en(um, maximum, MAX)

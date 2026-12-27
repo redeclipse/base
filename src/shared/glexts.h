@@ -307,9 +307,9 @@ extern PFNGLFLUSHMAPPEDBUFFERRANGEPROC glFlushMappedBufferRange_;
 
 #define glCompressedTexImage3D_ glCompressedTexImage3D
 #define glCompressedTexImage2D_ glCompressedTexImage2D
+#define glGetCompressedTexImage_ glGetCompressedTexImage
 #define glCompressedTexSubImage3D_ glCompressedTexSubImage3D
 #define glCompressedTexSubImage2D_ glCompressedTexSubImage2D
-#define glGetCompressedTexImage_ glGetCompressedTexImage
 
 #define glDrawRangeElements_ glDrawRangeElements
 #else
@@ -324,9 +324,9 @@ extern PFNGLCOPYTEXSUBIMAGE3DPROC glCopyTexSubImage3D_;
 
 extern PFNGLCOMPRESSEDTEXIMAGE3DPROC    glCompressedTexImage3D_;
 extern PFNGLCOMPRESSEDTEXIMAGE2DPROC    glCompressedTexImage2D_;
+extern PFNGLGETCOMPRESSEDTEXIMAGEPROC   glGetCompressedTexImage_;
 extern PFNGLCOMPRESSEDTEXSUBIMAGE3DPROC glCompressedTexSubImage3D_;
 extern PFNGLCOMPRESSEDTEXSUBIMAGE2DPROC glCompressedTexSubImage2D_;
-extern PFNGLGETCOMPRESSEDTEXIMAGEPROC   glGetCompressedTexImage_;
 
 extern PFNGLDRAWRANGEELEMENTSPROC glDrawRangeElements_;
 #endif
@@ -733,7 +733,16 @@ typedef void (APIENTRYP PFNGLCOPYBUFFERSUBDATAPROC) (GLenum readTarget, GLenum w
 extern PFNGLDRAWARRAYSINSTANCEDPROC glDrawArraysInstanced_;
 extern PFNGLDRAWELEMENTSINSTANCEDPROC glDrawElementsInstanced_;
 
+#ifndef GL_TEXTURE_BUFFER
+#define GL_TEXTURE_BUFFER                 0x8C2A
+#define GL_MAX_TEXTURE_BUFFER_SIZE        0x8C2B
+typedef void (APIENTRYP PFNGLTEXBUFFERPROC) (GLenum target, GLenum internalformat, GLuint buffer);
+#endif
 extern PFNGLTEXBUFFERPROC glTexBuffer_;
+
+#ifndef GL_CLIP_DISTANCE0
+#define GL_CLIP_DISTANCE0                 0x3000
+#endif
 
 #ifndef GL_ARB_vertex_array_object
 #define GL_ARB_vertex_array_object 1

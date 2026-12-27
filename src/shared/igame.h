@@ -151,11 +151,13 @@ namespace game
     extern void mapgamesounds();
     extern void start();
     extern bool clientoption(char *arg);
-    extern void preload();
+    extern void askmatch();
+    extern void wornmodels(vector<char *> &names);
     extern void cleangl();
     extern void start();
     extern void updatemusic(int type = -1, bool force = false);
     extern void updateworld();
+    extern bool startedplay(); // whether the player is in a running game, so frames matter more than loading
     extern void newmap(int size, const char *mname = "");
     extern void resetmap(bool empty);
     extern void savemap(bool force = false, const char *mname = "");
@@ -213,9 +215,9 @@ namespace game
     extern void rendertags();
     extern void renderpost();
     extern void renderavatar();
-    extern void renderplayerpreview(float scale = 1, const vec4 &mcolor = vec4(1, 1, 1, 1), const char *actions = NULL, float yaw = -1, float offsetyaw = 0, animinterpinfo *interp = NULL);
-    extern void prepareplayerpreview(const char *actions);
-    extern void endplayerpreview(animinterpinfo *interp, vector<vec> &tags, vec &origin);
+    extern bool renderplayerpreview(float scale = 1, const vec4 &mcolor = vec4(1, 1, 1, 1), const char *actions = NULL, float yaw = -1, float offsetyaw = 0, animinterpinfo *interp = NULL, playerlook *look = NULL);
+    extern void prepareplayerpreview(const char *actions, playerlook *look = NULL);
+    extern void endplayerpreview(animinterpinfo *interp, vector<vec> &tags, vec &origin, playerlook *look = NULL);
     extern bool thirdpersonview(bool viewonly = false, physent *d = NULL);
     extern vec thirdpos(const vec &pos, float yaw, float pitch, float dist = 1, float side = 0);
     extern vec camerapos(physent *d, bool hasfoc = false, bool hasyp = false, float yaw = 0, float pitch = 0);

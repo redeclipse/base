@@ -1105,8 +1105,8 @@ DEFSVAR(defsvarp, IDF_COMPLETE|IDF_PERSIST);
         def.s = svariable(name, cur, &def.s, defvar::changed, flags); \
         if(initing == NOT_INITING && def.s[0]) textureload(def.s, *tclamp >= 0 ? *tclamp : 3, true))
 #endif
-DEFTVAR(deftvar, IDF_COMPLETE|IDF_TEXTURE|IDF_PRELOAD);
-DEFTVAR(deftvarp, IDF_COMPLETE|IDF_TEXTURE|IDF_PERSIST|IDF_PRELOAD);
+DEFTVAR(deftvar, IDF_COMPLETE|IDF_TEXTURE);
+DEFTVAR(deftvarp, IDF_COMPLETE|IDF_TEXTURE|IDF_PERSIST);
 
 void setvar(const char *name, int i, bool dofunc, bool def, bool force)
 {
@@ -4352,7 +4352,11 @@ bool execfile(const char *cfgfile, bool msg, int flags)
 {
     string s;
     copystring(s, cfgfile);
+#ifdef STANDALONE
     char *buf = loadfile(s, NULL);
+#else
+    char *buf = loadingmodel ? loadmodelscript(s) : loadfile(s, NULL);
+#endif
     if(!buf)
     {
         if(msg || verbose >= 2) conoutf(colourred, "Could not read %s", cfgfile);

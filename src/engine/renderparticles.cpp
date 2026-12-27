@@ -182,6 +182,7 @@ struct partrenderer
 
     virtual void preload()
     {
+        assetowner owner(ASSET_PARTICLE);
         if(texname && !tex) tex = textureload(texname, texclamp);
     }
 
@@ -190,7 +191,7 @@ struct partrenderer
     {
         if(step)
         {
-            if(p->enviro) numenvparts++;
+            if(p->enviro && !paused) numenvparts++; // updateparticles() doesn't start the count again while paused
             p->prev = p->o;
         }
 
@@ -405,6 +406,7 @@ struct listrenderer : partrenderer
         p->collide = collide;
         p->val = val;
         p->enviro = enviroparts;
+        p->precollide = false;
         p->inmaterial = type&PT_MATERIAL ? lookupmaterial(p->o) : -1;
         if((p->owner = pl) != NULL && (p->owner->type == ENT_PLAYER || p->owner->type == ENT_AI)) switch(type&PT_TYPE)
         {
@@ -930,6 +932,7 @@ struct varenderer : partrenderer
         p->flags = 0x80 | (rndmask ? rnd(0x80) & rndmask : 0);
         if(type&PT_HAZE) p->haze = parthaze.packed;
         p->enviro = enviroparts;
+        p->precollide = false;
         p->inmaterial = type&PT_MATERIAL ? lookupmaterial(p->o) : -1;
         p->wind.reset();
         lastupdate = -1;
@@ -1086,6 +1089,7 @@ struct varenderer : partrenderer
 
         genverts();
 
+        assetowner owner(ASSET_PARTICLE);
         if(!vbo) glGenBuffers_(1, &vbo);
         gle::bindvbo(vbo);
         glBufferData_(GL_ARRAY_BUFFER, maxparts*4*sizeof(partvert), NULL, GL_STREAM_DRAW);
@@ -1450,6 +1454,7 @@ void orderparts()
 void initparticles()
 {
     if(initing) return;
+    texturequeue queue;
     if(!particleshader) particleshader = lookupshaderbyname("particle");
     if(!particlenotextureshader) particlenotextureshader = lookupshaderbyname("particlenotexture");
     if(!particletextshader) particletextshader = lookupshaderbyname("particletext");
@@ -1463,6 +1468,7 @@ void initparticles()
         loadprogress = float(i+1)/(sizeof(parts)/sizeof(parts[0]));
         parts[i]->preload();
     }
+    if(!particletex) particletex = textureload(particlehazetex, 0, true, false);
     loadprogress = 0;
     orderparts();
 }
@@ -1658,6 +1664,7 @@ particle *newparticle(const vec &o, const vec &d, int fade, int type, int color,
         return &dummy;
     }
     if(fade + emitoffset < 0) return &dummy;
+    if(paused && fade > 5) return &dummy; // those already there don't fade until time moves again, so more would only pile up
     addedparticles++;
 
     particle *newpart = parts[type]->addpart(o, d, fade, color, size, blend, hintcolor, hintblend, gravity, collide, val, pl, envcolor, envblend);

@@ -8,6 +8,8 @@ int hasstencil = 0;
 
 VARR(glversion, 0);
 VARR(glslversion, 0);
+void (APIENTRY *glMaxShaderCompilerThreads_)(GLuint count) = NULL;
+bool hasparallelshaders = false; // the driver compiles on threads of its own and can say when it's done
 VARR(glvertexviewport, 0); // vertex shaders can pick their viewport: 1 by GL_ARB_shader_viewport_layer_array, 2 by GL_AMD_vertex_shader_viewport_index
 
 // GL_EXT_timer_query
@@ -63,9 +65,9 @@ PFNGLCOPYTEXSUBIMAGE3DPROC glCopyTexSubImage3D_ = NULL;
 
 PFNGLCOMPRESSEDTEXIMAGE3DPROC    glCompressedTexImage3D_    = NULL;
 PFNGLCOMPRESSEDTEXIMAGE2DPROC    glCompressedTexImage2D_    = NULL;
+PFNGLGETCOMPRESSEDTEXIMAGEPROC   glGetCompressedTexImage_   = NULL;
 PFNGLCOMPRESSEDTEXSUBIMAGE3DPROC glCompressedTexSubImage3D_ = NULL;
 PFNGLCOMPRESSEDTEXSUBIMAGE2DPROC glCompressedTexSubImage2D_ = NULL;
-PFNGLGETCOMPRESSEDTEXIMAGEPROC   glGetCompressedTexImage_   = NULL;
 
 PFNGLDRAWRANGEELEMENTSPROC glDrawRangeElements_ = NULL;
 #endif
@@ -394,9 +396,9 @@ void gl_checkextensions()
 
     glCompressedTexImage3D_ =     (PFNGLCOMPRESSEDTEXIMAGE3DPROC)     getprocaddress("glCompressedTexImage3D");
     glCompressedTexImage2D_ =     (PFNGLCOMPRESSEDTEXIMAGE2DPROC)     getprocaddress("glCompressedTexImage2D");
+    glGetCompressedTexImage_ =    (PFNGLGETCOMPRESSEDTEXIMAGEPROC)    getprocaddress("glGetCompressedTexImage");
     glCompressedTexSubImage3D_ =  (PFNGLCOMPRESSEDTEXSUBIMAGE3DPROC)  getprocaddress("glCompressedTexSubImage3D");
     glCompressedTexSubImage2D_ =  (PFNGLCOMPRESSEDTEXSUBIMAGE2DPROC)  getprocaddress("glCompressedTexSubImage2D");
-    glGetCompressedTexImage_ =    (PFNGLGETCOMPRESSEDTEXIMAGEPROC)    getprocaddress("glGetCompressedTexImage");
 
     glDrawRangeElements_ =        (PFNGLDRAWRANGEELEMENTSPROC)        getprocaddress("glDrawRangeElements");
 #endif
@@ -748,6 +750,15 @@ void gl_checkextensions()
         if(dbgexts) conoutf(colourred, "Using GL_NV_copy_image extension.");
     }
 
+    if(hasext("GL_KHR_parallel_shader_compile") || hasext("GL_ARB_parallel_shader_compile"))
+    {
+        bool khr = hasext("GL_KHR_parallel_shader_compile");
+        glMaxShaderCompilerThreads_ = (void (APIENTRY *)(GLuint))getprocaddress(khr ? "glMaxShaderCompilerThreadsKHR" : "glMaxShaderCompilerThreadsARB");
+        hasparallelshaders = true;
+        if(dbgexts) conoutf(colourred, "Using %s extension.", khr ? "GL_KHR_parallel_shader_compile" : "GL_ARB_parallel_shader_compile");
+    }
+    else hasparallelshaders = false;
+
     if((glversion >= 410 || hasext("GL_ARB_viewport_array")) && (hasext("GL_ARB_shader_viewport_layer_array") || hasext("GL_AMD_vertex_shader_viewport_index")))
     {
         glViewportArrayv_ = (PFNGLVIEWPORTARRAYVPROC)getprocaddress("glViewportArrayv");
@@ -827,7 +838,7 @@ struct timer
     uint starttime;
     float result, print;
 };
-static vector<timer> timers;
+static vector<timer *> timers; // never freed, as others can be added or all of them reset while one is running
 static vector<int> timerorder;
 static int timercycle = 0;
 
@@ -835,14 +846,15 @@ extern int usetimers;
 
 timer *findtimer(const char *name, bool gpu)
 {
-    loopv(timers) if(!strcmp(timers[i].name, name) && timers[i].gpu == gpu)
+    loopv(timers) if(!strcmp(timers[i]->name, name) && timers[i]->gpu == gpu)
     {
         timerorder.removeobj(i);
         timerorder.add(i);
-        return &timers[i];
+        if(gpu && !timers[i]->query[0]) glGenQueries_(timer::MAXQUERY, timers[i]->query);
+        return timers[i];
     }
     timerorder.add(timers.length());
-    timer &t = timers.add();
+    timer &t = *timers.add(new timer);
     t.name = name;
     t.gpu = gpu;
     memset(t.query, 0, sizeof(t.query));
@@ -885,7 +897,7 @@ void synctimers()
 
     loopv(timers)
     {
-        timer &t = timers[i];
+        timer &t = *timers[i];
         if(t.waiting&(1<<timercycle))
         {
             GLint available = 0;
@@ -904,10 +916,12 @@ void cleanuptimers()
 {
     loopv(timers)
     {
-        timer &t = timers[i];
-        if(t.gpu) glDeleteQueries_(timer::MAXQUERY, t.query);
+        timer &t = *timers[i];
+        if(t.query[0]) glDeleteQueries_(timer::MAXQUERY, t.query);
+        memset(t.query, 0, sizeof(t.query));
+        t.waiting = 0;
+        t.result = t.print = -1;
     }
-    timers.shrink(0);
     timerorder.shrink(0);
 }
 
@@ -921,7 +935,7 @@ int updatetimers()
     if(frametimer && totalmillis-lastprint >= 200) printmillis = framemillis;
     if(usetimers) loopv(timerorder)
     {
-        timer &t = timers[timerorder[i]];
+        timer &t = *timers[timerorder[i]];
         if(t.print < 0 ? t.result >= 0 : totalmillis-lastprint >= 200) t.print = t.result;
     }
     if(totalmillis - lastprint >= 200) lastprint = totalmillis;
@@ -944,7 +958,7 @@ void gettimers(int timenum, int prop, int idx)
     else if(!usetimers) intret(-1);
     else if(timerorder.inrange(timenum))
     {
-        timer &t = timers[timerorder[timenum]];
+        timer &t = *timers[timerorder[timenum]];
         switch(prop)
         {
             case -2: intret(t.print < 0 || (t.gpu && !(t.waiting&(1<<timercycle))) ? 1 : 0); break; // skip
@@ -973,9 +987,13 @@ void gl_resize()
     glViewport(0, 0, hudw, hudh);
 }
 
+#define SHADERTHREADS 4 // the most the driver compiles on: each holds on to memory, and more were no faster
+
 void gl_init()
 {
     GLERROR;
+
+    if(glMaxShaderCompilerThreads_) glMaxShaderCompilerThreads_(SHADERTHREADS); // for each context, as NVIDIA's driver uses none until it's told
 
     glClearColor(0, 0, 0, 0);
     glClearDepth(1);
@@ -998,7 +1016,6 @@ void gl_init()
     gle::setup();
 
     setupshaders();
-    setuptexcompress();
 
     GLERROR;
 
@@ -1826,12 +1843,14 @@ void clipminimap(ivec &bbmin, ivec &bbmax, cube *c = worldroot, const ivec &co =
     }
 }
 
-void drawminimap()
+void drawminimap(bool redraw)
 {
     if(!hud::needminimap()) { clearminimap(); return; }
 
+    texturewhole whole(!redraw);
+    texturequeue queue(!recorder::isrecording());
     GLERROR;
-    progress(0, "Generating mini-map..");
+    if(!redraw) progress(0, "Generating mini-map..");
 
     drawtex = DRAWTEX_MINIMAP;
 
@@ -1892,7 +1911,7 @@ void drawminimap()
     glEnable(GL_DEPTH_TEST);
 
     xtravertsva = xtraverts = glde = gbatches = vtris = vverts = mdlinstdraws = mdlinstances = 0;
-    flipqueries();
+    if(isoqstate()) flipqueries(); // those of the main view are still to be read when this is drawn during play
 
     ldrscale = 1;
     ldrscaleb = ldrscale / 255;
@@ -1942,8 +1961,9 @@ void drawminimap()
     glDeleteFramebuffers_(1, &fbo);
 
     glViewport(0, 0, hudw, hudh);
+    if(!redraw) drewminimap();
 }
-COMMAND(0, drawminimap, "");
+ICOMMAND(0, drawminimap, "", (void), drawminimap());
 
 void drawcubemap(int size, const vec &o, float yaw, float pitch, bool onlysky)
 {
@@ -1964,7 +1984,6 @@ void drawcubemap(int size, const vec &o, float yaw, float pitch, bool onlysky)
     int fogmat, abovemat;
     float fogbelow;
     getcamfogmat(fogmat, abovemat, fogbelow);
-    setfog(abovemat);
 
     float oldaspect = aspect, oldfovy = fovy, oldfov = curfov, oldldrscale = ldrscale, oldldrscaleb = ldrscaleb;
     int oldfarplane = farplane, oldvieww = vieww, oldviewh = viewh;
@@ -1979,10 +1998,12 @@ void drawcubemap(int size, const vec &o, float yaw, float pitch, bool onlysky)
     glEnable(GL_DEPTH_TEST);
 
     xtravertsva = xtraverts = glde = gbatches = vtris = vverts = mdlinstdraws = mdlinstances = 0;
-    flipqueries();
+    if(isoqstate()) flipqueries(); // those of the main view are still to be read when this is drawn during play
 
     ldrscale = 1;
     ldrscaleb = ldrscale / 255;
+
+    setfog(abovemat); // the colour is scaled for the view it's in
 
     visiblecubes();
 
@@ -2233,6 +2254,11 @@ void gl_drawview()
     ldrscaleb = ldrscale / 255;
 
     visiblecubes();
+    if(!drawtex)
+    {
+        prioritizeslots();
+        measureslots();
+    }
 
     if(!drawtex && wireframe && editmode && !editinhibit) glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
 

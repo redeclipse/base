@@ -4,11 +4,12 @@
 
 struct vboinfo
 {
-    int uses;
+    int uses, len;
     uchar *data;
 };
 
 hashtable<GLuint, vboinfo> vbos;
+size_t vbomem = 0; // what the copies kept of them take
 
 VAR(0, printvbo, 0, 0, 1);
 VARFN(0, vbosize, maxvbosize, 0, 1<<14, 1<<16, allchanged());
@@ -36,13 +37,18 @@ void destroyvbo(GLuint vbo)
     if(!vbi.uses)
     {
         glDeleteBuffers_(1, &vbo);
-        if(vbi.data) delete[] vbi.data;
+        if(vbi.data)
+        {
+            vbomem -= vbi.len;
+            delete[] vbi.data;
+        }
         vbos.remove(vbo);
     }
 }
 
 void genvbo(int type, void *buf, int len, vtxarray **vas, int numva)
 {
+    assetowner owner(ASSET_WORLD);
     gle::disable();
 
     GLuint vbo;
@@ -54,7 +60,9 @@ void genvbo(int type, void *buf, int len, vtxarray **vas, int numva)
 
     vboinfo &vbi = vbos[vbo];
     vbi.uses = numva;
+    vbi.len = len;
     vbi.data = new uchar[len];
+    vbomem += len;
     memcpy(vbi.data, buf, len);
 
     if(printvbo) conoutf(colourwhite, "VBO %d: type %d, size %d, %d uses", vbo, type, len, numva);
@@ -1811,7 +1819,7 @@ void findtjoints()
     gencubeedges();
     tjoints.setsize(0);
     enumeratekt(edgegroups, edgegroup, g, int, e, findtjoints(e, g));
-    cubeedges.setsize(0);
+    cubeedges.release(); // several megabytes on a large map
     edgegroups.clear();
 }
 
@@ -1825,6 +1833,7 @@ void octarender()                               // creates va s for all leaf cub
     updateva(worldroot, ivec(0, 0, 0), worldsize/2, csi-1);
     loadprogress = 0;
     flushvbo();
+    vc.matsurfs.release();
 
     explicitsky = touchtexfaces = 0;
     loopv(valist)
@@ -1883,8 +1892,9 @@ void allchanged(bool load)
     if(!connected()) load = false;
     changedmapmodels();
     changedselchild();
-    progress(-20, "Recalculating world..");
+    progresssteps steps(21, "Recalculating world..");
     updateworldcols(); // the shaders, envmaps and minimap below are made from them
+    if(load) startblendtiles(); // which only read the blendmap, so nothing until they're finished may change it
     PROGRESS(0); if(load) initlights();
     PROGRESS(1); clearvas(worldroot);
     PROGRESS(2); resetqueries();
@@ -1901,10 +1911,12 @@ void allchanged(bool load)
     PROGRESS(13); entities::allchanged(load);
     if(load)
     {
+        finishneeded(); // the rest of what's drawn below is drawn again once it has its textures
         PROGRESS(14); genshadowmeshes();
-        PROGRESS(15); updateblendtextures();
+        PROGRESS(15); updateblendtextures(); finishblendtiles();
         PROGRESS(16); seedparticles();
-        PROGRESS(17); genenvtexs();
+        if(maploading) asklightshaders(); // which the driver can compile side by side, where drawing with them would have it do them in turn
+        PROGRESS(17); { loadstep step("Environment maps"); genenvtexs(); }
         PROGRESS(18); drawminimap();
     }
     PROGRESS(19); if(load) clearshadowmapcache(); else clearshadowcache(); // what loading drew shadows of is cleared, but the meshes it made are kept

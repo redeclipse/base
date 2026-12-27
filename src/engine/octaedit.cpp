@@ -4394,6 +4394,7 @@ ICOMMAND(0, getvteximgbpp, "iii", (int *tex, int *sts, int *type),
 {
     VSlot &vslot = universallookup(*tex, *type);
     if(!vslot.slot->sts.inrange(*sts) || !vslot.slot->sts[*sts].t) return;
+    finishtexture(vslot.slot->sts[*sts].t);
     intret(vslot.slot->sts[*sts].t->bpp);
 });
 ICOMMAND(0, getvteximgclamp, "iii", (int *tex, int *sts, int *type),
@@ -4436,6 +4437,7 @@ ICOMMAND(0, getvteximgframes, "iii", (int *tex, int *sts, int *type),
 {
     VSlot &vslot = universallookup(*tex, *type);
     if(!vslot.slot->sts.inrange(*sts) || !vslot.slot->sts[*sts].t) return;
+    finishtexture(vslot.slot->sts[*sts].t);
     intret(vslot.slot->sts[*sts].t->frames.length());
 });
 

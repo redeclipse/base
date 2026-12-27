@@ -585,8 +585,13 @@ namespace game
         VANITYSTYLE_NONE = 0, VANITYSTYLE_PRIV = 1<<0, VANITYSTYLE_MODEL = 1<<1, VANITYSTYLE_HEAD = 1<<2
     };
 
+    static int vanitygen = 1; // changes when the names of their models go
+
     void vanityreset()
     {
+        vanitygen++;
+        forgetwornshaders();
+        projs::removevanities();
         loopvrev(vanities) vanities.remove(i);
         loopv(players) if(players[i]) players[i]->vitems.shrink(0);
         player1->vitems.shrink(0);
@@ -613,6 +618,7 @@ namespace game
         v.tag = newstring(tag);
         v.cond = cond;
         v.style = style;
+        forgetwornshaders();
 
         if(!vanitytypetags.inrange(type)) scriptconoutf(colourorange, "WARNING: Vanity type %d is not declared", type);
 
@@ -693,37 +699,70 @@ namespace game
         return playertypes[d->model%PLAYERTYPES][5];
     }
 
-    // shared by drawing and preloading, so both always build the same model name
+    // the model a vanity has for a head, body and privilege, as far as its style goes by them
+    static void vanityname(string &id, int n, int head, const char *mdl, const char *priv, bool proj)
+    {
+        copystring(id, vanities[n].model);
+        if(vanities[n].style&VANITYSTYLE_HEAD)
+        {
+            bool hashead = head >= 0 && vanities.inrange(head);
+            concformatstring(id, "/%s", hashead ? vanities[head].ref : mdl);
+            if(hashead && vanities[head].style&VANITYSTYLE_MODEL) concformatstring(id, "/%s", mdl);
+        }
+        else if(vanities[n].style&VANITYSTYLE_MODEL) concformatstring(id, "/%s", mdl);
+
+        if(vanities[n].style&VANITYSTYLE_PRIV) concformatstring(id, "/%s", priv);
+        if(proj) concatstring(id, "/proj");
+    }
+
+    // shared by drawing and asking for it early, so both always build the same model name
     const char *vanityfile(int n, int head, const char *mdl, const char *priv, bool proj)
     {
-        const char *file = NULL;
-        if(vanities.inrange(n))
+        if(!vanities.inrange(n)) return NULL;
+        if(vanities[n].style == 0) return proj ? vanities[n].proj : vanities[n].model;
+        string id;
+        vanityname(id, n, head, mdl, priv, proj);
+        loopv(vanities[n].files) if(!strcmp(vanities[n].files[i], id)) return vanities[n].files[i];
+        return vanities[n].files.add(newstring(id)); // kept as what's drawn holds on to it, and searched each time, so only for those worn
+    }
+
+    // the model of every vanity for each head, body and privilege it can have one for, though not all of those are there
+    void wornmodels(vector<char *> &names)
+    {
+        vector<const char *> bodies, privs;
+        loopi(PLAYERTYPES) bodies.add(playertypes[i][5]);
+        for(int i = A_ENEMY; i < A_MAX; i++) bodies.add(actors[i].name);
+        privs.add(server::privnamex(PRIV_NONE, A_BOT, true));
+        loopi(PRIV_LAST+1) loopj(2)
         {
-            // No need for advanced checks if there is no style.
-            if(vanities[n].style == 0) file = proj ? vanities[n].proj : vanities[n].model;
-            else
+            const char *priv = server::privnamex(j ? i|PRIV_LOCAL : i, A_PLAYER, true);
+            bool found = false;
+            loopvk(privs) if(!strcmp(privs[k], priv)) { found = true; break; }
+            if(!found) privs.add(priv);
+        }
+        loopv(vanities)
+        {
+            int style = vanities[i].style;
+            for(int head = -1; head < (style&VANITYSTYLE_HEAD ? vanities.length() : 0); head++)
             {
-                // Unique ID for this vanity setup.
-                defformatstring(id, "%s", vanities[n].model);
-                if(vanities[n].style&VANITYSTYLE_HEAD)
+                if(head >= 0 && vanities[head].type) continue; // only those of the first type are heads
+                bool hasbody = style&VANITYSTYLE_MODEL || (style&VANITYSTYLE_HEAD && (head < 0 || vanities[head].style&VANITYSTYLE_MODEL));
+                loopvj(bodies)
                 {
-                    bool hashead = head >= 0 && vanities.inrange(head);
-                    concformatstring(id, "/%s", hashead ? vanities[head].ref : mdl);
-                    if(hashead && vanities[head].style&VANITYSTYLE_MODEL) concformatstring(id, "/%s", mdl);
+                    if(j && !hasbody) break;
+                    loopvk(privs)
+                    {
+                        if(k && !(style&VANITYSTYLE_PRIV)) break;
+                        loopl(vanities[i].cond&6 ? 2 : 1)
+                        {
+                            string id;
+                            vanityname(id, i, head, bodies[j], privs[k], l != 0);
+                            names.add(newstring(id));
+                        }
+                    }
                 }
-                else if(vanities[n].style&VANITYSTYLE_MODEL) concformatstring(id, "/%s", mdl);
-
-                if(vanities[n].style&VANITYSTYLE_PRIV) concformatstring(id, "/%s", priv);
-                if(proj) concatstring(id, "/proj");
-
-                // Check if we've already found the file.
-                loopv(vanities[n].files) if(!strcmp(vanities[n].files[i], id)) file = vanities[n].files[i];
-
-                // If not already found, build file name from each style.
-                if(!file) file = vanities[n].files.add(newstring(id));
             }
         }
-        return file;
     }
 
     const char *vanityfname(gameent *d, int n, int head, bool proj)
@@ -731,35 +770,39 @@ namespace game
         return vanityfile(n, head, vanitymodel(d), server::privnamex(d->privilege, d->actortype, true), proj);
     }
 
-    // queue every model name a wearer can be drawn with, so nobody joining mid-match loads one while being drawn;
-    // not every combination has a model, and those draw nothing
-    void vanitypreload(const char *mdl, bool hashead, const vector<const char *> &privs)
-    {
-        vector<int> heads;
-        if(hashead) { loopv(vanities) if(!vanities[i].type) heads.add(i); }
-        else heads.add(-1);
+    static_assert(VANITYMAX <= MAXLOOKPARTS, "a look has to have room for every type of vanity");
 
-        loopv(vanities)
+    // what to draw a vanity as: the model it had until the one it has now is there, as nothing waits for it
+    static const char *vanityshown(gameent *d, int n, int head)
+    {
+        int type = vanities[n].type;
+        const char *&shown = d->look.parts[type];
+        if(type && vanities[n].style&VANITYSTYLE_HEAD && vanities.inrange(head)) // made to fit the head, so it goes on with it
         {
-            if(!vanities[i].type && !hashead) continue;
-            int numheads = vanities[i].style&VANITYSTYLE_HEAD ? heads.length() : 1, numprivs = vanities[i].style&VANITYSTYLE_PRIV ? privs.length() : 1;
-            loopj(numheads) loopk(numprivs)
-            {
-                preloadmodel(vanityfile(i, heads[j], mdl, privs[k], false), true);
-                if(vanities[i].cond&6) preloadmodel(vanityfile(i, heads[j], mdl, privs[k], true), true);
-            }
+            const char *headfile = vanityfname(d, head, head);
+            if(headfile && d->look.parts[0] != headfile && !modelready(headfile)) return shown;
         }
+        const char *file = vanityfname(d, n, head);
+        int ready = modelready(file, !type); // not every vanity has a model for everyone, but every head should
+        if(ready > 0) shown = file;
+        else if(type) { if(ready < 0) shown = NULL; }
+        else if(!shown || ready < 0) loopv(vanities) if(!vanities[i].type)
+        {   // nobody goes without a head
+            const char *def = vanityfname(d, i, i);
+            shown = modelready(def) > 0 ? def : NULL;
+            break;
+        }
+        return shown;
     }
 
-    void vanitypreload()
+    // and with it the one it's fading in over, which goes once it has
+    static const char *vanitylook(gameent *d, int n, int head, const char *&old)
     {
-        vector<const char *> privs, botprivs;
-        loopi(PRIV_LAST+1) loopj(2) privs.add(server::privnamex(i|(j ? int(PRIV_LOCAL) : 0), A_PLAYER, true));
-        botprivs.add(server::privnamex(PRIV_NONE, A_BOT, true));
-        privs.add(botprivs[0]);
-
-        loopi(PLAYERTYPES) vanitypreload(playertypes[i][5], actors[A_PLAYER].hashead, privs);
-        vanitypreload(actors[A_JANITOR].name, actors[A_JANITOR].hashead, botprivs);
+        const char *&was = d->look.old[vanities[n].type], *prev = d->look.parts[vanities[n].type], *shown = vanityshown(d, n, head);
+        if(shown != prev) was = prev;
+        if(was && (!shown || was == shown || !modelarriving(shown))) was = NULL;
+        old = was;
+        return shown;
     }
 
     ICOMMAND(0, vanityfname, "i", (int *n), result(vanityfname(player1, *n, vanitybuild(player1), false)));
@@ -3042,27 +3085,54 @@ namespace game
         clearwindemitters();
     }
 
-    void preload()
+    // which actors and weapons this match can have, weapons by spawning with them, choosing them or picking them up
+    static void matchuses(bool *acts, bool *weaps)
     {
-        ai::preload();
-        weapons::preload();
-        projs::preload();
-        loopv(mixers) loopj(2) mixers[i].loadtex(j!=0);
-        vanitypreload();
-        if(m_edit(gamemode) || m_capture(gamemode)) capture::preload();
-        if(m_edit(gamemode) || m_defend(gamemode)) defend::preload();
-        if(m_edit(gamemode) || m_bomber(gamemode)) bomber::preload();
-        loopi(A_MAX)
+        loopi(A_MAX) acts[i] = i < A_ENEMY || (i == A_JANITOR && G(janitorlimit) > 0 && G(janitorbalance) > 0);
+        loopi(W_MAX) weaps[i] = false;
+        loopv(entities::ents)
         {
-            if(actors[i].isplayer)
+            gameentity &e = *(gameentity *)entities::ents[i];
+            if((e.type != WEAPON && e.type != ACTOR) || !entities::isallowed(e)) continue;
+            if(e.type == ACTOR)
             {
-                loopj(PLAYERTYPES) loopk(3) preloadmodel(playertypes[j][k]);
+                if(e.attrs[0] >= 0 && e.attrs[0] < A_TOTAL) acts[e.attrs[0] + A_ENEMY] = true;
+                if(e.attrs[6] > 0 && isweap(e.attrs[6] - 1)) weaps[e.attrs[6] - 1] = true; // one of its own, offset as 0 is the usual
                 continue;
             }
-            preloadmodel(actors[i].mdl);
+            int attr = m_attr(e.type, e.attrs[0]);
+            if(isweap(attr)) weaps[attr] = true;
         }
+        loopi(A_MAX) if(acts[i])
+        {
+            int sweap = m_weapon(i, gamemode, mutators), deploy = A(i, weapondeploy);
+            if(isweap(sweap)) weaps[sweap] = true;
+            if(isweap(deploy)) weaps[deploy] = true;
+        }
+        int extra = m_insta(gamemode, mutators) ? 2 : 1;
+        if(!W(W_MELEE, disabled)) weaps[W_MELEE] = true;
+        if(!W(W_CLAW, disabled) && (m_kaboom(gamemode, mutators) || m_insta(gamemode, mutators) || m_edit(gamemode))) weaps[W_CLAW] = true;
+        if(!W(W_GRENADE, disabled) && A(A_PLAYER, spawngrenades) >= extra) weaps[W_GRENADE] = true;
+        if(!W(W_MINE, disabled) && (m_kaboom(gamemode, mutators) || A(A_PLAYER, spawnmines) >= extra)) weaps[W_MINE] = true;
+        if(m_loadout(gamemode, mutators)) for(int i = W_OFFSET; i < W_ITEM; i++)
+            if(!W(i, disabled) && m_check(W(i, modes), W(i, muts), gamemode, mutators)) weaps[i] = true;
+    }
 
-        flushpreloadedmodels();
+    // asks for the shapes of what this match can have, which nothing waits for; it does nothing for those already there
+    void askmatch()
+    {
+        bool acts[A_MAX], weaps[W_MAX];
+        matchuses(acts, weaps);
+        loopi(A_MAX) if(acts[i])
+        {
+            if(actors[i].isplayer) loopj(PLAYERTYPES) loopk(3) loadmodel(playertypes[j][k], -1, true);
+            else loadmodel(actors[i].mdl, -1, true);
+        }
+        weapons::askmodels(weaps);
+        bool edit = m_edit(gamemode);
+        if(edit || m_capture(gamemode) || m_defend(gamemode)) loadmodel("props/point", -1, true);
+        if(edit || m_capture(gamemode)) loadmodel("props/flag", -1, true);
+        if(edit || m_bomber(gamemode)) loadmodel("props/ball", -1, true);
     }
 
     void resetmap(bool empty) // called just before a map load
@@ -3105,7 +3175,7 @@ namespace game
         physics::reset();
         resetworld();
         resetcursor();
-        if(!empty) preload();
+        if(!empty) askmatch();
         gameent *d;
         int numdyns = numdynents();
         loopi(numdyns) if((d = (gameent *)iterdynents(i)) && gameent::is(d)) d->mapchange(lastmillis, gamemode, mutators);
@@ -3970,12 +4040,82 @@ namespace game
         nexttype = -1;
     }
 
+    bool startedplay()
+    {
+        return connected() && (player1->isediting() || (player1->isalive() && gs_playing(gamestate)));
+    }
+
+    #define REQUESTTIME 250 // milliseconds between looking at what's likely to be drawn soon
+
+    static void requestplayer(gameent *d, bool *weaps)
+    {
+        int atype = clamp(d->actortype, 0, A_MAX - 1), sweap = m_weapon(d->actortype, gamemode, mutators);
+        bool own = d == player1 || d == focus;
+        int priority = own ? REQUEST_OWN : REQUEST_PLAYER;
+        if(actors[atype].isplayer)
+        {
+            loopi(3) if(own || i == 1) requestmodel(playertypes[d->model%PLAYERTYPES][i], priority);
+            int mix = mixerresolve(d->mixer);
+            if(mixers.inrange(mix)) loopi(own ? 2 : 1) requesttexture(mixers[mix].loadtex(i != 0), priority);
+        }
+        else requestmodel(actors[atype].mdl, priority);
+        loopi(W_ALL) if(d->hasweap(i, sweap) || d->loadweap.find(i) >= 0)
+        {
+            weaps[i] = true;
+            requestmodel(weaptype[i].vwep, priority);
+            if(own) requestmodel(weaptype[i].hwep, priority);
+        }
+        int head = vanitybuild(d);
+        bool worn = vanitycheck(d);
+        loopv(d->vitems) if(vanities.inrange(d->vitems[i]) && (vanities[d->vitems[i]].type ? worn : actors[atype].hashead))
+        {
+            requestmodel(vanityfname(d, d->vitems[i], head), priority);
+            if(vanities[d->vitems[i]].cond&6) requestmodel(vanityfname(d, d->vitems[i], head, true), REQUEST_PROP); // for when it comes off
+        }
+    }
+
+    // asks for the skins the match is likely to need before they're drawn, as models only wait for their geometry
+    static void requestassets(bool now = false)
+    {
+        static int lasttime = 0;
+        if(!resetrequests() && !now && totalmillis - lasttime < REQUESTTIME) return;
+        lasttime = totalmillis;
+        bool weaps[W_ALL] = { false };
+        if(player1->state != CS_SPECTATOR) requestplayer(player1, weaps);
+        loopv(players) if(players[i] && !players[i]->isspectator()) requestplayer(players[i], weaps);
+        loopv(entities::ents)
+        {
+            gameentity &e = *(gameentity *)entities::ents[i];
+            if(e.type != WEAPON || !entities::isallowed(e)) continue;
+            int attr = m_attr(e.type, e.attrs[0]);
+            if(!isweap(attr)) continue;
+            weaps[attr] = true;
+            requestmodel(entities::entmdlname(e.type, e.attrs), REQUEST_PROP);
+        }
+        askmatch(); // as settings can change what it can have
+        if(m_capture(gamemode)) requestmodel("props/flag", REQUEST_PROP);
+        if(m_bomber(gamemode)) requestmodel("props/ball", REQUEST_PROP);
+        if(m_capture(gamemode) || m_defend(gamemode) || m_bomber(gamemode)) requestmodel("props/point", REQUEST_PROP);
+        loopi(W_ALL) if(weaps[i])
+        {
+            requestmodel(weaptype[i].vwep, REQUEST_PROP); // as it's thrown or dropped too
+            loopj(2)
+            {
+                loopk(weaptype[i].proj[j].count) requestmodel(weaptype[i].proj[j].name[k], REQUEST_PROP);
+                loopk(weaptype[i].eprj[j].count) requestmodel(weaptype[i].eprj[j].name[k], REQUEST_PROP);
+            }
+        }
+        projs::requestgibs();
+        requesttexture(textureload(hud::zoomtex, 3, true, false), REQUEST_PROP); // without it there's nothing around a scope to hide the view
+    }
+
     void updateworld() // main game update loop
     {
         if(connected())
         {
             if(!curtime || !client::isready)
             {
+                if(maptime > 0 && client::isready) requestassets(); // or while paused, bodies and weapons would lose the detail kept for the match
                 gets2c();
                 if(player1->clientnum >= 0) client::c2sinfo();
                 return;
@@ -3989,6 +4129,8 @@ namespace game
             }
             else if(maptime < 0)
             {
+                requestassets(true);
+                finishscene(); // the server has only now said who and what is in the match, and the first of them drawn would hold up the game
                 maptime = lastmillis ? lastmillis : 1;
                 mapstart = totalmillis ? totalmillis : 1;
                 RUNMAP("on_start");
@@ -3998,6 +4140,7 @@ namespace game
             }
 
             checklights();
+            requestassets();
             player1->conopen = hud::hasinput(true);
             checkoften(player1, true);
             loopv(players) if(players[i]) checkoften(players[i], players[i]->ai != NULL);
@@ -4551,17 +4694,21 @@ namespace game
             if(third)
             {
                 int count = 0, head = vanitybuild(d), found[VANITYMAX] = {0};
-                bool check = vanitycheck(d);
+                bool check = vanitycheck(d), worn[VANITYMAX] = {false};
+                if(d->look.gen != vanitygen) d->look.reset(vanitygen);
+                loopvk(d->vitems) if(vanities.inrange(d->vitems[k])) worn[vanities[d->vitems[k]].type] = true;
+                loopk(VANITYMAX) if(!worn[k]) d->look.parts[k] = d->look.old[k] = NULL;
                 loopvk(d->vitems) if(vanities.inrange(d->vitems[k]))
                 {
                     if(vanities[d->vitems[k]].type ? !check : !actors[d->actortype].hashead) continue;
                     if(found[vanities[d->vitems[k]].type]) continue;
                     if(vanities[d->vitems[k]].cond&1 && third == 2) continue;
                     if(vanities[d->vitems[k]].cond&2 && d->headless) continue;
-                    const char *file = vanityfname(d, d->vitems[k], head);
+                    const char *old = NULL, *file = vanitylook(d, d->vitems[k], head, old);
                     if(file)
                     {
                         mdlattach[ai++] = modelattach(vanities[d->vitems[k]].tag, file);
+                        if(old) mdlattach[ai++] = modelattach(vanities[d->vitems[k]].tag, old);
                         found[vanities[d->vitems[k]].type]++;
                         if(++count >= VANITYMAX) break;
                     }
@@ -5283,13 +5430,15 @@ namespace game
     }
 
     // loads everything a preview will draw ahead of time, as loading in the middle of drawing it breaks the render
-    void prepareplayerpreview(const char *actions)
+    void prepareplayerpreview(const char *actions, playerlook *look)
     {
         if(!previewent) initplayerpreview();
+        previewent->look = look ? *look : playerlook(); // previews share the entity, so each one keeps its own
         if(actions && *actions) execute(actions);
         modelstate mdl;
         modelattach mdlattach[VANITYMAX + ATTACHMENTMAX];
         const char *mdlname = getplayerstate(previewent, mdl, 1, 1, MDL_NORENDER, mdlattach, false);
+        if(look) *look = previewent->look;
         if(mdlname && *mdlname) loadmodel(mdlname);
         for(int i = 0; i < VANITYMAX + ATTACHMENTMAX && mdlattach[i].tag; i++) if(mdlattach[i].name) loadmodel(mdlattach[i].name);
         getplayermixer(previewent, mdl, 1);
@@ -5298,9 +5447,11 @@ namespace game
         previewanimspeed = previewfade = 1;
     }
 
-    void renderplayerpreview(float scale, const vec4 &mcolor, const char *actions, float yaw, float offsetyaw, animinterpinfo *interp)
+    // whether there's anything of it to see yet
+    bool renderplayerpreview(float scale, const vec4 &mcolor, const char *actions, float yaw, float offsetyaw, animinterpinfo *interp, playerlook *look)
     {
         if(!previewent) initplayerpreview();
+        previewent->look = look ? *look : playerlook(); // likewise, or one would show what another wore
         previewent->yaw = yaw;
         if(actions && *actions) execute(actions);
         float height = previewent->height + previewent->aboveeye, zrad = height/2;
@@ -5314,12 +5465,14 @@ namespace game
         previewanim = previewanimtime = -1;
         previewanimoffset = previewanimblend = 0;
         previewanimspeed = previewfade = 1;
+        return modelready(actors[previewent->actortype].isplayer ? playertypes[previewent->model%PLAYERTYPES][1] : actors[previewent->actortype].mdl) > 0;
     }
 
-    void endplayerpreview(animinterpinfo *interp, vector<vec> &tags, vec &origin)
+    void endplayerpreview(animinterpinfo *interp, vector<vec> &tags, vec &origin, playerlook *look)
     {   // called once the preview batches have rendered, keeping what the next preview to use the entity will overwrite
         if(!previewent) return;
         if(interp) loopi(MAXANIMPARTS) swap(previewent->animinterp[i], interp[i]);
+        if(look) *look = previewent->look;
         origin = previewent->o;
         tags.setsize(0);
         tags.put(previewent->tag, TAG_MAX);

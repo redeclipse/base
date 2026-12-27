@@ -2205,6 +2205,7 @@ void rehash(bool reload)
     initing = INIT_LOAD;
     loadservercfg();
     if(!noconfigfile) execfile("config.cfg", false);
+    triggereventcallbacks(CMD_EVENT_CONFIG); // for settings from older versions, while changing them still takes effect as everything loads
     execfile("history.cfg", false);
     client::rehash();
     execfile("autoexec.cfg", false);

@@ -123,21 +123,27 @@ struct soundfile
 	ALsizei len;
     ALenum format;
     SF_INFO info;
-    sf_count_t frames;
+    sf_count_t frames, position; // position: how far a stream has read
     size_t size;
     SNDFILE *sndfile;
     stream *viofile;
+    SDL_RWops *rwfile; // instead of viofile, on a worker
     bool downmix;
+    bool reading, dropped; // by the music thread, and by what it was read for meanwhile
 
     soundfile() { reset(); }
     ~soundfile() { clear(); }
 
     bool setup(const char *name, int t, int m, bool streamed = false);
+    bool decode(const assetfile &file, const char *name, int t, int m, string &error);
+    bool start(const char *name, int t, int m, bool streamed, string &error);
+    void closefile();
     bool setupmus();
     bool fillmus(bool retry = false);
     float time() { return info.samplerate > 0 ? info.frames / float(info.samplerate) : 0.f; }
     void seek(float secs);
-    bool setupsnd();
+    bool setupsnd(string &error);
+    sf_count_t readshorts();
     void reset();
     void clear();
 };
@@ -148,8 +154,11 @@ struct soundsample
     ALuint buffer;
     float time;
     int filepass;
+    uint loading; // the job loading it in the background
+    int wanted; // the last world that asked for it
+    bool asked, nofile; // asked: to be loaded whole, whether or not that worked; nofile: there's nothing to stream
 
-    soundsample() : name(NULL), file(NULL), filepass(0) { reset(); }
+    soundsample() : name(NULL), file(NULL), time(0), filepass(0), loading(0), wanted(0), asked(false), nofile(false) { reset(); }
     ~soundsample() { clear(); }
 
     ALenum setup(soundfile *s);
@@ -159,6 +168,10 @@ struct soundsample
     bool valid(bool streamed = false);
 };
 extern hashnameset<soundsample> soundsamples;
+extern size_t soundmemory();
+extern void freesounds();
+extern void requestmapsounds();
+extern void cancelmapsounds();
 
 struct soundslot
 {
@@ -239,11 +252,13 @@ struct soundstream
 {
     ALuint source;
     ALuint buffer[MUSICBUFS];
-    sf_count_t bufframes[MUSICBUFS], queuedframes;
+    sf_count_t bufframes[MUSICBUFS], queuedframes, readframes; // readframes: how far into the file what has been queued goes
+    vector<ALuint> empty; // those of buffer that are waiting for more
     soundfile *data;
-    bool looping, ended;
+    float seekto; // where to go on from once what's being read has been, below 0 for nowhere else
+    bool looping, ended, drained; // drained: there's no more to read
 
-    soundstream() : source(AL_INVALID), queuedframes(0), data(NULL), looping(true), ended(false) { loopi(MUSICBUFS) { buffer[i] = 0; bufframes[i] = 0; } }
+    soundstream() : source(AL_INVALID), queuedframes(0), readframes(0), data(NULL), seekto(-1), looping(true), ended(false), drained(false) { loopi(MUSICBUFS) { buffer[i] = 0; bufframes[i] = 0; } }
     ~soundstream() { clear(); }
 
     ALenum setup(ALuint src, soundfile *s, bool looped, float offset);
@@ -251,6 +266,8 @@ struct soundstream
     void track(ALuint bufid, sf_count_t frames);
     ALenum queue();
     ALenum update();
+    bool wantsdata() const { return data && !ended && !drained && !empty.empty(); }
+    void refill();
     ALenum seek(float offset);
     void clear();
 };
@@ -277,11 +294,15 @@ struct soundsource
     vector<int> buffer;
     ident *cshook;
     soundstream *stream;
+    soundsample *waiting; // what it will play once that has loaded
+    int asked; // when it should have started
 
     soundsource() : vpos(NULL), index(-1), hook(NULL), cshook(NULL), stream(NULL) { reset(); }
     ~soundsource() { clear(); }
 
     ALenum setup(soundsample *s);
+    ALenum start(soundsample *s);
+    ALenum wait();
     float startoffset();
     void resync();
     float loudness();

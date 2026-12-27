@@ -447,14 +447,25 @@ struct animinfo // description of a character's animation
     bool operator!=(const animinfo &o) const { return frame!=o.frame || range!=o.range || (anim&(ANIM_SETTIME|ANIM_DIR))!=(o.anim&(ANIM_SETTIME|ANIM_DIR)) || (!(anim&ANIM_SETTIME) && basetime!=o.basetime) || speed!=o.speed; }
 };
 
+// the models a player's vanities show as, one for each type, which stay until those that replace them have loaded
+#define MAXLOOKPARTS 16
+struct playerlook
+{
+    int gen; // of the list of vanities, which the names are from
+    const char *parts[MAXLOOKPARTS], *old[MAXLOOKPARTS]; // and those they fade in over
+
+    playerlook() { reset(0); }
+    void reset(int n) { gen = n; loopi(MAXLOOKPARTS) parts[i] = old[i] = NULL; }
+};
+
 struct animinterpinfo // used for animation blending of animated characters
 {
     animinfo prev, cur;
     int lastswitch, blendtime, setmillis;
     float prevrate, currate; // how fast a held animation's time was moving, so it keeps moving while blended out
-    void *lastmodel;
+    uint lastmodel; // its animkey
 
-    animinterpinfo() : lastswitch(-1), blendtime(0), setmillis(-1), prevrate(0), currate(0), lastmodel(NULL) {}
+    animinterpinfo() : lastswitch(-1), blendtime(0), setmillis(-1), prevrate(0), currate(0), lastmodel(0) {}
 
     // the animation being blended out, a held one carried on from where it was left at the rate it was moving, wrapping round
     // its frames as held animations are looped with a closing frame matching the first

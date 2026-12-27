@@ -11,9 +11,13 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#if defined(__FreeBSD__) || defined(__DragonFly__) || defined(__NetBSD__)
+#include <sys/sysctl.h>
+#endif
 #endif
 
-extern string homedir;
 extern char *workingdir;
 
 #define JOINLINK_MSGLEN 300 // longest message over the endpoint, a host and port with room to spare
@@ -34,6 +38,10 @@ namespace joinlink
         char msg[JOINLINK_MSGLEN];
 #else
         int listener = -1;
+        string startedas = ""; // the path the game was started with, for where the system can't say
+#ifndef __linux__
+        int lock = -1;
+#endif
 #endif
         bool owner = false, waiting = false;
         int lastclaim = 0;
@@ -344,6 +352,107 @@ namespace joinlink
             conoutf(colouryellow, "Warning: could not register %s:// links", versionuname);
     }
 #else
+#ifndef __linux__
+    // Only Linux has abstract sockets, so elsewhere the endpoint is a socket file in a folder only this user can access
+    static bool privatedir(const char *dir)
+    {
+        mkdir(dir, 0700);
+        struct stat info;
+        return !lstat(dir, &info) && S_ISDIR(info.st_mode) && info.st_uid == getuid() && !(info.st_mode&(S_IRWXG|S_IRWXO)) && !access(dir, W_OK|X_OK);
+    }
+
+    static bool endpointdir(string &dir)
+    {
+        string base = "";
+#ifdef __APPLE__
+        size_t len = confstr(_CS_DARWIN_USER_CACHE_DIR, base, sizeof(base));
+        if(len > sizeof(base)) base[0] = '\0';
+#else
+        const char *cache = getenv("XDG_CACHE_HOME"), *home = getenv("HOME");
+        if(cache && *cache == '/') copystring(base, cache); // a relative one is to be ignored, and would move as the game changes folder
+        else if(home && *home) formatstring(base, "%s/.cache", home);
+        if(base[0]) mkdir(base, 0700);
+#endif
+        formatstring(dir, "%s/%s-joinlink", base, versionuname);
+        // a socket's path has to be short, about 100 characters, so for a longer one, or a folder that can't be used, it goes in the shared
+        // temporary folder
+        if(base[0] && strlen(dir) + strlen("/socket") < sizeof(sockaddr_un::sun_path) && privatedir(dir)) return true;
+        formatstring(dir, "/tmp/%s-joinlink-%u", versionuname, uint(getuid()));
+        return privatedir(dir);
+    }
+
+    static socklen_t endpointname(sockaddr_un &addr)
+    {
+        memset(&addr, 0, sizeof(addr));
+        addr.sun_family = AF_UNIX;
+        string dir;
+        if(!endpointdir(dir)) return 0;
+        int len = snprintf(addr.sun_path, sizeof(addr.sun_path), "%s/socket", dir);
+        if(len < 0 || len >= int(sizeof(addr.sun_path))) return 0;
+        return socklen_t(offsetof(sockaddr_un, sun_path) + len + 1);
+    }
+
+    static bool setflags(int fd, bool nonblock)
+    {
+        int flags = fcntl(fd, F_GETFL);
+#ifdef __APPLE__
+        int on = 1;
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
+#endif
+        return flags >= 0 && fcntl(fd, F_SETFL, nonblock ? flags|O_NONBLOCK : flags&~O_NONBLOCK) >= 0 && fcntl(fd, F_SETFD, FD_CLOEXEC) >= 0;
+    }
+
+    static int opensocket(bool nonblock)
+    {
+        int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+        if(fd >= 0 && !setflags(fd, nonblock))
+        {
+            close(fd);
+            return -1;
+        }
+        return fd;
+    }
+
+    static int acceptsocket(int listener)
+    {
+        int fd = accept(listener, NULL, NULL);
+        if(fd >= 0 && !setflags(fd, false)) // it starts with the listener's flags
+        {
+            close(fd);
+            return -1;
+        }
+        return fd;
+    }
+
+    static bool sameuser(int fd)
+    {
+        uid_t uid;
+        gid_t gid;
+        return !getpeereid(fd, &uid, &gid) && uid == getuid();
+    }
+
+    static void unlockendpoint()
+    {
+        if(st.lock >= 0) close(st.lock);
+        st.lock = -1;
+    }
+
+    // The owner holds a lock that goes away with its process, so with the lock taken, a socket file still there is from a crash
+    static bool lockendpoint(const sockaddr_un &addr)
+    {
+        string dir;
+        if(!endpointdir(dir)) return false;
+        defformatstring(path, "%s/lock", dir);
+        st.lock = ::open(path, O_RDWR|O_CREAT|O_CLOEXEC|O_NOFOLLOW, 0600);
+        if(st.lock < 0) return false;
+        if(flock(st.lock, LOCK_EX|LOCK_NB) || (unlink(addr.sun_path) && errno != ENOENT))
+        {
+            unlockendpoint();
+            return false;
+        }
+        return true;
+    }
+#else
     static socklen_t endpointname(sockaddr_un &addr)
     {
         memset(&addr, 0, sizeof(addr));
@@ -353,29 +462,52 @@ namespace joinlink
         return socklen_t(offsetof(sockaddr_un, sun_path) + 1 + len);
     }
 
+    static int opensocket(bool nonblock)
+    {
+        return socket(AF_UNIX, SOCK_STREAM|SOCK_CLOEXEC|(nonblock ? SOCK_NONBLOCK : 0), 0);
+    }
+
+    static int acceptsocket(int listener)
+    {
+        return accept4(listener, NULL, NULL, SOCK_CLOEXEC);
+    }
+
+    // abstract sockets have no file permissions, so anyone could take the name first or connect to it
+    static bool sameuser(int fd)
+    {
+        ucred cred;
+        socklen_t credlen = sizeof(cred);
+        return !getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &credlen) && cred.uid == getuid();
+    }
+#endif
+
+    // The other end may have stopped waiting, which mustn't raise SIGPIPE, as that ends the game
+    static bool sendbytes(int fd, const char *buf, size_t len)
+    {
+#ifdef __APPLE__
+        return write(fd, buf, len) == ssize_t(len); // SO_NOSIGPIPE is set on the socket
+#else
+        return ::send(fd, buf, len, MSG_NOSIGNAL) == ssize_t(len);
+#endif
+    }
+
     static bool send(const char *msg, int timeout)
     {
         sockaddr_un addr;
         socklen_t addrlen = endpointname(addr);
-        int fd = socket(AF_UNIX, SOCK_STREAM|SOCK_CLOEXEC, 0);
+        if(!addrlen) return false;
+        int fd = opensocket(false);
         if(fd < 0) return false;
         bool ok = false, connected = !connect(fd, (sockaddr *)&addr, addrlen);
-        if(connected)
+        if(connected && !sameuser(fd))
         {
-            // abstract sockets have no file permissions, so anyone could have taken the name first
-            ucred cred;
-            socklen_t credlen = sizeof(cred);
-            if(getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &credlen) || cred.uid != getuid())
-            {
-                conoutf(colourred, "Another user holds the endpoint for %s links, not sending them this one", versionuname);
-                connected = false;
-            }
+            conoutf(colourred, "Another user holds the endpoint for %s links, not sending them this one", versionuname);
+            connected = false;
         }
         if(connected)
         {
             defformatstring(line, "%s\n", msg);
-            size_t len = strlen(line);
-            if(write(fd, line, len) == ssize_t(len))
+            if(sendbytes(fd, line, strlen(line)))
             {
                 pollfd p = { fd, POLLIN, 0 };
                 if(::poll(&p, 1, timeout) > 0)
@@ -393,21 +525,30 @@ namespace joinlink
     {
         sockaddr_un addr;
         socklen_t addrlen = endpointname(addr);
-        int fd = socket(AF_UNIX, SOCK_STREAM|SOCK_CLOEXEC|SOCK_NONBLOCK, 0);
-        if(fd < 0) return false;
-        if(::bind(fd, (sockaddr *)&addr, addrlen) || listen(fd, 4))
+        if(!addrlen) return false;
+#ifndef __linux__
+        if(!lockendpoint(addr)) return false;
+#endif
+        int fd = opensocket(true);
+        if(fd >= 0 && !::bind(fd, (sockaddr *)&addr, addrlen) && !listen(fd, 4))
         {
-            close(fd);
-            return false;
+            st.listener = fd;
+            return true;
         }
-        st.listener = fd;
-        return true;
+        if(fd >= 0) close(fd);
+#ifndef __linux__
+        unlockendpoint();
+#endif
+        return false;
     }
 
     static void unbind()
     {
         if(st.listener >= 0) close(st.listener);
         st.listener = -1;
+#ifndef __linux__
+        unlockendpoint(); // the socket file stays, and whoever takes the lock next replaces it
+#endif
     }
 
     static void poll()
@@ -415,12 +556,9 @@ namespace joinlink
         if(st.listener < 0) return;
         for(;;)
         {
-            int fd = accept4(st.listener, NULL, NULL, SOCK_CLOEXEC);
+            int fd = acceptsocket(st.listener);
             if(fd < 0) break;
-            // abstract sockets have no file permissions, so only the same user may talk to it
-            ucred cred;
-            socklen_t credlen = sizeof(cred);
-            if(!getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &credlen) && cred.uid == getuid())
+            if(sameuser(fd))
             {
                 char msg[JOINLINK_MSGLEN];
                 int len = 0;
@@ -436,9 +574,11 @@ namespace joinlink
                 msg[len] = '\0';
                 char *nl = strchr(msg, '\n');
                 if(nl) *nl = '\0';
-                if(handle(msg))
+                // a sender that stopped waiting has started a game of its own for the link, so joining too would put both on the server
+                bool gone = ::poll(&p, 1, 0) > 0 && p.revents&POLLHUP;
+                if((!gone || strncmp(msg, "join ", 5)) && handle(msg))
                 {
-                    if(write(fd, "ok\n", 3) < 0) {}
+                    sendbytes(fd, "ok\n", 3);
                     if(st.waiting)
                     {
                         close(fd);
@@ -452,6 +592,10 @@ namespace joinlink
         }
     }
 
+#ifdef __APPLE__
+    // The app bundle's Info.plist registers the scheme, and a clicked link comes to the game as an SDL_DROPFILE event
+    static void registerscheme() {}
+#else
     // Escapes an argument for a desktop entry's Exec key: quoted for the command line, then backslashes doubled for the file
     static void execarg(vector<char> &buf, const char *arg)
     {
@@ -483,6 +627,29 @@ namespace joinlink
         else if(pid > 0) waitpid(pid, NULL, 0);
     }
 
+    // Where this copy's binary is, which not every system can say
+    static bool exepath(string &exe)
+    {
+#if defined(__FreeBSD__) || defined(__DragonFly__) || defined(__NetBSD__)
+#ifdef __NetBSD__
+        int mib[4] = { CTL_KERN, KERN_PROC_ARGS, -1, KERN_PROC_PATHNAME };
+#else
+        int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PATHNAME, -1 };
+#endif
+        size_t len = sizeof(exe);
+        if(!sysctl(mib, 4, exe, &len, NULL, 0) && len > 1) return true;
+#else
+        ssize_t len = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+        if(len > 0)
+        {
+            exe[len] = '\0';
+            return true;
+        }
+#endif
+        copystring(exe, st.startedas); // OpenBSD has neither
+        return exe[0] && !access(exe, X_OK);
+    }
+
     // Writes a hidden desktop entry for this copy of the game and makes it the handler for the scheme
     static void registerscheme()
     {
@@ -497,9 +664,6 @@ namespace joinlink
         if(access(dir, W_OK)) return;
 
         string exe = "", script, cwd = "";
-        ssize_t len = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
-        if(len <= 0) return;
-        exe[len] = '\0';
         if(!getcwd(cwd, sizeof(cwd))) return;
         string hdir;
         if(homedir[0] == '/') copystring(hdir, homedir);
@@ -512,7 +676,8 @@ namespace joinlink
         // a portable copy goes through its script, which finds its libraries; a system install's binary uses the system's
         formatstring(script, "%s/%s.sh", cwd, versionuname);
         if(!access(script, X_OK)) execarg(exec, script);
-        else execarg(exec, exe);
+        else if(exepath(exe)) execarg(exec, exe);
+        else return;
         exec.add(' ');
         execarg(exec, homearg);
         exec.put(" %u", 3);
@@ -540,6 +705,7 @@ namespace joinlink
         defformatstring(mime, "x-scheme-handler/%s", versionuname);
         spawn("xdg-mime", "default", desktop, mime);
     }
+#endif
 #endif
 
     static void release()
@@ -580,8 +746,22 @@ namespace joinlink
             }
             SDL_Delay(20);
         }
+#if !defined(WIN32) && !defined(__linux__)
+        string dir;
+        if(!endpointdir(dir)) conoutf(colouryellow, "Warning: neither your cache folder nor %s can be used, so this copy can't take %s links", dir, versionuname);
+#endif
         st.waiting = true;
         st.lastclaim = totalmillis;
+    }
+
+    // Called before the game changes folder, as the path it was started with can be relative to the one it began in
+    void init(const char *bin)
+    {
+#ifndef WIN32
+        char *full = bin && strchr(bin, '/') ? realpath(bin, NULL) : NULL;
+        if(full && strlen(full) < sizeof(st.startedas)) copystring(st.startedas, full);
+        free(full);
+#endif
     }
 
     // Hands a link to the running client, returning true when it took it
@@ -616,7 +796,7 @@ namespace joinlink
         concatstring(url, "/");
 #if SDL_VERSION_ATLEAST(2, 0, 14)
         return SDL_OpenURL(url) == 0;
-#elif !defined(WIN32)
+#elif !defined(WIN32) && !defined(__APPLE__)
         spawn("xdg-open", url, NULL, NULL);
         return true;
 #else

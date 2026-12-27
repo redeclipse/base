@@ -929,6 +929,7 @@ template <class T> struct vector
 
     void shrink(int i) { ASSERT(i<=ulen); if(isclass<T>::no) ulen = i; else while(ulen>i) drop(); }
     void setsize(int i) { ASSERT(i<=ulen); ulen = i; }
+    void release() { shrink(0); delete[] (uchar *)buf; buf = NULL; alen = 0; } // gives its memory back too
 
     void deletecontents(int n = 0) { while(ulen > n) delete pop(); }
     void deletearrays(int n = 0) { while(ulen > n) delete[] pop(); }
@@ -2248,12 +2249,21 @@ extern char *copypath(const char *s, bool simple = false);
 extern const char *parentdir(const char *directory);
 extern bool fileexists(const char *path, const char *mode);
 extern int filemodifystamp(const char *path);
+extern const char *homefile(const char *name);
+extern bool filedetails(const char *path, llong &size, llong &modified);
+extern bool touchfile(const char *path);
 extern bool createdir(const char *path);
+extern string homedir;
 extern void sethomedir(const char *dir);
 extern void printhomedir();
 extern void appendhomedir(const char *dir);
+extern int filesources;
+extern bool ispackagedir(const char *dir);
 extern void addpackagedir(const char *dir, int flags = 0);
 extern int maskpackagedirs(int flags);
+// whether a texture is drawn by a UI, as <comp:1,1,2>smoke is; <compress> is a command for an image
+static inline bool compositename(const char *name) { return !strncmp(name, "<comp", 5) && (name[5] == ':' || name[5] == '>'); }
+
 extern const char *findfile(const char *filename, const char *mode);
 #define REDIRECT_DEPTH 8 // hops a chain of redirects can take before it counts as a loop
 #define REDIRECT_CAPTURES 9 // $1 to $9 in a replacement
@@ -2289,6 +2299,8 @@ struct optionalprobe
 };
 extern bool findzipfile(const char *filename);
 extern stream *openrawfile(const char *filename, const char *mode);
+extern void filepaths(const char *filename, vector<char *> &paths);
+extern stream *openpath(const char *path, const char *mode);
 extern stream *openzipfile(const char *filename, const char *mode);
 extern stream *openfile(const char *filename, const char *mode);
 extern stream *opentempfile(const char *filename, const char *mode);

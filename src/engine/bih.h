@@ -87,6 +87,7 @@ struct BIH
     void genstaintris(stainrenderer *s, const mesh &m, int tidx, const vec &center, float radius, const matrix4x3 &orient, const ivec &bo, const ivec &br);
 
     void preload();
+    size_t memsize() const { return sizeof(BIH) + nummeshes*sizeof(mesh) + numtris*(sizeof(node) + sizeof(tribb)); }
 };
 
 extern bool mmintersect(const extentity &e, const vec &o, const vec &ray, float maxdist, int mode, float &dist);

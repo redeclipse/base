@@ -1,17 +1,16 @@
 // texture.cpp: texture slot management
 
 #include "engine.h"
+#include "texpack.h"
 #include "SDL_image.h"
 #include "tools.h"
 
-TVAR(IDF_PERSIST|IDF_PRELOAD, notexturetex, "textures/notexture", 3);
-TVAR(IDF_PERSIST|IDF_PRELOAD, blanktex, "<comp:0,-2>blank", 3);
-TVAR(IDF_PERSIST|IDF_PRELOAD, logotex, "textures/logo", 3);
-TVAR(IDF_PERSIST|IDF_PRELOAD, logotexttex, "textures/logotext", 3); // without the eclipse, for over the menu scene
-TVAR(IDF_PERSIST|IDF_PRELOAD, logocroptex, "textures/logocrop", 3);
-TVAR(IDF_PERSIST|IDF_PRELOAD, emblemtex, "textures/emblem", 3);
-TVAR(IDF_PERSIST|IDF_PRELOAD, icontex, "textures/icon", 3);
-TVAR(IDF_PERSIST|IDF_PRELOAD, nothumbtex, "textures/nothumb", 3);
+TVAR(IDF_PERSIST, notexturetex, "textures/notexture", 3);
+TVAR(IDF_PERSIST, blanktex, "<comp:0,-2>blank", 3);
+TVAR(IDF_PERSIST, logotex, "textures/logo", 3);
+TVAR(IDF_PERSIST, logotexttex, "textures/logotext", 3); // without the eclipse, for over the menu scene
+TVAR(IDF_PERSIST, logocroptex, "textures/logocrop", 3);
+TVAR(IDF_PERSIST, icontex, "textures/icon", 3);
 
 template<int BPP> static void halvetexture(uchar * RESTRICT src, uint sw, uint sh, uint stride, uchar * RESTRICT dst)
 {
@@ -19,7 +18,7 @@ template<int BPP> static void halvetexture(uchar * RESTRICT src, uint sw, uint s
     {
         for(uchar *xend = &src[sw*BPP], *xsrc = src; xsrc < xend; xsrc += 2*BPP, dst += BPP)
         {
-            loopi(BPP) dst[i] = (uint(xsrc[i]) + uint(xsrc[i+BPP]) + uint(xsrc[stride+i]) + uint(xsrc[stride+i+BPP]))>>2;
+            loopi(BPP) dst[i] = (uint(xsrc[i]) + uint(xsrc[i+BPP]) + uint(xsrc[stride+i]) + uint(xsrc[stride+i+BPP]) + 2)>>2;
         }
         src += 2*stride;
     }
@@ -30,7 +29,7 @@ template<int BPP> static void shifttexture(uchar * RESTRICT src, uint sw, uint s
     uint wfrac = sw/dw, hfrac = sh/dh, wshift = 0, hshift = 0;
     while(dw<<wshift < sw) wshift++;
     while(dh<<hshift < sh) hshift++;
-    uint tshift = wshift + hshift;
+    uint tshift = wshift + hshift, half = (1<<tshift)>>1;
     for(uchar *yend = &src[sh*stride]; src < yend;)
     {
         for(uchar *xend = &src[sw*BPP], *xsrc = src; xsrc < xend; xsrc += wfrac*BPP, dst += BPP)
@@ -43,7 +42,7 @@ template<int BPP> static void shifttexture(uchar * RESTRICT src, uint sw, uint s
                 for(uchar *xcur = ycur; xcur < xend; xcur += BPP)
                     loopi(BPP) t[i] += xcur[i];
             }
-            loopi(BPP) dst[i] = t[i] >> tshift;
+            loopi(BPP) dst[i] = (t[i] + half) >> tshift;
         }
         src += hfrac*stride;
     }
@@ -58,7 +57,8 @@ template<int BPP> static void scaletexture(uchar * RESTRICT src, uint sw, uint s
     uint cscale = clamp(under, over - 12, 12),
          ascale = clamp(12 + under - over, 0, 24),
          dscale = ascale + 12 - cscale,
-         area = ((ullong)darea<<ascale)/sarea;
+         area = ((ullong)darea<<ascale)/sarea,
+         half = (1<<dscale)>>1;
     dw *= wfrac;
     dh *= hfrac;
     for(uint y = 0; y < dh; y += hfrac)
@@ -89,7 +89,7 @@ template<int BPP> static void scaletexture(uchar * RESTRICT src, uint sw, uint s
                     loopi(BPP) c[i] += xcur[i];
                 loopi(BPP) t[i] += (yhigh*(c[i] + ((xsrc[i]*xlow + xend[i]*xhigh)>>12)))>>cscale;
             }
-            loopi(BPP) dst[i] = (t[i] * area)>>dscale;
+            loopi(BPP) dst[i] = (t[i]*area + half)>>dscale;
         }
     }
 }
@@ -183,125 +183,6 @@ static void reorienttexture(uchar * RESTRICT src, int sw, int sh, int bpp, int s
         case 2: return reorienttexture<2>(src, sw, sh, stride, dst, flipx, flipy, swapxy);
         case 3: return reorienttexture<3>(src, sw, sh, stride, dst, flipx, flipy, swapxy);
         case 4: return reorienttexture<4>(src, sw, sh, stride, dst, flipx, flipy, swapxy);
-    }
-}
-
-static void reorients3tc(GLenum format, int blocksize, int w, int h, uchar *src, uchar *dst, bool flipx, bool flipy, bool swapxy, bool normals = false)
-{
-    int bx1 = 0, by1 = 0, bx2 = min(w, 4), by2 = min(h, 4), bw = (w+3)/4, bh = (h+3)/4, stridex = blocksize, stridey = blocksize;
-    if(swapxy) stridex *= bw; else stridey *= bh;
-    if(flipx) { dst += (bw-1)*stridex; stridex = -stridex; bx1 += 4-bx2; bx2 = 4; }
-    if(flipy) { dst += (bh-1)*stridey; stridey = -stridey; by1 += 4-by2; by2 = 4; }
-    loopi(bh)
-    {
-        for(uchar *curdst = dst, *end = &src[bw*blocksize]; src < end; src += blocksize, curdst += stridex)
-        {
-            if(format == GL_COMPRESSED_RGBA_S3TC_DXT3_EXT)
-            {
-                ullong salpha = lilswap(*(const ullong *)src), dalpha = 0;
-                uint xmask = flipx ? 15 : 0, ymask = flipy ? 15 : 0, xshift = 2, yshift = 4;
-                if(swapxy) swap(xshift, yshift);
-                for(int y = by1; y < by2; y++) for(int x = bx1; x < bx2; x++)
-                {
-                    dalpha |= ((salpha&15) << (((xmask^x)<<xshift) + ((ymask^y)<<yshift)));
-                    salpha >>= 4;
-                }
-                *(ullong *)curdst = lilswap(dalpha);
-                src += 8;
-                curdst += 8;
-            }
-            else if(format == GL_COMPRESSED_RGBA_S3TC_DXT5_EXT)
-            {
-                uchar alpha1 = src[0], alpha2 = src[1];
-                ullong salpha = lilswap(*(const ushort *)&src[2]) + ((ullong)lilswap(*(const uint *)&src[4]) << 16), dalpha = 0;
-                uint xmask = flipx ? 7 : 0, ymask = flipy ? 7 : 0, xshift = 0, yshift = 2;
-                if(swapxy) swap(xshift, yshift);
-                for(int y = by1; y < by2; y++) for(int x = bx1; x < bx2; x++)
-                {
-                    dalpha |= ((salpha&7) << (3*((xmask^x)<<xshift) + ((ymask^y)<<yshift)));
-                    salpha >>= 3;
-                }
-                curdst[0] = alpha1;
-                curdst[1] = alpha2;
-                *(ushort *)&curdst[2] = lilswap(ushort(dalpha));
-                *(ushort *)&curdst[4] = lilswap(ushort(dalpha>>16));
-                *(ushort *)&curdst[6] = lilswap(ushort(dalpha>>32));
-                src += 8;
-                curdst += 8;
-            }
-
-            ushort color1 = lilswap(*(const ushort *)src), color2 = lilswap(*(const ushort *)&src[2]);
-            uint sbits = lilswap(*(const uint *)&src[4]);
-            if(normals)
-            {
-                ushort ncolor1 = color1, ncolor2 = color2;
-                if(flipx)
-                {
-                    ncolor1 = (ncolor1 & ~0xF800) | (0xF800 - (ncolor1 & 0xF800));
-                    ncolor2 = (ncolor2 & ~0xF800) | (0xF800 - (ncolor2 & 0xF800));
-                }
-                if(flipy)
-                {
-                    ncolor1 = (ncolor1 & ~0x7E0) | (0x7E0 - (ncolor1 & 0x7E0));
-                    ncolor2 = (ncolor2 & ~0x7E0) | (0x7E0 - (ncolor2 & 0x7E0));
-                }
-                if(swapxy)
-                {
-                    ncolor1 = (ncolor1 & 0x1F) | (((((ncolor1 >> 11) & 0x1F) * 0x3F) / 0x1F) << 5) | (((((ncolor1 >> 5) & 0x3F) * 0x1F) / 0x3F) << 11);
-                    ncolor2 = (ncolor2 & 0x1F) | (((((ncolor2 >> 11) & 0x1F) * 0x3F) / 0x1F) << 5) | (((((ncolor2 >> 5) & 0x3F) * 0x1F) / 0x3F) << 11);
-                }
-                if(color1 <= color2 && ncolor1 > ncolor2) { color1 = ncolor2; color2 = ncolor1; }
-                else { color1 = ncolor1; color2 = ncolor2; }
-            }
-            uint dbits = 0, xmask = flipx ? 3 : 0, ymask = flipy ? 3 : 0, xshift = 1, yshift = 3;
-            if(swapxy) swap(xshift, yshift);
-            for(int y = by1; y < by2; y++) for(int x = bx1; x < bx2; x++)
-            {
-                dbits |= ((sbits&3) << (((xmask^x)<<xshift) + ((ymask^y)<<yshift)));
-                sbits >>= 2;
-            }
-            *(ushort *)curdst = lilswap(color1);
-            *(ushort *)&curdst[2] = lilswap(color2);
-            *(uint *)&curdst[4] = lilswap(dbits);
-
-            if(blocksize > 8) { src -= 8; curdst -= 8; }
-        }
-        dst += stridey;
-    }
-}
-
-static void reorientrgtc(GLenum format, int blocksize, int w, int h, uchar *src, uchar *dst, bool flipx, bool flipy, bool swapxy)
-{
-    int bx1 = 0, by1 = 0, bx2 = min(w, 4), by2 = min(h, 4), bw = (w+3)/4, bh = (h+3)/4, stridex = blocksize, stridey = blocksize;
-    if(swapxy) stridex *= bw; else stridey *= bh;
-    if(flipx) { dst += (bw-1)*stridex; stridex = -stridex; bx1 += 4-bx2; bx2 = 4; }
-    if(flipy) { dst += (bh-1)*stridey; stridey = -stridey; by1 += 4-by2; by2 = 4; }
-    stridex -= blocksize;
-    loopi(bh)
-    {
-        for(uchar *curdst = dst, *end = &src[bw*blocksize]; src < end; curdst += stridex)
-        {
-            loopj(blocksize/8)
-            {
-                uchar val1 = src[0], val2 = src[1];
-                ullong sval = lilswap(*(const ushort *)&src[2]) + ((ullong)lilswap(*(const uint *)&src[4] )<< 16), dval = 0;
-                uint xmask = flipx ? 7 : 0, ymask = flipy ? 7 : 0, xshift = 0, yshift = 2;
-                if(swapxy) swap(xshift, yshift);
-                for(int y = by1; y < by2; y++) for(int x = bx1; x < bx2; x++)
-                {
-                    dval |= ((sval&7) << (3*((xmask^x)<<xshift) + ((ymask^y)<<yshift)));
-                    sval >>= 3;
-                }
-                curdst[0] = val1;
-                curdst[1] = val2;
-                *(ushort *)&curdst[2] = lilswap(ushort(dval));
-                *(ushort *)&curdst[4] = lilswap(ushort(dval>>16));
-                *(ushort *)&curdst[6] = lilswap(ushort(dval>>32));
-                src += 8;
-                curdst += 8;
-            }
-        }
-        dst += stridey;
     }
 }
 
@@ -420,42 +301,9 @@ void scaleimage(ImageData &s, int w, int h)
 
 void texreorient(ImageData &s, bool flipx, bool flipy, bool swapxy, int type = TEX_DIFFUSE)
 {
-    ImageData d(swapxy ? s.h : s.w, swapxy ? s.w : s.h, s.bpp, s.levels, s.align, s.compressed);
-    switch(s.compressed)
-    {
-    case GL_COMPRESSED_RGB_S3TC_DXT1_EXT:
-    case GL_COMPRESSED_RGBA_S3TC_DXT1_EXT:
-    case GL_COMPRESSED_RGBA_S3TC_DXT3_EXT:
-    case GL_COMPRESSED_RGBA_S3TC_DXT5_EXT:
-        {
-            uchar *dst = d.data, *src = s.data;
-            loopi(s.levels)
-            {
-                reorients3tc(s.compressed, s.bpp, max(s.w>>i, 1), max(s.h>>i, 1), src, dst, flipx, flipy, swapxy, type==TEX_NORMAL || type==TEX_DISPMAP);
-                src += s.calclevelsize(i);
-                dst += d.calclevelsize(i);
-            }
-            break;
-        }
-    case GL_COMPRESSED_RED_RGTC1:
-    case GL_COMPRESSED_RG_RGTC2:
-    case GL_COMPRESSED_LUMINANCE_LATC1_EXT:
-    case GL_COMPRESSED_LUMINANCE_ALPHA_LATC2_EXT:
-        {
-            uchar *dst = d.data, *src = s.data;
-            loopi(s.levels)
-            {
-                reorientrgtc(s.compressed, s.bpp, max(s.w>>i, 1), max(s.h>>i, 1), src, dst, flipx, flipy, swapxy);
-                src += s.calclevelsize(i);
-                dst += d.calclevelsize(i);
-            }
-            break;
-        }
-    default:
-        if((type==TEX_NORMAL || type==TEX_DISPMAP) && s.bpp >= 3) reorientnormals(s.data, s.w, s.h, s.bpp, s.pitch, d.data, flipx, flipy, swapxy);
-        else reorienttexture(s.data, s.w, s.h, s.bpp, s.pitch, d.data, flipx, flipy, swapxy);
-        break;
-    }
+    ImageData d(swapxy ? s.h : s.w, swapxy ? s.w : s.h, s.bpp);
+    if((type==TEX_NORMAL || type==TEX_DISPMAP) && s.bpp >= 3) reorientnormals(s.data, s.w, s.h, s.bpp, s.pitch, d.data, flipx, flipy, swapxy);
+    else reorienttexture(s.data, s.w, s.h, s.bpp, s.pitch, d.data, flipx, flipy, swapxy);
     s.replace(d);
 }
 
@@ -499,13 +347,19 @@ void texoffset(ImageData &s, int xoffset, int yoffset)
     s.replace(d);
 }
 
+// keeps what is cropped within an image, false if that leaves nothing, which isn't cropped
+static bool croparea(int sw, int sh, int &x, int &y, int &w, int &h)
+{
+    x = clamp(x, 0, sw);
+    y = clamp(y, 0, sh);
+    w = min(w < 0 ? sw : w, sw - x);
+    h = min(h < 0 ? sh : h, sh - y);
+    return w && h;
+}
+
 void texcrop(ImageData &s, ImageData &d, int x, int y, int w, int h)
 {
-    x = clamp(x, 0, s.w);
-    y = clamp(y, 0, s.h);
-    w = min(w < 0 ? s.w : w, s.w - x);
-    h = min(h < 0 ? s.h : h, s.h - y);
-    if(!w || !h) return;
+    if(!croparea(s.w, s.h, x, y, w, h)) return;
     d.setdata(NULL, w, h, s.bpp);
     uchar *dst = d.data, *src = &s.data[y*s.pitch + x*s.bpp];
     loopi(h)
@@ -518,11 +372,7 @@ void texcrop(ImageData &s, ImageData &d, int x, int y, int w, int h)
 
 void texcrop(ImageData &s, int x, int y, int w, int h)
 {
-    x = clamp(x, 0, s.w);
-    y = clamp(y, 0, s.h);
-    w = min(w < 0 ? s.w : w, s.w - x);
-    h = min(h < 0 ? s.h : h, s.h - y);
-    if(!w || !h) return;
+    if(!croparea(s.w, s.h, x, y, w, h)) return;
     ImageData d;
     texcrop(s, d, x, y, w, h);
     s.replace(d);
@@ -725,8 +575,7 @@ VAR(0, hwtexbuffersize, 1, 0, 0);
 VARF(IDF_PERSIST, maxtexsize, 0, 0, 1<<12, initwarning("texture quality", INIT_LOAD));
 VARF(IDF_PERSIST, reducefilter, 0, 1, 1, initwarning("texture quality", INIT_LOAD));
 VARF(IDF_PERSIST, texreduce, 0, 0, 12, initwarning("texture quality", INIT_LOAD));
-VARF(IDF_PERSIST, texcompress, 0, 2048, 1<<12, initwarning("texture quality", INIT_LOAD));
-VARF(IDF_PERSIST, texcompressquality, -1, -1, 1, setuptexcompress());
+VARF(IDF_PERSIST, texcompress, 0, 256, 1<<12, initwarning("texture quality", INIT_LOAD));
 VARF(0, trilinear, 0, 1, 1, initwarning("texture filtering", INIT_LOAD));
 VARF(0, bilinear, 0, 1, 1, initwarning("texture filtering", INIT_LOAD));
 VARF(IDF_PERSIST, aniso, 0, 0, 16, initwarning("texture filtering", INIT_LOAD));
@@ -744,22 +593,10 @@ void gettexfilesize(const char *path, int &w, int &h)
     SDL_FreeSurface(s);
 }
 
-void setuptexcompress()
+// only for what asks for it with <compress>, as everything else is compressed when it's loaded
+static GLenum compressedformat(GLenum format, int compress)
 {
-    if(!usetexcompress) return;
-
-    GLenum hint = GL_DONT_CARE;
-    switch(texcompressquality)
-    {
-        case 1: hint = GL_NICEST; break;
-        case 0: hint = GL_FASTEST; break;
-    }
-    glHint(GL_TEXTURE_COMPRESSION_HINT, hint);
-}
-
-GLenum compressedformat(GLenum format, int w, int h, int force = 0)
-{
-    if(usetexcompress && texcompress && force >= 0 && (force || max(w, h) >= texcompress)) switch(format)
+    if(usetexcompress && texcompress && compress > 0) switch(format)
     {
         case GL_R3_G3_B2:
         case GL_RGB5:
@@ -839,23 +676,32 @@ GLenum sizedformat(GLenum format)
 
 VARF(IDF_PERSIST, usenp2, 0, 1, 1, initwarning("texture quality", INIT_LOAD));
 
-void resizetexture(int w, int h, bool mipmap, bool canreduce, GLenum target, int compress, int &tw, int &th)
+// what decides a texture's size, copied for workers as the settings can change while they use it
+struct texsizing
 {
-    int hwlimit = target==GL_TEXTURE_CUBE_MAP ? hwcubetexsize : hwtexsize,
-        sizelimit = mipmap && maxtexsize ? min(maxtexsize, hwlimit) : hwlimit;
-    if(compress > 0 && !usetexcompress)
+    int hwsize, hwcubesize, maxsize, reduce, compressmin;
+    bool np2, compress, reducefilter; // compress is whether the GPU has BC1 and BC3, all of them having BC4 and BC5
+
+    texsizing() : hwsize(hwtexsize), hwcubesize(hwcubetexsize), maxsize(maxtexsize), reduce(texreduce), compressmin(texcompress), np2(usenp2 != 0), compress(hasS3TC), reducefilter(::reducefilter != 0) {}
+};
+
+static void resizetexture(int w, int h, bool mipmap, bool canreduce, GLenum target, int compress, int &tw, int &th, const texsizing &sizing = texsizing())
+{
+    int hwlimit = target==GL_TEXTURE_CUBE_MAP ? sizing.hwcubesize : sizing.hwsize,
+        sizelimit = mipmap && sizing.maxsize ? min(sizing.maxsize, hwlimit) : hwlimit;
+    if(compress > 0 && !sizing.compress)
     {
         w = max(w/compress, 1);
         h = max(h/compress, 1);
     }
-    if(canreduce && texreduce)
+    if(canreduce && sizing.reduce)
     {
-        w = max(w>>texreduce, 1);
-        h = max(h>>texreduce, 1);
+        w = max(w>>sizing.reduce, 1);
+        h = max(h>>sizing.reduce, 1);
     }
     w = min(w, sizelimit);
     h = min(h, sizelimit);
-    if(!usenp2 && target!=GL_TEXTURE_RECTANGLE && (w&(w-1) || h&(h-1)))
+    if(!sizing.np2 && target!=GL_TEXTURE_RECTANGLE && (w&(w-1) || h&(h-1)))
     {
         tw = th = 1;
         while(tw < w) tw *= 2;
@@ -870,110 +716,196 @@ void resizetexture(int w, int h, bool mipmap, bool canreduce, GLenum target, int
     }
 }
 
-static GLuint mipmapfbo[2] = { 0, 0 };
-
-void cleanupmipmaps()
+static int miplevels(int n)
 {
-    if(mipmapfbo[0]) { glDeleteFramebuffers_(2, mipmapfbo); memset(mipmapfbo, 0, sizeof(mipmapfbo)); }
+    int levels = 1;
+    for(; n > 1; n /= 2) levels++;
+    return levels;
 }
 
-VARF(IDF_PERSIST, gpumipmap, 0, 1, 1, cleanupmipmaps());
-
-void uploadtexture(int tnum, GLenum target, GLenum internal, int tw, int th, GLenum format, GLenum type, const void *pixels, int pw, int ph, int pitch, bool mipmap, bool prealloc)
+static void uploadlevel(GLenum target, int level, GLenum internal, int w, int h, GLenum format, GLenum type, const uchar *pixels, int bpp, int pitch, bool prealloc, int y = 0)
 {
-    int bpp = formatsize(format), row = 0, rowalign = 0;
-    if(!pitch) pitch = pw*bpp;
-    uchar *buf = NULL;
-    if(pw!=tw || ph!=th)
+    if(!pixels)
     {
-        buf = new uchar[tw*th*bpp];
-        scaletexture((uchar *)pixels, pw, ph, bpp, pitch, buf, tw, th);
+        if(!prealloc) glTexImage2D(target, level, internal, w, h, 0, format, type, NULL);
+        return;
     }
-    else if(tw*bpp != pitch)
+    int row = 0, align = texalign(pixels, pitch, 1);
+    uchar *buf = NULL;
+    if(w*bpp != pitch)
     {
         row = pitch/bpp;
-        rowalign = texalign(pixels, pitch, 1);
-        while(rowalign > 0 && ((row*bpp + rowalign - 1)/rowalign)*rowalign != pitch) rowalign >>= 1;
-        if(!rowalign)
+        while(align > 0 && ((row*bpp + align - 1)/align)*align != pitch) align >>= 1;
+        if(!align)
         {
             row = 0;
-            buf = new uchar[tw*th*bpp];
-            loopi(th) memcpy(&buf[i*tw*bpp], &((uchar *)pixels)[i*pitch], tw*bpp);
+            buf = new uchar[w*h*bpp];
+            loopi(h) memcpy(&buf[i*w*bpp], &pixels[i*pitch], w*bpp);
+            pixels = buf;
+            align = texalign(pixels, w, bpp);
         }
     }
-    bool shouldgpumipmap = pixels && mipmap && max(tw, th) > 1 && gpumipmap && !uncompressedformat(internal);
-    for(int level = 0, align = 0, mw = tw, mh = th;; level++)
-    {
-        uchar *src = buf ? buf : (uchar *)pixels;
-        if(buf) pitch = mw*bpp;
-        int srcalign = row > 0 ? rowalign : texalign(src, pitch, 1);
-        if(align != srcalign) glPixelStorei(GL_UNPACK_ALIGNMENT, align = srcalign);
-        if(row > 0) glPixelStorei(GL_UNPACK_ROW_LENGTH, row);
-        if(!prealloc) glTexImage2D(target, level, internal, mw, mh, 0, format, type, src);
-        else if(src) glTexSubImage2D(target, level, 0, 0, mw, mh, format, type, src);
-        if(row > 0) glPixelStorei(GL_UNPACK_ROW_LENGTH, row = 0);
-        if(!mipmap || shouldgpumipmap || max(mw, mh) <= 1) break;
-        int srcw = mw, srch = mh;
-        if(mw > 1) mw /= 2;
-        if(mh > 1) mh /= 2;
-        if(src)
-        {
-            if(!buf) buf = new uchar[mw*mh*bpp];
-            scaletexture(src, srcw, srch, bpp, pitch, buf, mw, mh);
-        }
-    }
-    if(buf) delete[] buf;
-    if(shouldgpumipmap)
-    {
-        GLint fbo = 0;
-        if(progressing || !inbetweenframes || drawtex) glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo);
-        if(!prealloc) for(int level = 1, mw = tw, mh = th; max(mw, mh) > 1; level++)
-        {
-            if(mw > 1) mw /= 2;
-            if(mh > 1) mh /= 2;
-            glTexImage2D(target, level, internal, mw, mh, 0, format, type, NULL);
-        }
-        // a texture can load mid-draw, as an icon in clipped text does, and a blit is cut by the scissor like any draw
-        GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
-        if(scissor) glDisable(GL_SCISSOR_TEST);
-        if(!mipmapfbo[0]) glGenFramebuffers_(2, mipmapfbo);
-        glBindFramebuffer_(GL_READ_FRAMEBUFFER, mipmapfbo[0]);
-        glBindFramebuffer_(GL_DRAW_FRAMEBUFFER, mipmapfbo[1]);
-        for(int level = 1, mw = tw, mh = th; max(mw, mh) > 1; level++)
-        {
-            int srcw = mw, srch = mh;
-            if(mw > 1) mw /= 2;
-            if(mh > 1) mh /= 2;
-            glFramebufferTexture2D_(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, target, tnum, level - 1);
-            glFramebufferTexture2D_(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, target, tnum, level);
-            glBlitFramebuffer_(0, 0, srcw, srch, 0, 0, mw, mh, GL_COLOR_BUFFER_BIT, GL_LINEAR);
-        }
-        glFramebufferTexture2D_(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, target, 0, 0);
-        glFramebufferTexture2D_(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, target, 0, 0);
-        glBindFramebuffer_(GL_FRAMEBUFFER, fbo);
-        if(scissor) glEnable(GL_SCISSOR_TEST);
-    }
+    glPixelStorei(GL_UNPACK_ALIGNMENT, align);
+    if(row > 0) glPixelStorei(GL_UNPACK_ROW_LENGTH, row);
+    if(!prealloc) glTexImage2D(target, level, internal, w, h, 0, format, type, pixels);
+    else glTexSubImage2D(target, level, 0, y, w, h, format, type, pixels);
+    if(row > 0) glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    delete[] buf;
 }
 
-void uploadcompressedtexture(GLenum target, GLenum subtarget, GLenum format, int w, int h, const uchar *data, int align, int blocksize, int levels, bool mipmap, bool prealloc)
+// how the levels of an image are kept for the GPU
+struct texpacking
 {
-    int hwlimit = target==GL_TEXTURE_CUBE_MAP ? hwcubetexsize : hwtexsize,
-        sizelimit = levels > 1 && maxtexsize ? min(maxtexsize, hwlimit) : hwlimit;
-    int level = 0;
-    loopi(levels)
+    int mode, channels, kept[4];
+    bool swizzle;
+    GLint sources[4]; // for the swizzle
+
+    texpacking() : mode(TEXPACK_NONE), channels(0), swizzle(false) {}
+
+    // the channels an image of one or two has are all kept, and its texture is already set up for them
+    void keep(int num)
     {
-        int size = ((w + align-1)/align) * ((h + align-1)/align) * blocksize;
-        if(w <= sizelimit && h <= sizelimit)
+        channels = num;
+        loopk(num) kept[k] = k;
+    }
+
+    void keep(const texchannels &c)
+    {
+        static const GLint from[] = { GL_RED, GL_GREEN, GL_BLUE, GL_ALPHA, GL_ZERO, GL_ONE };
+        channels = max(c.numkept, 1); // one with nothing in it still has to have something
+        kept[0] = 0;
+        loopk(c.numkept) kept[k] = c.kept[k];
+        loopk(4) sources[k] = from[c.source[k]];
+        swizzle = true;
+    }
+
+    // the format of the texture and, if it isn't made of blocks, of the data for it
+    GLenum component() const
+    {
+        switch(mode)
         {
-            if(prealloc) glCompressedTexSubImage2D_(subtarget, level, 0, 0, w, h, format, size, data);
-            else glCompressedTexImage2D_(subtarget, level, format, w, h, 0, size, data);
-            level++;
-            if(!mipmap) break;
+            case TEXPACK_BC1: return GL_COMPRESSED_RGB_S3TC_DXT1_EXT;
+            case TEXPACK_BC3: return GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
+            case TEXPACK_BC4: return GL_COMPRESSED_RED_RGTC1;
+            case TEXPACK_BC5: case TEXPACK_NORMAL: return GL_COMPRESSED_RG_RGTC2;
+            default: return channels > 1 ? GL_RG : GL_RED;
         }
-        if(max(w, h) <= 1) break;
-        if(w > 1) w /= 2;
-        if(h > 1) h /= 2;
-        data += size;
+    }
+};
+
+// an image at each size it's drawn at, the first being the image itself unless it had to be scaled
+struct texlevels
+{
+    const uchar *base;
+    uchar *buf;
+    int w, h, bpp, pitch, levels, mode;
+
+    texlevels() : base(NULL), buf(NULL), w(0), h(0), bpp(0), pitch(0), levels(0), mode(TEXPACK_NONE) {}
+    ~texlevels() { delete[] buf; }
+
+    static int levelsize(int size, int level) { return max(size>>level, 1); }
+    size_t levelbytes(int level) const { return texpacksize(mode, bpp, levelsize(w, level), levelsize(h, level)); }
+
+    // the image has to stay for as long as this does
+    void build(const uchar *pixels, int pw, int ph, int ppitch, int nbpp, int tw, int th, bool mipmap)
+    {
+        w = tw;
+        h = th;
+        bpp = nbpp;
+        levels = mipmap ? miplevels(max(w, h)) : 1;
+        bool scaled = pw != w || ph != h;
+        size_t size = 0;
+        for(int i = scaled ? 0 : 1; i < levels; i++) size += levelbytes(i);
+        delete[] buf;
+        buf = size ? new uchar[size] : NULL;
+        uchar *dst = buf;
+        base = pixels;
+        pitch = ppitch;
+        if(scaled)
+        {
+            scaletexture((uchar *)pixels, pw, ph, bpp, ppitch, buf, w, h);
+            base = buf;
+            pitch = w*bpp;
+            dst += size_t(w)*h*bpp;
+        }
+        const uchar *src = base;
+        int srcpitch = pitch;
+        for(int i = 1; i < levels; i++)
+        {
+            int lw = levelsize(w, i), lh = levelsize(h, i);
+            scaletexture((uchar *)src, levelsize(w, i-1), levelsize(h, i-1), bpp, srcpitch, dst, lw, lh);
+            src = dst;
+            srcpitch = lw*bpp;
+            dst += size_t(lw)*lh*bpp;
+        }
+    }
+
+    // leaves out the largest levels, after which it doesn't need the image
+    void drop(int skip)
+    {
+        if(skip <= 0 || skip >= levels) return;
+        size_t size = 0;
+        for(int i = skip; i < levels; i++) size += levelbytes(i);
+        int lpitch = 0;
+        const uchar *src = level(skip, lpitch); // these follow each other without gaps
+        uchar *kept = new uchar[size];
+        memcpy(kept, src, size);
+        delete[] buf;
+        base = buf = kept;
+        w = levelsize(w, skip);
+        h = levelsize(h, skip);
+        levels -= skip;
+        pitch = w*bpp;
+    }
+
+    // from here on it doesn't need the image
+    void pack(const texpacking &p)
+    {
+        size_t size = 0;
+        loopi(levels) size += texpacksize(p.mode, p.channels, levelsize(w, i), levelsize(h, i));
+        uchar *packed = new uchar[size], *dst = packed;
+        loopi(levels)
+        {
+            int lpitch = 0, lw = levelsize(w, i), lh = levelsize(h, i);
+            const uchar *src = level(i, lpitch);
+            texpacklevel(p.mode, p.kept, p.channels, src, lw, lh, bpp, lpitch, dst);
+            dst += texpacksize(p.mode, p.channels, lw, lh);
+        }
+        delete[] buf;
+        base = buf = packed;
+        mode = p.mode;
+        bpp = p.channels;
+        pitch = w*bpp;
+    }
+
+    // bytes of the levels it made
+    size_t made() const
+    {
+        size_t size = 0;
+        for(int i = base == buf ? 0 : 1; i < levels; i++) size += levelbytes(i);
+        return size;
+    }
+
+    const uchar *level(int n, int &lpitch) const
+    {
+        lpitch = n ? levelsize(w, n)*bpp : pitch;
+        if(!n) return base;
+        const uchar *data = buf;
+        for(int i = base == buf ? 0 : 1; i < n; i++) data += levelbytes(i);
+        return data;
+    }
+};
+
+static void uploadtexture(GLenum target, GLenum internal, int tw, int th, GLenum format, GLenum type, const void *pixels, int pw, int ph, int pitch, bool mipmap, bool prealloc)
+{
+    int bpp = formatsize(format);
+    texlevels levels;
+    if(pixels) levels.build((const uchar *)pixels, pw, ph, pitch ? pitch : pw*bpp, bpp, tw, th, mipmap);
+    loopi(mipmap ? miplevels(max(tw, th)) : 1)
+    {
+        int lpitch = 0;
+        const uchar *data = pixels ? levels.level(i, lpitch) : NULL;
+        uploadlevel(target, i, internal, texlevels::levelsize(tw, i), texlevels::levelsize(th, i), format, type, data, bpp, lpitch, prealloc);
     }
 }
 
@@ -1164,45 +1096,23 @@ static GLenum textype(GLenum &component, GLenum &format)
     return type;
 }
 
-static int miplevels(int n)
-{
-    int levels = 1;
-    for(; n > 1; n /= 2) levels++;
-    return levels;
-}
-
 void createtexture(int tnum, int w, int h, const void *pixels, int tclamp, int filter, GLenum component, GLenum subtarget, int pw, int ph, int pitch, bool resize, GLenum format, bool swizzle)
 {
     GLenum target = textarget(subtarget), type = textype(component, format);
     if(!pw) pw = w;
     if(!ph) ph = h;
+    assetowner owner(!pixels && assetowner::current == ASSET_OTHER ? int(ASSET_TARGET) : assetowner::current);
     int tw = w, th = h;
     bool mipmap = filter > 1;
-    if(resize && pixels)
-    {
-        resizetexture(w, h, mipmap, false, target, 0, tw, th);
-        if(mipmap) component = compressedformat(component, tw, th);
-    }
+    if(resize && pixels) resizetexture(w, h, mipmap, false, target, 0, tw, th);
     bool prealloc = !resize && hasTS && !uncompressedformat(component);
     if(filter >= 0 && tclamp >= 0)
     {
         setuptexparameters(tnum, pixels, tclamp, filter, format, target, swizzle);
         if(prealloc) glTexStorage2D_(target, mipmap ? miplevels(max(tw, th)) : 1, sizedformat(component), tw, th);
     }
-    uploadtexture(tnum, subtarget, component, tw, th, format, type, pixels, pw, ph, pitch, mipmap, prealloc);
+    uploadtexture(subtarget, component, tw, th, format, type, pixels, pw, ph, pitch, mipmap, prealloc);
     if(filter > 2) glGenerateMipmap_(GL_TEXTURE_2D);
-}
-
-void createcompressedtexture(int tnum, int w, int h, const uchar *data, int align, int blocksize, int levels, int tclamp, int filter, GLenum format, GLenum subtarget, bool swizzle = false)
-{
-    GLenum target = textarget(subtarget);
-    bool mipmap = filter > 1, prealloc = hasTS;
-    if(filter >= 0 && tclamp >= 0)
-    {
-        setuptexparameters(tnum, data, tclamp, filter, format, target, swizzle);
-        if(prealloc) glTexStorage2D_(target, mipmap ? miplevels(max(w, h)) : 1, format, w, h);
-    }
-    uploadcompressedtexture(target, subtarget, format, w, h, data, align, blocksize, levels, mipmap, prealloc);
 }
 
 void create3dtexture(int tnum, int w, int h, int d, const void *pixels, int tclamp, int filter, GLenum component, GLenum target, bool swizzle)
@@ -1224,6 +1134,7 @@ void updatetextures()
     loopvrev(animtextures)
     {
         Texture &t = *animtextures[i];
+        if(t.loading) continue; // only some of its frames may be there
         if(t.type&Texture::COMPOSITE || t.frames.length() <= 1)
         {
             animtextures.remove(i);
@@ -1244,15 +1155,6 @@ void updatetextures()
     }
 
     UI::updatetextures();
-}
-
-void preloadtextures(uint flags)
-{
-    enumerate(idents, ident, id, {
-        if(id.type == ID_SVAR && (id.flags&IDF_TEXTURE) && (id.flags&(IDF_PRELOAD|IDF_GAMEPRELOAD)) == flags)
-            id.changed();
-    });
-    if(!blanktexture) blanktexture = textureload(blanktex, 3);
 }
 
 static GLenum texformat(int bpp, bool swizzle = false)
@@ -1308,105 +1210,274 @@ bool floatformat(GLenum format)
     }
 }
 
-static Texture *newtexture(Texture *t, const char *rname, ImageData &s, int tclamp = 0, bool mipit = true, bool canreduce = false, bool transient = false, int compress = 0, TextureAnim *anim = NULL, bool gc = false)
+// an image ready to make a texture of, all of which can be done on a worker but the upload
+struct teximage
 {
-    if(!t)
+    ImageData s;
+    TextureAnim anim;
+    int tclamp, compress, kind;
+    bool mipit, canreduce;
+    texsizing sizing;
+    int w, h, frames;
+    int limit, detail; // the size it can have at most, and what that made it if it's less than its own, or 0
+    texlevels *levels; // for each frame
+    texpacking packing;
+
+    teximage(int tclamp = 0, bool mipit = true, bool canreduce = false) : tclamp(tclamp), compress(0), kind(TEXKIND_OTHER), mipit(mipit), canreduce(canreduce), w(0), h(0), frames(0), limit(0), detail(0), levels(NULL) {}
+    ~teximage() { delete[] levels; }
+
+    bool animated() const { return anim.count > 0; }
+
+    void build()
     {
-        char *key = newstring(rname);
-        t = &textures[key];
-        t->name = key;
-        t->frames.shrink(0);
-        t->frame = 0;
+        if(!s.data || levels) return;
+        if(kind == TEXKIND_NORMAL && s.bpp > 2) keepblue();
+        int fw = animated() ? anim.w : s.w, fh = animated() ? anim.h : s.h;
+        resizetexture(fw, fh, mipit, canreduce, GL_TEXTURE_2D, compress, w, h, sizing);
+        frames = animated() ? anim.count : 1;
+        levels = new texlevels[frames];
+        loopi(frames)
+        {
+            const uchar *data = s.data;
+            if(animated())
+            {
+                int n = i + anim.skip;
+                data += (n/anim.x%anim.y)*anim.h*s.pitch + (n%anim.x)*anim.w*s.bpp;
+            }
+            levels[i].build(data, fw, fh, s.pitch, s.bpp, w, h, mipit && (!canreduce || sizing.reducefilter));
+        }
+        choosepacking(); // by its own size, so it's the same whatever the limit
+        if(limit > 0 && frames == 1)
+        {
+            int skip = 0;
+            while(skip < levels[0].levels-1 && max(w>>skip, h>>skip) > limit) skip++;
+            if(skip)
+            {
+                levels[0].drop(skip);
+                detail = max(levels[0].w, levels[0].h);
+            }
+        }
+        if(packing.mode) loopi(frames) levels[i].pack(packing);
     }
 
+    // shaders take a blue of 0 to mean the normal map doesn't have it, so one that does can't have any
+    void keepblue()
+    {
+        loop(y, s.h)
+        {
+            uchar *blue = &s.data[size_t(y)*s.pitch + 2];
+            loop(x, s.w)
+            {
+                if(!*blue) *blue = 1;
+                blue += s.bpp;
+            }
+        }
+    }
+
+    void choosepacking()
+    {
+        packing = texpacking();
+        bool blocks = sizing.compressmin && compress >= 0 && (compress > 0 || (kind && max(w, h) >= sizing.compressmin));
+        if(!blocks && kind != TEXKIND_DATA) return;
+        if(s.bpp <= 2)
+        {
+            if(!blocks || kind == TEXKIND_NORMAL) return;
+            packing.keep(s.bpp);
+            packing.mode = s.bpp > 1 ? TEXPACK_BC5 : TEXPACK_BC4;
+            return;
+        }
+        texchannels c;
+        if(s.bpp > 3 || kind == TEXKIND_DATA) c.find(s.data, s.w, s.h, s.bpp, s.pitch);
+        bool opaque = s.bpp == 3 || c.source[3] == TEXCHAN_ONE;
+        switch(kind)
+        {
+            case TEXKIND_NORMAL: // there's no room for the height or shininess that can be in its alpha
+                if(!opaque || texinward(s.data, s.w, s.h, s.bpp, s.pitch)) break;
+                packing.keep(2);
+                packing.mode = TEXPACK_NORMAL;
+                break;
+            case TEXKIND_DATA: // more would have to share blocks, which spoils them
+                if(c.numkept > 2) break;
+                packing.keep(c);
+                packing.mode = !blocks ? TEXPACK_CHANNELS : (packing.channels > 1 ? TEXPACK_BC5 : TEXPACK_BC4);
+                break;
+            default:
+                if(sizing.compress) packing.mode = opaque ? TEXPACK_BC1 : TEXPACK_BC3;
+                break;
+        }
+    }
+
+    size_t size() const
+    {
+        size_t total = !s.data ? 0 : size_t(s.pitch)*s.h;
+        loopi(frames) total += levels[i].made();
+        return total;
+    }
+
+private:
+    teximage(const teximage &);
+    teximage &operator=(const teximage &);
+};
+
+static Texture *addtexture(const char *name)
+{
+    char *key = newstring(name);
+    Texture *t = &textures[key];
+    t->owner = assetowner::current;
+    t->phase = assetphase::current;
+    t->name = key;
+    t->bpp = 0;
+    t->frames.shrink(0);
+    t->frame = 0;
+    return t;
+}
+
+// what a texture is before its image is known
+static void setuptexture(Texture *t, int tclamp, bool mipit, bool canreduce, bool transient, bool gc, int kind)
+{
+    t->kind = kind;
+    t->wanted = assetworld;
+    t->freed = false;
     t->tclamp = tclamp;
     t->mipmap = mipit;
+    t->canreduce = canreduce;
     t->type = Texture::IMAGE;
     if(gc) t->type |= Texture::GC;
     if(transient) t->type |= Texture::TRANSIENT;
     if(tclamp&0x300) t->type |= Texture::MIRROR;
+}
+
+#define TEXUPLOADSTEP (size_t(1)<<20) // most bytes uploaded at once, so that frames of play can stop near their limit
+
+// how far an image's upload has got
+struct texupload
+{
+    int frame, level, row; // rows of pixels, or of blocks
+    bool made; // the frame's texture
+
+    texupload() : frame(0), level(0), row(0), made(false) {}
+};
+
+// uploads the next part of an image to its texture, true once it has all of it
+static bool uploadteximage(Texture *t, teximage &i, texupload &u, size_t maxbytes)
+{
+    int filter = !i.canreduce || i.sizing.reducefilter ? (i.mipit ? 2 : 1) : 0;
+    const texpacking &p = i.packing;
+    int block = texpackblock(p.mode);
+    GLenum component = p.mode ? p.component() : t->format, format = p.mode == TEXPACK_CHANNELS ? component : t->format, type = textype(component, format);
+    bool prealloc = hasTS;
+    size_t bytes = 0;
+    int &frame = u.frame, &level = u.level, &row = u.row;
+    while(frame < i.frames)
+    {
+        texlevels &l = i.levels[frame];
+        if(bytes && bytes + min(l.levelbytes(level), maxbytes) > maxbytes) return false; // before making its texture, which is only done once
+        while(!t->frames.inrange(frame)) t->frames.add(0);
+        if(!u.made)
+        {
+            u.made = true;
+            glGenTextures(1, &t->frames[frame]);
+            setuptexparameters(t->frames[frame], l.base, i.tclamp, filter, t->format, GL_TEXTURE_2D, !(i.tclamp&0x10000));
+            if(p.swizzle) glTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_RGBA, p.sources);
+            if(prealloc) glTexStorage2D_(GL_TEXTURE_2D, l.levels, sizedformat(component), l.w, l.h);
+            if(verbose >= 3) conoutf(colourgrey, "Adding frame: %s (%d) [%d,%d:%d,%d]", t->name, frame+1, t->w, t->h, t->xs, t->ys);
+            if(prealloc && l.levelbytes(0) >= maxbytes) return false; // this alone can take milliseconds, and can't be split
+        }
+        else glBindTexture(GL_TEXTURE_2D, t->frames[frame]);
+        for(; level < l.levels; level++, row = 0)
+        {
+            int pitch = 0, w = texlevels::levelsize(l.w, level), h = texlevels::levelsize(l.h, level);
+            const uchar *data = l.level(level, pitch);
+            size_t size = l.levelbytes(level);
+            if(!prealloc) // has to be given the whole level
+            {
+                if(bytes && bytes + size > maxbytes) return false;
+                if(!block) uploadlevel(GL_TEXTURE_2D, level, component, w, h, format, type, data, l.bpp, pitch, false);
+                else glCompressedTexImage2D_(GL_TEXTURE_2D, level, component, w, h, 0, size, data);
+                bytes += size;
+                continue;
+            }
+            int rowheight = block ? 4 : 1, rows = (h + rowheight-1)/rowheight;
+            size_t rowsize = size/rows;
+            while(row < rows)
+            {
+                int num = clamp(int(maxbytes/max(rowsize, size_t(1))), 1, rows - row), y = row*rowheight, height = min(num*rowheight, h - y);
+                if(bytes && bytes + num*rowsize > maxbytes) return false;
+                if(!block) uploadlevel(GL_TEXTURE_2D, level, component, w, height, format, type, &data[size_t(row)*pitch], l.bpp, pitch, true, y);
+                else glCompressedTexSubImage2D_(GL_TEXTURE_2D, level, 0, y, w, height, component, num*rowsize, &data[row*rowsize]);
+                bytes += num*rowsize;
+                row += num;
+            }
+        }
+        level = 0;
+        u.made = false;
+        frame++;
+    }
+    return true;
+}
+
+static void finishteximage(Texture *t, int detail)
+{
+    t->id = t->frames.length() ? t->frames[0] : 0;
+    if(t->blurry)
+    {
+        glDeleteTextures(1, &t->blurry);
+        t->blurry = 0;
+    }
+    t->detail = detail;
+    t->evicted = false;
+    t->used = t->last = getclockticks();
+    t->rendered = 1;
+    if(t->frames.length() > 1 && animtextures.find(t) < 0) animtextures.add(t);
+}
+
+// what a texture takes from its image, before the upload
+static void startteximage(Texture *t, teximage &i)
+{
+    ImageData &s = i.s;
+    bool swizzle = !(i.tclamp&0x10000);
+    t->format = texformat(s.bpp, swizzle);
+    bool known = t->bpp > 0, alpha = (t->type&Texture::ALPHA) != 0;
+    t->bpp = s.bpp;
+    if(texpackblock(i.packing.mode)) t->type |= Texture::COMPRESSED;
+    else t->type &= ~Texture::COMPRESSED;
+    if(i.packing.mode == TEXPACK_NORMAL) t->type |= Texture::NOBLUE;
+    else t->type &= ~Texture::NOBLUE;
+    if(alphaformat(t->format)) t->type |= Texture::ALPHA;
+    else t->type &= ~Texture::ALPHA;
+    if(known && t->owner == ASSET_SKIN && alpha != ((t->type&Texture::ALPHA) != 0)) // chosen by what its header said
+    {
+        forgetskinshaders();
+        if(t->mapped) remakeshadowmeshes(); // which leave out what can be seen through
+    }
+
+    t->delay = i.animated() ? i.anim.delay : 0;
+    t->throb = i.animated() ? i.anim.throb : false;
+    t->xs = i.animated() ? i.anim.w : s.w;
+    t->ys = i.animated() ? i.anim.h : s.h;
+    t->w = i.w;
+    t->h = i.h;
+}
+
+static Texture *newtexture(Texture *t, const char *rname, teximage &i, bool transient = false, bool gc = false)
+{
+    i.build();
+    loadtimer timer(LOADTIME_UPLOAD, t ? t->name : rname);
+    if(!t) t = addtexture(rname);
+    int alpha = t->bpp ? t->type&Texture::ALPHA : 0; // what a skin's shaders were chosen by, compared with what it has
+    setuptexture(t, i.tclamp, i.mipit, i.canreduce, transient, gc, i.kind);
+    t->type |= alpha;
+    ImageData &s = i.s;
     if(!s.data)
     {
         t->type |= Texture::STUB;
         t->w = t->h = t->xs = t->ys = t->bpp = 0;
         return t;
     }
-
-    bool swizzle = !(tclamp&0x10000);
-    if(s.compressed)
-    {
-        t->format = uncompressedformat(s.compressed);
-        t->bpp = formatsize(t->format);
-        t->type |= Texture::COMPRESSED;
-    }
-    else
-    {
-        t->format = texformat(s.bpp, swizzle);
-        t->bpp = s.bpp;
-    }
-    if(alphaformat(t->format)) t->type |= Texture::ALPHA;
-
-    bool hasanim = anim && anim->count;
-    t->delay = hasanim ? anim->delay : 0;
-    t->throb = hasanim ? anim->throb : false;
-
-    t->w = t->xs = hasanim ? anim->w : s.w;
-    t->h = t->ys = hasanim ? anim->h : s.h;
-    if(t->frames.empty()) t->frames.add(0);
-
-    int filter = !canreduce || reducefilter ? (mipit ? 2 : 1) : 0;
-    glGenTextures(1, &t->frames[0]);
-    if(s.compressed)
-    {
-        uchar *data = s.data;
-        int levels = s.levels, level = 0;
-        if(canreduce && texreduce) loopi(min(texreduce, s.levels-1))
-        {
-            data += s.calclevelsize(level++);
-            levels--;
-            if(t->w > 1) t->w /= 2;
-            if(t->h > 1) t->h /= 2;
-        }
-        int sizelimit = mipit && maxtexsize ? min(maxtexsize, hwtexsize) : hwtexsize;
-        while(t->w > sizelimit || t->h > sizelimit)
-        {
-            data += s.calclevelsize(level++);
-            levels--;
-            if(t->w > 1) t->w /= 2;
-            if(t->h > 1) t->h /= 2;
-        }
-        createcompressedtexture(t->frames[0], t->w, t->h, data, s.align, s.bpp, levels, tclamp, filter, s.compressed, GL_TEXTURE_2D, swizzle);
-    }
-    else
-    {
-        resizetexture(t->w, t->h, mipit, canreduce, GL_TEXTURE_2D, compress, t->w, t->h);
-
-        GLenum component = compressedformat(t->format, t->w, t->h, compress);
-
-        loopi(hasanim ? anim->count : 1)
-        {
-            while(!t->frames.inrange(i)) t->frames.add(0);
-            glGenTextures(1, &t->frames[i]);
-
-            ImageData cropped;
-            uchar *data = s.data;
-            int pitch = s.pitch;
-            if(hasanim)
-            {
-                int n = i + anim->skip, sx = (n%anim->x)*anim->w, sy = (((n-(n%anim->x))/anim->x)%anim->y)*anim->h;
-                texcrop(s, cropped, sx, sy, anim->w, anim->h);
-                data = cropped.data;
-                pitch = cropped.pitch;
-            }
-            createtexture(t->frames[i], t->w, t->h, data, tclamp, filter, component, GL_TEXTURE_2D, t->xs, t->ys, pitch, false, t->format, swizzle);
-            if(verbose >= 3)
-                conoutf(colourgrey, "Adding frame: %s (%d) [%d,%d:%d,%d]", t->name, i+1, t->w, t->h, t->xs, t->ys);
-        }
-    }
-    t->id = t->frames.length() ? t->frames[0] : 0;
-    t->used = t->last = getclockticks();
-    t->rendered = 1;
-    if(t->frames.length() > 1 && animtextures.find(t) < 0) animtextures.add(t);
+    startteximage(t, i);
+    texupload upload;
+    while(!uploadteximage(t, i, upload, TEXUPLOADSTEP));
+    finishteximage(t, i.detail);
     return t;
 }
 
@@ -1475,6 +1546,7 @@ SDL_Surface *fixsurfaceformat(SDL_Surface *s)
             if(!checkgrayscale(s)) return SDL_GetColorKey(s, NULL) >= 0 ? creatergbasurface(s) : creatergbsurface(s);
             break;
         case 3:
+            if(SDL_GetColorKey(s, NULL) >= 0) return creatergbasurface(s); // some decoders only note a PNG's transparent colour, and others make it alpha
             if(s->format->Rmask != rgbmasks[0] || s->format->Gmask != rgbmasks[1] || s->format->Bmask != rgbmasks[2])
                 return creatergbsurface(s);
             break;
@@ -1692,11 +1764,9 @@ static vec parsevec(const char *arg)
     return v;
 }
 
-VAR(0, usedds, 0, 0, 1);
-VAR(0, dbgdds, 0, 0, 1);
-VAR(0, scaledds, 0, 2, 4);
+VAR(0, compressscale, 0, 2, 4); // how much smaller <compress> makes a texture that can't be compressed
 
-static bool redirectcomposite(const char *name, void *data) { return !strncmp(name, "<comp", 5); }
+static bool redirectcomposite(const char *name, void *data) { return compositename(name); }
 
 // whether a texture file that couldn't load says so: not when it's missing but redirected to a composite, which
 // textureredirect loads in its place; one missing with no redirect at all is also noted for fileredirectmissing
@@ -1723,75 +1793,177 @@ static float texcoordarg(const char *arg, float maxval)
     return v > 0 ? min(v, maxval) : 0.0f;
 }
 
-static bool texturedata(ImageData &d, const char *tname, Slot::Tex *tex = NULL, bool msg = true, int *compress = NULL, int *tclamp = NULL, TextureAnim *anim = NULL)
+#define PARSETEXCOMMANDS(cmds) \
+    const char *cmd = NULL, *end = NULL, *arg[6] = { NULL, NULL, NULL, NULL, NULL, NULL }; \
+    cmd = &cmds[1]; \
+    end = strchr(cmd, '>'); \
+    if(!end) break; \
+    cmds = strchr(cmd, '<'); \
+    size_t len = strcspn(cmd, ":,><"); \
+    loopi(6) \
+    { \
+        arg[i] = strchr(i ? arg[i-1] : cmd, i ? ',' : ':'); \
+        if(!arg[i] || arg[i] >= end) arg[i] = ""; \
+        else arg[i]++; \
+    }
+#define COPYTEXARG(dst, src) copystring(dst, stringslice(src, strcspn(src, ":,><")))
+
+static bool texturedata(ImageData &d, const char *tname, int textype, bool msg = true, int *compress = NULL, int *tclamp = NULL, TextureAnim *anim = NULL);
+
+// an image file found by the main thread, for a worker to read
+struct imagefile : assetfile
 {
-    const char *cmds = NULL, *file = tname;
-    if(!tname && tex) file = tname = tex->name;
-    if(tname && tname[0]=='<')
+    char *name, *ext; // name is what it was asked for as, and ext the kind an image in a zip archive should be
+    char *listed; // what it would be listed as with its colour, only while imagecolourwarn wants to know
+    imagecolour made; // its colour now
+
+    imagefile(const char *name) : name(newstring(name)), ext(NULL), listed(NULL) {}
+    ~imagefile() { delete[] name; delete[] ext; delete[] listed; }
+
+    bool find();
+    bool load(ImageData &d, string &error);
+    void average(const ImageData &d) { if(listed && (!checksum(made.checksum) || !averagecolour(d, made.colour))) DELETEA(listed); }
+    void checkcolour() { if(listed) checkimagecolour(listed, made); }
+    bool getsize(int &w, int &h, int &bpp) const;
+};
+
+// takes over a surface, false if it can't be a texture
+static bool wrapimage(ImageData &d, SDL_Surface *s, const char *file, string &error)
+{
+    int bpp = s->format->BitsPerPixel;
+    if(bpp%8 || !texformat(bpp/8)) formatstring(error, "Texture must be 8, 16, 24, or 32 bpp: %s", file);
+    else if(max(s->w, s->h) > (1<<12)) formatstring(error, "Texture size exceeded %dx%d pixels: %s", 1<<12, 1<<12, file);
+    else
     {
-        cmds = tname;
-        file = strrchr(tname, '>');
-        if(!file) file = tex ? tex->name : NULL;
-        else file++;
-    }
-
-    if(!file && !cmds) { if(msg) conoutf(colourred, "Could not load null texture"); return false; }
-
-    bool raw = !usedds || !compress, dds = false;
-    for(const char *pcmds = cmds; pcmds;)
-    {
-        #define PARSETEXCOMMANDS(cmds) \
-            const char *cmd = NULL, *end = NULL, *arg[6] = { NULL, NULL, NULL, NULL, NULL, NULL }; \
-            cmd = &cmds[1]; \
-            end = strchr(cmd, '>'); \
-            if(!end) break; \
-            cmds = strchr(cmd, '<'); \
-            size_t len = strcspn(cmd, ":,><"); \
-            loopi(6) \
-            { \
-                arg[i] = strchr(i ? arg[i-1] : cmd, i ? ',' : ':'); \
-                if(!arg[i] || arg[i] >= end) arg[i] = ""; \
-                else arg[i]++; \
-            }
-        #define COPYTEXARG(dst, src) copystring(dst, stringslice(src, strcspn(src, ":,><")))
-        PARSETEXCOMMANDS(pcmds);
-        if(matchstring(cmd, len, "dds")) dds = usedds != 0;
-        else if(matchstring(cmd, len, "thumbnail")) raw = true;
-        else if(matchstring(cmd, len, "stub")) return canloadsurface(file);
-    }
-
-    if(!file) { if(msg) conoutf(colourred, "Could not load texture: %s", tname); return false; }
-
-    if(msg) progress(loadprogress, "Loading texture: %s", file);
-
-    int flen = strlen(file);
-    if(flen >= 4 && (!strcasecmp(file + flen - 4, ".dds") || (dds && !raw)))
-    {
-        string dfile;
-        copystring(dfile, file);
-        memcpy(dfile + flen - 4, ".dds", 4);
-        if(!loaddds(dfile, d, raw ? 1 : (dds ? 0 : -1)) && (!dds || raw))
-        {
-            if(texturefailed(file, msg)) conoutf(colourred, "Could not load texture: %s", dfile);
-            return false;
-        }
-        if(d.data && !d.compressed && !dds && compress) *compress = scaledds;
-    }
-
-    if(!d.data)
-    {
-        SDL_Surface *s = loadsurface(file);
-        if(!s) { if(texturefailed(file, msg)) conoutf(colourred, "Could not load texture: %s", file); return false; }
-        int bpp = s->format->BitsPerPixel;
-        if(bpp%8 || !texformat(bpp/8)) { SDL_FreeSurface(s); conoutf(colourred, "Texture must be 8, 16, 24, or 32 bpp: %s", file); return false; }
-        if(max(s->w, s->h) > (1<<12)) { SDL_FreeSurface(s); conoutf(colourred, "Texture size exceeded %dx%d pixels: %s", 1<<12, 1<<12, file); return false; }
         d.wrap(s);
+        return true;
     }
+    SDL_FreeSurface(s);
+    return false;
+}
 
+// an image blended into another, which a worker has had found for it
+static bool blendimage(ImageData &d, const char *name, const vector<imagefile *> *blends)
+{
+    if(!blends) return texturedata(d, name, TEX_DIFFUSE, false);
+    string error;
+    loopv(*blends) if(!strcmp((*blends)[i]->name, name)) return (*blends)[i]->load(d, error);
+    return false;
+}
+
+// the sizes that commands leave an image with, for when it isn't loaded yet as well as when it is
+
+static void regionarea(const char * const *arg, int sw, int sh, int &x, int &y, int &w, int &h)
+{
+    float rx = texcoordarg(arg[0], 1.0f), ry = texcoordarg(arg[1], 1.0f);
+    float rw = *arg[2] ? texcoordarg(arg[2], 1.0f - rx) : 1.0f - rx, rh = *arg[3] ? texcoordarg(arg[3], 1.0f - ry) : 1.0f - ry;
+    x = int(rx*sw + 0.5f);
+    y = int(ry*sh + 0.5f);
+    w = max(int(rw*sw + 0.5f), 1);
+    h = max(int(rh*sh + 0.5f), 1);
+}
+
+// only ever down, to at most w by h, a missing or negative h keeps the aspect ratio; false if it stays as it is
+static bool scalearea(const char * const *arg, int sw, int sh, int &w, int &h)
+{
+    w = min(atoi(arg[0]), sw); // only ever down, so no wider than the image
+    h = *arg[1] ? atoi(arg[1]) : -1;
+    if(w <= 0) return false;
+    if(h <= 0) h = max(int(sh * w / float(sw) + 0.5f), 1);
+    if(sw <= w && sh <= h) return false;
+    w = min(sw, w);
+    h = min(sh, h);
+    return true;
+}
+
+static bool thumbnailarea(const char * const *arg, int sw, int sh, int &w, int &h)
+{
+    w = atoi(arg[0]);
+    h = atoi(arg[1]);
+    if(w <= 0 || w > (1<<12)) w = 64;
+
+    if(h < 0) h = max(int(((float)sh / sw) * w), 1); // keep aspect ratio when supplied h < 0
+    else if(h == 0 || h > (1<<12)) h = w;
+
+    return sw > w || sh > h;
+}
+
+static void animarea(const char * const *arg, int sw, int sh, TextureAnim &anim)
+{
+    anim.delay = *arg[0] ? max(atoi(arg[0]), 0) : 50; // negative delays are only for composites
+    anim.x = clamp(*arg[1] ? atoi(arg[1]) : 1, 1, min(sw, TEXCMD_MAXFRAMES)); // every cell at least a pixel
+    anim.y = clamp(*arg[2] ? atoi(arg[2]) : 2, 1, min(sh, TEXCMD_MAXFRAMES));
+    anim.w = sw/anim.x;
+    anim.h = sh/anim.y;
+    anim.throb = *arg[3] && atoi(arg[3]);
+    anim.skip = max(*arg[4] ? atoi(arg[4]) : 0, 0);
+    int maxcount = anim.x*anim.y;
+    if(anim.skip >= maxcount) anim.skip = 0;
+    else maxcount -= anim.skip;
+    anim.count = *arg[5] ? atoi(arg[5]) : 0;
+    if(anim.count <= 0 || anim.count > maxcount) anim.count = maxcount;
+    anim.count = min(anim.count, TEXCMD_MAXFRAMES);
+}
+
+// works out the size commands make an image of the given one, or of each of its frames
+static void commandsize(const char *cmds, int &w, int &h, int &bpp)
+{
+    TextureAnim anim;
     while(cmds)
     {
         PARSETEXCOMMANDS(cmds);
-        if(d.compressed) goto compressed;
+        int cx = 0, cy = 0, cw = 0, ch = 0;
+        if(matchstring(cmd, len, "rotate"))
+        {
+            int numrots = atoi(arg[0]);
+            if(numrots >= 1 && numrots <= 7 && texrotations[numrots].swapxy) swap(w, h);
+        }
+        else if(matchstring(cmd, len, "reorient")) { if(atoi(arg[2]) > 0) swap(w, h); }
+        else if(matchstring(cmd, len, "crop") || matchstring(cmd, len, "region"))
+        {
+            if(len == 6) regionarea(arg, w, h, cx, cy, cw, ch);
+            else
+            {
+                cx = atoi(arg[0]);
+                cy = atoi(arg[1]);
+                cw = *arg[2] ? atoi(arg[2]) : -1;
+                ch = *arg[3] ? atoi(arg[3]) : -1;
+            }
+            if(croparea(w, h, cx, cy, cw, ch)) { w = cw; h = ch; }
+        }
+        else if(matchstring(cmd, len, "scale")) { if(scalearea(arg, w, h, cw, ch)) { w = cw; h = ch; } }
+        else if(matchstring(cmd, len, "thumbnail")) { if(thumbnailarea(arg, w, h, cw, ch)) { w = cw; h = ch; } }
+        else if(matchstring(cmd, len, "anim")) animarea(arg, w, h, anim);
+        else if(matchstring(cmd, len, "normal")) bpp = 3;
+        else if(matchstring(cmd, len, "outline")) bpp = 1;
+        else if(matchstring(cmd, len, "rgba")) bpp = 4;
+        else if(matchstring(cmd, len, "blend")) bpp = 0; // it depends on the other image too
+        else if(matchstring(cmd, len, "grey") || matchstring(cmd, len, "gray")) { if(bpp > 2) bpp = bpp > 3 ? 2 : 1; }
+        else if(matchstring(cmd, len, "remalpha") || matchstring(cmd, len, "colormask") || matchstring(cmd, len, "colourmask")) { if(bpp > 3) bpp = 3; }
+        else if(matchstring(cmd, len, "mix"))
+        {
+            int channels = 0;
+            while(channels < 4 && *arg[channels] && atoi(arg[channels]) >= 0) channels++;
+            if(channels) bpp = channels;
+        }
+    }
+    if(anim.count) { w = anim.w; h = anim.h; }
+}
+
+// what the image commands look at besides the image
+struct texcmdvars
+{
+    int compressscale;
+
+    texcmdvars() : compressscale(::compressscale) {}
+};
+
+// runs the commands in front of an image's name on it, passing over any it doesn't know, such as <dds> in older content; this is used by workers, so it only has what it's given
+static bool imagecommands(ImageData &d, const char *cmds, const char *file, int textype, const texcmdvars &vars, const vector<imagefile *> *blends, string &error, int *compress, int *tclamp, TextureAnim *anim)
+{
+    while(cmds)
+    {
+        PARSETEXCOMMANDS(cmds);
         if(matchstring(cmd, len, "mad")) texmad(d, parsevec(arg[0]), parsevec(arg[1]));
         else if(matchstring(cmd, len, "colorify") || matchstring(cmd, len, "colourify")) texcolorify(d, parsevec(arg[0]), parsevec(arg[1]));
         else if(matchstring(cmd, len, "colormask") || matchstring(cmd, len, "colourmask")) texcolormask(d, parsevec(arg[0]), *arg[1] ? parsevec(arg[1]) : vec(1, 1, 1));
@@ -1804,26 +1976,22 @@ static bool texturedata(ImageData &d, const char *tname, Slot::Tex *tex = NULL, 
         }
         else if(matchstring(cmd, len, "dup")) texdup(d, atoi(arg[0]), atoi(arg[1]));
         else if(matchstring(cmd, len, "offset")) texoffset(d, atoi(arg[0]), atoi(arg[1]));
-        else if(matchstring(cmd, len, "rotate")) texrotate(d, atoi(arg[0]), tex ? tex->type : 0);
-        else if(matchstring(cmd, len, "reorient")) texreorient(d, atoi(arg[0])>0, atoi(arg[1])>0, atoi(arg[2])>0, tex ? tex->type : TEX_DIFFUSE);
+        else if(matchstring(cmd, len, "rotate")) texrotate(d, atoi(arg[0]), textype);
+        else if(matchstring(cmd, len, "reorient")) texreorient(d, atoi(arg[0])>0, atoi(arg[1])>0, atoi(arg[2])>0, textype);
         else if(matchstring(cmd, len, "crop")) texcrop(d, atoi(arg[0]), atoi(arg[1]), *arg[2] ? atoi(arg[2]) : -1, *arg[3] ? atoi(arg[3]) : -1);
         else if(matchstring(cmd, len, "region")) // crop given in texture coordinates, for when the size isn't known up front
         {
-            float x = texcoordarg(arg[0], 1.0f), y = texcoordarg(arg[1], 1.0f);
-            float w = *arg[2] ? texcoordarg(arg[2], 1.0f - x) : 1.0f - x, h = *arg[3] ? texcoordarg(arg[3], 1.0f - y) : 1.0f - y;
-            texcrop(d, int(x*d.w + 0.5f), int(y*d.h + 0.5f), max(int(w*d.w + 0.5f), 1), max(int(h*d.h + 0.5f), 1));
+            int x, y, w, h;
+            regionarea(arg, d.w, d.h, x, y, w, h);
+            texcrop(d, x, y, w, h);
         }
-        else if(matchstring(cmd, len, "scale")) // only ever down, to at most w by h, a missing or negative h keeps the aspect ratio
+        else if(matchstring(cmd, len, "scale"))
         {
-            int w = min(atoi(arg[0]), d.w), h = *arg[1] ? atoi(arg[1]) : -1; // only ever down, so no wider than the image
-            if(w > 0)
-            {
-                if(h <= 0) h = max(int(d.h * w / float(d.w) + 0.5f), 1);
-                if(d.w > w || d.h > h) scaleimage(d, min(d.w, w), min(d.h, h));
-            }
+            int w, h;
+            if(scalearea(arg, d.w, d.h, w, h)) scaleimage(d, w, h);
         }
         else if(matchstring(cmd, len, "mix")) texmix(d, *arg[0] ? atoi(arg[0]) : -1, *arg[1] ? atoi(arg[1]) : -1, *arg[2] ? atoi(arg[2]) : -1, *arg[3] ? atoi(arg[3]) : -1);
-        else if(matchstring(cmd, len, "grey")) texgrey(d);
+        else if(matchstring(cmd, len, "grey") || matchstring(cmd, len, "gray")) texgrey(d);
         else if(matchstring(cmd, len, "blur"))
         {
             int emphasis = atoi(arg[0]), repeat = atoi(arg[1]);
@@ -1842,33 +2010,19 @@ static bool texturedata(ImageData &d, const char *tname, Slot::Tex *tex = NULL, 
             string srcname, maskname;
             COPYTEXARG(srcname, arg[0]);
             COPYTEXARG(maskname, arg[1]);
-            if(srcname[0] && texturedata(src, srcname, NULL, false) && (!maskname[0] || texturedata(mask, maskname, NULL, false)))
+            if(srcname[0] && blendimage(src, srcname, blends) && (!maskname[0] || blendimage(mask, maskname, blends)))
                 texblend(d, src, maskname[0] ? mask : src);
         }
         else if(matchstring(cmd, len, "thumbnail"))
         {
-            int w = atoi(arg[0]), h = atoi(arg[1]);
-            if(w <= 0 || w > (1<<12)) w = 64;
-
-            if(h < 0) h = max(int(((float)d.h / d.w) * w), 1); // keep aspect ratio when supplied h < 0
-            else if(h == 0 || h > (1<<12)) h = w;
-
-            if(d.w > w || d.h > h) scaleimage(d, w, h);
+            int w, h;
+            if(thumbnailarea(arg, d.w, d.h, w, h)) scaleimage(d, w, h);
         }
         else if(matchstring(cmd, len, "compress"))
         {
             int scale = atoi(arg[0]);
-            if(scale <= 0) scale = scaledds;
+            if(scale <= 0) scale = vars.compressscale;
             if(compress) *compress = scale;
-        }
-        else if(matchstring(cmd, len, "dds"))
-        {
-            if(usedds)
-            {
-                int scale = atoi(arg[0]);
-                if(scale <= 0) scale = scaledds;
-                if(compress) *compress = scale;
-            }
         }
         else if(matchstring(cmd, len, "nocompress"))
         {
@@ -1876,28 +2030,11 @@ static bool texturedata(ImageData &d, const char *tname, Slot::Tex *tex = NULL, 
         }
         else if(matchstring(cmd, len, "anim"))
         {
-            if(anim)
-            {
-                anim->delay = *arg[0] ? max(atoi(arg[0]), 0) : 50; // negative delays are only for composites
-                anim->x = clamp(*arg[1] ? atoi(arg[1]) : 1, 1, min(d.w, TEXCMD_MAXFRAMES)); // every cell at least a pixel
-                anim->y = clamp(*arg[2] ? atoi(arg[2]) : 2, 1, min(d.h, TEXCMD_MAXFRAMES));
-                anim->w = d.w/anim->x;
-                anim->h = d.h/anim->y;
-                anim->throb = *arg[3] && atoi(arg[3]);
-                anim->skip = max(*arg[4] ? atoi(arg[4]) : 0, 0);
-                int maxcount = anim->x*anim->y;
-                if(anim->skip >= maxcount) anim->skip = 0;
-                else maxcount -= anim->skip;
-                anim->count = *arg[5] ? atoi(arg[5]) : 0;
-                if(anim->count <= 0 || anim->count > maxcount) anim->count = maxcount;
-                anim->count = min(anim->count, TEXCMD_MAXFRAMES);
-            }
+            if(anim) animarea(arg, d.w, d.h, *anim);
         }
         else if(matchstring(cmd, len, "rgba")) forcergbaimage(d);
         else if(matchstring(cmd, len, "remalpha")) removealpha(d);
-        else
-    compressed:
-        if(matchstring(cmd, len, "mirror"))
+        else if(matchstring(cmd, len, "mirror"))
         {
             if(tclamp) *tclamp |= 0x300;
         }
@@ -1914,41 +2051,594 @@ static bool texturedata(ImageData &d, const char *tname, Slot::Tex *tex = NULL, 
     if((anim && anim->count ? max(anim->w, anim->h) : max(d.w, d.h)) > (1<<12))
     {
         d.cleanup();
-        conoutf(colourred, "Texture size exceeded %dx%d: %s", 1<<12, 1<<12, file);
+        formatstring(error, "Texture size exceeded %dx%d: %s", 1<<12, 1<<12, file);
         return false;
     }
 
     return true;
 }
 
+// what the commands in front of an image's name make of its average colour, leaving out those that only move, resize or blend it
+void commandcolour(bvec4 &colour, const char *cmds)
+{
+    static const char * const colouring[] = { "mad", "colorify", "colourify", "colormask", "colourmask", "invert", "invertchan", "dup", "mix", "grey", "gray", "premul", "rgba", "remalpha" };
+    ImageData d(1, 1, colour.a < 255 ? 4 : 3);
+    loopk(d.bpp) d.data[k] = colour[k];
+    stringz(error);
+    while(cmds)
+    {
+        const char *start = cmds;
+        PARSETEXCOMMANDS(cmds);
+        if(matchstring(cmd, len, "normal")) // made from the image's shape, so flat on average
+        {
+            colour = bvec4(128, 128, 255, 255);
+            ImageData flat(1, 1, 3);
+            loopk(3) flat.data[k] = colour[k];
+            d.replace(flat);
+            continue;
+        }
+        loopi(sizeof(colouring)/sizeof(colouring[0])) if(strlen(colouring[i]) == len && !strncmp(cmd, colouring[i], len))
+        {
+            string one;
+            copystring(one, start, min(size_t(end - start) + 2, sizeof(one)));
+            imagecommands(d, one, "", TEX_DIFFUSE, texcmdvars(), NULL, error, NULL, NULL, NULL);
+            break;
+        }
+    }
+    averagecolour(d, colour);
+}
+
+// whether an image is a DDS file, which only texturedata loads
+static bool ddsname(const char *file)
+{
+    int len = strlen(file);
+    return len >= 4 && !strcasecmp(file + len - 4, ".dds");
+}
+
+static bool texturedata(ImageData &d, const char *tname, int textype, bool msg, int *compress, int *tclamp, TextureAnim *anim)
+{
+    const char *cmds = NULL, *file = tname;
+    if(tname && tname[0]=='<')
+    {
+        cmds = tname;
+        file = strrchr(tname, '>');
+        if(!file) file = NULL;
+        else file++;
+    }
+
+    if(!file && !cmds) { if(msg) conoutf(colourred, "Could not load null texture"); return false; }
+
+    for(const char *pcmds = cmds; pcmds;)
+    {
+        PARSETEXCOMMANDS(pcmds);
+        if(matchstring(cmd, len, "stub")) return canloadsurface(file);
+    }
+
+    if(!file) { if(msg) conoutf(colourred, "Could not load texture: %s", tname); return false; }
+
+    loadtimer timer(LOADTIME_IMAGE, file);
+    if(msg && assetsloading.scopes) progress(loadprogress, "Loading texture: %s", file);
+
+    // one that's gone can be redirected to another kind of image, which loadsurface follows
+    if(ddsname(file) && loaddds(file, d)) { if(compress) *compress = compressscale; }
+    else
+    {
+        SDL_Surface *s = loadsurface(file);
+        if(!s) { if(texturefailed(file, msg)) conoutf(colourred, "Could not load texture: %s", file); return false; }
+        stringz(error);
+        if(!wrapimage(d, s, file, error)) { conoutf(colourred, "%s", error); return false; }
+        if(imagecolourwarn)
+        {
+            imagefile f(file);
+            if(f.find())
+            {
+                f.average(d);
+                f.checkcolour();
+            }
+        }
+    }
+
+    stringz(error);
+    if(!imagecommands(d, cmds, file, textype, texcmdvars(), NULL, error, compress, tclamp, anim))
+    {
+        conoutf(colourred, "%s", error);
+        return false;
+    }
+    return true;
+}
+
 // loads an image through the texture commands into memory, without making a texture of it
 bool loadimagedata(const char *name, ImageData &d)
 {
-    return texturedata(d, name, NULL, false) && d.data && !d.compressed && texformat(d.bpp);
+    return texturedata(d, name, TEX_DIFFUSE, false) && d.data && texformat(d.bpp);
 }
 
-// uploads uncompressed image data to a texture, making one if there isn't one yet
+// uploads image data to a texture, making one if there isn't one yet
 void uploadimagedata(GLuint &id, ImageData &d, int tclamp)
 {
-    if(!d.data || d.compressed) return;
+    if(!d.data) return;
     if(!id) glGenTextures(1, &id);
     GLenum format = texformat(d.bpp);
     createtexture(id, d.w, d.h, d.data, tclamp, 1, format, GL_TEXTURE_2D, d.w, d.h, d.pitch, false, format);
 }
 
-static inline bool texturedata(ImageData &d, Slot &slot, Slot::Tex &tex, bool msg = true, int *compress = NULL, int *tclamp = NULL, TextureAnim *anim = NULL)
+static const char *const textureexts[] = { "", ".png", ".tga", ".jpg", ".bmp" }; // as loadsurface probes them
+
+#define IMAGEHEADERMAX 1024 // most parts of a JPEG looked through for its size, as a damaged one can seem to have millions
+
+// where images were found and what their headers said. Both read from the disk, which can take tens of milliseconds to wake if
+// it saves power, so what a match can ask for is found while loading and asking for it again never waits for the disk
+struct imageplace
 {
-    return texturedata(d, tex.name, &tex, msg, compress, tclamp, anim);
+    char *path;
+    int w, h, bpp;
+    bool read, sized; // whether the header has been, and gave a size
+};
+
+static struct imageplaces
+{
+    hashtable<const char *, imageplace> places;
+    int sources, listed; // filesources when these were found, and when those the packs list were
+    int gen; // changes when what a worker finds may be out of date
+
+    imageplaces() : sources(-1), listed(-1), gen(0) {}
+
+    void clear()
+    {
+        enumeratekt(places, const char *, name, imageplace, p, { delete[] name; delete[] p.path; });
+        places.clear();
+        gen++;
+        sources = filesources;
+        listed = -1;
+    }
+
+    imageplace *find(const char *name)
+    {
+        if(sources != filesources) clear();
+        return places.access(copypath(name));
+    }
+
+    imageplace *add(const char *name, const char *path)
+    {
+        if(find(name)) return NULL;
+        imageplace &p = places[newstring(copypath(name))];
+        p.path = newstring(path);
+        p.w = p.h = p.bpp = 0;
+        p.read = p.sized = false;
+        return &p;
+    }
+
+    // for one that turned out not to be there or may have changed, which the next to ask for it looks for again
+    void forget(const char *name)
+    {
+        gen++;
+        imageplace *p = find(name);
+        if(!p) return;
+        DELETEA(p->path);
+        p->read = false;
+    }
+
+    // for one that's about to be written, which can be asked for with its extension or without
+    void forgetfile(const char *file)
+    {
+        forget(file);
+        const char *dot = strrchr(file, '.');
+        if(!dot) return;
+        string name;
+        copystring(name, file, min(int(dot - file) + 1, int(MAXSTRLEN)));
+        forget(name);
+    }
+} imageplaces;
+
+// finds the images any menu or match can show, so that none are looked for in the middle of one
+void findimages()
+{
+    if(imageplaces.sources == filesources && imageplaces.listed == filesources) return;
+    vector<char *> names;
+    listedimages("textures", names);
+    listedimages("mixers", names);
+    listedimages("skyboxes", names);
+    vector<char *> maps; // which have no list, and menus show the pictures of
+    listfiles("maps", "png", maps, LIST_FILES);
+    loopv(maps) names.add(newstring(tempformatstring("maps/%s", maps[i])));
+    maps.deletearrays();
+    loopv(names)
+    {
+        imagefile f(names[i]);
+        int w, h, bpp;
+        if(f.find()) f.getsize(w, h, bpp);
+    }
+    names.deletearrays();
+    imageplaces.listed = filesources;
 }
 
-uchar *loadalphamask(Texture *t)
+// looks where loadsurface does, for the first one that's there
+bool imagefile::find()
 {
-    if(t->alphamask) return t->alphamask;
-    if(!(t->type&Texture::ALPHA)) return NULL;
-    ImageData s;
-    if(!texturedata(s, t->name, NULL, false) || !s.data || s.compressed) return NULL;
-    t->alphamask = new uchar[s.h * ((s.w+7)/8)];
-    uchar *srcrow = s.data, *dst = t->alphamask-1;
+    imageplace *known = imagecolourwarn ? NULL : imageplaces.find(name);
+    if(known && known->path)
+    {
+        path = newstring(known->path);
+        return true;
+    }
+    int passes = redirectpasses();
+    loopj(passes) loopi(sizeof(textureexts)/sizeof(textureexts[0]))
+    {
+        defformatstring(file, "%s%s", name, textureexts[i]);
+        if(!assetfile::find(file, j, passes)) continue;
+        if(zipped)
+        {
+            const char *dot = strrchr(strcmp(zipped, file) ? zipped : name, '.');
+            if(dot) ext = newstring(dot+1);
+        }
+        if(imagecolourwarn && !j) listed = newstring(::path(file));
+        if(known) known->path = path ? newstring(path) : NULL;
+        else if(path) imageplaces.add(name, path); // those in a zip archive have been read whole by now
+        return true;
+    }
+    return false;
+}
+
+bool imagefile::load(ImageData &d, string &error)
+{
+    SDL_Surface *s = NULL;
+    if(path) s = IMG_Load(path);
+    else if(buf)
+    {
+        SDL_RWops *f = open();
+        if(f) s = IMG_LoadTyped_RW(f, 1, ext);
+    }
+    s = fixsurfaceformat(s);
+    if(!s)
+    {
+        formatstring(error, "Could not load texture: %s", name);
+        return false;
+    }
+    if(!wrapimage(d, s, name, error)) return false;
+    average(d);
+    return true;
+}
+
+// whether a PNG has transparency besides an alpha channel, which is listed before its pixels
+static bool pngtransparent(SDL_RWops *f)
+{
+    Sint64 pos = 8;
+    loopi(IMAGEHEADERMAX)
+    {
+        uchar b[8];
+        if(SDL_RWseek(f, pos, RW_SEEK_SET) < 0 || SDL_RWread(f, b, 1, sizeof(b)) != sizeof(b) || !memcmp(&b[4], "IDAT", 4)) return false;
+        if(!memcmp(&b[4], "tRNS", 4)) return true;
+        pos += 12 + ((Sint64(b[0])<<24)|(b[1]<<16)|(b[2]<<8)|b[3]);
+    }
+    return false;
+}
+
+// the size in an image's header, which a worker can read too, false if it isn't a kind this knows, and the channels it will load with, or 0 if it doesn't say
+static bool readsize(const imagefile &image, int &w, int &h, int &bpp)
+{
+    SDL_RWops *f = image.open();
+    if(!f) return false;
+    static const uchar png[8] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' };
+    uchar b[26];
+    w = h = bpp = 0;
+    if(SDL_RWread(f, b, 1, sizeof(b)) == sizeof(b))
+    {
+        const char *file = image.path ? image.path : image.zipped, *dot = strrchr(file, '.');
+        if(!memcmp(b, png, sizeof(png)))
+        {
+            w = (b[16]<<24)|(b[17]<<16)|(b[18]<<8)|b[19];
+            h = (b[20]<<24)|(b[21]<<16)|(b[22]<<8)|b[23];
+            int depth = b[24], type = b[25];
+            if(type == 4 || type == 6) bpp = 4;
+            else
+            {
+                bool transparent = pngtransparent(f);
+                if(type == 3 || type == 2) bpp = transparent ? 4 : 3;
+                else if(!type) bpp = transparent ? 4 : (depth >= 8 ? 1 : 0);
+            }
+        }
+        else if(b[0] == 0xFF && b[1] == 0xD8)
+        {
+            // a list of segments, one of which starts the frame
+            Sint64 pos = 2;
+            loopi(IMAGEHEADERMAX)
+            {
+                if(SDL_RWseek(f, pos, RW_SEEK_SET) < 0 || SDL_RWread(f, b, 1, 10) != 10 || b[0] != 0xFF) break;
+                if(b[1] == 0xFF) { pos++; continue; } // padding
+                if(b[1] >= 0xC0 && b[1] <= 0xCF && b[1] != 0xC4 && b[1] != 0xC8 && b[1] != 0xCC)
+                {
+                    h = (b[5]<<8)|b[6];
+                    w = (b[7]<<8)|b[8];
+                    if(b[9] == 3) bpp = 3;
+                    break;
+                }
+                int size = (b[2]<<8)|b[3];
+                if(size < 2 || b[1] == 0xD9 || b[1] == 0xDA) break;
+                pos += 2 + size;
+            }
+        }
+        else if(b[0] == 'B' && b[1] == 'M')
+        {
+            if(b[14] == 12) // the oldest kind
+            {
+                w = b[18]|(b[19]<<8);
+                h = b[20]|(b[21]<<8);
+            }
+            else
+            {
+                w = b[18]|(b[19]<<8)|(b[20]<<16)|(b[21]<<24);
+                h = b[22]|(b[23]<<8)|(b[24]<<16)|(b[25]<<24);
+                if(h < 0 && h > INT_MIN) h = -h; // stored from the top down
+            }
+        }
+        else if(dot && !strcasecmp(dot, ".tga")) // has nothing to know it by
+        {
+            w = b[12]|(b[13]<<8);
+            h = b[14]|(b[15]<<8);
+        }
+    }
+    SDL_RWclose(f);
+    return w > 0 && h > 0 && max(w, h) <= (1<<12);
+}
+
+bool imagefile::getsize(int &w, int &h, int &bpp) const
+{
+    calltimer timer("reading the header");
+    imageplace *known = path ? imageplaces.find(name) : NULL;
+    if(!known || !known->path || strcmp(known->path, path)) return readsize(*this, w, h, bpp);
+    if(!known->read)
+    {
+        known->sized = readsize(*this, known->w, known->h, known->bpp);
+        known->read = true;
+    }
+    w = known->w;
+    h = known->h;
+    bpp = known->bpp;
+    return known->sized;
+}
+
+// has a worker find images, and read their headers, as the disk can hold up whoever does
+
+static hashset<char *> imagelooks; // the names being looked for
+
+struct imagelook : assetjob
+{
+    struct image
+    {
+        char *name, *path;
+        vector<char *> paths; // where it can be, in the order imagefile::find() looks
+        int w, h, bpp;
+        bool sized;
+
+        image(const char *name) : name(newstring(name)), path(NULL), w(0), h(0), bpp(0), sized(false) {}
+        ~image() { delete[] name; delete[] path; paths.deletearrays(); }
+    };
+
+    vector<image *> images;
+    int gen;
+
+    imagelook() : gen(imageplaces.gen) {}
+    ~imagelook() { images.deletecontents(); }
+
+    void run()
+    {
+        loopv(images)
+        {
+            image &m = *images[i];
+            loopvj(m.paths)
+            {
+                if(cancelled()) return;
+                SDL_RWops *f = SDL_RWFromFile(m.paths[j], "rb");
+                if(!f) continue;
+                uchar first; // a folder can be opened, but not read
+                bool readable = SDL_RWread(f, &first, 1, 1) == 1;
+                SDL_RWclose(f);
+                if(!readable) continue;
+                m.path = newstring(m.paths[j]);
+                imagefile file(m.name);
+                file.path = newstring(m.path);
+                m.sized = readsize(file, m.w, m.h, m.bpp);
+                break;
+            }
+        }
+    }
+
+    void ended()
+    {
+        assetsloading.ended(JOB_MODEL);
+        loopv(images) if(char **key = imagelooks.access(images[i]->name))
+        {
+            char *old = *key;
+            imagelooks.remove(images[i]->name);
+            delete[] old;
+        }
+    }
+
+    void dropped() { ended(); }
+
+    bool apply()
+    {
+        ended();
+        if(gen != imageplaces.gen || imageplaces.sources != filesources) return true; // whoever needs them looks for them then
+        loopv(images)
+        {
+            image &m = *images[i];
+            if(!m.path) continue;
+            imageplace *p = imageplaces.add(m.name, m.path);
+            if(!p) continue;
+            p->w = m.w;
+            p->h = m.h;
+            p->bpp = m.bpp;
+            p->sized = m.sized;
+            p->read = true;
+        }
+        return true;
+    }
+};
+
+bool lookingforimage(const char *name) { return imagelooks.access(name) != NULL; }
+
+// has them looked for if they aren't known yet, and lists those to wait for by their file
+void lookforimages(const vector<char *> &names, vector<char *> &waiting)
+{
+    if(assetsync || imagecolourwarn) return;
+    imagelook *job = NULL;
+    loopv(names)
+    {
+        const char *name = names[i], *cmds = strrchr(name, '>');
+        if(compositename(name)) continue;
+        string file;
+        copystring(file, copypath(cmds ? cmds+1 : name));
+        if(!file[0] || ddsname(file) || !sandboxpath(file) || imageplaces.find(file)) continue;
+        if(!imagelooks.access(file))
+        {
+            bool zipped = false; // which only the main thread can read
+            loopj(sizeof(textureexts)/sizeof(textureexts[0])) if(findzipfile(tempformatstring("%s%s", file, textureexts[j]))) zipped = true;
+            if(zipped) continue;
+            if(!job) job = new imagelook;
+            imagelook::image *m = job->images.add(new imagelook::image(file));
+            loopj(sizeof(textureexts)/sizeof(textureexts[0])) filepaths(tempformatstring("%s%s", file, textureexts[j]), m->paths);
+            imagelooks.add(newstring(file));
+        }
+        waiting.add(newstring(file));
+    }
+    if(!job) return;
+    assetsloading.started(JOB_MODEL);
+    assetjobs.submit(job, JOB_MODEL, REQUEST_NEEDED);
+}
+
+static void collapsespec(ImageData &s);
+static void mergespec(ImageData &c, ImageData &s);
+static void mergedepth(ImageData &c, ImageData &z);
+static void mergealpha(ImageData &c, ImageData &s);
+
+// everything needed to load the image of a texture, which can be two combined for a slot
+struct texload
+{
+    char *name, *combine; // with their commands
+    int type, combinetype;
+    bool slot, premul, wantmask, hidden; // hidden shows nothing until it's there, rather than its colour
+    bvec4 colours[2]; // the average of each image
+    bool coloured[2];
+    imagefile *file, *combinefile;
+    vector<imagefile *> blends;
+    texcmdvars vars;
+    teximage image;
+    uchar *alphamask;
+
+    texload(const char *name, int tclamp, bool mipit, bool canreduce, int kind = TEXKIND_OTHER) : name(newstring(name)), combine(NULL), type(TEX_DIFFUSE), combinetype(-1), slot(false), premul(false), wantmask(false), hidden(false),
+        file(NULL), combinefile(NULL), image(tclamp, mipit, canreduce), alphamask(NULL) { image.kind = kind; loopi(2) { colours[i] = bvec4(128, 128, 128, 255); coloured[i] = false; } }
+    ~texload()
+    {
+        delete[] name;
+        delete[] combine;
+        delete file;
+        delete combinefile;
+        blends.deletecontents();
+        delete[] alphamask;
+    }
+
+    void setslot(int ntype, bool npremul, const char *ncombine, int ncombinetype)
+    {
+        slot = true;
+        type = ntype;
+        premul = npremul;
+        // others ignore what was combined with them
+        if(ncombine && (type == TEX_GLOW || type == TEX_DIFFUSE || type == TEX_NORMAL)) combine = newstring(ncombine);
+        combinetype = ncombinetype;
+    }
+
+    bool find();
+    bool decode(string &error);
+    bool loadnow(bool msg);
+    bool getsize(int &w, int &h, int &bpp, size_t &pixels) const;
+    void findcolours();
+    void forget() const;
+    bvec4 colour() const;
+    void checkcolours()
+    {
+        if(file) file->checkcolour();
+        if(combinefile) combinefile->checkcolour();
+        loopv(blends) blends[i]->checkcolour();
+    }
+
+private:
+    texload(const texload &);
+    texload &operator=(const texload &);
+
+    static const char *splitname(const char *name, const char *&cmds);
+    imagefile *findimage(const char *name);
+    void process(ImageData &cs);
+};
+
+const char *texload::splitname(const char *name, const char *&cmds)
+{
+    cmds = NULL;
+    if(name[0] != '<') return name;
+    cmds = name;
+    const char *file = strrchr(name, '>');
+    return file ? file+1 : NULL;
+}
+
+// the file of an image, or NULL if it's missing or has to be loaded by texturedata
+imagefile *texload::findimage(const char *name)
+{
+    const char *cmds, *file = splitname(name, cmds);
+    if(!file || !*file) return NULL;
+    if(ddsname(file)) return NULL;
+    while(cmds)
+    {
+        PARSETEXCOMMANDS(cmds);
+        if(matchstring(cmd, len, "stub")) return NULL;
+        if(!matchstring(cmd, len, "blend")) continue;
+        loopi(2)
+        {
+            string bname;
+            COPYTEXARG(bname, arg[i]);
+            if(!bname[0]) continue;
+            if(ddsname(bname)) return NULL;
+            imagefile *b = new imagefile(bname);
+            if(b->find()) blends.add(b);
+            else delete b; // not blended then, as when it's loaded here
+        }
+    }
+    imagefile *f = new imagefile(file);
+    if(f->find()) return f;
+    delete f;
+    return NULL;
+}
+
+// finds the files for a worker, false if this can't be left to one
+bool texload::find()
+{
+    file = findimage(name);
+    if(!file) return false;
+    if(combine && !(combinefile = findimage(combine))) return false;
+    return true;
+}
+
+// has the files looked for again by the next that needs them
+void texload::forget() const
+{
+    if(file) imageplaces.forget(file->name);
+    if(combinefile) imageplaces.forget(combinefile->name);
+    loopv(blends) imageplaces.forget(blends[i]->name);
+}
+
+// the size the image will be, and how many pixels it's made from, false if that isn't known without loading it
+bool texload::getsize(int &w, int &h, int &bpp, size_t &pixels) const
+{
+    if(!file || !file->getsize(w, h, bpp)) return false;
+    pixels = size_t(w)*h;
+    const char *cmds;
+    splitname(name, cmds);
+    commandsize(cmds, w, h, bpp);
+    return true;
+}
+
+static uchar *makealphamask(ImageData &s)
+{
+    uchar *mask = new uchar[s.h * ((s.w+7)/8)], *srcrow = s.data, *dst = mask-1;
     loop(y, s.h)
     {
         uchar *src = srcrow+s.bpp-1;
@@ -1961,7 +2651,525 @@ uchar *loadalphamask(Texture *t)
         }
         srcrow += s.pitch;
     }
+    return mask;
+}
+
+// a stand-in for the image while it loads: its listed colour, or something neutral
+void texload::findcolours()
+{
+    if(coloured[0] || compositename(name)) return;
+    coloured[0] = findimagecolour(name, colours[0]);
+    if(!coloured[0])
+    {
+        if(image.kind == TEXKIND_NORMAL) colours[0] = bvec4(128, 128, 255, 255);
+        else if(image.kind == TEXKIND_DATA) colours[0] = bvec4(0, 0, 0, 0); // no shine, no glow and nothing mixed in
+        else if(type == TEX_GLOW) colours[0] = bvec4(0, 0, 0, 255);
+        else colours[0] = bvec4(128, 128, 128, 255);
+    }
+    if(!combine) return;
+    coloured[1] = findimagecolour(combine, colours[1]);
+    if(!coloured[1])
+    {
+        uchar c = combinetype == TEX_SPEC ? 0 : (combinetype == TEX_ALPHA ? 255 : 128);
+        colours[1] = bvec4(c, c, c, 255);
+    }
+}
+
+// what process() makes of the colours
+bvec4 texload::colour() const
+{
+    bvec4 c = colours[0];
+    if(!slot) return c;
+    int grey = (int(c.r) + int(c.g) + int(c.b))/3;
+    if(type == TEX_SPEC) return bvec4(grey, grey, grey, 255);
+    if(combine)
+    {
+        const bvec4 &o = colours[1];
+        if(combinetype == TEX_DEPTH) c.a = o.r;
+        else if(combinetype == TEX_ALPHA && o.a < 255) c.a = o.a;
+        else c.a = (int(o.r) + int(o.g) + int(o.b))/3;
+    }
+    if(premul) loopk(3) c[k] = (int(c[k])*int(c.a))/255;
+    return c;
+}
+
+void texload::process(ImageData &cs)
+{
+    ImageData &ts = image.s;
+    if(slot) // for blankgeom, which shows it after it has loaded too
+    {
+        if(!coloured[0]) coloured[0] = averagecolour(ts, colours[0]);
+        if(!coloured[1] && cs.data) coloured[1] = averagecolour(cs, colours[1]);
+    }
+    if(slot && ts.data)
+    {
+        switch(type)
+        {
+            case TEX_SPEC:
+                if(ts.bpp > 1) collapsespec(ts);
+                break;
+            case TEX_GLOW:
+            case TEX_DIFFUSE:
+            case TEX_NORMAL:
+                if(cs.data)
+                {
+                    if(cs.w!=ts.w || cs.h!=ts.h) scaleimage(cs, ts.w, ts.h);
+                    switch(combinetype)
+                    {
+                        case TEX_SPEC: mergespec(ts, cs); break;
+                        case TEX_DEPTH: mergedepth(ts, cs); break;
+                        case TEX_ALPHA: mergealpha(ts, cs); break;
+                    }
+                }
+                if(ts.bpp < 3) swizzleimage(ts);
+                break;
+        }
+        if(premul) texpremul(ts);
+    }
+    if(wantmask && !image.animated() && ts.data && alphaformat(texformat(ts.bpp))) alphamask = makealphamask(ts);
+    image.build();
+}
+
+// the worker's half, once the files are found
+bool texload::decode(string &error)
+{
+    const char *cmds;
+    splitname(name, cmds);
+    if(!file->load(image.s, error) || !imagecommands(image.s, cmds, file->name, type, vars, &blends, error, &image.compress, &image.tclamp, &image.anim)) return false;
+    ImageData cs;
+    if(combinefile)
+    {
+        splitname(combine, cmds);
+        if(!combinefile->load(cs, error) || !imagecommands(cs, cmds, combinefile->name, combinetype, vars, &blends, error, NULL, NULL, NULL)) return false;
+    }
+    process(cs);
+    if(image.packing.mode) image.s.cleanup(); // its levels were made from it and are all that's left to use
+    return true;
+}
+
+// all of it on the main thread
+bool texload::loadnow(bool msg)
+{
+    image.s.cleanup();
+    image.compress = 0;
+    image.anim = TextureAnim();
+    if(!texturedata(image.s, name, type, msg, &image.compress, &image.tclamp, &image.anim)) return false;
+    ImageData cs;
+    if(combine && image.s.data) texturedata(cs, combine, combinetype);
+    loadtimer timer(LOADTIME_IMAGE, name);
+    process(cs);
+    return true;
+}
+
+// textures loading in the background
+
+bool texturequeue::on = false;
+int texturequeue::denied = 0;
+
+uint pendingtexture = 0; // the job of the last texture that was wanted before it was there
+
+// goes back to the lowered version of a texture when the whole of it can't be had after all, false if it had none
+static bool keepblurry(Texture *t)
+{
+    if(!t->blurry) return false;
+    loopv(t->frames) if(t->frames[i]) glDeleteTextures(1, &t->frames[i]);
+    t->frames.setsize(0);
+    t->frames.add(t->blurry);
+    t->id = t->blurry;
+    t->blurry = 0;
+    return true;
+}
+
+struct texjob : assetjob
+{
+    Texture *t;
+    texload *load;
+    texupload upload;
+    bool msg, started;
+
+    texjob(Texture *t, texload *load, bool msg) : t(t), load(load), msg(msg), started(false) {}
+    ~texjob() { delete load; }
+
+    void run()
+    {
+        if(!load->decode(error) && !error[0]) copystring(error, "failed");
+        if(!error[0]) bytes = load->image.size();
+    }
+
+    void ended()
+    {
+        t->loading = 0;
+        if(t->needed) assetsloading.needed--;
+        if(t->mapped) assetsloading.map--;
+        t->needed = t->mapped = false;
+        assetsloading.ended(JOB_TEXTURE);
+    }
+
+    void dropped()
+    {
+        ended();
+        if(keepblurry(t)) return;
+        t->id = 0; // it was showing its placeholder's
+        if(started) t->cleanup();
+        t->freed = true; // so it's loaded if anything still wants it
+    }
+
+    bool apply()
+    {
+        assetowner owner(t->owner);
+        assetphase phase(t->phase, false);
+        if(!started)
+        {
+            load->checkcolours();
+            // there may be another file it can come from, which also says what's wrong
+            bool play = !assetsloading.scopes; // which has no loading screen to say it on
+            if(error[0]) load->forget();
+            if(error[0] && !load->loadnow(msg && !play))
+            {
+                if(msg && play) conoutf(colourred, "%s", error);
+                ended();
+                t->failed = assetworld;
+                if(keepblurry(t)) return true;
+                t->id = 0;
+                t->freed = true;
+                return true;
+            }
+            started = true;
+            if(load->slot)
+            {
+                t->colour = load->colour();
+                t->coloured = load->coloured[0];
+            }
+            t->tclamp = load->image.tclamp;
+            if(t->tclamp&0x300) t->type |= Texture::MIRROR;
+            startteximage(t, load->image);
+            if(!t->alphamask) swap(t->alphamask, load->alphamask);
+        }
+        loadtimer timer(LOADTIME_UPLOAD, t->name);
+        if(!uploadteximage(t, load->image, upload, TEXUPLOADSTEP)) return false;
+        bool sharpening = t->blurry != 0;
+        finishteximage(t, load->image.detail); // only now that it has everything does it stop showing its placeholder
+        t->shown = assetsloading.scopes || sharpening ? 0 : max(int(getclockticks()), 1);
+        const char *cmds = strrchr(load->name, '>');
+        assetsloading.loaded("texture", cmds ? cmds+1 : load->name);
+        ended();
+        return true;
+    }
+};
+
+#define TEXJOBSIZE (size_t(1)<<24) // of an image whose size isn't known yet
+#define SKINBPP 3 // taken for a skin whose header doesn't say, as few have alpha then; its shader is chosen again if it does
+
+// textures of one pixel shown in place of those still loading, by their colour
+static hashtable<GLuint, GLuint> colourtextures;
+
+static GLuint colourtexture(const bvec4 &colour)
+{
+    GLuint *found = colourtextures.access(colour.mask);
+    if(found) return *found;
+    texturestate state;
+    assetowner owner(ASSET_OTHER);
+    GLuint id = 0;
+    glGenTextures(1, &id);
+    createtexture(id, 1, 1, colour.v, 0, 0, GL_RGBA, GL_TEXTURE_2D, 1, 1, 4);
+    return colourtextures[colour.mask] = id;
+}
+
+// only while no texture is loading
+void clearcolourtextures()
+{
+    enumerate(colourtextures, GLuint, id, glDeleteTextures(1, &id));
+    colourtextures.clear();
+}
+
+// for one that isn't listed and that a slot didn't load, or a composite, from its smallest level
+static void readcolour(Texture *t)
+{
+    t->coloured = true; // even if it can't be, as this is asked for every frame
+    texturestate state;
+    glBindTexture(GL_TEXTURE_2D, t->id);
+    for(int level = 0, size = max(t->w, t->h); size > 0; level++, size /= 2)
+    {
+        GLint w = 0, h = 0;
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, level, GL_TEXTURE_WIDTH, &w);
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, level, GL_TEXTURE_HEIGHT, &h);
+        if(w != 1 || h != 1) continue;
+        uchar c[4];
+        glGetTexImage(GL_TEXTURE_2D, level, GL_RGBA, GL_UNSIGNED_BYTE, c);
+        // reading doesn't follow the swizzle of one with fewer channels
+        if(t->bpp < 3) t->colour = bvec4(c[0], c[0], c[0], t->bpp == 2 ? c[1] : 255);
+        else t->colour = bvec4(c[0], c[1], c[2], c[3]);
+        return;
+    }
+}
+
+// the average colour of a slot's texture, whether it has loaded or not
+GLuint slotcolour(Texture *t)
+{
+    if(t && t != notexture && !t->coloured && !t->loading && !t->freed && t->id && t->rendered) readcolour(t);
+    return colourtexture(t && t != notexture ? t->colour : bvec4(128, 128, 128, 255));
+}
+
+// what's known of a model's skin from its header, which its shader is chosen by, so that doesn't have to wait for it
+static void sizetexture(Texture *t, int w, int h, int bpp)
+{
+    t->w = t->xs = w;
+    t->h = t->ys = h;
+    if(t->owner != ASSET_SKIN || t->bpp || !bpp) return;
+    t->bpp = bpp;
+    if(alphaformat(texformat(bpp))) t->type |= Texture::ALPHA;
+    else t->type &= ~Texture::ALPHA;
+}
+
+// leaves loading a texture to the workers, which takes over load; until it's there it shows its placeholder, at its own size so
+// that what's laid out from it doesn't have to wait
+static void queuetexture(Texture *t, texload *load, bool msg)
+{
+    t->wanted = assetworld;
+    t->freed = false;
+    t->failed = 0;
+    int w = 0, h = 0, bpp = 0;
+    size_t pixels = 0;
+    bool sized = load->getsize(w, h, bpp, pixels);
+    if(sized && !bpp && t->owner == ASSET_SKIN) bpp = SKINBPP;
+    texjob *job = new texjob(t, load, msg);
+    job->bytes = sized ? pixels*4*7/3 : TEXJOBSIZE; // as it's decoded, and its levels
+    if(sized && !t->blurry) sizetexture(t, w, h, bpp);
+    load->findcolours();
+    if(!t->coloured) t->colour = load->colour();
+    t->guessed = load->hidden || !load->coloured[0];
+    bvec4 colour = load->hidden ? bvec4(0, 0, 0, 0) : t->colour;
+    if(t->owner == ASSET_SKIN && t->kind != TEXKIND_DATA && t->kind != TEXKIND_NORMAL) colour.a = 255; // an alpha test would leave out all of the model
+    t->id = t->blurry ? t->blurry : colourtexture(colour);
+    t->shown = 0;
+    t->priority = load->hidden && t->owner != ASSET_SLOT ? (assetsloading.scopes ? REQUEST_HUD : REQUEST_ICON) : REQUEST_MAP; // icons are empty until then
+    assetsloading.started(JOB_TEXTURE);
+    t->loading = assetjobs.submit(job, JOB_TEXTURE, t->priority);
+    if(!sized) finishtexture(t);
+}
+
+// leaves a model's skin until something draws or asks for it, false if its header doesn't give its size
+static bool deferskin(const char *name, texload *load, int tclamp, bool mipit, bool gc, int kind, Texture *&t)
+{
+    int w = 0, h = 0, bpp = 0;
+    size_t pixels = 0;
+    if(!load->getsize(w, h, bpp, pixels)) return false;
+    if(!bpp) bpp = SKINBPP;
+    t = addtexture(name);
+    setuptexture(t, tclamp, mipit, false, false, gc, kind);
+    sizetexture(t, w, h, bpp);
+    t->freed = true;
+    return true;
+}
+
+void prioritizetexture(Texture *t, int priority)
+{
+    if(!t->loading || t->needed || t->priority == priority) return;
+    t->priority = priority;
+    assetjobs.setpriority(t->loading, priority);
+}
+
+#define REQUESTBUDGET 1 // milliseconds a frame for finding the files of what isn't on screen yet
+
+// what of this frame's budget has gone, and whether something was left for a later one
+static struct requestbudget
+{
+    Uint64 ticks;
+    bool spent;
+} budget = { 0, false };
+
+// true if some of what was asked for since the last frame was put off
+bool resetrequests()
+{
+    bool spent = budget.spent;
+    budget.ticks = 0;
+    budget.spent = false;
+    return spent;
+}
+
+// asks for a texture before it's drawn, true once there's nothing more to wait for
+bool requesttexture(Texture *t, int priority)
+{
+    if(!t || t == notexture) return true;
+    if(priority > REQUEST_MAP && priority < REQUEST_SEEN) t->asked = getclockticks();
+    if(!texturequeue::allowed()) return true;
+    if(t->freed)
+    {
+        bool limited = priority < REQUEST_SEEN && !assetsloading.scopes;
+        if(limited && budget.ticks*1000 >= SDL_GetPerformanceFrequency()*REQUESTBUDGET)
+        {
+            budget.spent = true;
+            return false;
+        }
+        Uint64 start = SDL_GetPerformanceCounter();
+        bool wanted = wanttexture(t);
+        if(limited) budget.ticks += SDL_GetPerformanceCounter() - start;
+        if(!wanted) return true;
+    }
+    if(!t->loading) return true;
+    if(t->priority < priority) prioritizetexture(t, priority);
+    return false;
+}
+
+// has the load under way wait for a texture, where a placeholder won't do
+void needtexture(Texture *t)
+{
+    if(!assetsloading.scopes || !t || t == notexture) return;
+    texturequeue queue;
+    if((t->freed && !wanttexture(t)) || !t->loading || t->needed) return;
+    prioritizetexture(t, REQUEST_NEEDED);
+    t->needed = true;
+    assetsloading.needed++;
+}
+
+// notes that a texture is the map's, so the pictures kept of the map are drawn again once it's there
+void requestmaptexture(Texture *t)
+{
+    if(!t || !t->loading || t->mapped) return;
+    t->mapped = true;
+    assetsloading.map++;
+    queuemapviews(t);
+}
+
+// for what can't use the placeholder meanwhile, such as choosing a shader by whether there's alpha
+void finishtexture(Texture *t)
+{
+    if(!t->loading) return;
+    texturestate state;
+    loadtimer timer(LOADTIME_WAIT, t->name);
+    assetjobs.finish(t->loading);
+}
+
+void canceltexture(Texture *t)
+{
+    if(t->loading) assetjobs.cancel(t->loading);
+    if(t->masking) assetjobs.cancel(t->masking);
+}
+
+texturequeue::texturequeue(bool allow) : old(on), deny(!allow)
+{
+    if(deny) denied++;
+    on = !denied && assetsloading.background();
+}
+
+texturewhole::texturewhole(bool want) : play(want && !assetsloading.scopes)
+{
+    if(!play) return; // a load already waits for what's drawn
+    texturequeue::denied++;
+    finishtextures();
+}
+
+texturewhole::~texturewhole()
+{
+    if(play) texturequeue::denied--;
+}
+
+bool texturequeue::allowed()
+{
+    if(on) return true;
+    return !denied && !assetsync && !assetsloading.scopes && assetphase::current == ASSETPHASE_PLAY;
+}
+
+
+// asks for a texture that's about to be drawn, true if it isn't there yet and can be left out for now
+bool texturepending(Texture *t)
+{
+    if(!t || (t->freed && !wanttexture(t)) || !t->loading) return false;
+    if(!texturequeue::allowed())
+    {
+        finishtexture(t);
+        return false;
+    }
+    if(drawtex != DRAWTEX_ENVMAP && drawtex != DRAWTEX_MINIMAP) // it's on screen, or as good as
+    {
+        int priority = t->owner == ASSET_SLOT || t->owner == ASSET_SKIN ? REQUEST_SEEN : REQUEST_ICON;
+        if(t->priority < priority) prioritizetexture(t, priority);
+    }
+    if(t->blurry) return false; // which will do until then
+    pendingtexture = t->loading;
+    return true;
+}
+
+#define ARRIVEFADETIME 150 // milliseconds what arrives during play takes to fade in
+
+float arrivefade(int &arrived)
+{
+    if(arrived <= 0) return 1;
+    int elapsed = int(getclockticks()) - arrived;
+    if(elapsed >= 0 && elapsed < ARRIVEFADETIME) return elapsed/float(ARRIVEFADETIME);
+    arrived = 0;
+    return 1;
+}
+
+float texturefade(Texture *t) { return t ? arrivefade(t->shown) : 1.f; }
+
+// whether a texture couldn't be loaded for this world, though the texture itself is there
+bool texturebroken(Texture *t)
+{
+    return t->freed && t->failed == assetworld;
+}
+
+// has a worker load an image again for the alpha mask it was loaded without
+struct maskjob : assetjob
+{
+    Texture *t;
+    texload load;
+
+    maskjob(Texture *t) : t(t), load(t->name, 0, false, false) {}
+
+    void run()
+    {
+        const char *cmds = load.name[0] == '<' ? load.name : NULL;
+        ImageData &s = load.image.s;
+        if(load.file->load(s, error) && imagecommands(s, cmds, load.file->name, TEX_DIFFUSE, load.vars, &load.blends, error, NULL, NULL, &load.image.anim) &&
+            !load.image.animated() && s.data && alphaformat(texformat(s.bpp))) load.alphamask = makealphamask(s);
+        bytes = load.alphamask ? size_t(s.h)*((s.w+7)/8) : 0;
+        if(s.w != t->xs || s.h != t->ys) DELETEA(load.alphamask);
+        s.cleanup();
+    }
+
+    bool apply()
+    {
+        t->masking = 0;
+        if(!t->alphamask) swap(t->alphamask, load.alphamask);
+        if(!t->alphamask) t->maskless = true;
+        return true;
+    }
+
+    void dropped() { t->masking = 0; }
+};
+
+static bool queuemask(Texture *t)
+{
+    maskjob *job = new maskjob(t);
+    if(t->type&Texture::COMPOSITE || !job->load.find()) { delete job; return false; }
+    job->bytes = size_t(t->xs)*t->ys*4;
+    t->masking = assetjobs.submit(job, JOB_TEXTURE, REQUEST_SEEN);
+    return true;
+}
+
+// which parts of an image can be seen through, or NULL if none can or it isn't known yet, when all of it counts as solid
+uchar *loadalphamask(Texture *t)
+{
+    t->maskused = true;
+    if(t->alphamask) return t->alphamask;
+    if(t->maskless || (t->freed && !wanttexture(t))) return NULL;
+    bool queue = texturequeue::allowed();
+    if(queue && (t->loading || t->masking)) return NULL;
+    finishtexture(t);
+    if(t->masking) assetjobs.finish(t->masking);
+    if(t->alphamask || t->maskless) return t->alphamask;
+    if(!(t->type&Texture::ALPHA) || (queue && queuemask(t))) return NULL;
+    ImageData s;
+    if(texturedata(s, t->name, TEX_DIFFUSE, false) && s.data && s.w == t->xs && s.h == t->ys && alphaformat(texformat(s.bpp))) t->alphamask = makealphamask(s);
+    else t->maskless = true;
     return t->alphamask;
+}
+
+// masks are made with any model skin that could need one, as loading the image again for it is slow, but few do
+void freealphamasks()
+{
+    enumerate(textures, Texture, t, if(!t.maskused) DELETEA(t.alphamask));
 }
 
 Texture *textureloaded(const char *name)
@@ -1986,12 +3194,23 @@ Texture *outlinetexture(Texture *t)
     static hashtable<const char *, bool> found;
     bool *has = found.access(name);
     if(!has) has = &found.access(newstring(name), textureload(name, 3, true, false) != notexture);
-    return *has ? textureload(name, 3, true, false) : NULL;
+    Texture *o = *has ? textureload(name, 3, true, false) : NULL;
+    return o != notexture ? o : NULL;
 }
 
-Texture *textureload(const char *name, int tclamp, bool mipit, bool msg, bool gc)
+// a normal map can be without its blue, so for anything else that wants it, it's loaded again whole and stays that way
+static void unpacktexture(Texture *t, int kind)
 {
-    if(name && !strncmp(name, "<comp", 5)) return UI::composite(name, tclamp, mipit, msg, gc);
+    if(t->kind != TEXKIND_NORMAL || kind == TEXKIND_NORMAL) return;
+    t->kind = kind;
+    if(!t->loading && !(t->type&Texture::NOBLUE)) return;
+    t->cleanup();
+    t->freed = true;
+}
+
+Texture *textureload(const char *name, int tclamp, bool mipit, bool msg, bool gc, int kind)
+{
+    if(name && compositename(name)) return UI::composite(name, tclamp, mipit, msg, gc);
 
     string tname;
     copystring(tname, name);
@@ -2002,22 +3221,60 @@ Texture *textureload(const char *name, int tclamp, bool mipit, bool msg, bool gc
     {
         // Strip GC flag with gc=false
         if(!gc && t->type&Texture::GC) t->type &= ~Texture::GC;
+        t->type &= ~Texture::TRANSIENT; // resetgl deletes a slot's texture, which whatever asks for it here can hold on to
+        unpacktexture(t, kind);
+        if(assetowner::current == ASSET_SKIN && t->bpp && (t->freed || t->loading)) // left until it's drawn
+        {
+            t->wanted = assetworld;
+            return texturebroken(t) ? notexture : t;
+        }
+        if(!wanttexture(t)) return notexture;
+        if(t->loading && !texturequeue::allowed())
+        {
+            finishtexture(t);
+            if(texturebroken(t)) return notexture;
+        }
+        if(t->loading) pendingtexture = t->loading;
         return t;
     }
 
-    int compress = 0;
-    ImageData s;
-    TextureAnim anim;
-    if(texturedata(s, tname, NULL, msg, &compress, &tclamp, &anim))
-        return newtexture(NULL, tname, s, tclamp, mipit, false, false, compress, &anim, gc);
+    // anything that doesn't say what it's loading an image for is the UI, the HUD or something like them
+    assetowner owner(assetowner::current == ASSET_OTHER ? int(ASSET_IMAGE) : assetowner::current);
+    texload *load = new texload(tname, tclamp, mipit, false, kind);
+    bool skin = assetowner::current == ASSET_SKIN, queue = texturequeue::allowed();
+    if(skin || queue)
+    {
+        loadtimer timer(LOADTIME_IMAGE, tname);
+        load->wantmask = skin;
+        load->hidden = kind == TEXKIND_OTHER && assetowner::current != ASSET_SLOT && assetowner::current != ASSET_SKY;
+        bool found = load->find();
+        if(found && skin && deferskin(tname, load, tclamp, mipit, gc, kind, t))
+        {
+            delete load;
+            return t;
+        }
+        if(found && queue)
+        {
+            t = addtexture(tname);
+            setuptexture(t, tclamp, mipit, false, false, gc, kind);
+            queuetexture(t, load, msg);
+            if(texturebroken(t)) return notexture; // one with no size to go by was finished there and then
+            if(t->loading) pendingtexture = t->loading;
+            if(msg && assetsloading.scopes) progress(loadprogress, "Loading texture: %s", tname);
+            return t;
+        }
+    }
+    t = load->loadnow(msg) ? newtexture(NULL, tname, load->image, false, gc) : NULL;
+    delete load;
+    if(t) return t;
 
-    Texture *r = textureredirect(tname, tclamp, mipit, msg, gc, false);
+    Texture *r = textureredirect(tname, tclamp, mipit, msg, gc, false, kind);
     return r ? r : notexture;
 }
 
 // a texture that couldn't load: a composite whose UI is gone, or a file whose redirects lead to a composite
 // (redirects to other files are already followed when the file is opened)
-Texture *textureredirect(const char *name, int tclamp, bool mipit, bool msg, bool gc, bool composite)
+Texture *textureredirect(const char *name, int tclamp, bool mipit, bool msg, bool gc, bool composite, int kind)
 {
     static int depth = 0; // composites and files can redirect to each other, so a loop has to stop here too
     if(depth >= REDIRECT_DEPTH) return NULL;
@@ -2040,17 +3297,510 @@ Texture *textureredirect(const char *name, int tclamp, bool mipit, bool msg, boo
         if(msg && file != name) scriptconoutf(colouryellow, "Redirect to %s drops the texture commands of %s", replacement, name);
     }
     depth++;
-    Texture *t = redirectcomposite(replacement, NULL) ? UI::composite(replacement, tclamp, mipit, msg, gc) : textureload(replacement, tclamp, mipit, msg, gc);
+    Texture *t = redirectcomposite(replacement, NULL) ? UI::composite(replacement, tclamp, mipit, msg, gc) : textureload(replacement, tclamp, mipit, msg, gc, kind);
     depth--;
     return t != notexture ? t : NULL;
+}
+
+// says the world being loaded or played uses a texture, bringing it back if a map change freed it, or returning false if it can't
+bool wanttexture(Texture *t)
+{
+    t->wanted = assetworld;
+    if(!t->freed) return true;
+    if(t->failed == assetworld) return false;
+    bool play = assetphase::current == ASSETPHASE_PLAY;
+
+    // it can be wanted in the middle of drawing something, which has other textures bound and its own viewport
+    texturestate state;
+    bool evicted = t->evicted; // which one that's loaded at once no longer is
+    if(reloadtexture(t, !play) && (t->id || t->loading)) // a message is shown on the loading screen, which play has none of
+    {
+        if(evicted) assetreloaded();
+        else if(t->owner != ASSET_SKIN) assetrestored(t->name);
+        t->evicted = false;
+    }
+    else
+    {   // what it needs may turn up later in a load, but looking for it every frame of play would be slow
+        t->freed = true;
+        if(play) t->failed = assetworld;
+    }
+    return !t->freed;
+}
+
+// what loads a texture again, which for a slot's isn't only by its name
+static texload *newtexload(Texture *t)
+{
+    texsource *s = t->source;
+    texload *load = new texload(s ? s->name : t->name, t->tclamp, t->mipmap, t->canreduce, t->kind);
+    if(!s) return load;
+    load->setslot(s->type, s->premul, s->combine, s->combinetype);
+    load->hidden = s->hidden;
+    return load;
+}
+
+static int freedticks = 0; // when a load last freed textures
+
+// whether only an earlier world used a texture
+static bool unwantedtexture(Texture &t)
+{
+    if(t.freed || t.wanted == assetworld || (t.frames.empty() && !t.id)) return false;
+    if(&t == notexture || &t == blanktexture || t.phase == ASSETPHASE_STARTUP || t.owner == ASSET_PARTICLE) return false;
+    // the UI and HUD only ask for an image as they need it, so what they've used since the last world was loaded stays
+    return t.owner == ASSET_SLOT || t.owner == ASSET_SKIN || t.owner == ASSET_SKY || (t.wanted != assetworld-1 && t.used - freedticks < 0);
+}
+
+static void freetexture(Texture &t)
+{
+    if(verbose >= 2) conoutf(colourgrey, "Freeing texture: %s", t.name);
+    if(t.type&Texture::COMPOSITE) UI::removecomposite(&t);
+    t.cleanup();
+    t.freed = true;
+}
+
+// frees the pixels of every texture the world just loaded didn't ask for, returning how many; the texture itself stays, as
+// models, the UI and others hold on to it
+int freetextures()
+{
+    int freed = 0;
+    enumerate(textures, Texture, t,
+    {
+        t.evictions = 0;
+        if(!unwantedtexture(t)) continue;
+        freetexture(t);
+        freed++;
+    });
+    freedticks = getclockticks();
+    return freed;
+}
+
+static inline bool texturecmp(Texture *x, Texture *y) { return x->used - y->used < 0; }
+
+// frees textures only an earlier world used while another is loading, those used longest ago first, until it's within the memory budget
+int freeoldtextures()
+{
+    static vector<Texture *> old;
+    old.setsize(0);
+    enumerate(textures, Texture, t, if(unwantedtexture(t)) old.add(&t));
+    old.sort(texturecmp);
+    int freed = 0;
+    loopv(old)
+    {
+        if(budgetroom(0)) break;
+        freetexture(*old[i]);
+        freed++;
+    }
+    return freed;
+}
+
+// keeps only the levels of a texture no larger than the given size, false if it has none
+static bool lowertexture(Texture *t, int size)
+{
+    if(t->frames.length() != 1 || !t->mipmap) return false;
+    GLuint from = t->frames[0], to = 0;
+    glBindTexture(GL_TEXTURE_2D, from);
+    GLint w = 0, h = 0, format = 0, params[5], swizzle[4], af = 0;
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &w);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &h);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT, &format);
+    int skip = 0;
+    while(max(w>>skip, h>>skip) > size) skip++;
+    GLint sw = 0, sh = 0;
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, skip, GL_TEXTURE_WIDTH, &sw);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D, skip, GL_TEXTURE_HEIGHT, &sh);
+    if(!skip || sw <= 0 || sh <= 0) return false; // it was loaded without them
+    static const GLenum names[5] = { GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAX_LEVEL };
+    loopi(5) glGetTexParameteriv(GL_TEXTURE_2D, names[i], &params[i]);
+    glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_RGBA, swizzle);
+    if(hasAF) glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, &af);
+
+    int levels = miplevels(max(sw, sh));
+    bool blocks = (t->type&Texture::COMPRESSED) != 0, copy = hasTS && hasCI;
+    assetowner owner(t->owner);
+    assetphase phase(t->phase, false);
+    glGenTextures(1, &to);
+    glBindTexture(GL_TEXTURE_2D, to);
+    loopi(4) glTexParameteri(GL_TEXTURE_2D, names[i], params[i]);
+    glTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_RGBA, swizzle);
+    if(af > 1) glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, af);
+    if(copy)
+    {
+        glTexStorage2D_(GL_TEXTURE_2D, levels, format, sw, sh);
+        loopi(levels) glCopyImageSubData_(from, GL_TEXTURE_2D, skip+i, 0, 0, 0, to, GL_TEXTURE_2D, i, 0, 0, 0, texlevels::levelsize(sw, i), texlevels::levelsize(sh, i), 1);
+    }
+    else
+    {
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        vector<uchar> buf;
+        loopi(levels)
+        {
+            int lw = texlevels::levelsize(sw, i), lh = texlevels::levelsize(sh, i);
+            GLint bytes = lw*lh*4;
+            glBindTexture(GL_TEXTURE_2D, from);
+            if(blocks) glGetTexLevelParameteriv(GL_TEXTURE_2D, skip+i, GL_TEXTURE_COMPRESSED_IMAGE_SIZE, &bytes);
+            buf.setsize(0);
+            uchar *data = buf.reserve(bytes).buf;
+            if(blocks) glGetCompressedTexImage_(GL_TEXTURE_2D, skip+i, data);
+            else glGetTexImage(GL_TEXTURE_2D, skip+i, GL_RGBA, GL_UNSIGNED_BYTE, data);
+            glBindTexture(GL_TEXTURE_2D, to);
+            if(blocks) glCompressedTexImage2D_(GL_TEXTURE_2D, i, format, lw, lh, 0, bytes, data);
+            else glTexImage2D(GL_TEXTURE_2D, i, format, lw, lh, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
+        }
+        glPixelStorei(GL_PACK_ALIGNMENT, 4);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    }
+    glDeleteTextures(1, &from);
+    t->frames[0] = t->id = to;
+    t->detail = max(max(sw, sh), 1);
+    return true;
+}
+
+#define EVICTSIZE 64 // the size textures are lowered to when they haven't been drawn for a while
+#define EVICTMATCHSIZE 256 // the same for bodies, weapons and whatever else the match can show at any moment
+#define EVICTIDLE 2000 // milliseconds without being drawn before a texture can be lowered, doubling each time it is
+#define EVICTIMAGEIDLE 10000 // the same for an image of the UI or HUD, which is freed whole
+#define EVICTTIME 1 // milliseconds a frame for it
+
+// the size a texture could be lowered to now, 0 for freeing it whole, or -1 if it has to stay as it is
+static int evictsize(Texture &t, int ticks)
+{
+    if(t.freed || t.loading || !t.id || t.frames.length() != 1 || t.type&(Texture::TYPE|Texture::COMPOSITE) || &t == notexture || &t == blanktexture || t.phase == ASSETPHASE_STARTUP) return -1;
+    int idle = ticks - t.used, backoff = min(t.evictions, 5);
+    bool asked = t.asked && ticks - t.asked < EVICTIDLE;
+    switch(t.owner)
+    {
+        case ASSET_SLOT: case ASSET_SKIN:
+        {
+            if(!t.mipmap || t.whole || idle < EVICTIDLE<<backoff) return -1;
+            if(t.owner == ASSET_SKIN && t.maskused) return -1; // thin bars and leaves would be gone until it's back, letting players see through
+            int size = asked ? EVICTMATCHSIZE : EVICTSIZE;
+            return (t.detail ? t.detail : max(t.w, t.h)) > size ? size : -1;
+        }
+        case ASSET_IMAGE:
+            return !asked && idle >= EVICTIMAGEIDLE<<backoff ? 0 : -1;
+    }
+    return -1;
+}
+
+struct evictable
+{
+    Texture *t;
+    int size;
+
+    // what the match needs goes last, and the rest by when it was last drawn
+    static bool cmp(const evictable &x, const evictable &y)
+    {
+        bool xmatch = x.size == EVICTMATCHSIZE, ymatch = y.size == EVICTMATCHSIZE;
+        return xmatch != ymatch ? ymatch : x.t->used - y.t->used < 0;
+    }
+};
+
+// lowers or frees textures that haven't been drawn for a while until the game is within its memory budget, returning how many;
+// done is false if there was no time for all of it; with extra it makes room for that much more, unless there isn't enough to free
+int evicttextures(bool &done, size_t extra)
+{
+    static vector<evictable> evict;
+    evict.setsize(0);
+    int ticks = getclockticks(), evicted = 0;
+    done = true;
+    enumerate(textures, Texture, t,
+    {
+        int size = evictsize(t, ticks);
+        if(size < 0) continue;
+        evictable &e = evict.add();
+        e.t = &t;
+        e.size = size;
+    });
+    if(extra)
+    {
+        size_t spare = 0;
+        loopv(evict)
+        {
+            Texture &t = *evict[i].t;
+            float keep = evict[i].size/float(max(t.detail ? t.detail : max(t.w, t.h), 1));
+            spare += size_t(texturememory(t.id)*(1 - keep*keep));
+        }
+        if(!budgetroom(extra, spare)) return 0;
+    }
+    evict.sort(evictable::cmp);
+    Uint64 start = SDL_GetPerformanceCounter(), limit = SDL_GetPerformanceFrequency()*EVICTTIME/1000;
+    loopv(evict)
+    {
+        if(extra ? budgetroom(extra) : !budgetexcess()) break;
+        if(SDL_GetPerformanceCounter() - start >= limit) { done = false; break; }
+        Texture &t = *evict[i].t;
+        loadtimer timer(LOADTIME_UPLOAD, t.name);
+        if(!evict[i].size)
+        {
+            freetexture(t);
+            t.evicted = true;
+        }
+        else if(!lowertexture(&t, evict[i].size))
+        {
+            t.whole = true;
+            continue;
+        }
+        t.viewlowered = false;
+        t.evictions++;
+        evicted++;
+    }
+    return evicted;
+}
+
+static Uint64 sharpenticks = 0; // spent this frame on the files of textures being brought back
+
+void resetsharpening() { sharpenticks = 0; }
+
+// brings back the detail of a texture that was lowered, now that it's drawn, up to the given size or all of it with 0
+static void sharpentexture(Texture *t, int limit = 0)
+{
+    if(assetsloading.scopes || t->failed == assetworld) return;
+    bool queue = texturequeue::allowed();
+    if(queue && !limit)
+    {
+        // a shadow, a reflection or the minimap doesn't show the difference, and is often drawn from where the player isn't
+        if(shadowmapping || drawtex == DRAWTEX_ENVMAP || drawtex == DRAWTEX_MINIMAP) return;
+        if(sharpenticks*1000 >= SDL_GetPerformanceFrequency()*REQUESTBUDGET) return; // it's asked for again next frame
+    }
+    Uint64 start = SDL_GetPerformanceCounter();
+    loadtimer timer(LOADTIME_IMAGE, t->name);
+    texturestate state;
+    assetowner owner(t->owner);
+    assetphase phase(t->phase, false);
+    texload *load = newtexload(t);
+    load->wantmask = t->maskused && !t->alphamask;
+    load->image.limit = limit;
+    bool viewlowered = t->viewlowered;
+    t->blurry = t->frames[0];
+    t->frames.setsize(0);
+    if(queue && load->find())
+    {
+        queuetexture(t, load, false);
+        if(t->loading) prioritizetexture(t, REQUEST_SEEN);
+    }
+    else
+    {
+        if(load->loadnow(false)) newtexture(t, NULL, load->image, (t->type&Texture::TRANSIENT) != 0, (t->type&Texture::GC) != 0);
+        else
+        {
+            t->failed = assetworld;
+            keepblurry(t);
+        }
+        delete load;
+    }
+    t->viewlowered = limit > 0; // what it still lacks is for what's in view, whatever lowered it first
+    if(viewlowered) detailraised();
+    else assetreloaded();
+    sharpenticks += SDL_GetPerformanceCounter() - start;
+}
+
+// lowering the detail of what's in view, when all that's out of view being lowered isn't enough
+
+#define DETAILSCENERYSIZE 128 // the least scenery in view is lowered to, and EVICTMATCHSIZE for what the match needs
+#define DETAILSCENERYSTEPS 6 // halvings that take the largest scenery there
+#define DETAILMATCHSTEPS 4 // and then what the match needs
+#define DETAILSTAGES (1 + DETAILSCENERYSTEPS + DETAILMATCHSTEPS)
+#define DETAILSPARE 2.0f // pixels of a texture kept for each it needs on screen
+#define DETAILMARGIN 1.25f // how much more than that it can have before it's lowered, so it doesn't go back and forth
+#define DETAILNEEDTIME 3000 // milliseconds the most a texture needed counts for
+#define DETAILSEEN 300 // milliseconds since it was drawn in which it's still in view
+#define DETAILWAIT 300 // milliseconds between stages, so what they need and take is known
+#define DETAILHOLD 5000 // milliseconds after one was needed before any is undone, as what's in view keeps changing
+
+// 0 leaves what's in view alone, 1 takes only the detail the screen can't show, and each after that halves what's left,
+// scenery first and what the match needs only once that's at its least
+static int detailstage = 0;
+static int detailtime = 0, detailhold = 0; // when the stage last changed, and until when it can't go down
+bool measureneeds = false; // whether this frame finds how many pixels textures cover
+
+void resetdetail()
+{
+    detailstage = 0;
+    measureneeds = false;
+}
+
+int getdetailstage() { return detailstage; }
+
+// notes how many pixels one repeat of a texture covers on screen
+void needtexels(Texture *t, float pixels)
+{
+    if(!t) return;
+    int ticks = getclockticks();
+    if(t->needtime && pixels < t->need && ticks - t->needtime < DETAILNEEDTIME) return;
+    t->need = pixels;
+    t->needtime = ticks ? ticks : 1;
+}
+
+static inline bool inview(const Texture &t, int ticks) { return t.seen && ticks - t.seen < DETAILSEEN; }
+
+// what isn't measured, like water and decals, counts as needing all of it
+static inline bool needknown(const Texture &t, int ticks) { return t.needtime && ticks - t.needtime < DETAILNEEDTIME + DETAILSEEN; }
+
+static bool canlowerdetail(const Texture &t)
+{
+    if(t.freed || t.loading || !t.id || t.frames.length() != 1 || !t.mipmap || t.whole || t.type&(Texture::TYPE|Texture::COMPOSITE) || t.phase == ASSETPHASE_STARTUP) return false;
+    // the ones that can be seen through would show or hide players
+    return t.owner == ASSET_SLOT || (t.owner == ASSET_SKIN && !t.maskused);
+}
+
+// the size a texture can have at a stage
+static int detailsize(const Texture &t, int stage, int ticks, float margin = 1)
+{
+    int full = max(t.w, t.h);
+    if(stage <= 0) return full;
+    bool match = t.asked && ticks - t.asked < EVICTIDLE;
+    int least = match ? EVICTMATCHSIZE : DETAILSCENERYSIZE,
+        steps = match ? max(stage - 1 - DETAILSCENERYSTEPS, 0) : min(stage - 1, DETAILSCENERYSTEPS),
+        size = full;
+    if(needknown(t, ticks))
+    {
+        float wanted = t.need*DETAILSPARE*margin;
+        while(size/2 >= least && size/2 >= wanted) size /= 2;
+    }
+    loopi(steps) if(size/2 >= least) size /= 2;
+    return size;
+}
+
+struct lowerable
+{
+    Texture *t;
+    int size, from;
+
+    // those with the most to spare first, then those not seen for longest
+    static bool cmp(const lowerable &x, const lowerable &y)
+    {
+        int xover = x.from/x.size, yover = y.from/y.size;
+        return xover != yover ? xover > yover : x.t->seen - y.t->seen < 0;
+    }
+};
+
+// lowers what's in view for the current stage until the game is within its memory budget, going on to the next stage if that wasn't
+// enough; stuck is set if there are no more
+int lowerdetail(bool &done, bool &stuck)
+{
+    int ticks = getclockticks(), lowered = 0;
+    stuck = false;
+    if(!detailstage)
+    {
+        detailstage = 1;
+        detailtime = ticks;
+        detailhold = ticks + DETAILHOLD;
+        return 0;
+    }
+    if(ticks - detailtime < DETAILWAIT) return 0;
+    static vector<lowerable> lower;
+    lower.setsize(0);
+    bool loading = false, evictsoon = false;
+    enumerate(textures, Texture, t,
+    {
+        if(t.blurry) loading = true;
+        if(!canlowerdetail(t)) continue;
+        if(!inview(t, ticks) && ticks - t.used < EVICTIDLE) evictsoon = true;
+        if(inview(t, ticks) && !needknown(t, ticks) && ticks - t.seenstart < DETAILWAIT) continue; // it hasn't been measured yet
+        int from = t.detail ? t.detail : max(t.w, t.h);
+        int size = detailsize(t, detailstage, ticks, DETAILMARGIN);
+        if(size >= from) continue;
+        lowerable &l = lower.add();
+        l.t = &t;
+        l.size = size;
+        l.from = from;
+    });
+    lower.sort(lowerable::cmp);
+    Uint64 start = SDL_GetPerformanceCounter(), limit = SDL_GetPerformanceFrequency()*EVICTTIME/1000;
+    loopv(lower)
+    {
+        if(!budgetexcess()) return lowered;
+        if(SDL_GetPerformanceCounter() - start >= limit) { done = false; return lowered; }
+        Texture &t = *lower[i].t;
+        loadtimer timer(LOADTIME_UPLOAD, t.name);
+        if(!lowertexture(&t, lower[i].size))
+        {
+            t.whole = true;
+            continue;
+        }
+        t.viewlowered = true;
+        lowered++;
+    }
+    if(lowered || loading || !budgetexcess()) return lowered; // those that are loading are counted twice until they're done
+    if(detailstage == 1 && evictsoon && ticks - detailtime < EVICTIDLE + DETAILWAIT) return lowered; // before anything that shows, as after a load when it was all just used
+    if(detailstage >= DETAILSTAGES) stuck = true;
+    else
+    {
+        detailstage++;
+        detailtime = ticks;
+        detailhold = ticks + DETAILHOLD;
+    }
+    return lowered;
+}
+
+// goes back a stage if what's in view would fit with room to spare, once what's out of view has made way for it; returns how many did
+int raisedetail(bool &done)
+{
+    int ticks = getclockticks();
+    if(!detailstage || ticks - detailtime < DETAILWAIT || ticks - detailhold < 0) return 0;
+    size_t extra = 0;
+    enumerate(textures, Texture, t,
+    {
+        if(t.blurry) return 0; // wait for what the last one brought back
+        if(!t.detail || !t.seen || ticks - t.seen >= DETAILNEEDTIME) continue;
+        float grow = detailsize(t, detailstage-1, ticks)/float(t.detail);
+        if(grow > 1) extra += size_t(texturememory(t.id)*(grow*grow - 1));
+    });
+    int evicted = 0;
+    if(extra && !budgetroom(extra)) // one that nothing in view has less for is only in the way of what comes into it
+    {
+        if(detailstage == 1) return 0; // all it lacks is what the screen can't show, and what's out of view may be turned back to
+        evicted = evicttextures(done, extra);
+        if(!budgetroom(extra)) return evicted;
+    }
+    detailstage--;
+    detailtime = ticks;
+    return evicted;
+}
+
+// brings back what's in view and has less than the stage gives it, which with none is left to settexture()
+void sharpendetail()
+{
+    if(!detailstage) return;
+    int ticks = getclockticks();
+    enumerate(textures, Texture, t,
+    {
+        if(!t.detail || t.loading || !inview(t, ticks)) continue;
+        if(!needknown(t, ticks) && ticks - t.seenstart < DETAILWAIT) continue;
+        if(sharpenticks*1000 >= SDL_GetPerformanceFrequency()*REQUESTBUDGET) return;
+        int size = detailsize(t, detailstage, ticks);
+        if(size > t.detail) sharpentexture(&t, size);
+    });
+}
+
+// for assetreport: how many textures in view have less detail than they could, and how many there are
+void countdetail(int &lowered, int &total)
+{
+    lowered = total = 0;
+    int ticks = getclockticks();
+    enumerate(textures, Texture, t,
+    {
+        if(!inview(t, ticks) || (t.owner != ASSET_SLOT && t.owner != ASSET_SKIN)) continue;
+        total++;
+        if(t.detail) lowered++;
+    });
 }
 
 bool settexture(Texture *t)
 {
     if(!t) t = notexture;
+    texturepending(t); // a loading screen can draw what the load it's for has only asked for, and waits for it here
+    if(t->freed) t = notexture;
     int ticks = getclockticks();
     if(t->used != ticks) t->used = ticks;
-    glBindTexture(GL_TEXTURE_2D, t->id);
+    if(!shadowmapping && drawtex != DRAWTEX_ENVMAP && drawtex != DRAWTEX_MINIMAP && t->seen != ticks)
+    {
+        if(!t->seen || ticks - t->seen >= DETAILSEEN) t->seenstart = ticks;
+        t->seen = ticks;
+    }
+    // while what's in view has to be lowered, how much of it comes back is up to sharpendetail(), except for a picture that has to have everything
+    if(t->detail && !t->loading && (!detailstage || texturequeue::denied || recorder::isrecording())) sharpentexture(t);
+    glBindTexture((t->type&Texture::TYPE) == Texture::CUBEMAP ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D, t->id);
     return t != notexture;
 }
 
@@ -4521,14 +6271,13 @@ static void addname(vector<char> &key, Slot &slot, Slot::Tex &t, bool combined =
     for(const char *s = path(tname); *s; key.add(*s++));
 }
 
-static const char *const textureexts[] = { "", ".png", ".tga", ".jpg", ".bmp" }; // as loadsurface probes them
 static const char *const noprefix[] = { "" };
 
 // the name a texture that's gone is saved as instead, its replacement found the way loadsurface finds the file, keeping
 // any commands in front of the file name unless the replacement is a composite; colour is the redirect's tint
 bool porttexture(const char *name, string &out, int *colour)
 {
-    if(!strncmp(name, "<comp", 5)) return false; // whether a composite's UI is gone is only known when it's built
+    if(compositename(name)) return false; // whether a composite's UI is gone is only known when it's built
     const char *file = name;
     if(file[0] == '<')
     {
@@ -4538,7 +6287,7 @@ bool porttexture(const char *name, string &out, int *colour)
     }
     redirectprobed found;
     if(redirectprobe(file, noprefix, 1, textureexts, sizeof(textureexts)/sizeof(textureexts[0]), found) != REDIRECT_REPLACED) return false;
-    if(file == name || !strncmp(found.replacement, "<comp", 5))
+    if(file == name || compositename(found.replacement))
     {
         if(file != name) scriptconoutf(colouryellow, "Redirect to %s drops the texture commands of %s", found.replacement, name);
         copystring(out, found.replacement);
@@ -4551,7 +6300,7 @@ bool porttexture(const char *name, string &out, int *colour)
 // whether a texture that's gone is one a redirect drops, with an empty replacement, rather than one it replaces
 static bool texturedropped(const char *name)
 {
-    if(!strncmp(name, "<comp", 5)) return false;
+    if(compositename(name)) return false;
     const char *file = name;
     if(file[0] == '<')
     {
@@ -4726,9 +6475,22 @@ void portslots()
     loopi((MATF_VOLUME|MATF_INDEX)+1) portslot(materialslots[i]);
 }
 
+// water, lava and glass are left alone, as some of theirs are normal maps that don't say so
+int Slot::texkind(int textype) const
+{
+    if(type() == MATERIAL) return TEXKIND_OTHER;
+    switch(textype)
+    {
+        case TEX_NORMAL: return TEXKIND_NORMAL;
+        case TEX_DIFFUSE: case TEX_GLOW: case TEX_SPEC: case TEX_DEPTH: case TEX_ALPHA: return TEXKIND_COLOUR;
+        default: return TEXKIND_OTHER;
+    }
+}
+
 void Slot::load(int index, Slot::Tex &t)
 {
-    if(!strncmp(t.name, "<comp", 5))
+    assetowner owner(ASSET_SLOT);
+    if(compositename(t.name))
     {
         t.t = UI::composite(t.name, 0, true, true, false);
         if(t.t != notexture) t.t->mapdef = true; // slots belong to the map, so their composite arguments are Map script
@@ -4748,53 +6510,65 @@ void Slot::load(int index, Slot::Tex &t)
         }
     }
     key.add('\0');
-    t.t = textures.access(key.getbuf());
-    if(t.t)
+    int kind = texkind(t.type);
+    Texture *old = textures.access(key.getbuf());
+    if(old) unpacktexture(old, kind);
+    if(old && !old->freed)
     {
+        t.t = old;
         if(t.t->type&Texture::GC) t.t->type &= ~Texture::GC;
+        t.t->wanted = assetworld;
+        if(old->coloured) return;
+    }
+    texload *load = new texload(t.name, 0, true, true, kind);
+    load->setslot(t.type, shouldpremul(t.type), combine ? combine->name : NULL, combine ? combine->type : -1);
+    load->hidden = type() == DECAL;
+    load->findcolours();
+    if(old && !old->freed) // something else asked for it first, and had no use for its colour
+    {
+        old->colour = load->colour();
+        old->coloured = load->coloured[0];
+        delete load;
         return;
     }
-    int compress = 0, tclamp = 0;
-    ImageData ts;
-    TextureAnim anim;
-    if(!texturedata(ts, *this, t, true, &compress, &tclamp, &anim))
+    // one that something else asked for by name first isn't the slot's to have deleted by resetgl
+    bool transient = !old || old->type&Texture::TRANSIENT;
+    texsource *source = new texsource(t.name, combine ? combine->name : NULL, t.type, combine ? combine->type : -1, shouldpremul(t.type), load->hidden);
+    if(texturequeue::allowed() && load->find())
     {
-        t.t = textureredirect(t.name, 0, true, true, false, false);
-        if(t.t) t.t->mapdef = true; // as below, the slot belongs to the map
+        if(old) assetrestored(old->name);
+        t.t = old ? old : addtexture(key.getbuf());
+        DELETEP(t.t->source);
+        t.t->source = source;
+        setuptexture(t.t, 0, true, true, transient, false, kind);
+        queuetexture(t.t, load, true);
+        if(texturebroken(t.t)) t.t = notexture; // one with no size to go by was finished there and then
+        if(assetsloading.scopes) progress(loadprogress, "Loading texture: %s", t.name);
+        return;
+    }
+    if(load->loadnow(true))
+    {
+        if(old) assetrestored(old->name); // loaded here rather than by its name, which can't combine two images
+        t.t = newtexture(old, key.getbuf(), load->image, transient);
+        t.t->colour = load->colour();
+        t.t->coloured = load->coloured[0];
+        DELETEP(t.t->source);
+        t.t->source = source;
+    }
+    else
+    {
+        delete source;
+        t.t = textureredirect(t.name, 0, true, true, false, false, kind);
+        if(t.t) t.t->mapdef = true; // as above, the slot belongs to the map
         else t.t = notexture;
-        return;
     }
-    if(!ts.compressed) switch(t.type)
-    {
-        case TEX_SPEC:
-            if(ts.bpp > 1) collapsespec(ts);
-            break;
-        case TEX_GLOW:
-        case TEX_DIFFUSE:
-        case TEX_NORMAL:
-            if(combine)
-            {
-                ImageData cs;
-                if(texturedata(cs, *this, *combine))
-                {
-                    if(cs.w!=ts.w || cs.h!=ts.h) scaleimage(cs, ts.w, ts.h);
-                    switch(combine->type)
-                    {
-                        case TEX_SPEC: mergespec(ts, cs); break;
-                        case TEX_DEPTH: mergedepth(ts, cs); break;
-                        case TEX_ALPHA: mergealpha(ts, cs); break;
-                    }
-                }
-            }
-            if(ts.bpp < 3) swizzleimage(ts);
-            break;
-    }
-    if(!ts.compressed && shouldpremul(t.type)) texpremul(ts);
-    t.t = newtexture(NULL, key.getbuf(), ts, tclamp, true, true, true, compress, &anim);
+    delete load;
 }
 
 void Slot::load()
 {
+    loadstep step("Map textures");
+    texturequeue queue;
     linkslotshader(*this);
 
     loopv(sts)
@@ -4820,6 +6594,7 @@ void Slot::load()
 
             default:
                 load(i, t);
+                requestmaptexture(t.t);
                 break;
         }
     }
@@ -4915,7 +6690,7 @@ static void blitthumbnail(ImageData &d, ImageData &s, int x, int y)
 Texture *Slot::loadthumbnail()
 {
     if(thumbnail) return thumbnail;
-    if(sts.inrange(0) && !strncmp(sts[0].name, "<comp", 5))
+    if(sts.inrange(0) && compositename(sts[0].name))
     {
         if(!sts[0].t) load();
         thumbnail = sts[0].t;
@@ -4963,14 +6738,19 @@ Texture *Slot::loadthumbnail()
     if(detail) addname(name, *detail->slot, detail->slot->sts[0], true, "<detail>");
     name.add('\0');
     Texture *t = textures.access(path(name.getbuf()));
-    if(t) thumbnail = t;
+    if(t && !t->freed)
+    {
+        t->wanted = assetworld;
+        thumbnail = t;
+    }
     else
     {
         ImageData s, g, l, d;
-        texturedata(s, *this, sts[0], false);
-        if(glow >= 0) texturedata(g, *this, sts[glow], false);
-        if(layer) texturedata(l, *layer->slot, layer->slot->sts[0], false);
-        if(detail) texturedata(d, *detail->slot, detail->slot->sts[0], false);
+        texturedata(s, sts[0].name, sts[0].type, false);
+        if(glow >= 0) texturedata(g, sts[glow].name, sts[glow].type, false);
+        if(layer) texturedata(l, layer->slot->sts[0].name, layer->slot->sts[0].type, false);
+        if(detail) texturedata(d, detail->slot->sts[0].name, detail->slot->sts[0].type, false);
+        Texture *old = t;
         if(!s.data) t = thumbnail = notexture;
         else
         {
@@ -4995,7 +6775,9 @@ Texture *Slot::loadthumbnail()
                 blitthumbnail(s, d, 0, 0);
             }
             if(s.bpp < 3) forcergbimage(s);
-            t = newtexture(NULL, name.getbuf(), s, 0, false, false, true);
+            teximage image(0, false);
+            image.s.replace(s);
+            t = newtexture(old, name.getbuf(), image, true);
             t->xs = xs;
             t->ys = ys;
             thumbnail = t;
@@ -5020,6 +6802,224 @@ VAR(IDF_MAP, envmapradius, 0, 128, 10000);
 VAR(IDF_MAP, envmapbb, 0, 0, 1);
 VAR(IDF_PERSIST, aaenvmap, 0, 1, 1);
 
+static void cubesidename(string &dst, const char *name, const char *wildcard, int side)
+{
+    if(!wildcard) { copystring(dst, name); return; }
+    copystring(dst, stringslice(name, wildcard));
+    concatstring(dst, cubemapsides[side].name);
+    concatstring(dst, wildcard+1);
+}
+
+// has a worker decode a side of a cubemap, which is then waited for as it's only of use with the others
+struct cubesideload
+{
+    struct sidejob : assetjob
+    {
+        texload load;
+        ImageData &d; // only for the main thread once the job has ended
+        int &compress;
+
+        sidejob(const char *name, ImageData &d, int &compress) : load(name, 3, false, false), d(d), compress(compress) {}
+
+        void run()
+        {
+            const char *cmds = load.name[0] == '<' ? load.name : NULL;
+            if(!load.file->load(load.image.s, error) || !imagecommands(load.image.s, cmds, load.file->name, TEX_DIFFUSE, load.vars, &load.blends, error, &load.image.compress, NULL, NULL))
+                load.image.s.cleanup();
+        }
+
+        bool apply()
+        {
+            load.checkcolours();
+            d.replace(load.image.s);
+            compress = load.image.compress;
+            return true;
+        }
+    };
+
+    ImageData d;
+    int compress;
+    uint id;
+
+    cubesideload() : compress(0), id(0) {}
+    ~cubesideload() { if(id) assetjobs.cancel(id); }
+
+    void start(const char *name)
+    {
+        if(!texturequeue::on) return;
+        sidejob *job = new sidejob(name, d, compress);
+        int w = 0, h = 0, bpp = 0;
+        size_t pixels = 0;
+        if(!job->load.find()) { delete job; return; }
+        job->bytes = job->load.getsize(w, h, bpp, pixels) ? pixels*4 : TEXJOBSIZE;
+        id = assetjobs.submit(job, JOB_TEXTURE, REQUEST_NEEDED);
+    }
+
+    // false if it has to be loaded here
+    bool finish(ImageData &s, int &scale)
+    {
+        if(!id) return false;
+        loadtimer timer(LOADTIME_WAIT);
+        assetjobs.finish(id);
+        id = 0;
+        if(!d.data) return false;
+        s.replace(d);
+        if(compress) scale = compress;
+        return true;
+    }
+};
+
+// what a cubemap takes from its sides, before their upload
+static void startcubemap(Texture *t, const ImageData *surface, int tsize, bool mipit, bool transient)
+{
+    t->wanted = assetworld;
+    t->type = Texture::CUBEMAP;
+    if(transient) t->type |= Texture::TRANSIENT;
+    t->format = texformat(surface[0].bpp, true);
+    t->bpp = surface[0].bpp;
+    if(alphaformat(t->format)) t->type |= Texture::ALPHA;
+    t->mipmap = mipit;
+    t->tclamp = 3;
+    t->xs = t->ys = tsize;
+    t->w = t->h = min(1<<envmapsize, tsize);
+}
+
+static void uploadcubeside(Texture *t, GLuint id, ImageData &s, int i, int compress)
+{
+    int w = min(1<<envmapsize, t->xs), h = w;
+    texsizing sizing;
+    sizing.compress = usetexcompress != 0; // the driver compresses these
+    resizetexture(w, h, t->mipmap, false, GL_TEXTURE_CUBE_MAP, compress, w, h, sizing);
+    t->w = w;
+    t->h = h;
+    GLenum component = compressedformat(t->format, compress);
+    if(component == GL_RGB) component = hasES2 ? GL_RGB565 : GL_RGB5;
+    const cubemapside &side = cubemapsides[i];
+    texreorient(s, side.flipx, side.flipy, side.swapxy);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, id); // only the first binds it, and others can be bound before the next
+    createtexture(id, w, h, s.data, i ? -1 : 3, t->mipmap ? 2 : 1, component, side.target, s.w, s.h, s.pitch, false, t->format, true);
+}
+
+// checks a side against the first, giving what's wrong with it
+static bool checkcubeside(const ImageData &s, const ImageData &first, const char *name, string &error)
+{
+    if(s.w != s.h) formatstring(error, "Cubemap texture %s does not have square size", name);
+    else if(s.bpp != first.bpp) formatstring(error, "Cubemap texture %s doesn't match other sides' format", name);
+    else return true;
+    return false;
+}
+
+// a cubemap a model or slot asks for during play, which has the closest environment map in its place until then
+struct cubejob : assetjob
+{
+    Texture *t;
+    texload *sides[6];
+    ImageData surface[6];
+    int compress, side;
+    GLuint id;
+
+    cubejob(Texture *t) : assetjob(TEXJOBSIZE), t(t), compress(0), side(0), id(0) { loopi(6) sides[i] = NULL; }
+    ~cubejob() { loopi(6) delete sides[i]; }
+
+    bool find(const char *name, const char *wildcard)
+    {
+        loopi(6)
+        {
+            string sname;
+            cubesidename(sname, name, wildcard, i);
+            sides[i] = new texload(sname, 3, false, false);
+            if(!sides[i]->find()) return false;
+        }
+        return true;
+    }
+
+    void run()
+    {
+        bytes = 0;
+        loopi(6)
+        {
+            if(cancelled()) return;
+            texload &l = *sides[i];
+            const char *cmds = l.name[0] == '<' ? l.name : NULL;
+            if(!l.file->load(l.image.s, error) || !imagecommands(l.image.s, cmds, l.file->name, TEX_DIFFUSE, l.vars, &l.blends, error, &l.image.compress, NULL, NULL) || !l.image.s.data)
+            {
+                if(!error[0]) formatstring(error, "Could not load envmap side %s", l.name);
+                return;
+            }
+            surface[i].replace(l.image.s);
+            if(l.image.compress) compress = l.image.compress;
+            if(!checkcubeside(surface[i], surface[0], l.name, error)) return;
+            bytes += size_t(surface[i].w)*surface[i].h*surface[i].bpp;
+        }
+    }
+
+    void ended()
+    {
+        t->loading = 0;
+        if(t->needed) assetsloading.needed--;
+        if(t->mapped) assetsloading.map--;
+        t->needed = t->mapped = false;
+        assetsloading.ended(JOB_TEXTURE);
+    }
+
+    void dropped()
+    {
+        if(id) glDeleteTextures(1, &id);
+        ended();
+        t->freed = true; // so it's loaded if anything still wants it
+    }
+
+    bool apply()
+    {
+        assetowner owner(t->owner);
+        assetphase phase(t->phase, false);
+        if(error[0])
+        {
+            conoutf(colourred, "%s", error);
+            ended();
+            t->failed = assetworld;
+            t->freed = true;
+            return true;
+        }
+        if(!side)
+        {
+            loopi(6) sides[i]->checkcolours();
+            int tsize = 0;
+            loopi(6) tsize = max(tsize, surface[i].w);
+            startcubemap(t, surface, tsize, t->mipmap, false);
+            glGenTextures(1, &id);
+        }
+        loadtimer timer(LOADTIME_UPLOAD, t->name);
+        uploadcubeside(t, id, surface[side], side, compress);
+        surface[side].cleanup();
+        if(++side < 6) return false; // each is enough for one step
+        if(t->frames.empty()) t->frames.add(0);
+        t->id = t->frames[0] = id;
+        id = 0;
+        t->rendered = 1;
+        ended();
+        return true;
+    }
+};
+
+// false if it has to be loaded here
+static bool queuecubemap(Texture *t, const char *name, const char *wildcard, bool mipit)
+{
+    cubejob *job = new cubejob(t);
+    if(!job->find(name, wildcard)) { delete job; return false; }
+    t->type = Texture::CUBEMAP;
+    t->mipmap = mipit;
+    t->tclamp = 3;
+    t->id = 0;
+    t->wanted = assetworld;
+    t->freed = false;
+    t->failed = 0;
+    t->priority = REQUEST_MAP;
+    assetsloading.started(JOB_TEXTURE);
+    t->loading = assetjobs.submit(job, JOB_TEXTURE, t->priority);
+    return true;
+}
+
 Texture *cubemaploadwildcard(Texture *t, const char *name, bool mipit, bool msg, bool transient = false)
 {
     string tname;
@@ -5032,33 +7032,50 @@ Texture *cubemaploadwildcard(Texture *t, const char *name, bool mipit, bool msg,
         {
             if(t->type&Texture::GC) t->type &= ~Texture::GC;
             if(!transient && t->type&Texture::TRANSIENT) t->type &= ~Texture::TRANSIENT;
-            return t;
+            return wanttexture(t) ? t : NULL;
         }
     }
+    bool later = !assetsloading.scopes && !transient && texturequeue::allowed() && (!name || assetowner::current == ASSET_SKIN || assetowner::current == ASSET_SLOT);
+    assetowner owner(ASSET_SKY);
     char *wildcard = strchr(tname, '*');
+    if(later)
+    {
+        Texture *q = t;
+        if(name)
+        {
+            char *key = newstring(tname);
+            q = &textures[key];
+            q->owner = assetowner::current;
+            q->phase = assetphase::current;
+            q->name = key;
+        }
+        if(queuecubemap(q, tname, wildcard, mipit)) return q;
+        if(name)
+        {
+            char *key = q->name;
+            textures.remove(key);
+            delete[] key;
+        }
+    }
     ImageData surface[6];
     string sname;
-    if(!wildcard) copystring(sname, tname);
     int tsize = 0, compress = 0;
+    cubesideload sides[6];
     loopi(6)
     {
-        if(wildcard)
-        {
-            copystring(sname, stringslice(tname, wildcard));
-            concatstring(sname, cubemapsides[i].name);
-            concatstring(sname, wildcard+1);
-        }
+        cubesidename(sname, tname, wildcard, i);
+        sides[i].start(sname);
+    }
+    loopi(6)
+    {
+        cubesidename(sname, tname, wildcard, i);
         ImageData &s = surface[i];
-        texturedata(s, sname, NULL, msg, &compress);
+        if(!sides[i].finish(s, compress)) texturedata(s, sname, TEX_DIFFUSE, msg, &compress);
         if(!s.data) return NULL;
-        if(s.w != s.h)
+        string error;
+        if(!checkcubeside(s, surface[0], sname, error))
         {
-            if(msg) conoutf(colourred, "Cubemap texture %s does not have square size", sname);
-            return NULL;
-        }
-        if(s.compressed ? s.compressed!=surface[0].compressed || s.w!=surface[0].w || s.h!=surface[0].h || s.levels!=surface[0].levels : surface[0].compressed || s.bpp!=surface[0].bpp)
-        {
-            if(msg) conoutf(colourred, "Cubemap texture %s doesn't match other sides' format", sname);
+            if(msg) conoutf(colourred, "%s", error);
             return NULL;
         }
         tsize = max(tsize, max(s.w, s.h));
@@ -5067,59 +7084,16 @@ Texture *cubemaploadwildcard(Texture *t, const char *name, bool mipit, bool msg,
     {
         char *key = newstring(tname);
         t = &textures[key];
+        t->owner = assetowner::current;
+        t->phase = assetphase::current;
         t->name = key;
     }
-    t->type = Texture::CUBEMAP;
-    if(transient) t->type |= Texture::TRANSIENT;
-    if(surface[0].compressed)
-    {
-        t->format = uncompressedformat(surface[0].compressed);
-        t->bpp = formatsize(t->format);
-        t->type |= Texture::COMPRESSED;
-    }
-    else
-    {
-        t->format = texformat(surface[0].bpp, true);
-        t->bpp = surface[0].bpp;
-    }
-    if(alphaformat(t->format)) t->type |= Texture::ALPHA;
-    t->mipmap = mipit;
-    t->tclamp = 3;
-    t->xs = t->ys = tsize;
-    t->w = t->h = min(1<<envmapsize, tsize);
-    resizetexture(t->w, t->h, mipit, false, GL_TEXTURE_CUBE_MAP, compress, t->w, t->h);
-    GLenum component = t->format;
-    if(!surface[0].compressed)
-    {
-        component = compressedformat(t->format, t->w, t->h, compress);
-        switch(component)
-        {
-            case GL_RGB: component = hasES2 ? GL_RGB565 : GL_RGB5; break;
-        }
-    }
+    startcubemap(t, surface, tsize, mipit, transient);
+    loadtimer timer(LOADTIME_UPLOAD, t->name);
     if(t->frames.empty()) t->frames.add(0);
     glGenTextures(1, &t->frames[0]);
-    loopi(6)
-    {
-        ImageData &s = surface[i];
-        const cubemapside &side = cubemapsides[i];
-        texreorient(s, side.flipx, side.flipy, side.swapxy);
-        if(s.compressed)
-        {
-            int w = s.w, h = s.h, levels = s.levels, level = 0;
-            uchar *data = s.data;
-            while(levels > 1 && (w > t->w || h > t->h))
-            {
-                data += s.calclevelsize(level++);
-                levels--;
-                if(w > 1) w /= 2;
-                if(h > 1) h /= 2;
-            }
-            createcompressedtexture(t->frames[0], w, h, data, s.align, s.bpp, levels, i ? -1 : 3, mipit ? 2 : 1, s.compressed, side.target, true);
-        }
-        else createtexture(t->frames[0], t->w, t->h, s.data, i ? -1 : 3, mipit ? 2 : 1, component, side.target, s.w, s.h, s.pitch, false, t->format, true);
-    }
-    t->id = t->frames.length() ? t->frames[0] : 0;
+    loopi(6) uploadcubeside(t, t->frames[0], surface[i], i, compress);
+    t->id = t->frames[0];
     t->rendered = 1;
     return t;
 }
@@ -5155,8 +7129,11 @@ struct envmap
 
 static vector<envmap> envmaps;
 
+static void restartmapviews();
+
 void clearenvmaps()
 {
+    restartmapviews();
     loopv(envmaps) envmaps[i].clear();
     envmaps.shrink(0);
 }
@@ -5171,13 +7148,43 @@ void cleanenvbufs()
     emtexsize = -1;
 }
 
-GLuint genenvmap(const vec &o, int esize, int aasize, int blur, bool onlysky)
+// an environment map being drawn, a side at a time
+struct envmapview
 {
-    int rendersize = 1<<(esize+aasize), sizelimit = min(hwcubetexsize, min(gw, gh));
+    GLuint tex;
+    int rendersize, texsize;
+
+    envmapview() : tex(0), rendersize(0), texsize(0) {}
+
+    void clear()
+    {
+        if(tex) { glDeleteTextures(1, &tex); tex = 0; }
+    }
+
+    void start(const envmap &em);
+    void draw(const envmap &em, int n);
+    GLuint finish() { GLuint id = tex; tex = 0; return id; }
+};
+
+void envmapview::start(const envmap &em)
+{
+    clear();
+    int esize = em.size ? min(em.size, envmapsize) : envmapsize, sizelimit = min(hwcubetexsize, min(gw, gh));
+    rendersize = 1<<(esize+aaenvmap);
     if(maxtexsize) sizelimit = min(sizelimit, maxtexsize);
     while(rendersize > sizelimit) rendersize /= 2;
-    int texsize = min(rendersize, 1<<esize);
-    if(!aasize) rendersize = texsize;
+    texsize = min(rendersize, 1<<esize);
+    if(!aaenvmap) rendersize = texsize;
+    assetowner owner(ASSET_SKY);
+    glGenTextures(1, &tex);
+    // workaround for Catalyst bug:
+    // all texture levels must be specified before glCopyTexSubImage2D is called, otherwise it crashes
+    loopi(6) createtexture(tex, texsize, texsize, NULL, i ? -1 : 3, 2, hasES2 ? GL_RGB565 : GL_RGB5, cubemapsides[i].target);
+}
+
+void envmapview::draw(const envmap &em, int n)
+{
+    assetowner owner(ASSET_SKY);
     if(!emtex[0]) glGenTextures(2, emtex);
     if(!emfbo[0]) glGenFramebuffers_(3, emfbo);
     if(emtexsize != texsize)
@@ -5192,72 +7199,98 @@ GLuint genenvmap(const vec &o, int esize, int aasize, int blur, bool onlysky)
                 fatal("Failed allocating envmap buffer!");
         }
     }
-    GLuint tex = 0;
-    glGenTextures(1, &tex);
-    // workaround for Catalyst bug:
-    // all texture levels must be specified before glCopyTexSubImage2D is called, otherwise it crashes
-    loopi(6) createtexture(tex, texsize, texsize, NULL, i ? -1 : 3, 2, hasES2 ? GL_RGB565 : GL_RGB5, cubemapsides[i].target);
     float yaw = 0, pitch = 0;
-    loopi(6)
+    const cubemapside &side = cubemapsides[n];
+    switch(side.target)
     {
-        const cubemapside &side = cubemapsides[i];
-        switch(side.target)
+        case GL_TEXTURE_CUBE_MAP_NEGATIVE_X: // lf
+            yaw = 90; pitch = 0; break;
+        case GL_TEXTURE_CUBE_MAP_POSITIVE_X: // rt
+            yaw = 270; pitch = 0; break;
+        case GL_TEXTURE_CUBE_MAP_NEGATIVE_Y: // bk
+            yaw = 180; pitch = 0; break;
+        case GL_TEXTURE_CUBE_MAP_POSITIVE_Y: // ft
+            yaw = 0; pitch = 0; break;
+        case GL_TEXTURE_CUBE_MAP_NEGATIVE_Z: // dn
+            yaw = 270; pitch = -90; break;
+        case GL_TEXTURE_CUBE_MAP_POSITIVE_Z: // up
+            yaw = 270; pitch = 90; break;
+    }
+    drawcubemap(rendersize, em.o, yaw, pitch, em.radius < 0);
+    copyhdr(rendersize, rendersize, emfbo[0], texsize, texsize, side.flipx, !side.flipy, side.swapxy);
+    if(em.blur > 0)
+    {
+        float blurweights[MAXBLURRADIUS+1], bluroffsets[MAXBLURRADIUS+1];
+        setupblurkernel(em.blur, blurweights, bluroffsets);
+        loopj(2)
         {
-            case GL_TEXTURE_CUBE_MAP_NEGATIVE_X: // lf
-                yaw = 90; pitch = 0; break;
-            case GL_TEXTURE_CUBE_MAP_POSITIVE_X: // rt
-                yaw = 270; pitch = 0; break;
-            case GL_TEXTURE_CUBE_MAP_NEGATIVE_Y: // bk
-                yaw = 180; pitch = 0; break;
-            case GL_TEXTURE_CUBE_MAP_POSITIVE_Y: // ft
-                yaw = 0; pitch = 0; break;
-            case GL_TEXTURE_CUBE_MAP_NEGATIVE_Z: // dn
-                yaw = 270; pitch = -90; break;
-            case GL_TEXTURE_CUBE_MAP_POSITIVE_Z: // up
-                yaw = 270; pitch = 90; break;
-        }
-        drawcubemap(rendersize, o, yaw, pitch, onlysky);
-        copyhdr(rendersize, rendersize, emfbo[0], texsize, texsize, side.flipx, !side.flipy, side.swapxy);
-        if(blur > 0)
-        {
-            float blurweights[MAXBLURRADIUS+1], bluroffsets[MAXBLURRADIUS+1];
-            setupblurkernel(blur, blurweights, bluroffsets);
-            loopj(2)
-            {
-                glBindFramebuffer_(GL_FRAMEBUFFER, emfbo[1]);
-                glViewport(0, 0, texsize, texsize);
-                setblurshader(j, 1, blur, blurweights, bluroffsets, GL_TEXTURE_RECTANGLE);
-                glBindTexture(GL_TEXTURE_RECTANGLE, emtex[0]);
-                screenquad(texsize, texsize);
-                swap(emfbo[0], emfbo[1]);
-                swap(emtex[0], emtex[1]);
-            }
-        }
-        for(int level = 0, lsize = texsize;; level++)
-        {
-            glBindFramebuffer_(GL_READ_FRAMEBUFFER, emfbo[0]);
-            glBindFramebuffer_(GL_DRAW_FRAMEBUFFER, emfbo[2]);
-            glFramebufferTexture2D_(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, side.target, tex, level);
-            glBlitFramebuffer_(0, 0, lsize, lsize, 0, 0, lsize, lsize, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-            if(lsize <= 1) break;
-            int dsize = lsize/2;
-            glBindFramebuffer_(GL_READ_FRAMEBUFFER, emfbo[0]);
-            glBindFramebuffer_(GL_DRAW_FRAMEBUFFER, emfbo[1]);
-            glBlitFramebuffer_(0, 0, lsize, lsize, 0, 0, dsize, dsize, GL_COLOR_BUFFER_BIT, GL_LINEAR);
-            lsize = dsize;
+            glBindFramebuffer_(GL_FRAMEBUFFER, emfbo[1]);
+            glViewport(0, 0, texsize, texsize);
+            setblurshader(j, 1, em.blur, blurweights, bluroffsets, GL_TEXTURE_RECTANGLE);
+            glBindTexture(GL_TEXTURE_RECTANGLE, emtex[0]);
+            screenquad(texsize, texsize);
             swap(emfbo[0], emfbo[1]);
             swap(emtex[0], emtex[1]);
         }
     }
+    for(int level = 0, lsize = texsize;; level++)
+    {
+        glBindFramebuffer_(GL_READ_FRAMEBUFFER, emfbo[0]);
+        glBindFramebuffer_(GL_DRAW_FRAMEBUFFER, emfbo[2]);
+        glFramebufferTexture2D_(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, side.target, tex, level);
+        glBlitFramebuffer_(0, 0, lsize, lsize, 0, 0, lsize, lsize, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        if(lsize <= 1) break;
+        int dsize = lsize/2;
+        glBindFramebuffer_(GL_READ_FRAMEBUFFER, emfbo[0]);
+        glBindFramebuffer_(GL_DRAW_FRAMEBUFFER, emfbo[1]);
+        glBlitFramebuffer_(0, 0, lsize, lsize, 0, 0, dsize, dsize, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+        lsize = dsize;
+        swap(emfbo[0], emfbo[1]);
+        swap(emtex[0], emtex[1]);
+    }
     glBindFramebuffer_(GL_FRAMEBUFFER, renderfbo);
     glViewport(0, 0, hudw, hudh);
-    clientkeepalive();
-    return tex;
 }
+
+#define MAPVIEWFRAMES 4 // frames of play for each side of an environment map drawn again
+
+// what's kept of the map drawn while some of its textures were placeholders, to draw again once it has them all
+static struct mapviews
+{
+    bool shadows, minimap, envmaps, guessed;
+    int index, side, frame;
+    envmapview view;
+
+    mapviews() : shadows(false), minimap(false), envmaps(false), guessed(false), index(0), side(0), frame(0) {}
+
+    void restart()
+    {
+        view.clear();
+        index = side = frame = 0;
+    }
+
+    void clear()
+    {
+        restart();
+        shadows = minimap = envmaps = guessed = false;
+    }
+} mapviews;
+
+static void restartmapviews() { mapviews.restart(); }
+void clearmapviews() { mapviews.clear(); }
+
+// a texture of the map is loading
+void queuemapviews(Texture *t)
+{
+    mapviews.shadows = true;
+    if(t->guessed) mapviews.guessed = true;
+}
+
+// the minimap was just drawn, which has only the colours of what's still loading; those that are listed do for something so small
+void drewminimap() { mapviews.minimap = (assetsloading.map > 0 && mapviews.guessed) || mapmodelsasked(); }
 
 void initenvmaps()
 {
-    cleanupmipmaps();
     clearenvmaps();
     envmaps.add().size = hasskybox() ? 0 : 1;
     const vector<extentity *> &ents = entities::getents();
@@ -5277,13 +7310,72 @@ void initenvmaps()
 void genenvmaps()
 {
     if(envmaps.empty()) return;
+    texturewhole whole;
+    texturequeue queue(!recorder::isrecording());
+    mapviews.restart();
+    mapviews.envmaps = assetsloading.map > 0 || mapmodelsasked();
     progress(0, "Generating environment maps..");
     loopv(envmaps)
     {
         envmap &em = envmaps[i];
-        em.tex = genenvmap(em.o, em.size ? min(em.size, envmapsize) : envmapsize, aaenvmap, em.blur, em.radius < 0);
+        mapviews.view.start(em);
+        loopj(6) mapviews.view.draw(em, j);
+        clientkeepalive();
+        em.tex = mapviews.view.finish();
         progress(float(i+1)/envmaps.length(), "Generating environment maps..");
     }
+}
+
+// draws what was drawn with placeholders or without some models again, a little each frame, once the last of the map's models and textures is there
+void updatemapviews()
+{
+    if(assetsloading.map > 0 || mapmodelsasked() || assetsloading.scopes || hasnoview()) return;
+    if(mapviews.shadows)
+    {
+        mapviews.shadows = mapviews.guessed = false;
+        clearshadowmapcache(); // light through a texture, and off one, takes its colour
+        return; // each of these is enough for one frame
+    }
+    if(!mapviews.minimap && !mapviews.envmaps) return;
+    if(!mapviews.minimap)
+    {
+        while(envmaps.inrange(mapviews.index) && envmaps[mapviews.index].radius < 0) mapviews.index++; // only the sky, which the load waited for
+        if(!envmaps.inrange(mapviews.index))
+        {
+            mapviews.envmaps = false;
+            cleanenvbufs();
+            return;
+        }
+        if(playstarted() && ++mapviews.frame%MAPVIEWFRAMES) return;
+    }
+
+    matrix4 oldprojmatrix = projmatrix;
+    saveocclusion();
+    if(mapviews.minimap)
+    {
+        redrawtimer timer(REDRAW_MINIMAP);
+        mapviews.minimap = false;
+        drawminimap(true);
+    }
+    else
+    {
+        redrawtimer timer(REDRAW_ENVMAP);
+        envmap &em = envmaps[mapviews.index];
+        gl_setupframe(true);
+        if(!mapviews.side) mapviews.view.start(em);
+        mapviews.view.draw(em, mapviews.side);
+        if(++mapviews.side >= 6)
+        {
+            em.clear();
+            em.tex = mapviews.view.finish();
+            mapviews.side = 0;
+            mapviews.index++;
+        }
+    }
+    restoreocclusion();
+    projmatrix = oldprojmatrix;
+    setcamprojmatrix();
+    setviewcell(camera1->o);
 }
 
 int lookupenvmappos(const vec &o)
@@ -5393,7 +7485,11 @@ ushort closestenvmap(int orient, const ivec &co, int size)
 
 GLuint lookupenvmap(Slot &slot)
 {
-    loopv(slot.sts) if(slot.sts[i].type==TEX_ENVMAP && slot.sts[i].t) return slot.sts[i].t->id;
+    loopv(slot.sts) if(slot.sts[i].type==TEX_ENVMAP && slot.sts[i].t)
+    {
+        if(slot.sts[i].t->freed) wanttexture(slot.sts[i].t);
+        return slot.sts[i].t->id ? slot.sts[i].t->id : lookupskyenvmap();
+    }
     return lookupskyenvmap();
 }
 
@@ -5448,13 +7544,13 @@ void cleanuptexture(Texture *t)
 
 void cleanuptextures()
 {
-    cleanupmipmaps();
     clearenvtexs();
     loopv(slots) slots[i]->cleanup();
     loopv(vslots) vslots[i]->cleanup();
     loopi((MATF_VOLUME|MATF_INDEX)+1) materialslots[i].cleanup();
     loopv(decalslots) decalslots[i]->cleanup();
     enumerate(textures, Texture, tex, cleanuptexture(&tex));
+    clearcolourtextures();
 }
 
 void gctextures()
@@ -5475,28 +7571,45 @@ bool reloadtexture(const char *name)
     return true;
 }
 
-bool reloadtexture(Texture *t)
+bool reloadtexture(Texture *t, bool msg)
 {
+    if(t->loading) return true;
+    t->freed = false;
     loopv(t->frames) if(t->frames[i]) return true;
+    bool queue = texturequeue::allowed(); // which goes by the phase
+    assetowner owner(t->owner);
+    assetphase phase(t->phase, false);
     switch(t->type&Texture::TYPE)
     {
         case Texture::IMAGE:
         {
             if(t->type&Texture::COMPOSITE)
             {
-                if(!UI::composite(t->name, t->tclamp, t->mipmap, true, t->type&Texture::GC, t, true)) return false;
+                if(!UI::composite(t->name, t->tclamp, t->mipmap, msg, t->type&Texture::GC, t, true)) return false;
                 t->rendered = 0;
                 break;
             }
-            int compress = 0;
-            ImageData s;
-            TextureAnim anim;
-            if(!texturedata(s, t->name, NULL, true, &compress, NULL, &anim) || !newtexture(t, NULL, s, t->tclamp, t->mipmap, false, false, compress, &anim)) return false;
+            texload *load = newtexload(t);
+            if(queue)
+            {
+                load->wantmask = t->maskused || (t->owner == ASSET_SKIN && !t->bpp);
+                if(!t->source) load->hidden = t->kind == TEXKIND_OTHER && t->owner != ASSET_SLOT && t->owner != ASSET_SKY;
+                if(load->find())
+                {
+                    queuetexture(t, load, msg);
+                    if(msg && assetsloading.scopes) progress(loadprogress, "Loading texture: %s", t->name);
+                    break;
+                }
+            }
+            bool loaded = load->loadnow(msg);
+            if(loaded) newtexture(t, NULL, load->image, (t->type&Texture::TRANSIENT) != 0, (t->type&Texture::GC) != 0);
+            delete load;
+            if(!loaded) return false;
             break;
         }
 
         case Texture::CUBEMAP:
-            if(!cubemaploadwildcard(t, NULL, t->mipmap, true)) return false;
+            if(!cubemaploadwildcard(t, NULL, t->mipmap, msg, (t->type&Texture::TRANSIENT) != 0)) return false;
             break;
     }
     return true;
@@ -5507,8 +7620,15 @@ void reloadtex(char *name)
     Texture *t = textures.access(copypath(name));
     if(!t) { conoutf(colourred, "Texture %s is not loaded", name); return; }
     if(t->type&Texture::TRANSIENT) { conoutf(colourred, "Can't reload transient texture %s", name); return; }
+    texturequeue queue(false); // the old one is kept if this fails
+    finishtexture(t);
+    canceltexture(t);
     DELETEA(t->alphamask);
+    t->maskless = false;
+    imageplaces.clear(); // whichever files it's made from may have changed
+    findimages();
     Texture oldtex = *t;
+    t->coloured = false;
     t->frames.shrink(0);
     t->id = 0;
     if(!reloadtexture(t))
@@ -5522,6 +7642,7 @@ void reloadtex(char *name)
 
     // the copy shares its names and GL objects with the texture, so its destructor must not free them
     oldtex.comp = oldtex.args = NULL;
+    oldtex.source = NULL;
     oldtex.frames.shrink(0);
     oldtex.id = oldtex.fbo = 0;
 }
@@ -5529,11 +7650,21 @@ COMMAND(0, reloadtex, "s");
 
 void reloadtextures()
 {
+    imageplaces.clear(); // any of the files may have changed
+    findimages();
+    texturequeue queue;
     int reloaded = 0;
     enumerate(textures, Texture, tex,
     {
         loadprogress = float(++reloaded)/textures.numelems;
+        if(tex.freed) continue;
+        if(tex.owner == ASSET_SKIN && tex.bpp && !(tex.type&(Texture::TYPE|Texture::COMPOSITE)))
+        {
+            tex.freed = true; // comes back as it's drawn
+            continue;
+        }
         reloadtexture(&tex);
+        if(tex.owner != ASSET_SLOT) needtexture(&tex);
     });
     loadprogress = 0;
 }
@@ -5572,7 +7703,8 @@ enum
     FOURCC_DXT4                = 0x34545844,
     FOURCC_DXT5                = 0x35545844,
     FOURCC_ATI1                = 0x31495441,
-    FOURCC_ATI2                = 0x32495441
+    FOURCC_ATI2                = 0x32495441,
+    FOURCC_RXGB                = 0x42475852 // DXT5 with red in its alpha, for normal maps
 };
 
 struct DDCOLORKEY { uint dwColorSpaceLowValue, dwColorSpaceHighValue; };
@@ -5601,17 +7733,15 @@ struct DDSURFACEDESC2
     uint dwTextureStage;
 };
 
-#define DECODEDDS(name, dbpp, initblock, writeval, nextval) \
-static void name(ImageData &s) \
+#define DECODEDDS(name, initblock, writeval, nextval) \
+static void name(ImageData &d, const uchar *src, int blocksize) \
 { \
-    ImageData d(s.w, s.h, dbpp); \
     uchar *dst = d.data; \
-    const uchar *src = s.data; \
-    for(int by = 0; by < s.h; by += s.align) \
+    for(int by = 0; by < d.h; by += 4) \
     { \
-        for(int bx = 0; bx < s.w; bx += s.align, src += s.bpp) \
+        for(int bx = 0; bx < d.w; bx += 4, src += blocksize) \
         { \
-            int maxy = min(d.h - by, s.align), maxx = min(d.w - bx, s.align); \
+            int maxy = min(d.h - by, 4), maxx = min(d.w - bx, 4); \
             initblock; \
             loop(y, maxy) \
             { \
@@ -5622,17 +7752,16 @@ static void name(ImageData &s) \
                     nextval; \
                     dst += d.bpp; \
                 }  \
-                for(; x < s.align; ++x) { nextval; } \
+                for(; x < 4; ++x) { nextval; } \
                 dst += d.pitch - maxx*d.bpp; \
             } \
             dst += maxx*d.bpp - maxy*d.pitch; \
         } \
-        dst += (s.align-1)*d.pitch; \
+        dst += 3*d.pitch; \
     } \
-    s.replace(d); \
 }
 
-DECODEDDS(decodedxt1, s.compressed == GL_COMPRESSED_RGBA_S3TC_DXT1_EXT ? 4 : 3,
+DECODEDDS(decodedxt1,
     ushort color0 = lilswap(*(const ushort *)src);
     ushort color1 = lilswap(*(const ushort *)&src[2]);
     uint bits = lilswap(*(const uint *)&src[4]);
@@ -5655,7 +7784,7 @@ DECODEDDS(decodedxt1, s.compressed == GL_COMPRESSED_RGBA_S3TC_DXT1_EXT ? 4 : 3,
     bits >>= 2;
 );
 
-DECODEDDS(decodedxt3, 4,
+DECODEDDS(decodedxt3,
     ullong alpha = lilswap(*(const ullong *)src);
     ushort color0 = lilswap(*(const ushort *)&src[8]);
     ushort color1 = lilswap(*(const ushort *)&src[10]);
@@ -5697,7 +7826,7 @@ static inline void decodealpha(uchar alpha0, uchar alpha1, uchar alpha[8])
     }
 }
 
-DECODEDDS(decodedxt5, 4,
+DECODEDDS(decodedxt5,
     uchar alpha[8];
     decodealpha(src[0], src[1], alpha);
     ullong alphabits = lilswap(*(const ushort *)&src[2]) + ((ullong)lilswap(*(const uint *)&src[4]) << 16);
@@ -5717,7 +7846,7 @@ DECODEDDS(decodedxt5, 4,
     alphabits >>= 3;
 );
 
-DECODEDDS(decodergtc1, 1,
+DECODEDDS(decodergtc1,
     uchar red[8];
     decodealpha(src[0], src[1], red);
     ullong redbits = lilswap(*(const ushort *)&src[2]) + ((ullong)lilswap(*(const uint *)&src[4]) << 16);
@@ -5727,7 +7856,7 @@ DECODEDDS(decodergtc1, 1,
     redbits >>= 3;
 );
 
-DECODEDDS(decodergtc2, 2,
+DECODEDDS(decodergtc2,
     uchar red[8];
     decodealpha(src[0], src[1], red);
     ullong redbits = lilswap(*(const ushort *)&src[2]) + ((ullong)lilswap(*(const uint *)&src[4]) << 16);
@@ -5742,185 +7871,82 @@ DECODEDDS(decodergtc2, 2,
     greenbits >>= 3;
 );
 
-bool loaddds(const char *filename, ImageData &image, int force)
+// which byte of a pixel a mask covers, or -1 if it isn't exactly one
+static int ddsmaskbyte(uint mask, int bpp)
+{
+    loopi(bpp) if(mask == 0xFFU<<(8*i)) return i;
+    return -1;
+}
+
+// unpacks the first level of a DDS file, which is then loaded like any other image
+bool loaddds(const char *filename, ImageData &image)
 {
     stream *f = openfile(filename, "rb");
     if(!f) return false;
-    GLenum format = GL_FALSE;
     uchar magic[4];
     if(f->read(magic, 4) != 4 || memcmp(magic, "DDS ", 4)) { delete f; return false; }
     DDSURFACEDESC2 d;
     if(f->read(&d, sizeof(d)) != sizeof(d)) { delete f; return false; }
     lilswap((uint *)&d, sizeof(d)/sizeof(uint));
     if(d.dwSize != sizeof(DDSURFACEDESC2) || d.ddpfPixelFormat.dwSize != sizeof(DDPIXELFORMAT)) { delete f; return false; }
-    bool supported = false;
-    if(d.ddpfPixelFormat.dwFlags & DDPF_FOURCC)
+    // nothing bigger could be used, and its size in memory might not fit an int
+    if(!d.dwWidth || !d.dwHeight || max(d.dwWidth, d.dwHeight) > (1<<12))
     {
-        switch(d.ddpfPixelFormat.dwFourCC)
+        conoutf(colourred, "Texture size must be from 1x1 to %dx%d pixels: %s", 1<<12, 1<<12, filename);
+        delete f;
+        return false;
+    }
+    const DDPIXELFORMAT &pf = d.ddpfPixelFormat;
+    int bpp = 0, blocksize = 16, srcbpp = 0, channels[4] = { -1, -1, -1, -1 };
+    void (*decode)(ImageData &, const uchar *, int) = NULL;
+    if(pf.dwFlags & DDPF_FOURCC) switch(pf.dwFourCC)
+    {
+        case FOURCC_DXT1: decode = decodedxt1; bpp = pf.dwFlags & DDPF_ALPHAPIXELS ? 4 : 3; blocksize = 8; break;
+        case FOURCC_DXT2:
+        case FOURCC_DXT3: decode = decodedxt3; bpp = 4; break;
+        case FOURCC_DXT4:
+        case FOURCC_DXT5:
+        case FOURCC_RXGB: decode = decodedxt5; bpp = 4; break;
+        case FOURCC_ATI1: decode = decodergtc1; bpp = 1; blocksize = 8; break;
+        case FOURCC_ATI2: decode = decodergtc2; bpp = 2; break;
+    }
+    else if(pf.dwFlags & DDPF_RGB && (pf.dwRGBBitCount == 24 || pf.dwRGBBitCount == 32))
+    {
+        srcbpp = pf.dwRGBBitCount/8;
+        bpp = pf.dwFlags & DDPF_ALPHAPIXELS && pf.dwRGBAlphaBitMask ? 4 : 3;
+        const uint masks[4] = { pf.dwRBitMask, pf.dwGBitMask, pf.dwBBitMask, pf.dwRGBAlphaBitMask };
+        loopi(bpp) if((channels[i] = ddsmaskbyte(masks[i], srcbpp)) < 0) { srcbpp = 0; break; }
+    }
+    if(!decode && !srcbpp)
+    {
+        conoutf(colourred, "Unsupported DDS format: %s", filename);
+        delete f;
+        return false;
+    }
+    size_t size = srcbpp ? size_t(d.dwWidth)*d.dwHeight*srcbpp : size_t((d.dwWidth+3)/4)*((d.dwHeight+3)/4)*blocksize;
+    uchar *buf = new uchar[size];
+    bool loaded = f->read(buf, size) == size;
+    delete f;
+    if(loaded)
+    {
+        ImageData s(d.dwWidth, d.dwHeight, bpp);
+        if(srcbpp)
         {
-            case FOURCC_DXT1:
-                if((supported = hasS3TC) || force) format = d.ddpfPixelFormat.dwFlags & DDPF_ALPHAPIXELS ? GL_COMPRESSED_RGBA_S3TC_DXT1_EXT : GL_COMPRESSED_RGB_S3TC_DXT1_EXT;
-                break;
-            case FOURCC_DXT2:
-            case FOURCC_DXT3:
-                if((supported = hasS3TC) || force) format = GL_COMPRESSED_RGBA_S3TC_DXT3_EXT;
-                break;
-            case FOURCC_DXT4:
-            case FOURCC_DXT5:
-                if((supported = hasS3TC) || force) format = GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
-                break;
-            case FOURCC_ATI1:
-                supported = true;
-                format = GL_COMPRESSED_RED_RGTC1;
-                break;
-            case FOURCC_ATI2:
-                supported = true;
-                format = GL_COMPRESSED_RG_RGTC2;
-                break;
+            const uchar *src = buf;
+            writetex(s, { loopk(s.bpp) dst[k] = src[channels[k]]; src += srcbpp; });
         }
+        else decode(s, buf, blocksize);
+        if(pf.dwFlags & DDPF_FOURCC && pf.dwFourCC == FOURCC_RXGB)
+        {
+            ImageData rgb(s.w, s.h, 3);
+            readwritetex(rgb, s, { dst[0] = src[3]; dst[1] = src[1]; dst[2] = src[2]; });
+            s.replace(rgb);
+        }
+        image.replace(s);
     }
-    if(!format || (!supported && !force)) { delete f; return false; }
-    if(dbgdds) conoutf(colourwhite, "%s: format 0x%X, %d x %d, %d mipmaps", filename, format, d.dwWidth, d.dwHeight, d.dwMipMapCount);
-    int bpp = 0;
-    switch(format)
-    {
-        case GL_COMPRESSED_RGB_S3TC_DXT1_EXT:
-        case GL_COMPRESSED_RGBA_S3TC_DXT1_EXT: bpp = 8; break;
-        case GL_COMPRESSED_RGBA_S3TC_DXT3_EXT:
-        case GL_COMPRESSED_RGBA_S3TC_DXT5_EXT: bpp = 16; break;
-        case GL_COMPRESSED_LUMINANCE_LATC1_EXT:
-        case GL_COMPRESSED_RED_RGTC1: bpp = 8; break;
-        case GL_COMPRESSED_LUMINANCE_ALPHA_LATC2_EXT:
-        case GL_COMPRESSED_RG_RGTC2: bpp = 16; break;
-    }
-    image.setdata(NULL, d.dwWidth, d.dwHeight, bpp, !supported || force > 0 ? 1 : d.dwMipMapCount, 4, format);
-    size_t size = image.calcsize();
-    if(f->read(image.data, size) != size) { delete f; image.cleanup(); return false; }
-    delete f;
-    if(!supported || force > 0) switch(format)
-    {
-        case GL_COMPRESSED_RGB_S3TC_DXT1_EXT:
-        case GL_COMPRESSED_RGBA_S3TC_DXT1_EXT:
-            decodedxt1(image);
-            break;
-        case GL_COMPRESSED_RGBA_S3TC_DXT3_EXT:
-            decodedxt3(image);
-            break;
-        case GL_COMPRESSED_RGBA_S3TC_DXT5_EXT:
-            decodedxt5(image);
-            break;
-        case GL_COMPRESSED_LUMINANCE_LATC1_EXT:
-        case GL_COMPRESSED_RED_RGTC1:
-            decodergtc1(image);
-            break;
-        case GL_COMPRESSED_LUMINANCE_ALPHA_LATC2_EXT:
-        case GL_COMPRESSED_RG_RGTC2:
-            decodergtc2(image);
-            break;
-    }
-    return true;
+    delete[] buf;
+    return loaded;
 }
-
-void gendds(char *infile, char *outfile)
-{
-    if(!hasS3TC || usetexcompress <= 1) { conoutf(colourred, "OpenGL driver does not support S3TC texture compression"); return; }
-
-    glHint(GL_TEXTURE_COMPRESSION_HINT, GL_NICEST);
-
-    defformatstring(cfile, "<compress>%s", infile);
-    extern void reloadtex(char *name);
-    Texture *t = textures.access(path(cfile));
-    if(t) reloadtex(cfile);
-    t = textureload(cfile);
-    if(t==notexture || t->frames.empty()) { conoutf(colourred, "Failed loading %s", infile); return; }
-
-    if(t->frames.empty()) t->frames.add(0);
-    settexture(t);
-    GLint compressed = 0, format = 0, width = 0, height = 0;
-    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_COMPRESSED, &compressed);
-    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_INTERNAL_FORMAT, &format);
-    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &width);
-    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &height);
-
-    if(!compressed) { conoutf(colourred, "Failed compressing %s", infile); return; }
-    int fourcc = 0;
-    switch(format)
-    {
-        case GL_COMPRESSED_RGB_S3TC_DXT1_EXT: fourcc = FOURCC_DXT1; conoutf(colourwhite, "Compressed as DXT1"); break;
-        case GL_COMPRESSED_RGBA_S3TC_DXT1_EXT: fourcc = FOURCC_DXT1; conoutf(colourwhite, "Compressed as DXT1a"); break;
-        case GL_COMPRESSED_RGBA_S3TC_DXT3_EXT: fourcc = FOURCC_DXT3; conoutf(colourwhite, "Compressed as DXT3"); break;
-        case GL_COMPRESSED_RGBA_S3TC_DXT5_EXT: fourcc = FOURCC_DXT5; conoutf(colourwhite, "Compressed as DXT5"); break;
-        case GL_COMPRESSED_LUMINANCE_LATC1_EXT:
-        case GL_COMPRESSED_RED_RGTC1: fourcc = FOURCC_ATI1; conoutf(colourwhite, "Compressed as ATI1"); break;
-        case GL_COMPRESSED_LUMINANCE_ALPHA_LATC2_EXT:
-        case GL_COMPRESSED_RG_RGTC2: fourcc = FOURCC_ATI2; conoutf(colourwhite, "Compressed as ATI2"); break;
-        default:
-            conoutf(colourred, "Failed compressing %s: unknown format: 0x%X", infile, format); break;
-            return;
-    }
-
-    if(!outfile[0])
-    {
-        static string buf;
-        copystring(buf, infile);
-        int len = strlen(buf);
-        if(len > 4 && buf[len-4]=='.') memcpy(&buf[len-4], ".dds", 4);
-        else concatstring(buf, ".dds");
-        outfile = buf;
-    }
-
-    stream *f = openfile(path(outfile), "wb");
-    if(!f) { conoutf(colourred, "Failed writing to %s", outfile); return; }
-
-    int csize = 0;
-    for(int lw = width, lh = height, level = 0;;)
-    {
-        GLint size = 0;
-        glGetTexLevelParameteriv(GL_TEXTURE_2D, level++, GL_TEXTURE_COMPRESSED_IMAGE_SIZE, &size);
-        csize += size;
-        if(max(lw, lh) <= 1) break;
-        if(lw > 1) lw /= 2;
-        if(lh > 1) lh /= 2;
-    }
-
-    DDSURFACEDESC2 d;
-    memset(&d, 0, sizeof(d));
-    d.dwSize = sizeof(DDSURFACEDESC2);
-    d.dwWidth = width;
-    d.dwHeight = height;
-    d.dwLinearSize = csize;
-    d.dwFlags = DDSD_CAPS | DDSD_HEIGHT | DDSD_WIDTH | DDSD_PIXELFORMAT | DDSD_LINEARSIZE | DDSD_MIPMAPCOUNT;
-    d.ddsCaps.dwCaps = DDSCAPS_TEXTURE | DDSCAPS_COMPLEX | DDSCAPS_MIPMAP;
-    d.ddpfPixelFormat.dwSize = sizeof(DDPIXELFORMAT);
-    d.ddpfPixelFormat.dwFlags = DDPF_FOURCC | (alphaformat(uncompressedformat(format)) ? DDPF_ALPHAPIXELS : 0);
-    d.ddpfPixelFormat.dwFourCC = fourcc;
-
-    uchar *data = new uchar[csize], *dst = data;
-    for(int lw = width, lh = height;;)
-    {
-        GLint size;
-        glGetTexLevelParameteriv(GL_TEXTURE_2D, d.dwMipMapCount, GL_TEXTURE_COMPRESSED_IMAGE_SIZE, &size);
-        glGetCompressedTexImage_(GL_TEXTURE_2D, d.dwMipMapCount++, dst);
-        dst += size;
-        if(max(lw, lh) <= 1) break;
-        if(lw > 1) lw /= 2;
-        if(lh > 1) lh /= 2;
-    }
-
-    lilswap((uint *)&d, sizeof(d)/sizeof(uint));
-
-    f->write("DDS ", 4);
-    f->write(&d, sizeof(d));
-    f->write(data, csize);
-    delete f;
-
-    delete[] data;
-
-    conoutf(colourwhite, "Wrote DDS file %s", outfile);
-
-    setuptexcompress();
-}
-COMMAND(0, gendds, "ss");
 
 void writepngchunk(stream *f, const char *type, uchar *data = NULL, uint len = 0)
 {
@@ -5945,6 +7971,7 @@ void savepng(const char *filename, ImageData &image, int compress, bool flip)
         case 4: ctype = 6; break;
         default: conoutf(colourred, "Failed saving png to %s", filename); return;
     }
+    imageplaces.forgetfile(filename);
     stream *f = openfile(filename, "wb");
     if(!f) { conoutf(colourred, "Could not write to %s", filename); return; }
 
@@ -6051,6 +8078,7 @@ void savetga(const char *filename, ImageData &image, int compress, bool flip)
         case 3: case 4: break;
         default: conoutf(colourred, "Failed saving tga to %s", filename); return;
     }
+    imageplaces.forgetfile(filename);
 
     stream *f = openfile(filename, "wb");
     if(!f) { conoutf(colourred, "Could not write to %s", filename); return; }
@@ -6122,7 +8150,7 @@ int guessimageformat(const char *filename, int format = IFMT_BMP)
     loopi(IFMT_MAX-1)
     {
         int extlen = strlen(ifmtexts[i+1]);
-        if(len >= extlen && !strcasecmp(&filename[len-extlen], ifmtexts[i+1])) return i;
+        if(len >= extlen && !strcasecmp(&filename[len-extlen], ifmtexts[i+1])) return i+1;
     }
     return format;
 }
@@ -6141,6 +8169,7 @@ void saveimage(const char *fname, ImageData &image, int format, int compress, bo
             if(flip) texflip(flipped);
             SDL_Surface *s = wrapsurface(flipped.data, flipped.w, flipped.h, flipped.bpp);
             if(!s) break;
+            imageplaces.forgetfile(filename);
             stream *f = openfile(filename, "wb");
             if(f)
             {
@@ -6283,5 +8312,6 @@ ICOMMAND(0, gettexbpp, "sii", (char *tex, int *load, int *tclamp),
 {
     Texture *t = *load ? textureload(tex, *tclamp, true, false) : textureloaded(tex);
     if(!t) return;
+    finishtexture(t);
     intret(t->bpp);
 });

@@ -4,6 +4,7 @@ Texture *sky[6] = { 0, 0, 0, 0, 0, 0 }, *clouds[6] = { 0, 0, 0, 0, 0, 0 };
 
 void loadsky(const char *basename, Texture *texs[6])
 {
+    assetowner owner(ASSET_SKY);
     const char *wildcard = strchr(basename, '*');
     loopi(6)
     {
@@ -20,10 +21,12 @@ void loadsky(const char *basename, Texture *texs[6])
             defformatstring(ext, "_%s", side);
             concatstring(name, ext);
         }
+        texturequeue queue;
         if((texs[i] = textureload(name, 3, true, false)) == notexture)
         {
             conoutf(colourred, "Could not load side %s of sky texture %s", side, basename);
         }
+        needtexture(texs[i]); // there's no missing a sky without its picture
     }
 }
 
@@ -31,8 +34,11 @@ Texture *cloudoverlay = NULL, *envoverlay = NULL, *cloudcylinderoverlay = NULL, 
 
 Texture *loadskyoverlay(const char *basename)
 {
+    assetowner owner(ASSET_SKY);
+    texturequeue queue;
     Texture *t = textureload(basename, 0, true, false);
     if(t == notexture) conoutf(colourred, "Could not load sky overlay texture %s", basename);
+    needtexture(t);
     return t;
 }
 

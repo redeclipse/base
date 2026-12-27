@@ -278,6 +278,7 @@ static float disttooutsideent(const vec &o, const vec &ray, float radius, int mo
 
 float raycube(const vec &o, const vec &ray, float radius, int mode, int size, vector<int> *t)
 {
+    hitents.setsize(0); // or it would pass through what the last one hit
     if(ray.iszero()) return 0;
 
     INITRAYCUBE;
@@ -810,9 +811,10 @@ bool mmcollide(physent *d, const vec &dir, float cutoff, octaentities &oc) // co
         if(!m)
         {
             if(!mmi.m && !loadmodel(NULL, e.attrs[0])) continue;
-            if(mmi.m->collidemodel) m = loadmodel(mmi.m->collidemodel);
+            int ready = mmi.m->collidemodel ? modelready(mmi.m->collidemodel) : -1;
+            if(ready > 0) m = loadmodel(mmi.m->collidemodel);
             if(!m) m = mmi.m;
-            mmi.collide = m;
+            if(ready) mmi.collide = m; // or it stands in for one cleared since, until that's back
         }
         int mcol = mmi.m->collide;
         if(!mcol) continue;

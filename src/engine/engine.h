@@ -48,6 +48,7 @@ namespace joinlink
     extern int islink(const char *s);
     extern bool validhost(const char *host, int len = -1);
     extern bool parse(const char *link, char *host, int &port);
+    extern void init(const char *bin);
     extern bool handoff(const char *host, int port);
     extern bool steamlaunch();
     extern void queue(const char *host, int port);
@@ -251,6 +252,7 @@ enum
 
 extern font *findfont(const char *name);
 extern font *findstylefont(int style, font *base = NULL);
+extern void preloadstylefonts();
 extern bool setfont(font *id);
 extern bool setfont(const char *name = NULL);
 extern bool pushfont(font *id);
@@ -305,18 +307,33 @@ extern int hwtexsize, hwcubetexsize, hwmaxaniso, maxtexsize, hwtexunits, hwvtexu
 extern bool loadedshaders;
 
 extern Texture *textureloaded(const char *name);
-extern Texture *textureload(const char *name, int tclamp = 0, bool mipit = true, bool msg = true, bool gc = false);
+extern Texture *textureload(const char *name, int tclamp = 0, bool mipit = true, bool msg = true, bool gc = false, int kind = TEXKIND_OTHER);
 #define OUTLINECOPY_PAD 1.3f // an outline copy's canvas is this much bigger than the image it copies, leaving room for the outline
 #define OUTLINECOPY_SPREAD 0.36f // how far an outline copy's field runs from its edge to 0 or 1, as a share of the image's longest side
 extern Texture *outlinetexture(Texture *t);
 extern bool porttexture(const char *name, string &out, int *colour);
 extern bool portsky(const char *base, string &out);
 extern void portslots();
-extern Texture *textureredirect(const char *name, int tclamp, bool mipit, bool msg, bool gc, bool composite);
+extern Texture *textureredirect(const char *name, int tclamp, bool mipit, bool msg, bool gc, bool composite, int kind = TEXKIND_OTHER);
 extern int texalign(const void *data, int w, int bpp);
 extern bool floatformat(GLenum format);
 extern void cleanuptexture(Texture *t);
+extern bool wanttexture(Texture *t);
+extern int freetextures();
+extern int freeoldtextures();
+extern int evicttextures(bool &done, size_t extra = 0);
+extern bool measureneeds;
+extern void needtexels(Texture *t, float pixels);
+extern void resetdetail();
+extern int getdetailstage();
+extern int lowerdetail(bool &done, bool &stuck);
+extern int raisedetail(bool &done);
+extern void sharpendetail();
+extern void countdetail(int &lowered, int &total);
+extern void resetsharpening();
+extern void clearcolourtextures();
 extern uchar *loadalphamask(Texture *t);
+extern void freealphamasks();
 extern Texture *cubemapload(const char *name, bool mipit = true, bool msg = true, bool transient = false);
 extern void drawcubemap(int size, const vec &o, float yaw, float pitch, bool onlysky = false);
 extern void loadshaders();
@@ -343,9 +360,102 @@ extern GLuint lookupenvmap(Slot &slot);
 extern GLuint entityenvmap(int id);
 extern void initenvtexs();
 extern void genenvtexs();
-extern bool reloadtexture(Texture *t);
+extern void queuemapviews(Texture *t);
+extern void clearmapviews();
+extern void drewminimap();
+extern void updatemapviews();
+extern void prioritizeslots();
+extern void measureslots();
+extern float screenscale();
+// assetstats
+extern int assetstats;
+extern int assetworld;
+extern void glmemclear();
+extern void assetframe();
+extern void freeassets();
+extern void assetrestored(const char *name);
+extern void assetreloaded();
+extern void detailraised();
+extern bool budgetexcess();
+extern void lookforimages(const vector<char *> &names, vector<char *> &waiting);
+extern bool lookingforimage(const char *name);
+extern bool budgetroom(size_t extra, size_t freed = 0);
+extern size_t texturememory(GLuint id);
+extern void nextassetworld();
+extern void updateassetworkers();
+extern void updateassetjobs();
+extern int assetsync;
+
+#include "jobs.h"
+
+// a file found by the main thread, for a worker to read
+struct assetfile
+{
+    char *path, *zipped; // the file itself, or its name in a zip archive, which is read when it's found
+    uchar *buf;
+    int len;
+
+    assetfile() : path(NULL), zipped(NULL), buf(NULL), len(0) {}
+    ~assetfile() { delete[] path; delete[] zipped; delete[] buf; }
+
+    bool find(const char *file, int pass, int passes); // looks for one name, on the given redirect pass
+    SDL_RWops *open() const;
+    bool checksum(uint &crc) const; // reads all of it, and can be used by a worker
+
+private:
+    assetfile(const assetfile &);
+    assetfile &operator=(const assetfile &);
+
+    bool findzip(const char *file);
+};
+
+// imagecolour
+struct imagecolour
+{
+    bvec4 colour; // alpha is 255 only when there's no transparency
+    uint checksum; // of the file
+};
+
+extern int imagecolourwarn;
+extern bool averagecolour(const ImageData &d, bvec4 &colour); // can be used by a worker
+extern void listedimages(const char *folder, vector<char *> &names);
+extern bool findimagecolour(const char *name, bvec4 &colour);
+extern void checkimagecolour(const char *file, const imagecolour &c);
+extern void commandcolour(bvec4 &colour, const char *cmds);
+
+// what's being loaded in the background, for the loading screen to show
+struct loadingassets
+{
+    int scopes, asked, left[JOB_KINDS];
+    int needed, map; // textures the load waits for, and those of the map still to come
+    string last; // the one that finished most recently, and what it is
+
+    int remaining() const { int n = 0; loopi(JOB_KINDS) n += left[i]; return n; }
+    bool background() const { return scopes > 0 && !assetsync; }
+    void started(int kind);
+    void ended(int kind);
+    void loaded(const char *what, const char *name);
+};
+extern loadingassets assetsloading;
+
+// a load that can leave work to the workers, all of it being done once this ends
+struct assetloads
+{
+    assetloads();
+    ~assetloads();
+};
+
+extern void startburst();
+extern bool playstarted();
+extern void applyloads(int millis);
+extern void finishtextures();
+extern void finishneeded();
+extern void finishsounds();
+extern void finishloads();
+extern void trimmemory();
+
+extern bool reloadtexture(Texture *t, bool msg = true);
 extern bool reloadtexture(const char *name);
-extern void setuptexcompress();
 extern void resetmaterials();
 extern void checkmaterials(const char *name);
 extern void resetdecals(int n = 0);
@@ -428,7 +538,7 @@ extern void setavatarscale(float fov, float zscale);
 extern void renderavatar();
 extern void rendertags();
 extern bool hasnoview();
-extern void drawminimap();
+extern void drawminimap(bool redraw = false);
 extern void enablepolygonoffset(GLenum type, float scale = 1.0f);
 extern void disablepolygonoffset(GLenum type);
 extern bool calcspherescissor(const vec &center, float size, float &sx1, float &sy1, float &sx2, float &sy2, float &sz1, float &sz2);
@@ -452,6 +562,7 @@ extern float findsurface(int fogmat, const vec &v, int &abovemat);
 
 namespace modelpreview
 {
+    extern int tilesy;
     extern void start(int x, int y, int w, int h, float pitch = -15, float roll = 0, float fov = 0, bool background = true, bool scissor = false, vec translate = vec(0, 0, 0));
     extern void end(GLuint outfbo, const vec &skycol = vec(0.1f, 0.1f, 0.1f), const vec &suncol = vec(0.6f, 0.6f, 0.6f), const vec &sundir = vec(0, -1, 2), const vec &excol_ = vec(0.f, 0.f, 0.f), const vec &exdir_ = vec(0, 0, 0), float opacity = 1, const vec4 &rim = vec4(0, 0, 0, 3), float glow = 0);
 }
@@ -825,6 +936,9 @@ struct shadowmesh;
 extern void clearshadowmeshes();
 extern void genshadowmeshes(bool loading = true);
 extern void changedshadowmeshes();
+extern void queueshadowmeshes();
+extern bool makingshadowmeshes();
+extern void updateshadowmeshes(int millis);
 extern shadowmesh *findshadowmesh(int idx, extentity &e);
 extern void rendershadowmesh(shadowmesh *m, int sides = 0);
 
@@ -972,6 +1086,7 @@ extern void renderlava();
 extern void renderlava(const materialsurface &m, Texture *tex, float scale);
 extern void renderdepthfog(int mat, float blend);
 extern void preloadwatershaders(bool force = false);
+extern void loadcaustics(bool force = false);
 
 // server
 extern void localclienttoserver(int chan, ENetPacket *);
@@ -1050,13 +1165,25 @@ ENUM_DLN(PROGRESS);
 
 extern void setfullscreen(bool enable);
 
-extern int initing, fullscreen, fullscreendesktop, numcpus, noconfigfile, firstrun, progsteps, frameloops;
+extern int initing, fullscreen, fullscreendesktop, numcpus, noconfigfile, firstrun, frameloops;
 extern bool progressing, pixeling;
 extern float loadprogress, progressamt;
 extern char *progresstitle;
 
-#define PROGRESS(n) progress(((n) + 1) / float(max(progsteps, 1)), "%s", progresstitle)
 extern void progress(float amt, const char *s, ...) PRINTFARGS(2, 3);
+
+// something shown in steps, which goes on from where it was after a step that shows progress of its own
+struct progresssteps
+{
+    int total;
+    string title;
+
+    progresssteps(int numsteps, const char *name) { start(numsteps, name); }
+
+    void start(int numsteps, const char *name); // also for the next of several in a row
+    void step(int n);
+};
+#define PROGRESS(n) steps.step(n)
 extern void limitfps(int &millis, int curmillis);
 
 enum
@@ -1164,14 +1291,14 @@ struct mdlrecord
     hvec4 color, matbright;
     uint material[3];    // four RGB8 colours, the fourth in the top byte of each
     uint rimlight;       // RGB8 colour and its strength over mdlrimbrightmax
-    uint streakcolour;   // the streak's RGB8 colour
+    uint streakcolour;   // the streak's RGB8 colour, and how much of the model is still to dissolve in
     half streakprogress, streakbright; // how far across the streak has swept, 0 to 1, and its strength
     half streaksharp, streakglow;      // how thin its line of light is and how much it glows
     half rimsharp, rimglow;            // how tightly the rim light hugs the silhouette and how much it glows
 };
 static_assert(sizeof(mdlrecord)%16 == 0, "mdlrecord must be whole RGBA32UI texels");
 
-extern int mdlrecordtexels, mdlrimbrightmax;
+extern int mdlrecordtexels, mdlrimbrightmax, modeldissolve;
 
 extern mdlrecord &addmdlrecord();
 extern int mdlrecordgen;
@@ -1208,11 +1335,30 @@ extern void addmapmodelbatch(model *m, const entmodelstate &state, int visible, 
 extern void addshadowmapmodel(model *m, int ent, int visible, const vec &o, float radius, int bits);
 extern const entmodelstate &getshadowmapmodelstate(int n);
 extern void clearbatchedmapmodels();
+extern void takemapmodel(int index, vector<int> &taken);
+extern void putmapmodels(const vector<int> &taken);
+extern void updatemodelasks(int millis);
+extern void finishmodelasks(const char *title = "Waiting for models");
+extern void askmodelshaders();
+extern void asklightshaders();
+extern void clearmodelasks();
+extern bool mapmodelsasked();
+extern bool waitshadowmeshes();
+extern void remakeshadowmeshes();
 extern void preloadusedmapmodels(bool msg = false, bool bih = false);
 extern int batchedshadowmodels(uint *sides);
 extern int batcheddynamicmodelbounds(int mask, vec &bbmin, vec &bbmax);
 extern void cleanupmodels();
+extern void wantmodel(model *m);
+extern void needmapskins();
+extern void forgetskinshaders();
+extern void freemodels();
+extern void clearmdlrecords();
 extern void clearmodel(const char *name, bool msg);
+extern model *loadingmodel;
+extern char *loadmodelscript(const char *name);
+extern void findmodelscripts();
+extern void reloadmapmodels();
 extern int showmapmodels;
 namespace modeledit { extern void update(); extern void built(); }
 
@@ -1400,6 +1546,8 @@ extern int calcblendlayer(int orient, const vec *pos, int numverts);
 extern int calcfaceblendlayer(const cube &c, int orient, const ivec &co, int size);
 extern void updateblendtextures(const ivec &bbmin = ivec(0, 0, 0), const ivec &bbmax = ivec(worldsize, worldsize, worldsize));
 extern void bindblendtexture();
+extern void startblendtiles();
+extern void finishblendtiles();
 extern void clearblendtextures();
 extern void cleanupblendmap();
 

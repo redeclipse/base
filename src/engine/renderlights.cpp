@@ -1479,6 +1479,7 @@ void clearrhshaders()
 
 void setupradiancehints()
 {
+    assetowner owner(ASSET_SHADOW);
     GLenum rhformat = rhprec >= 1 ? GL_RGBA16F : GL_RGBA8;
 
     loopi(!rhrect && rhcache ? 8 : 4)
@@ -1876,6 +1877,7 @@ extern int smdepthprec, smsize;
 
 void setupshadowatlas()
 {
+    assetowner owner(ASSET_SHADOW);
     int size = min((1<<smsize), hwtexsize);
     shadowatlaspacker.resize(size, size);
 
@@ -2844,6 +2846,32 @@ void loaddeferredlightshaders(bool nogi)
         deferredlightshader[nogi] = msaalight ? deferredmsaapixelshader[nogi] : loaddeferredlightshader("D", nogi);
     }
     else deferredlightshader[nogi] = loaddeferredlightshader(NULL, nogi);
+}
+
+static void asklightshader(Shader *s)
+{
+    if(!s) return;
+    loopi(MAXVARIANTROWS) loopj(s->numvariants(i)) askshader(s->getvariant(j, i)); // it was made without those the map's lights and the settings rule out
+}
+
+static void askdeferredshaders(bool nogi)
+{
+    asklightshader(deferredlightshader[nogi]);
+    if(!msaasamples) return;
+    asklightshader(deferredmsaapixelshader[nogi]);
+    asklightshader(deferredmsaasampleshader[nogi]);
+}
+
+// has all that lighting the map can take compiled, as how many lights are batched together changes with the view
+void asklightshaders()
+{
+    if(!deferredlightshader[0]) loaddeferredlightshaders();
+    askdeferredshaders(false);
+    if(!deferredminimapshader) deferredminimapshader = loaddeferredlightshader(msaalight ? "mM" : "m");
+    asklightshader(deferredminimapshader);
+    if(ao && !aobilateral) askblurshaders(aoblur);
+    if(bloom) askblurshaders(bloomblur);
+    if(volumetric && !volbilateral) askblurshaders(volblur);
 }
 
 static inline bool sortlights(int x, int y)
@@ -5905,8 +5933,12 @@ void setuplights()
     if((volumetriclights || game::volumetrics()) && volumetric && (volw < 0 || volh < 0)) setupvolumetric(gw, gh);
     if(!shadowatlasfbo) setupshadowatlas();
     if(drawradiancehints() && !rhfbo) setupradiancehints();
-    if(!deferredlightshader[0]) loaddeferredlightshaders();
-    if(nogiview() && !deferredlightshader[1]) loaddeferredlightshaders(true);
+    if(!deferredlightshader[0]) asklightshaders(); // a setting changed, so the rest are on their way before the view needs them
+    if(nogiview() && !deferredlightshader[1])
+    {
+        loaddeferredlightshaders(true);
+        askdeferredshaders(true);
+    }
     if(drawtex == DRAWTEX_MINIMAP && !deferredminimapshader) deferredminimapshader = loaddeferredlightshader(msaalight ? "mM" : "m");
     setupaa(gw, gh);
     GLERROR;

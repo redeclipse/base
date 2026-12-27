@@ -6,6 +6,7 @@ VAR(0, animationinterpolationtime, 0, 200, 1000);
 model *loadingmodel = NULL;
 
 #include "ragdoll.h"
+#include "modelparse.h"
 #include "animmodel.h"
 #include "vertmodel.h"
 #include "skelmodel.h"
@@ -40,7 +41,7 @@ MODELTYPE(MDL_OBJ, obj);
 MODELTYPE(MDL_SMD, smd);
 MODELTYPE(MDL_IQM, iqm);
 
-#define checkmdl if(!loadingmodel) { conoutf(colourred, "Not loading a model"); return; }
+#define checkmdl checknoted; if(!loadingmodel) { conoutf(colourred, "Not loading a model"); return; }
 
 void mdlwind(float *wind)
 {
@@ -107,10 +108,11 @@ COMMAND(0, mdlellipsecollide, "i");
 
 void mdltricollide(char *collide)
 {
-    checkmdl;
-    DELETEA(loadingmodel->collidemodel);
     char *end = NULL;
     int val = strtol(collide, &end, 0);
+    if(notedmodel) { if(*end) notedmodel->addmodel(collide); return; }
+    checkmdl;
+    DELETEA(loadingmodel->collidemodel);
     if(*end) { val = 1; loadingmodel->collidemodel = newstring(collide); }
     loadingmodel->collide = val ? COLLIDE_TRI : COLLIDE_NONE;
 }
@@ -271,8 +273,14 @@ void mdlextendbb(float *x, float *y, float *z)
 }
 COMMAND(0, mdlextendbb, "fff");
 
+static void notelod(const char *name)
+{
+    if(*name) notedmodel->addmodel(tempformatstring("%s/%s", loadingmodel->name, name));
+}
+
 void mdllod(char *name, float *dist)
 {
+    if(notedmodel) { notelod(name); return; }
     checkmdl;
     loadingmodel->addlod(name, 0, *dist);
 }
@@ -280,6 +288,7 @@ COMMAND(0, mdllod, "sf");
 
 void mdllodpixels(char *name, float *pixels)
 {
+    if(notedmodel) { notelod(name); return; }
     checkmdl;
     loadingmodel->addlod(name, *pixels, 0);
 }
@@ -298,7 +307,7 @@ COMMAND(0, mdlparenttag, "sffffff");
 
 void mdlname()
 {
-    checkmdl;
+    if(!loadingmodel) { conoutf(colourred, "Not loading a model"); return; }
     result(loadingmodel->name);
 }
 COMMAND(0, mdlname, "");
@@ -495,9 +504,17 @@ ICOMMAND(IDF_SAFE, mapmodelindex, "s", (char *a),
 // model registry
 
 hashnameset<model *> models;
-vector<const char *> preloadmodels;
-vector<uchar> preloadquiet;
 hashset<char *> failedmodels;
+
+// has a model that couldn't be loaded tried again the next time it's asked for
+static void forgetfailedmodel(const char *name)
+{
+    char **failed = failedmodels.access(name);
+    if(!failed) return;
+    char *old = *failed;
+    failedmodels.remove(name);
+    delete[] old;
+}
 
 // a required model that couldn't load, noted for fileredirectmissing when its folder is gone rather than broken
 static void modelmissing(const char *name)
@@ -505,12 +522,236 @@ static void modelmissing(const char *name)
     if(fileredirectmissing && !fileexists(findfile(name, "d"), "d")) filemissing(name);
 }
 
-// quiet models are optional, so not finding one isn't an error
-void preloadmodel(const char *name, bool quiet)
+// the scripts models are loaded with, read ahead as finding and opening one can wait for the disk to wake
+
+#define MODELSCRIPTDEPTH 16 // folders deep they're looked for
+#define MODELSCRIPTBATCH 32 // read by each job, as opening one takes far longer than reading it
+#define MODELSCRIPTBYTES (1<<16) // about what those come to
+
+static const char * const modelformats[NUMMODELTYPES] = { "md2", "md3", "md5", "obj", "smd", "iqm" };
+
+static struct modelscriptcache
 {
-    if(!name || !name[0] || models.access(name) || failedmodels.find(name, NULL) || preloadmodels.htfind(name) >= 0) return;
-    preloadmodels.add(newstring(name));
-    preloadquiet.add(quiet ? 1 : 0);
+    struct script
+    {
+        char *buf; // NULL until it's read, though it's there
+        uint job; // that reads it
+    };
+
+    struct scriptjob : assetjob
+    {
+        struct file
+        {
+            char *name, *buf;
+            vector<char *> paths;
+        };
+
+        vector<file *> files;
+        int gen;
+
+        scriptjob(int gen) : assetjob(MODELSCRIPTBYTES), gen(gen) {}
+        ~scriptjob() { loopv(files) { delete[] files[i]->name; delete[] files[i]->buf; files[i]->paths.deletearrays(); delete files[i]; } }
+
+        void add(const char *name)
+        {
+            file *f = files.add(new file);
+            f->name = newstring(name);
+            f->buf = NULL;
+            filepaths(name, f->paths);
+        }
+
+        void run()
+        {
+            loopv(files) loopvj(files[i]->paths)
+            {
+                if(cancelled()) return;
+                stream *s = openpath(files[i]->paths[j], "rb");
+                if(!s) continue;
+                files[i]->buf = loadstream(s, NULL);
+                delete s;
+                break;
+            }
+        }
+
+        void dropped()
+        {
+            assetsloading.ended(JOB_MODEL);
+            done(false);
+        }
+
+        bool apply()
+        {
+            assetsloading.ended(JOB_MODEL);
+            done(true);
+            return true;
+        }
+
+        void done(bool read);
+    };
+
+    hashtable<const char *, script> scripts;
+    hashset<char *> folders; // looked through, so a script that wasn't in one isn't there
+    int sources, listed; // filesources when these were found, and when every folder was looked through
+    int gen; // changes when what's being read isn't wanted any more
+
+    modelscriptcache() : sources(-1), listed(-1), gen(0) {}
+
+    void clear()
+    {
+        enumeratekt(scripts, const char *, name, script, s, { delete[] name; delete[] s.buf; });
+        scripts.clear();
+        gen++;
+        enumerate(folders, char *, name, delete[] name);
+        folders.clear();
+        sources = filesources;
+        listed = -1;
+        forgetwornshaders();
+    }
+
+    static bool isformat(const char *name)
+    {
+        loopi(NUMMODELTYPES) if(!strcmp(name, modelformats[i])) return true;
+        return false;
+    }
+
+    // whether looking through its folder would have found it, unless someone is making models
+    bool missing(const char *file)
+    {
+        if(editmode) return false;
+        const char *name = strrchr(file, PATHDIV), *ext = strrchr(file, '.');
+        if(!name || !ext || ext < name) return false;
+        string s;
+        copystring(s, name + 1, min(int(ext - name), int(MAXSTRLEN)));
+        if(!isformat(s)) return false;
+        copystring(s, file, min(int(name - file) + 1, int(MAXSTRLEN)));
+        return folders.access(s) && !findzipfile(file);
+    }
+
+    const char *read(const char *name)
+    {
+        if(sources != filesources) clear();
+        string file; // as opening one uses what copypath returns
+        copystring(file, copypath(name));
+        script *s = scripts.access(file);
+        if(s && !s->buf && s->job)
+        {
+            loadtimer timer(LOADTIME_WAIT, name);
+            assetjobs.finish(s->job);
+            s = scripts.access(file);
+        }
+        if(s && s->buf) return s->buf;
+        int prevpass = REDIRECT_PASS_ALL;
+        bool gone = !s && missing(file);
+        if(gone)
+        {
+            if(!hasredirects()) return NULL;
+            prevpass = startredirectpass(1, 2);
+        }
+        char *buf = loadfile(file, NULL);
+        if(gone) endredirectpass(prevpass);
+        if(buf) add(file)->buf = buf;
+        return buf;
+    }
+
+    script *add(const char *file)
+    {
+        script *s = scripts.access(file);
+        if(s) return s;
+        s = &scripts[newstring(file)];
+        s->buf = NULL;
+        s->job = 0;
+        return s;
+    }
+
+    // has workers read what was found
+    void request()
+    {
+        if(assetsync) return; // each is read once it's needed
+        scriptjob *job = NULL;
+        enumeratekt(scripts, const char *, name, script, s,
+        {
+            if(s.buf || s.job || findzipfile(name)) continue; // only the main thread can read what's in a zip, which comes before a file on disk
+            if(!job) job = new scriptjob(gen);
+            job->add(name);
+            if(job->files.length() >= MODELSCRIPTBATCH) { submit(job); job = NULL; }
+        });
+        if(job) submit(job);
+    }
+
+    void submit(scriptjob *job)
+    {
+        vector<script *> waiting;
+        loopv(job->files) waiting.add(scripts.access(job->files[i]->name));
+        assetsloading.started(JOB_MODEL);
+        uint id = assetjobs.submit(job, JOB_MODEL, REQUEST_NEEDED);
+        loopv(waiting) waiting[i]->job = id;
+    }
+
+    void find(const char *dir, int depth = 0)
+    {
+        vector<char *> names;
+        listfiles(dir, "cfg", names, LIST_FILES);
+        bool sure = true;
+        loopv(names)
+        {
+            if(isformat(names[i]))
+            {
+                defformatstring(name, "%s/%s.cfg", dir, names[i]);
+                add(copypath(name));
+            }
+            else loopj(NUMMODELTYPES) if(!strcasecmp(names[i], modelformats[j])) sure = false; // the same file on some systems
+        }
+        names.deletearrays();
+        const char *folder = copypath(dir);
+        if(sure && !folders.access(folder)) folders.add(newstring(folder));
+        if(depth < MODELSCRIPTDEPTH) findin(dir, depth);
+    }
+
+    void findin(const char *dir, int depth)
+    {
+        vector<char *> dirs;
+        listfiles(dir, NULL, dirs, LIST_DIRS);
+        dirs.sort();
+        loopv(dirs) if(dirs[i][0] != '.' && (!i || strcmp(dirs[i], dirs[i-1])))
+        {
+            string name;
+            if(strcmp(dir, ".")) formatstring(name, "%s/%s", dir, dirs[i]);
+            else if(ispackagedir(dirs[i])) continue; // what's in it is found without its name
+            else copystring(name, dirs[i]);
+            find(name, depth+1);
+        }
+        dirs.deletearrays();
+    }
+} modelscripts;
+
+void modelscriptcache::scriptjob::done(bool read)
+{
+    if(gen != modelscripts.gen) return;
+    loopv(files) if(script *s = modelscripts.scripts.access(files[i]->name))
+    {
+        s->job = 0;
+        if(!read || s->buf) continue;
+        s->buf = files[i]->buf;
+        files[i]->buf = NULL;
+    }
+}
+
+// finds every one there is, unless nothing can have moved since, and has those not read yet read
+void findmodelscripts()
+{
+    if(modelscripts.sources != filesources) modelscripts.clear();
+    if(modelscripts.listed != filesources)
+    {
+        modelscripts.findin(".", 0);
+        modelscripts.listed = filesources;
+    }
+    modelscripts.request();
+}
+
+char *loadmodelscript(const char *name)
+{
+    const char *buf = modelscripts.read(name);
+    return buf ? newstring(buf) : NULL;
 }
 
 int modelanimlength(const char *name, int anim, dynent *d, int basetime)
@@ -520,77 +761,549 @@ int modelanimlength(const char *name, int anim, dynent *d, int basetime)
     return m && *m ? (*m)->animlength(anim, d, basetime) : 0;
 }
 
-void flushpreloadedmodels(bool msg)
+// meshes and animations read by workers, for the models of one load
+
+#define MESHJOBBYTES (1<<18) // a guess at what one takes in memory, as its size isn't known until it's opened
+
+struct parsedmesh
 {
-    loopv(preloadmodels)
+    char *name, *skel; // skel is NULL for a skeleton of its own
+    float smooth;
+    vector<char *> anims;
+    vector<meshadjust *> adjusts;
+    meshreader reader;
+    animmodel::meshgroup *group;
+    bool loaded;
+
+    parsedmesh(const modelnotes::meshfile &f, animmodel::meshgroup *group) : name(newstring(f.name)), skel(f.skel ? newstring(f.skel) : NULL), smooth(f.smooth), group(group), loaded(false)
     {
-        loadprogress = float(i+1)/preloadmodels.length();
-        model *m = loadmodel(preloadmodels[i], -1, msg);
-        if(!m)
+        reader.add(name);
+        loopv(f.adjusts) adjusts.add(new meshadjust(f.adjusts[i]->bones, f.adjusts[i]->anim, f.adjusts[i]->v));
+        loopv(f.anims)
         {
-            if(preloadquiet[i]) continue;
-            modelmissing(preloadmodels[i]);
-            if(msg) conoutf(colourred, "Could not load model: %s", preloadmodels[i]);
-        }
-        else
-        {
-            m->preloadmeshes();
-            m->preloadshaders();
+            anims.add(newstring(f.anims[i]));
+            string file;
+            copystring(file, f.anims[i]);
+            if(char *clip = strchr(file, ':')) *clip = '\0'; // one of several in the file
+            reader.add(file);
         }
     }
-    preloadmodels.deletearrays();
-    preloadquiet.setsize(0);
-    loadprogress = 0;
+
+    ~parsedmesh()
+    {
+        DELETEA(name);
+        DELETEA(skel);
+        anims.deletearrays();
+        adjusts.deletecontents();
+        DELETEP(group);
+    }
+
+    // on a worker
+    void parse()
+    {
+        group->reader = &reader;
+        loaded = group->load(name, smooth);
+        if(loaded) loopv(anims)
+        {
+            int errors = reader.errors.length();
+            loopvj(adjusts) if(adjusts[j]->anim == i) group->parseadjust(adjusts[j]->bones, adjusts[j]->v);
+            if(group->parseanim(anims[i])) continue;
+            while(reader.errors.length() > errors) delete[] reader.errors.pop();
+            break; // the config reads it again and says what's wrong, with the rest after it so they stay in order
+        }
+        group->reader = NULL;
+    }
+};
+
+struct meshslot
+{
+    char *name;
+    uint job; // that reads it, until it's done
+    bool held; // until everything that shares its skeleton is known
+    parsedmesh *mesh; // since then
+};
+static hashnameset<meshslot> meshslots;
+
+// what one worker reads in order: a single mesh, or all those that share a skeleton, as each adds to it
+struct meshjob : assetjob
+{
+    vector<parsedmesh *> meshes; // its own until it's applied, as a worker can still be reading one that's cancelled
+
+    meshjob() : assetjob(MESHJOBBYTES) {}
+    ~meshjob() { meshes.deletecontents(); }
+
+    void run() { loopv(meshes) if(!cancelled()) meshes[i]->parse(); }
+
+    void dropped() { assetsloading.ended(JOB_MODEL); }
+
+    bool apply()
+    {
+        assetsloading.ended(JOB_MODEL);
+        assetsloading.loaded("model", meshes.last()->name);
+        loopv(meshes)
+        {
+            meshslot *s = meshslots.access(meshes[i]->name);
+            if(!s) { delete meshes[i]; continue; }
+            s->job = 0;
+            s->mesh = meshes[i];
+        }
+        meshes.setsize(0);
+        return true;
+    }
+};
+
+// what a worker has read of a mesh the config being run asks for, or NULL if it has to be read now
+animmodel::meshgroup *animmodel::takeparsed(const char *name, const char *skel, float smooth)
+{
+    meshslot *s = meshslots.access(name);
+    if(!s) return NULL;
+    if(s->job)
+    {
+        loadtimer timer(LOADTIME_WAIT, name);
+        assetjobs.finish(s->job);
+        s = meshslots.access(name);
+        if(!s) return NULL;
+    }
+    parsedmesh *m = s->mesh;
+    s->mesh = NULL;
+    if(!m) return NULL;
+    // the first config to load it decides how, and another may have been noted first
+    bool same = m->loaded && m->smooth == smooth && (skel ? m->skel && !strcmp(m->skel, skel) : !m->skel);
+    meshgroup *group = NULL;
+    if(same && m->group->claimskeleton())
+    {
+        group = m->group;
+        m->group = NULL;
+        loopv(m->reader.errors) conoutf(colourred, "%s", m->reader.errors[i]);
+    }
+    delete m;
+    return group;
+}
+
+struct modelreads
+{
+    char *name;
+    vector<char *> files; // the meshes being read for it and what comes with it, and the images being looked for
+
+    modelreads() : name(NULL) {}
+};
+
+// has workers read what models are made of before they're loaded
+static struct modelparses
+{
+    hashnameset<modelreads> noted; // until they're deleted or the world changes
+    vector<meshjob *> skeletons; // those with a named skeleton, until every model that shares it is known
+
+    void clear()
+    {
+        enumerate(noted, modelreads, n, { delete[] n.name; n.files.deletearrays(); });
+        noted.clear();
+        loopv(skeletons) delete skeletons[i];
+        skeletons.setsize(0);
+        enumerate(meshslots, meshslot, s,
+        {
+            if(s.job) assetjobs.cancel(s.job);
+            DELETEP(s.mesh);
+            DELETEA(s.name);
+        });
+        meshslots.clear();
+    }
+
+    void submit(meshjob *job)
+    {
+        vector<meshslot *> slots;
+        loopv(job->meshes) if(meshslot *s = meshslots.access(job->meshes[i]->name)) { s->held = false; slots.add(s); }
+        assetsloading.started(JOB_MODEL);
+        uint id = assetjobs.submit(job, JOB_MODEL, REQUEST_NEEDED);
+        loopv(slots) slots[i]->job = id; // 0 when it's too late for more, and the job is gone
+    }
+
+    void read(animmodel *m, const modelnotes::meshfile &f, vector<char *> &files)
+    {
+        if(animmodel::meshgroups.access(f.name)) return;
+        files.add(newstring(f.name));
+        if(meshslots.access(f.name)) return;
+        if(f.skel && skelmodel::skeletons.access(f.skel)) return; // one in use can't be added to from another thread
+        meshjob *job = NULL;
+        if(f.skel) loopv(skeletons) if(!strcmp(skeletons[i]->meshes[0]->skel, f.skel)) { job = skeletons[i]; break; }
+        animmodel::meshgroup *group = m->newmeshgroup();
+        group->newskeleton(f.skel, job ? job->meshes[0]->group : NULL);
+        if(!job)
+        {
+            job = new meshjob;
+            if(f.skel) skeletons.add(job);
+        }
+        job->meshes.add(new parsedmesh(f, group));
+        meshslot s;
+        s.name = newstring(f.name);
+        s.job = 0;
+        s.held = f.skel != NULL;
+        s.mesh = NULL;
+        meshslots.add(s);
+        if(!f.skel) submit(job);
+    }
+
+    // runs the config of a model to find what it's made of, along with its LODs and what it collides as
+    // and lists the meshes being read for it
+    void add(const char *name, vector<char *> &files)
+    {
+        if(!name || !*name || assetsync || models.access(name) || failedmodels.find(name, NULL) || !sandboxpath(name)) return;
+        if(modelreads *n = noted.access(name)) { addfiles(files, n->files); return; }
+        char *key = newstring(name);
+        noted[key].name = key;
+        vector<char *> found;
+        note(name, found);
+        addfiles(files, found);
+        noted[key].files.move(found);
+    }
+
+    static void addfiles(vector<char *> &files, const vector<char *> &from) { loopv(from) files.add(newstring(from[i])); }
+
+    void note(const char *name, vector<char *> &files)
+    {
+        loadtimer timer(LOADTIME_MODEL, name);
+        bool configured = false;
+        loopj(2) loopi(NUMMODELTYPES) // those without a config can be made of files with set names
+        {
+            animmodel *m = (animmodel *)modeltypes[i](name);
+            modelnotes notes;
+            loadingmodel = m;
+            if(j) m->defaultfiles(notes);
+            else LIFTMAP(if(m->note(notes)) configured = true);
+            loadingmodel = NULL;
+            loopvk(notes.files) read(m, *notes.files[k], files);
+            delete m;
+            if(notes.files.empty()) continue;
+            lookforimages(notes.images, files);
+            loopvk(notes.models) add(notes.models[k], files);
+            return;
+        }
+        if(!configured) failedmodels.add(newstring(name)); // there's nothing to load, so it isn't looked for again
+    }
+
+    // once every model has been added
+    void start()
+    {
+        loopv(skeletons) submit(skeletons[i]);
+        skeletons.setsize(0);
+    }
+
+    // when it's deleted, so it's read again if it's asked for again
+    void forget(const char *name)
+    {
+        modelreads *n = noted.access(name);
+        if(!n) return;
+        char *old = n->name;
+        n->files.deletearrays();
+        noted.remove(name);
+        delete[] old;
+    }
+
+    // once what they were read for has been loaded, or can't be
+    void done(const vector<char *> &files)
+    {
+        loopv(files) if(meshslot *m = meshslots.access(files[i])) if(!m->job && !m->held)
+        {
+            char *old = m->name;
+            DELETEP(m->mesh);
+            meshslots.remove(files[i]);
+            delete[] old;
+        }
+    }
+} parses;
+
+// models asked for and not loaded yet, which nothing waits for during play
+#define LOADMODELTIME 50 // milliseconds between updates of the loading screen
+
+struct modelask
+{
+    char *name;
+    vector<char *> files; // the meshes being read for it, and the images being looked for
+    int priority;
+    bool noted, msg;
+    model *m; // once it's loaded, while it's held until its shaders have been compiled
+    vector<Shader *> shaders;
+
+    modelask(const char *name, int priority) : name(newstring(name)), priority(priority), noted(false), msg(false), m(NULL) {}
+    ~modelask() { if(m) m->held = false; delete[] name; files.deletearrays(); }
+
+    bool ready() const
+    {
+        if(!noted) return false;
+        if(m)
+        {
+            if(assetsloading.scopes) return true; // the load waits for its shaders by itself
+            loopv(shaders) if(shaders[i]->build == SHADER_ASKED || shaders[i]->build == SHADER_STARTED) return false;
+            return true;
+        }
+        loopv(files)
+        {
+            if(meshslot *m = meshslots.access(files[i])) if(m->job || m->held) return false;
+            if(lookingforimage(files[i])) return false;
+        }
+        return true;
+    }
+};
+static vector<modelask *> modelasks;
+static hashtable<const char *, modelask *> modelasked;
+static int loadingnow = 0; // while over 0, loadmodel loads a model rather than ask for it
+static bool lateshadows = false; // map models arrived that lights have cached shadows without
+static bool latemeshes = false; // the shadow meshes are to be made once every map model asked for is there
+
+static void askmodel(const char *name, int priority, bool msg)
+{
+    if(modelask **old = modelasked.access(name))
+    {
+        (*old)->priority = max((*old)->priority, priority);
+        if(msg) (*old)->msg = true;
+        return;
+    }
+    modelask *a = new modelask(name, priority);
+    a->msg = msg;
+    modelasks.add(a);
+    modelasked[a->name] = a;
+}
+
+void clearmodelasks()
+{
+    modelasked.clear();
+    modelasks.deletecontents();
+    parses.clear();
+    lateshadows = latemeshes = false;
+}
+
+// whether any of the map's models are still to come, which what's drawn once of the map waits for
+bool mapmodelsasked()
+{
+    loopv(modelasks) if(modelasks[i]->priority >= REQUEST_NEEDED) return true;
+    return false;
+}
+
+// has the shadow meshes made later if there are, as they'd only be made twice
+bool waitshadowmeshes()
+{
+    latemeshes = mapmodelsasked();
+    return latemeshes;
+}
+
+void remakeshadowmeshes() { latemeshes = true; }
+
+// gives a map model its slot, which has to happen here as the octree holds its entities by its bounds
+static void bindmapmodel(int n, model *m)
+{
+    loadingnow++;
+    if(m->collide) m->setBIH(); // rays need it whatever the shape it collides with
+    if(m->collidemodel) if(model *c = loadmodel(m->collidemodel)) if(!c->bih) c->setBIH();
+    loadingnow--;
+    vector<int> taken;
+    takemapmodel(n, taken);
+    mapmodels[n].m = m;
+    m->scenery = true;
+    putmapmodels(taken);
+}
+
+extern vector<Shader *> *askedshaders;
+
+static void finishmodel(modelask *a)
+{
+    loadingnow++;
+    model *m = a->m;
+    if(!m && (m = loadmodel(a->name, -1)))
+    {
+        m->preloadmeshes();
+        loopv(mapmodels) if(mapmodels[i].name[0] && !strcmp(mapmodels[i].name, a->name)) { m->scenery = true; break; } // which needs fewer
+        askedshaders = &a->shaders;
+        m->preloadshaders();
+        askedshaders = NULL;
+        parses.done(a->files);
+        if(!assetsloading.scopes && a->shaders.length())
+        { // compiling them as it's drawn would hold up a frame
+            a->m = m;
+            m->held = true;
+            loadingnow--;
+            return;
+        }
+    }
+    else if(!m) parses.done(a->files);
+    modelasks.removeobj(a);
+    modelasked.remove(a->name);
+    if(m)
+    {
+        if(m->held)
+        {
+            m->held = false;
+            if(m->arrived) m->arrived = max(int(getclockticks()), 1);
+        }
+        bool mapped = false;
+        loopv(mapmodels) if(!mapmodels[i].m && mapmodels[i].name[0])
+        {
+            model *mm = models.find(mapmodels[i].name, NULL); // also those that came along with it, such as its LODs
+            if(!mm || mm->held) continue;
+            bindmapmodel(i, mm);
+            mapped = true;
+        }
+        if(mapped)
+        {
+            m->requestskins(REQUEST_MAP, true);
+            lateshadows = true;
+            if(makingshadowmeshes()) latemeshes = true; // those made so far lack it
+        }
+    }
+    else if(a->msg)
+    {
+        modelmissing(a->name);
+        conoutf(colourred, "Could not load model: %s", a->name);
+    }
+    loadingnow--;
+    a->m = NULL;
+    delete a;
+}
+
+// loads all that's been asked for, for the end of a load, as the shaders to wait for can't be known before
+void finishmodelasks(const char *title)
+{
+    if(modelasks.empty()) return;
+    loadstep step(title);
+    int total = modelasks.length(), idle = 0;
+    while(modelasks.length() && idle < 1000)
+    {
+        int left = modelasks.length();
+        progress(clamp((total - left)/float(total), 0.01f, 1.f), "Loading model: %s", modelasks[0]->name);
+        updatemodelasks(LOADMODELTIME);
+        if(modelasks.length() < left || assetjobs.work(1)) idle = 0;
+        else idle++; // nothing is on its way, so what's left can't be loaded
+    }
+}
+
+static bool wornasked = false; // whether the shaders of all that players can wear have been asked for
+static void deletemodels(vector<model *> &gone);
+
+void forgetwornshaders() { wornasked = false; }
+
+// whether a model has a folder at all, as looking for each file it could have takes far longer
+static bool hasmodelfolder(const char *name)
+{
+    string s;
+    copystring(s, copypath(name));
+    if(modelscripts.folders.access(s)) return true;
+    int prevpass = startredirectpass(0, 2);
+    bool found = findfile(s, "e") != NULL;
+    endredirectpass(prevpass);
+    if(found) return true;
+    vector<char *> files;
+    found = listzipfiles(s, NULL, files) > 0;
+    files.deletearrays();
+    if(found) return true;
+    string file, to;
+    formatstring(file, "%s/iqm.cfg", name); // a removed model's redirect takes its whole folder, so any file of it will do
+    return findredirect(file, to);
+}
+
+// has compiled what a player or bot who joins later can turn up wearing, whatever that is. Only their models know which shaders
+// they need, so all of them are loaded and deleted again, once, as the shaders are kept.
+static void askwornshaders()
+{
+    static int skelmode = -1;
+    if(wornasked && skelmode == gpuskel) return;
+    wornasked = true;
+    skelmode = gpuskel;
+    loadstep step("Shaders of vanities");
+    vector<char *> names, asked;
+    vector<model *> had, gone;
+    enumerate(models, model *, m, had.add(m));
+    game::wornmodels(names);
+    loopv(names) if(!models.access(names[i]) && !failedmodels.find(names[i], NULL) && hasmodelfolder(names[i]))
+    {
+        askmodel(names[i], REQUEST_PROP, false);
+        asked.add(names[i]);
+    }
+    finishmodelasks("Shaders of vanities");
+    loopv(asked) if(failedmodels.access(asked[i]))
+    { // which is only worth saying of what someone wears, so that has to find out for itself
+        forgetfailedmodel(asked[i]);
+        parses.forget(asked[i]);
+    }
+    names.deletearrays();
+    enumerate(models, model *, m, if(had.find(m) < 0) gone.add(m));
+    deletemodels(gone);
+}
+
+// has what the world being loaded can draw compiled
+void askmodelshaders()
+{
+    askwornshaders();
+    vector<extentity *> &ents = entities::getents();
+    loopv(ents) if(ents[i]->type == ET_MAPMODEL && ents[i]->attrs[4] > 0 && ents[i]->attrs[4] < 100 && mapmodels.inrange(ents[i]->attrs[0]))
+    {
+        if(model *m = mapmodels[ents[i]->attrs[0]].m) m->faded = true;
+    }
+    enumerate(models, model *, m, if(m->wanted == assetworld) m->preloadshaders());
+}
+
+// moves on what's been asked for, for about this long
+void updatemodelasks(int millis)
+{
+    if((lateshadows || latemeshes) && !maploading && !mapmodelsasked())
+    {
+        if(latemeshes) queueshadowmeshes();
+        clearshadowmapcache();
+        lateshadows = latemeshes = false;
+    }
+    if(modelasks.empty()) { updateshadowmeshes(millis); return; }
+    if(makingshadowmeshes() && !mapmodelsasked()) updateshadowmeshes(max(millis/2, 1));
+    texturestate state;
+    int start = getclockticks();
+    bool more = false;
+    for(;;) // the most wanted first, leaving half of the time for those already read
+    {
+        modelask *next = NULL;
+        loopv(modelasks) if(!modelasks[i]->noted && (!next || modelasks[i]->priority > next->priority)) next = modelasks[i];
+        if(!next) break;
+        if(int(getclockticks()) - start >= max(millis/2, 1)) { more = next->priority >= REQUEST_PLAYER; break; }
+        next->noted = true;
+        parses.add(next->name, next->files);
+    }
+    if(!more) parses.start(); // bodies share a skeleton, which is read in one go, so they have to be known by then
+    do
+    {
+        modelask *best = NULL;
+        loopv(modelasks) if((!best || modelasks[i]->priority > best->priority) && modelasks[i]->ready()) best = modelasks[i];
+        if(!best) break;
+        finishmodel(best);
+    }
+    while(int(getclockticks()) - start < millis);
 }
 
 void preloadusedmapmodels(bool msg, bool bih)
 {
     vector<extentity *> &ents = entities::getents();
     vector<int> used;
-    loopv(ents)
-    {
-        extentity &e = *ents[i];
-        if(e.type != ET_MAPMODEL || e.flags&EF_VIRTUAL || e.attrs[0] < 0 || used.find(e.attrs[0]) >= 0 || !entities::isallowed(e)) continue;
-        used.add(e.attrs[0]);
-    }
-
-    vector<const char *> col;
+    loopv(ents) if(ents[i]->type == ET_MAPMODEL && ents[i]->attrs[0] >= 0 && used.find(ents[i]->attrs[0]) < 0) used.add(ents[i]->attrs[0]);
     loopv(used)
     {
-        loadprogress = float(i+1)/used.length();
-        int mmindex = used[i];
-        if(!mapmodels.inrange(mmindex)) { if(msg) conoutf(colourred, "Could not find map model: %d", mmindex); continue; }
-        mapmodelinfo &mmi = mapmodels[mmindex];
-        if(!mmi.name[0]) continue;
-        model *m = loadmodel(NULL, mmindex, msg);
-        if(!m)
-        {
-            modelmissing(mmi.name);
-            if(msg) conoutf(colourred, "Could not load map model: %s", mmi.name);
-        }
-        else
-        {
-            if(bih) m->preloadBIH();
-            else if(m->collide == COLLIDE_TRI && !m->collidemodel && m->bih) m->setBIH();
-            m->preloadmeshes();
-            m->preloadshaders();
-            if(m->collidemodel && col.htfind(m->collidemodel) < 0) col.add(m->collidemodel);
-        }
+        int n = used[i];
+        if(!mapmodels.inrange(n)) { if(msg) conoutf(colourred, "Could not find map model: %d", n); continue; }
+        if(!mapmodels[n].name[0]) continue;
+        model *m = loadmodel(NULL, n, msg);
+        if(!m) continue;
+        if(bih) m->preloadBIH();
+        else if(m->collide) m->setBIH();
+        m->preloadmeshes();
+        m->preloadshaders();
     }
-
-    loopv(col)
-    {
-        loadprogress = float(i+1)/col.length();
-        model *m = loadmodel(col[i], -1, msg);
-        if(!m)
-        {
-            modelmissing(col[i]);
-            if(msg) conoutf(colourred, "Could not load collide model: %s", col[i]);
-        }
-        else if(!m->bih) m->setBIH();
-    }
-    loadprogress = 0;
+    needmapskins();
 }
+
+// for what the map now allows or no longer does, before the world is built again
+void reloadmapmodels()
+{
+    if(maploading || !connected()) return;
+    assetloads loads;
+    preloadusedmapmodels();
+    finishshaders();
+}
+
+VARF(0, modeldissolve, 0, 1, 1, initwarning("model setup", INIT_LOAD, CHANGE_SHADERS)); // models that arrive during play dissolve in
 
 model *loadmodel(const char *name, int i, bool msg, model *parent)
 {
@@ -602,20 +1315,40 @@ model *loadmodel(const char *name, int i, bool msg, model *parent)
         name = mmi.name;
     }
     model **mm = models.access(name);
+    texturequeue queue;
     model *m;
-    if(mm) m = *mm;
+    if(mm)
+    {
+        m = *mm;
+        if(m->wanted != assetworld)
+        {
+            if(msg && assetsloading.scopes) progress(loadprogress, "Loading model: %s", name);
+            wantmodel(m);
+        }
+        if(m->held && !loadingnow && !assetsync) return NULL;
+        if(parent && !m->parentlod) m->parentlod = parent; // cleared since this LOD loaded
+    }
     else
     {
         if(!name[0] || loadingmodel || failedmodels.find(name, NULL)) return NULL;
+        if(!loadingnow && !assetsync)
+        {
+            askmodel(name, i >= 0 ? REQUEST_NEEDED : REQUEST_PLAYER, msg);
+            return NULL;
+        }
+        loadingnow++; // its LODs come with it
         if(!sandboxpath(name))
         {
             conoutf(colourred, "Not loading model %s from outside the game's folders", name);
             failedmodels.add(newstring(name));
+            loadingnow--;
             return NULL;
         }
+        assetowner owner(ASSET_SKIN);
+        loadtimer timer(LOADTIME_MODEL, name);
         loopi(NUMMODELTYPES)
         {
-            if(msg) progress(loadprogress, "Loading model: %s", name);
+            if(msg && assetsloading.scopes) progress(loadprogress, "Loading model: %s", name);
             m = modeltypes[i](name);
             if(!m) continue;
             loadingmodel = m;
@@ -628,12 +1361,16 @@ model *loadmodel(const char *name, int i, bool msg, model *parent)
         if(!m)
         {
             failedmodels.add(newstring(name));
+            loadingnow--;
             return NULL;
         }
         models.access(m->name, m);
+        m->wanted = assetworld;
+        if(modeldissolve && !assetsync && !assetsloading.scopes) m->arrived = max(int(getclockticks()), 1);
         m->loadlods(msg);
+        loadingnow--;
     }
-    if(mapmodels.inrange(i) && !mapmodels[i].m) mapmodels[i].m = m;
+    if(mapmodels.inrange(i) && !mapmodels[i].m) bindmapmodel(i, m);
     return m;
 }
 
@@ -671,6 +1408,7 @@ static struct mdlrecordstream
     // gives the buffer new storage
     void orphan()
     {
+        assetowner owner(ASSET_MODEL);
         if(!buf) glGenBuffers_(1, &buf);
         glBindBuffer_(GL_TEXTURE_BUFFER, buf);
         glBufferData_(GL_TEXTURE_BUFFER, size*16, NULL, GL_STREAM_DRAW);
@@ -746,6 +1484,9 @@ static struct mdlrecordstream
     }
 } mdlrecords;
 
+// for the next world to start it afresh, or it would stay as large as the busiest one needed
+void clearmdlrecords() { mdlrecords.cleanup(); }
+
 mdlrecord &addmdlrecord() { return mdlrecords.addrecord(); }
 
 // where an instance's record is, for each of the last two models it was drawn with, while they can still be used
@@ -805,25 +1546,114 @@ void forgetmapmodelrecords(int ent)
 
 void cleanupmodels()
 {
-    enumerate(models, model *, m, m->cleanup());
+    enumerate(models, model *, m, { m->cleanup(); m->skinned = 0; });
     mdlrecords.cleanup();
+}
+
+int modelready(const char *name, bool msg)
+{
+    if(!name || !*name) return -1;
+    if(loadmodel(name, -1, msg)) return 1;
+    return failedmodels.find(name, NULL) ? -1 : 0;
+}
+
+bool modelarriving(const char *name)
+{
+    model *m = name && *name ? models.find(name, NULL) : NULL;
+    return m && !m->held && arrivefade(m->arrived) < 1;
+}
+
+// asks for a model that will be drawn, and for its skins once it has been loaded
+void requestmodel(const char *name, int priority)
+{
+    if(!name || !*name) return;
+    model *m = models.find(name, NULL);
+    if(!m)
+    {
+        if(!assetsync && !loadingmodel && !failedmodels.find(name, NULL)) askmodel(name, priority, false);
+        return;
+    }
+    if(priority > REQUEST_MAP && priority < REQUEST_SEEN) m->askskins();
+    m->requestskins(priority);
+}
+
+// asks for the skins of the map's models
+void needmapskins()
+{
+    texturequeue queue;
+    loopv(mapmodels)
+    {
+        model *m = mapmodels[i].m;
+        if(!m || m->wanted != assetworld) continue;
+        m->needskins();
+        m->requestskins(REQUEST_MAP, true);
+    }
+}
+
+// a skin turned out to have an alpha channel its header didn't say it had, or the other way around
+void forgetskinshaders()
+{
+    enumerate(models, model *, m, m->forgetshaders());
+}
+
+// says the world being loaded or played uses a model already loaded, bringing back textures a map change freed
+void wantmodel(model *m)
+{
+    if(m->wanted == assetworld) return;
+    m->wanted = assetworld;
+    m->wanttextures();
+}
+
+static void deletemodels(vector<model *> &gone)
+{
+    if(gone.empty()) return;
+    loopv(modelasks) if(modelasks[i]->m && gone.find(modelasks[i]->m) >= 0) modelasks[i]->m = NULL; // loaded again
+    resetmodelbatches(); // nothing drawn before now is drawn again
+    clearauramodels();
+    vector<int> taken;
+    loopv(mapmodels)
+    {
+        mapmodelinfo &mmi = mapmodels[i];
+        if(mmi.m && gone.find(mmi.m) >= 0)
+        {
+            takemapmodel(i, taken);
+            mmi.m = NULL;
+        }
+        if(gone.find(mmi.collide) >= 0) mmi.collide = NULL;
+    }
+    const vector<extentity *> &ents = entities::getents();
+    loopv(taken) if(ents[taken[i]]->flags&EF_SHADOWMESH) { remakeshadowmeshes(); break; } // they hold the shape it had, which can be another when it's back
+    enumerate(models, model *, m,
+    {
+        if(m->parentlod && gone.find(m->parentlod) >= 0) m->parentlod = NULL;
+        if(m->haslod()) loopv(gone) m->forgetlod(gone[i]);
+    });
+    loopv(gone) models.remove(gone[i]->name);
+    loopv(gone) parses.forget(gone[i]->name);
+    loopv(gone) delete gone[i];
+    putmapmodels(taken);
+    changedmapmodels();
+}
+
+namespace modeledit { static bool touched(const char *name); }
+
+// deletes every model the world just loaded didn't ask for, along with the meshes and skeletons only they used
+void freemodels()
+{
+    vector<model *> gone;
+    enumerate(models, model *, m, if(m->wanted != assetworld && !modeledit::touched(m->name)) gone.add(m));
+    deletemodels(gone);
 }
 
 void clearmodel(const char *name, bool msg)
 {
+    modelscripts.clear(); // its config may have been changed, also if the model isn't loaded any more
+    forgetfailedmodel(name); // or it's been made since
     model *m = models.find(name, NULL);
     if(!m) { if(msg) conoutf(colourred, "Model %s is not loaded", name); return; }
-    loopv(mapmodels)
-    {
-        mapmodelinfo &mmi = mapmodels[i];
-        if(mmi.m == m) mmi.m = NULL;
-        if(mmi.collide == m) mmi.collide = NULL;
-    }
-    enumerate(models, model *, om, om->forgetlod(m));
-    models.remove(name);
-    m->cleanup();
-    delete m;
-    changedmapmodels();
+    vector<model *> gone;
+    gone.add(m);
+    deletemodels(gone);
     if(msg) conoutf(colouryellow, "Cleared model %s", name);
 }
 
@@ -1148,7 +1978,7 @@ static struct mdlinstancer
             if(rec >= 0) inst.record = rec;
             else
             {
-                int hold = inst.ent >= 0 && !d && !inst.m->spins() ? mapmodelhold(inst.ent) : -1; // a model that spins by itself turns every frame
+                int hold = inst.ent >= 0 && !d && !inst.m->spins() && arrivefade(inst.m->arrived) >= 1 ? mapmodelhold(inst.ent) : -1; // a model that spins by itself turns every frame
                 if(hold >= 0) while(mapmodelheld.length() <= inst.ent) mapmodelheld.add();
                 const mdlrecord *held = hold >= 0 ? mapmodelheld[inst.ent].find(inst.m, hold) : NULL;
                 if(held)
@@ -1620,6 +2450,29 @@ void renderauramaskbatches()
     }
 }
 
+// finds how many pixels the skins of a model on screen need
+static inline void measuredrawn(model *m, const modelstate &state, const modelattach *attached)
+{
+    if(!measureneeds || (drawtex && drawtex != DRAWTEX_MODELPREVIEW)) return;
+    float pixels = screenscale()*state.size/max(camera1->o.dist(state.center) - state.radius, 1.f);
+    m->measureskins(pixels, state.mixer);
+    if(attached) for(int i = 0; attached[i].tag; i++) if(attached[i].m) attached[i].m->measureskins(pixels*max(attached[i].sizescale, 0.f), state.mixer);
+}
+
+// asks for the skins of a model on screen, those that take up more of it first
+static inline void requestdrawn(model *m, const modelstate &state, const modelattach *attached, int priority)
+{
+    if(drawtex == DRAWTEX_ENVMAP || drawtex == DRAWTEX_MINIMAP) return;
+    bool ready = m->skinned == assetworld && (!state.mixer || (!state.mixer->freed && !state.mixer->loading));
+    if(attached) for(int i = 0; ready && attached[i].tag; i++) if(attached[i].m && attached[i].m->skinned != assetworld) ready = false;
+    if(ready) return;
+    float size = viewh*state.radius/(tanf(fovy/2*RAD)*max(camera1->o.dist(state.center), 1.f));
+    priority += clamp(int(log2f(max(size, 1.f))), 0, REQUEST_BODY - REQUEST_SEEN - 1);
+    m->requestskins(priority);
+    if(state.mixer) requesttexture(state.mixer, priority);
+    if(attached) for(int i = 0; attached[i].tag; i++) if(attached[i].m) attached[i].m->requestskins(priority);
+}
+
 void rendermapmodelbatches()
 {
     enableaamask();
@@ -1631,7 +2484,12 @@ void rendermapmodelbatches()
         for(int j = b.batched; j >= 0;)
         {
             batchedmodel &bm = batchedmodels[j];
-            if(!(bm.state.flags&MDL_ONLYSHADOW)) mdlinstancer.add(b.m, bm, aamask);
+            if(!(bm.state.flags&MDL_ONLYSHADOW))
+            {
+                if(b.m->skinned != assetworld) requestdrawn(b.m, bm.state, NULL, REQUEST_SEEN);
+                measuredrawn(b.m, bm.state, NULL);
+                mdlinstancer.add(b.m, bm, aamask);
+            }
             j = bm.next;
         }
     }
@@ -1660,6 +2518,8 @@ void rendermodelbatches()
             j = bm.next;
             bm.culled = cullmodel(b.m, bm.state.center, bm.state.radius, bm.state.flags, bm.d);
             if(bm.culled || bm.state.flags&MDL_ONLYSHADOW) continue;
+            requestdrawn(b.m, bm.state, bm.attached >= 0 ? &modelattached[bm.attached] : NULL, REQUEST_BODY);
+            measuredrawn(b.m, bm.state, bm.attached >= 0 ? &modelattached[bm.attached] : NULL);
             if(bm.state.color.a < 1 || bm.state.flags&MDL_FORCETRANSPARENT)
             {
                 float sx1, sy1, sx2, sy2;
@@ -2028,6 +2888,8 @@ hasboundbox:
             }
             return;
         }
+        requestdrawn(m, state, state.attached, REQUEST_BODY);
+        measuredrawn(m, state, state.attached);
         enableaamask();
         if(state.flags&MDL_CULL_QUERY)
         {
@@ -2101,9 +2963,9 @@ void loadskin(const char *dir, const char *altdir, Texture *&skin, Texture *&mas
     formatstring(dirs[2], "textures/");
     masks = notexture;
 
-    #define tryload(tex, prefix, cmd, path) loopi(4) { if((tex = textureload(makerelpath(i < 3 ? dirs[i] : "", path, prefix, cmd), 0, true, false)) != notexture) break; }
-    tryload(skin, NULL, NULL, "skin");
-    tryload(masks, NULL, NULL, "masks");
+    #define tryload(tex, prefix, cmd, path, kind) loopi(4) { if((tex = textureload(makerelpath(i < 3 ? dirs[i] : "", path, prefix, cmd), 0, true, false, false, kind)) != notexture) break; }
+    tryload(skin, NULL, NULL, "skin", TEXKIND_COLOUR);
+    tryload(masks, NULL, NULL, "masks", TEXKIND_DATA);
 }
 
 void setbbfrommodel(dynent *d, const char *mdl, float size)
@@ -2138,7 +3000,6 @@ namespace modeledit
 {
     enum { SCALE = 0, X, Y, Z, YAW, PITCH, ROLL, NUMFIELDS };
     static const char * const fieldnames[NUMFIELDS] = { "scale", "x", "y", "z", "yaw", "pitch", "roll" };
-    static const char * const formatnames[NUMMODELTYPES] = { "md2", "md3", "md5", "obj", "smd", "iqm" };
 
     // the editor's setup, kept for next time: the host model, its attachments as model and tag pairs, its animation, and where to save
     SVAR(IDF_PERSIST, modeledithost, "actors/player/male/hwep");
@@ -2159,17 +3020,17 @@ namespace modeledit
     struct savedskel
     {
         skelmodel::skeleton *skel;
-        bool shared; // a shared skeleton outlives its models, so is always there to put back
+        uint key; // of the skeleton, as another could be put where it was
         vector<savedtag> tags;
     };
 
     struct tagangles
     {
-        skelmodel::skeleton *skel;
+        uint skel; // the key of the skeleton
         char *name;
         vec rot;
 
-        tagangles() : skel(NULL), name(NULL), rot(0, 0, 0) {}
+        tagangles() : skel(0), name(NULL), rot(0, 0, 0) {}
         ~tagangles() { DELETEA(name); }
     };
 
@@ -2241,10 +3102,10 @@ namespace modeledit
 
     static void saveskel(skelmodel::skeleton *skel)
     {
-        loopv(st.skels) if(st.skels[i]->skel == skel) return;
+        loopv(st.skels) if(st.skels[i]->key == skel->key) return;
         savedskel *s = st.skels.add(new savedskel);
         s->skel = skel;
-        s->shared = skel->shared > 0;
+        s->key = skel->key;
         loopv(skel->tags)
         {
             savedtag &t = s->tags.add();
@@ -2280,23 +3141,22 @@ namespace modeledit
         }
     }
 
-    // whether a skeleton saved before is still there, as one a model cleared some other way took with it isn't
+    // whether a skeleton saved before is still there, as it goes along with the last model that has it
     static bool liveskel(savedskel *s)
     {
-        if(s->shared) return true;
         bool live = false;
         enumerate(models, model *, m,
         {
             vector<skelmodel::skeleton *> skels;
             getskels(m, skels);
-            if(skels.find(s->skel) >= 0) live = true;
+            loopv(skels) if(skels[i]->key == s->key) live = true;
         });
         return live;
     }
 
     static void clearangles(skelmodel::skeleton *skel)
     {
-        loopvrev(st.angles) if(!skel || st.angles[i].skel == skel) st.angles.remove(i);
+        loopvrev(st.angles) if(!skel || st.angles[i].skel == skel->key) st.angles.remove(i);
     }
 
     // puts back a model, or every model the editor changed
@@ -2310,7 +3170,7 @@ namespace modeledit
             {
                 vector<skelmodel::skeleton *> skels;
                 getskels(m, skels);
-                loopvj(skels) loopvkrev(st.skels) if(st.skels[k]->skel == skels[j])
+                loopvj(skels) loopvkrev(st.skels) if(st.skels[k]->key == skels[j]->key)
                 {
                     restoreskel(st.skels[k]);
                     clearangles(skels[j]);
@@ -2365,7 +3225,7 @@ namespace modeledit
     // the angles iqmtag takes, the inverse of how it builds the tag's rotation
     static vec tagrot(skelmodel::skeleton *skel, const skelmodel::tag &t)
     {
-        loopv(st.angles) if(st.angles[i].skel == skel && !strcmp(st.angles[i].name, t.name)) return st.angles[i].rot;
+        loopv(st.angles) if(st.angles[i].skel == skel->key && !strcmp(st.angles[i].name, t.name)) return st.angles[i].rot;
         quat q(t.matrix);
         float rx = atan2f(2*(q.w*q.x + q.y*q.z), 1 - 2*(q.x*q.x + q.y*q.y)),
               ry = asinf(clamp(2*(q.w*q.y - q.z*q.x), -1.0f, 1.0f)),
@@ -2378,11 +3238,11 @@ namespace modeledit
     static void settagrot(skelmodel::skeleton *skel, skelmodel::tag &t, const vec &rot)
     {
         tagangles *a = NULL;
-        loopv(st.angles) if(st.angles[i].skel == skel && !strcmp(st.angles[i].name, t.name)) { a = &st.angles[i]; break; }
+        loopv(st.angles) if(st.angles[i].skel == skel->key && !strcmp(st.angles[i].name, t.name)) { a = &st.angles[i]; break; }
         if(!a)
         {
             a = &st.angles.add();
-            a->skel = skel;
+            a->skel = skel->key;
             a->name = newstring(t.name);
         }
         a->rot = rot;
@@ -2410,7 +3270,7 @@ namespace modeledit
             skelmodel::tag &t = skels[i]->tags[j];
             vec rot = tagrot(skels[i], t);
             const char *bone = skels[i]->bones[t.bone].name;
-            formatstring(line, "%stag %s", formatnames[m->type()], escapestring(bone ? bone : ""));
+            formatstring(line, "%stag %s", modelformats[m->type()], escapestring(bone ? bone : ""));
             concformatstring(line, " %s", escapestring(t.name));
             concformatstring(line, " %s", floatstr(t.matrix.d.x));
             concformatstring(line, " %s", floatstr(t.matrix.d.y));
@@ -2450,7 +3310,7 @@ namespace modeledit
     ICOMMAND(0, modeleditformat, "s", (char *name),
     {
         model *m = getmodel(name);
-        result(m ? formatnames[m->type()] : "");
+        result(m ? modelformats[m->type()] : "");
     });
 
     ICOMMAND(0, modeleditget, "ss", (char *name, char *field),
@@ -2622,6 +3482,13 @@ namespace modeledit
         if(!*file) file = *modeleditfile ? modeleditfile : (char *)"mdledit.cfg";
         vector<char *> list;
         explodelist(names, list);
+        loopv(list) if(!modelready(list[i]))
+        {
+            conoutf(colourred, "Model %s is still loading, so nothing was saved", list[i]);
+            list.deletearrays();
+            intret(0);
+            return;
+        }
         vector<char> buf;
         loopv(list)
         {

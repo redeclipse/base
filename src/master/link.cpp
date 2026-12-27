@@ -331,7 +331,7 @@ namespace master
     SVAR(0, masterdiscordclient, ""); // the Discord application's client ID, for linking through Discord's own sign-in
     SVAR(0, masterdiscordapi, "https://discord.com/api");
     SVAR(0, masterdiscordauthorize, "https://discord.com/oauth2/authorize");
-    VAR(0, masterdiscordlock, 0, PRIV_DEVELOPER, PRIV_MAX); // Privilege that may look up Discord members, the bot's
+    VAR(0, masterdiscordlock, 0, PRIV_DEVELOPER, PRIV_MAX); // Privilege that may look up accounts by their linked Discord or Steam, the bot's
 
 
 
@@ -494,13 +494,9 @@ namespace master
         return true;
     }
 
-    // GET /accounts/discord/<id>: which account a member is, for the bot to show their handle
-    void routediscordlookup(httprequest &req, httpresponse &res)
+    // Who an account is, for the bot, with nothing about it that isn't public
+    static void accountfound(authuser *u, httpresponse &res)
     {
-        if(!discordbot(req, res)) return;
-        const char *id = req.param("id");
-        authuser *u = id && validdiscordid(id) ? discordaccount(id) : NULL;
-        if(!u) { res.error(404, "that member hasn't linked an account"); return; }
         string priv;
         copystring(priv, PRIV_STR[clamp(accountpriv(u->flags), 0, PRIV_MAX-1)]);
         for(char *c = priv; *c; c++) *c = tolower(uchar(*c));
@@ -509,9 +505,30 @@ namespace master
         w.beginobject();
         w.utf8("handle", u->name);
         w.str("displayname", u->display ? u->display : "");
-        w.utf8("privilege", priv); // the account's own standing, for the bot to show by the member's bridged chat
+        w.utf8("privilege", priv); // the account's own standing, for the bot to show by what they wrote
         w.endobject();
         res.json(buf.getbuf(), buf.length());
+    }
+
+    // GET /accounts/discord/<id>: which account a member is, for the bot to show their handle
+    void routediscordlookup(httprequest &req, httpresponse &res)
+    {
+        if(!discordbot(req, res)) return;
+        const char *id = req.param("id");
+        authuser *u = id && validdiscordid(id) ? discordaccount(id) : NULL;
+        if(!u) { res.error(404, "that member hasn't linked an account"); return; }
+        accountfound(u, res);
+    }
+
+    // GET /accounts/steam/<id>: which account a Steam user is, for the bot to mark what the project's own people write on Steam
+    void routesteamlookup(httprequest &req, httpresponse &res)
+    {
+        if(!discordbot(req, res)) return;
+        const char *id = req.param("id");
+        authuser *u = NULL;
+        if(id && validsteamid(id)) enumerate(authusers, authuser, o, if(o.steamid && !strcmp(o.steamid, id)) u = &o);
+        if(!u) { res.error(404, "that Steam user hasn't linked an account"); return; }
+        accountfound(u, res);
     }
 
     void setuplinks()

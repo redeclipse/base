@@ -24,11 +24,12 @@ void changemapvariant(int variant)
         mapvariant = variant;
         removemapsounds();
         initskybox();
+        reloadmapmodels();
         allchanged(true);
     }
 }
 
-VARF(IDF_PERSIST, mapeffects, 1, 3, 3, allchanged(true));
+VARF(IDF_PERSIST, mapeffects, 1, 3, 3, { reloadmapmodels(); allchanged(true); });
 
 bool checkmapeffects(int fxlevel)
 {
@@ -888,7 +889,7 @@ static void writeconfig(stream *h, bool header)
 
     // texture slots
     int nummats = sizeof(materialslots)/sizeof(materialslots[0]);
-    progress(-nummats, "Saving material slots..");
+    progresssteps steps(nummats, "Saving material slots..");
     lasttexgroup = NULL;
     loopi(nummats)
     {
@@ -910,7 +911,7 @@ static void writeconfig(stream *h, bool header)
     }
 
     int numslots = slots.length();
-    progress(-numslots, "Saving texture slots..");
+    steps.start(numslots, "Saving texture slots..");
     lasttexgroup = NULL;
     loopv(slots)
     {
@@ -921,7 +922,7 @@ static void writeconfig(stream *h, bool header)
     PROGRESS(numslots);
 
     numslots = decalslots.length();
-    progress(-numslots, "Saving decal slots..");
+    steps.start(numslots, "Saving decal slots..");
     lasttexgroup = NULL;
     loopv(decalslots)
     {
@@ -932,7 +933,7 @@ static void writeconfig(stream *h, bool header)
     PROGRESS(numslots);
 
     numslots = mapmodels.length();
-    progress(-numslots, "Saving mapmodel slots..");
+    steps.start(numslots, "Saving mapmodel slots..");
     loopv(mapmodels)
     {
         h->printf("mapmodel %s\n", escapestring(savepath(mapmodels[i].name)));
@@ -943,7 +944,7 @@ static void writeconfig(stream *h, bool header)
     PROGRESS(numslots);
 
     numslots = mapsounds.length();
-    progress(-numslots, "Saving mapsound slots..");
+    steps.start(numslots, "Saving mapsound slots..");
     loopv(mapsounds)
     {
         h->printf("mapsound %s", escapestring(savepath(mapsounds[i].name)));
@@ -984,7 +985,8 @@ void save_mapshot(char *mname, bool forcesave = false, int backuprev = -1)
     int oldmapvariant = mapvariant;
     changemapvariant(MPV_DEFAULT);
 
-    progress(-5, "Saving map screenshot..");
+    texturewhole whole;
+    progresssteps steps(6, "Saving map screenshot..");
 
     ViewSurface mapshot = ViewSurface(DRAWTEX_MAP);
     entities::getcamera(mapshot.worldpos, mapshot.yaw, mapshot.pitch, mapshot.fov);
@@ -1354,6 +1356,7 @@ bool load_world(const char *mname, int crc, int variant, stream *snapmap, const 
             conoutf(colourred, "Not found: %s", mapfile);
             continue;
         }
+        maploadscope load;
 
         bool samegame = true;
         int lightmaps = 0;
@@ -1367,6 +1370,7 @@ bool load_world(const char *mname, int crc, int variant, stream *snapmap, const 
         }
         lilswap(&newhdr.version, 2);
 
+        nextassetworld();
         clearmapvars();
         worldscale = worldsize = _emptymap = 0;
         if(memcmp(newhdr.head, "MAPZ", 4) == 0)
@@ -1807,8 +1811,11 @@ bool load_world(const char *mname, int crc, int variant, stream *snapmap, const 
         int oldflags = identflags;
         identflags |= IDF_MAP;
         defformatstring(cfgname, "%s.cfg", mapname);
-        if(snapcfg) execute(snapcfg);
-        else if(!execfile(cfgname, false)) LIFTMAP(execfile("config/map/default.cfg"));
+        {
+            loadstep step("Map config");
+            if(snapcfg) execute(snapcfg);
+            else if(!execfile(cfgname, false)) LIFTMAP(execfile("config/map/default.cfg"));
+        }
         bakegrassimport();
 
         progress(0, "Initialising materials..");
@@ -1822,10 +1829,15 @@ bool load_world(const char *mname, int crc, int variant, stream *snapmap, const 
         else LIFTMAP(checkmaterials("config/map/material.cfg"));
         identflags = oldflags;
         portmap(); // what's gone becomes its replacement, which the map then saves
+        requestmapsounds();
         splitmaptitle();
 
-        progress(0, "Preloading map models..");
-        preloadusedmapmodels(true);
+        progress(0, "Loading map models..");
+        {
+            loadstep step("Map models");
+            findmodelscripts(); // which only does anything if they could have moved since
+            preloadusedmapmodels(true);
+        }
         conoutf(colourwhite, "Loaded %s (\fs%s\fS by \fs%s\fS) v.%d:%d(r%d) [0x%.8x] in %.1fs", mapname, *maptitle ? maptitle : "Untitled", *mapauthor ? mapauthor : "Unknown", hdr.version, hdr.gamever, hdr.revision, mapcrc, (getclockticks()-loadingstart)/1000.0f);
 
         progress(0, "Checking map..");
@@ -1837,13 +1849,20 @@ bool load_world(const char *mname, int crc, int variant, stream *snapmap, const 
         entitiesinoctanodes();
         updateworldcols();
         initlights();
-        allchanged(true);
+        {
+            loadstep step("World geometry");
+            allchanged(true);
+        }
 
-        progress(0, "Preloading textures..");
-        preloadtextures(IDF_GAMEPRELOAD);
+        progress(0, "Finding images..");
+        {
+            loadstep step("Images");
+            findimages(); // which only does anything if they could have moved since
+        }
 
         progress(0, "Starting map..");
         game::startmap();
+        freeassets();
         maploading = 0;
         return true;
     }
@@ -1981,7 +2000,8 @@ void writecollideobj(char *name)
     if(!m)
     {
         mapmodelinfo *mmi = getmminfo(mm->attrs[0]);
-        if(mmi) conoutf(colourred, "Could not load map model: %s", mmi->name);
+        if(mmi && !modelready(mmi->name)) conoutf(colouryellow, "Map model %s is still loading, try again", mmi->name);
+        else if(mmi) conoutf(colourred, "Could not load map model: %s", mmi->name);
         else conoutf(colourred, "Could not find map model: %d", mm->attrs[0]);
         return;
     }

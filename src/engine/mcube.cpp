@@ -201,9 +201,9 @@ void buildterrain(char *imagename, float *h, int *carve)
         conoutf(colourred, "Could not load terrain image: %s", imagename);
         return;
     }
-    if(image.w < 2 || image.h < 2 || image.compressed)
+    if(image.w < 2 || image.h < 2)
     {
-        conoutf(colourred, "Terrain image %s must be at least 2 x 2 pixels and not compressed", imagename);
+        conoutf(colourred, "Terrain image %s must be at least 2 x 2 pixels", imagename);
         return;
     }
     selinfo s = sel;
@@ -222,7 +222,7 @@ static void terrainimagesize(char *name)
         copystring(last, name);
         size[0] = '\0';
         ImageData image;
-        if(name[0] && loadimage(name, image) && image.w >= 2 && image.h >= 2 && !image.compressed) formatstring(size, "%d %d", image.w, image.h);
+        if(name[0] && loadimage(name, image) && image.w >= 2 && image.h >= 2) formatstring(size, "%d %d", image.w, image.h);
     }
     result(size);
 }

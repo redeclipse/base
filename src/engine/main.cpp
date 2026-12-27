@@ -1,7 +1,13 @@
 // main.cpp: initialisation & main loop
 
 #include "engine.h"
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 #include <signal.h>
+#ifndef WIN32
+#include <unistd.h>
+#endif
 
 void getsdlversion_compiled()
 {
@@ -152,6 +158,7 @@ void cleanup()
 {
     engineready = false;
     recorder::stop(false);
+    assetjobs.shutdown(1000); // one stuck reading a file isn't worth waiting for any longer
     cleanupserver();
     SDL_ShowCursor(SDL_TRUE);
     SDL_SetRelativeMouseMode(SDL_FALSE);
@@ -173,6 +180,15 @@ void cleanup()
     SDL_Quit();
 }
 
+// exit() waits for any file a worker is stuck reading, and unloads SDL while they use it, so with workers left it's skipped
+static void leave(int status)
+{
+    if(assetjobs.stopped()) exit(status);
+    closelogfile();
+    fflush(stdout);
+    _exit(status);
+}
+
 void quit()                  // normal exit
 {
     inbetweenframes = engineready = false;
@@ -185,7 +201,7 @@ void quit()                  // normal exit
     abortconnect();
     disconnect(true);
     cleanup();
-    exit(EXIT_SUCCESS);
+    leave(EXIT_SUCCESS);
 }
 
 volatile int errors = 0;
@@ -221,7 +237,7 @@ void fatal(const char *s, ...)    // failure exit
 #endif
         }
     }
-    exit(EXIT_FAILURE);
+    leave(EXIT_FAILURE);
 }
 
 int screenw = 0, screenh = 0;
@@ -505,6 +521,7 @@ void setupscreen(bool dogl = true)
     if(glcontext)
     {
         SDL_GL_DeleteContext(glcontext);
+        glmemclear();
         glcontext = NULL;
     }
     if(screen)
@@ -582,7 +599,10 @@ void setupscreen(bool dogl = true)
 
 void resetgl()
 {
+    assetphase phase(assetphase::current);
     clearchanges(CHANGE_GFX|CHANGE_SHADERS);
+    loopi(JOB_KINDS) if(i != JOB_SOUND) assetjobs.cancelall(i); // sounds have nothing to do with it
+    assetloads loads;
     progress(0, "Resetting OpenGL..");
 
     bool oldengineready = engineready;
@@ -610,7 +630,7 @@ void resetgl()
     gl_init();
 
     inbetweenframes = false;
-    if(!reloadtexture(notexturetex) || !reloadtexture(blanktex) || !reloadtexture(logotex) || !reloadtexture(logotexttex))
+    if(!reloadtexture(notexturetex) || !reloadtexture(blanktex) || !reloadtexture(logotexttex)) // the loading screen draws the last while the rest are still to come
         fatal("Failed to reload core textures");
     reloadfonts();
     inbetweenframes = true;
@@ -620,10 +640,17 @@ void resetgl()
     initgbuffer();
     reloadshaders();
     reloadtextures();
+    needmapskins();
     allchanged(true);
 
     engineready = oldengineready;
-    if(engineready) game::preload();
+    if(engineready) game::askmatch();
+
+    finishscene();
+    finishloads();
+    startburst();
+    freealphamasks();
+    trimmemory();
 }
 
 ICOMMAND(IDF_NOECHO, resetgl, "", (void), resetgl());
@@ -1197,18 +1224,13 @@ ICOMMANDV(0, progresstype, game::getprogresswait());
 FVAR(0, loadprogress, 0, 0, 1);
 SVAR(0, progresstitle, "");
 FVAR(0, progressamt, -1, 0, 1);
-VAR(IDF_PERSIST, progressfps, -1, -1, VAR_MAX);
-int lastprogress = 0, progsteps = 0;
+VAR(IDF_PERSIST, progressfps, -1, 30, VAR_MAX); // -1 is the monitor's refresh rate, 0 is no limit
+int lastprogress = 0;
+
+#define PROGRESSAPPLYTIME 5 // milliseconds given to textures the workers have finished each time, so they don't pile up
 
 void progress(float amt, const char *s, ...)
 {
-    if(amt < 0.0f)
-    {
-        amt = 0;
-        progsteps = int(amt);
-    }
-    else if(progsteps && (amt == 0.0f || amt == 1.0f)) progsteps = 0;
-
     bool oldconvars = consolevars;
     int oldflags = identflags;
     if(consolevars == 1 && consolerun) consolevars = 0;
@@ -1227,11 +1249,12 @@ void progress(float amt, const char *s, ...)
     setfvar("progressamt", amt);
 
     if(progressing || !inbetweenframes || drawtex) goto progresskip;
+    applyloads(PROGRESSAPPLYTIME);
 
     if(progressfps && lastprogress)
     {
         int curprog = progressfps >= 0 ? progressfps : refreshrate, diff = getclockticks() - lastprogress;
-        if(curprog > 0 && amt > 0 && diff >= 0 && diff < (1000 + curprog-1)/curprog) goto progresskip;
+        if(curprog > 0 && diff >= 0 && diff < (1000 + curprog-1)/curprog) goto progresskip;
     }
 
     clientkeepalive();
@@ -1242,9 +1265,15 @@ void progress(float amt, const char *s, ...)
     identflags &= ~IDF_MAP;
     progressing = true;
 
-    updatetextures();
-    gl_drawnoview();
-    swapbuffers(false);
+    {
+        // what the loading screen loads for itself isn't what it's shown for
+        assetowner owner(ASSET_OTHER);
+        texturequeue queue(false); // nor can it do without its size
+        loadtimer timer(LOADTIME_SCREEN);
+        updatetextures();
+        gl_drawnoview();
+        swapbuffers(false);
+    }
 
     lastprogress = getclockticks();
 
@@ -1254,6 +1283,18 @@ void progress(float amt, const char *s, ...)
     identflags = oldflags;
 progresskip:
     consolevars = oldconvars;
+}
+
+void progresssteps::start(int numsteps, const char *name)
+{
+    total = max(numsteps, 1);
+    copystring(title, name);
+    progress(0, "%s", title);
+}
+
+void progresssteps::step(int n)
+{
+    progress(min((n + 1)/float(total), 1.0f), "%s", title);
 }
 
 
@@ -1315,11 +1356,19 @@ int main(int argc, char **argv)
         testslotmanager();
         extern void testblendslice();
         testblendslice();
+        extern void testjobs(int rounds);
+        testjobs(100);
     #endif
+
+#ifdef __GLIBC__
+    mallopt(M_ARENA_MAX, 1); // one heap for all threads, as each worker would keep what its own had grown to
+#endif
 
     currenttime = time(NULL); // initialise
     clocktime = mktime(gmtime(&currenttime));
     clockoffset = currenttime-clocktime;
+
+    joinlink::init(argv[0]);
 
     // a Join link goes to a game already open before anything else, so this process neither empties the log it shares
     // with that game nor spends time loading
@@ -1411,11 +1460,13 @@ int main(int argc, char **argv)
     if(joinport) joinlink::queue(joinhost, joinport);
 
     numcpus = clamp(SDL_GetCPUCount(), 1, 16);
+    updateassetworkers();
 
     conoutf(colourwhite, "Loading SDL..");
     int sdlflags = SDL_INIT_TIMER|SDL_INIT_VIDEO;
     if(SDL_Init(sdlflags) < 0)
         fatal("Unable to initialize SDL: %s", SDL_GetError());
+    IMG_Init(IMG_INIT_PNG|IMG_INIT_JPG); // otherwise done by the first image, which the workers would race to
 
     setcaption("Loading, please wait..");
 
@@ -1458,6 +1509,7 @@ int main(int argc, char **argv)
 #endif
 #endif
 
+    loadbegin(false);
     conoutf(colourwhite, "Loading GL..");
     gl_checkextensions();
     gl_init();
@@ -1469,6 +1521,7 @@ int main(int argc, char **argv)
 
     conoutf(colourwhite, "Loading defaults..");
     if(!execfile("config/stdlib.cfg", false)) fatal("Cannot find data files");
+    execfile("config/colours.cfg", false);
     if(!setfont()) fatal("No default font specified");
     UI::setup();
 
@@ -1487,7 +1540,7 @@ int main(int argc, char **argv)
     conoutf(colourwhite, "Loading config..");
     progress(0, "Loading config..");
     initing = INIT_LOAD;
-    rehash(false);
+    { loadstep step("Config and sounds"); rehash(false); }
     // apply the first run's settings, like the graphics preset, while still loading so they take effect as everything loads
     // rather than queueing changes that would reset and reload it all once it has
     if(shouldload && (firstrun || noconfigfile))
@@ -1512,10 +1565,12 @@ int main(int argc, char **argv)
         restoregamma();
         restorevsync();
         initgbuffer();
-        loadshaders();
-        preloadtextures();
-        initparticles();
-        initstains();
+        { loadstep step("Shaders"); loadshaders(); }
+        { loadstep step("Model configs"); findmodelscripts(); }
+        { loadstep step("Images"); blanktexture = textureload(blanktex, 3); preloadstylefonts(); findimages(); }
+        { loadstep step("Particles and stains"); initparticles(); initstains(); }
+        finishtextures(); // the start of a world cancels what's left
+        finishloads();
 
         conoutf(colourwhite, "Loading main..");
         progress(0, "Loading main..");
@@ -1531,6 +1586,9 @@ int main(int argc, char **argv)
             scriptscope scope(SCRIPT_STARTUP);
             execute(initscript, true);
         }
+
+        loadend();
+        assetphase::current = ASSETPHASE_PLAY;
 
         for(frameloops = 0; ; frameloops = frameloops >= INT_MAX-1 ? MAXFPSHISTORY+1 : frameloops+1)
         {
@@ -1554,6 +1612,7 @@ int main(int argc, char **argv)
 
             if(frameloops)
             {
+                updateassetjobs();
                 RUNMAP("on_update");
                 updateworldcols();
                 game::updateworld();
@@ -1605,6 +1664,7 @@ int main(int argc, char **argv)
                 }
 
                 setcaption(game::gametitle(), game::gametext());
+                assetframe();
             }
         }
     }

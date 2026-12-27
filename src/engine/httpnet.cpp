@@ -13,7 +13,11 @@ typedef WSAPOLLFD netpollfd;
 #include <poll.h>
 #include <pthread.h>
 #include <errno.h>
+#ifdef __OpenBSD__
+#include <unistd.h> // has getentropy()
+#else
 #include <sys/random.h>
+#endif
 #define NET_POLL poll
 typedef struct pollfd netpollfd;
 #endif

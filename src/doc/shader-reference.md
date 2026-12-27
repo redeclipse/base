@@ -134,6 +134,15 @@ texture n "textures/normal.png"
 texture s "textures/specular.png"
 ```
 
+### Compressed Normal Maps
+A compressed normal map only has red and green, and its blue samples as 0. Fragment shaders that read one pass what they
+sampled through `unpackbump()`, which every fragment shader has. It works out blue from the other two if it's 0, and
+returns any other normal map untouched, as those never have a blue of 0: loading raises it to 1. The result is
+still in the 0 to 1 range.
+```cubescript
+vec3 bump = unpackbump(texture2D(normalmap, texcoord0).rgb)*2.0 - 1.0;
+```
+
 ## C++ Shader Usage
 
 ### Basic Shader Operations
@@ -242,7 +251,7 @@ Each line is one texel. Halves are 16-bit floats; the shader helpers below unpac
 // 2: wind (vec3), the side the wind can't push it past as snorm 10:10:10
 // 3: colour and material brightness, four halves each
 // 4: four RGB8 material colours (the fourth spread over the top bytes), rimlight colour as RGB8 with its strength over mdlrimbrightmax
-// 5: the streak's RGB8 colour, how far it has swept and its strength, its sharpness and glow, then the rimlight's sharpness and glow, as halves
+// 5: the streak's RGB8 colour and in its top byte how much of the model is still to dissolve in, how far it has swept and its strength, its sharpness and glow, then the rimlight's sharpness and glow, as halves
 ```
 
 The rotation's quaternion and the size together replace a model-to-world matrix. The rimlight and the streak take their strength, sharpness and glow from each instance's record, as first person, third person, other players, items and objectives each have their own. The streak swings the rim light's angle around the camera's right vector, the `streakright` uniform, to sweep a line of light across the model. Every model shader draws both, so neither adds a shader variant or splits a batch.

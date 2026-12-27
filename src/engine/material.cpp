@@ -442,6 +442,7 @@ void setupmaterials(int start, int len)
     if(hasmat&(0xF<<MAT_WATER))
     {
         preloadwatershaders(true);
+        loadcaustics(true);
         loopi(4) if(hasmat&(1<<(MAT_WATER+i))) lookupmaterialslot(MAT_WATER+i);
     }
     if(hasmat&(0xF<<MAT_LAVA))

@@ -12,7 +12,7 @@ namespace UI
     SVAR(0, uiopencmd, "showui");
     SVAR(0, uiclosecmd, "hideui");
 
-    TVAR(IDF_PERSIST|IDF_PRELOAD, uiloadtex, "<comp:1,1,2>loading", 3);
+    TVAR(IDF_PERSIST, uiloadtex, "<comp:1,1,2>loading", 3);
 
     VAR(0, uihidden, 0, 0, 1);
     FVAR(IDF_PERSIST, uiscale, FVAR_NONZERO, 1, 100);
@@ -51,7 +51,7 @@ namespace UI
     {
         Texture *t = textureloaded(name);
 
-        if(!t)
+        if(!t || t->freed)
         {
             if(uiclockticks - lastthumbnail < uislotviewtime) t = textureload(uiloadtex, 0, true, false);
             else
@@ -60,6 +60,7 @@ namespace UI
                 lastthumbnail = uiclockticks;
             }
         }
+        if(t->loading) t = textureload(uiloadtex, 0, true, false);
 
         return t;
     }
@@ -3884,7 +3885,7 @@ namespace UI
             Target::setup(minw_, minh_, color_);
             shdr = lookupshaderbyname(name_);
             if(!shdr) conoutf(colourred, "Cannot locate UI render shader: %s", name_);
-            params.setsize(0);
+            params.shrink(0); // which frees their names
             texs.setsize(0);
         }
 
@@ -3898,7 +3899,7 @@ namespace UI
             else
             {
                 hudshader->set();
-                params.setsize(0);
+                params.shrink(0);
                 texs.setsize(0);
                 texs.add(notexture);
             }
@@ -3908,6 +3909,9 @@ namespace UI
 
         void draw(float sx, float sy)
         {
+            bool pending = false;
+            loopv(texs) if(texturepending(texs[i])) pending = true; // asks for all of them
+            if(pending) { Object::draw(sx, sy); return; }
             setupdraw(CHANGE_SHADER);
 
             LOCALPARAMF(curmillis, uilastmillis / 1000.0f, uitotalmillis / 1000.0f, lastmillis / 1000.0f, totalmillis / 1000.0f);
@@ -4295,6 +4299,9 @@ namespace UI
             gle::end();
         }
 
+        // a composite is drawn once, so it's the composite that fades in and not what's in it
+        float fadein() const { return surfacetype == SURFACE_COMPOSITE ? 1.f : texturefade(tex); }
+
         void bindtex(GLenum mode = GL_QUADS, int colstart = 0, bool forced = false, bool oline = false)
         {
             setupdraw(CHANGE_SHADER);
@@ -4335,6 +4342,7 @@ namespace UI
                 case 2: c.scale(shadowcolor); break;
                 case 0: default: c = shadowcolor; break;
             }
+            c.val.a = uchar(c.val.a*fadein());
             if(forced || lastmode != mode)
             {
                 if(lastmode != GL_POINTS) gle::end();
@@ -4375,6 +4383,7 @@ namespace UI
             if(!shading && cols >= 2)
             {
                 bindtex(GL_TRIANGLE_STRIP, colstart, forced, !shading && outline);
+                float fade = fadein();
                 float vr = 1/float(cols-1), vcx1 = 0, vcx2 = 0, vcy1 = 0, vcy2 = 0,
                     vw1 = coordmap[FC_TR][0]-coordmap[FC_TL][0], vx1 = coordmap[FC_TL][0],
                     vw2 = coordmap[FC_BR][0]-coordmap[FC_BL][0], vx2 = coordmap[FC_BL][0],
@@ -4396,10 +4405,10 @@ namespace UI
                     {
                         case HORIZONTAL:
                         {
-                            gle::attribf(sx+vx1+vcx1, sy+vy1+vcy1); gle::attribf(tx1+tcx1, ty1+tcy1); colors[color1].attrib(); // 0
-                            gle::attribf(sx+vx1+vcx1+(vw1*vr), sy+vy1+vcy1+(vdh1*vr)); gle::attribf(tx1+tcx1+(tw1*vr), ty1+tcy1+(tdh1*vr)); colors[color2].attrib(); // 1
-                            gle::attribf(sx+vx2+vcx2, sy+vy1+vcy2+vh1); gle::attribf(tx2+tcx2, ty1+tcy2+th1); colors[color1].attrib(); // 3
-                            gle::attribf(sx+vx2+vcx2+(vw2*vr), sy+vy1+vcy2+vh1+(vdh2*vr)); gle::attribf(tx2+tcx2+(tw2*vr), ty1+tcy2+th1+(tdh2*vr)); colors[color2].attrib(); // 2
+                            gle::attribf(sx+vx1+vcx1, sy+vy1+vcy1); gle::attribf(tx1+tcx1, ty1+tcy1); colors[color1].attrib(1, fade); // 0
+                            gle::attribf(sx+vx1+vcx1+(vw1*vr), sy+vy1+vcy1+(vdh1*vr)); gle::attribf(tx1+tcx1+(tw1*vr), ty1+tcy1+(tdh1*vr)); colors[color2].attrib(1, fade); // 1
+                            gle::attribf(sx+vx2+vcx2, sy+vy1+vcy2+vh1); gle::attribf(tx2+tcx2, ty1+tcy2+th1); colors[color1].attrib(1, fade); // 3
+                            gle::attribf(sx+vx2+vcx2+(vw2*vr), sy+vy1+vcy2+vh1+(vdh2*vr)); gle::attribf(tx2+tcx2+(tw2*vr), ty1+tcy2+th1+(tdh2*vr)); colors[color2].attrib(1, fade); // 2
                             vcx1 += vw1*vr;
                             vcx2 += vw2*vr;
                             vcy1 += vdh1*vr;
@@ -4412,10 +4421,10 @@ namespace UI
                         }
                         case VERTICAL:
                         {
-                            gle::attribf(sx+vx1+vcx2+vw1, sy+vy2+vcy2); gle::attribf(tx1+tcx2+tw1, ty2+tcy2); colors[color1].attrib(); // 1
-                            gle::attribf(sx+vx1+vcx2+vw1+(vdw2*vr), sy+vy2+vcy2+(vh2*vr)); gle::attribf(tx1+tcx2+tw1+(tdw2*vr), ty2+tcy2+(th2*vr)); colors[color2].attrib(); // 2
-                            gle::attribf(sx+vx1+vcx1, sy+vy1+vcy1); gle::attribf(tx1+tcx1, ty1+tcy1); colors[color1].attrib(); // 0
-                            gle::attribf(sx+vx1+vcx1+(vdw1*vr), sy+vy1+vcy1+(vh1*vr)); gle::attribf(tx1+tcx1+(tdw1*vr), ty1+tcy1+(th1*vr)); colors[color2].attrib(); // 3
+                            gle::attribf(sx+vx1+vcx2+vw1, sy+vy2+vcy2); gle::attribf(tx1+tcx2+tw1, ty2+tcy2); colors[color1].attrib(1, fade); // 1
+                            gle::attribf(sx+vx1+vcx2+vw1+(vdw2*vr), sy+vy2+vcy2+(vh2*vr)); gle::attribf(tx1+tcx2+tw1+(tdw2*vr), ty2+tcy2+(th2*vr)); colors[color2].attrib(1, fade); // 2
+                            gle::attribf(sx+vx1+vcx1, sy+vy1+vcy1); gle::attribf(tx1+tcx1, ty1+tcy1); colors[color1].attrib(1, fade); // 0
+                            gle::attribf(sx+vx1+vcx1+(vdw1*vr), sy+vy1+vcy1+(vh1*vr)); gle::attribf(tx1+tcx1+(tdw1*vr), ty1+tcy1+(th1*vr)); colors[color2].attrib(1, fade); // 3
                             vcy1 += vh1*vr;
                             vcy2 += vh2*vr;
                             vcx1 += vdw1*vr;
@@ -4443,7 +4452,7 @@ namespace UI
 
         void draw(float sx, float sy)
         {
-            if(tex == notexture) { Object::draw(sx, sy); return; }
+            if(tex == notexture || texturepending(tex)) { Object::draw(sx, sy); return; }
 
             streakx = sx + w*0.5f*(1 - outlinepad);
             streakw = w*outlinepad;
@@ -4552,7 +4561,7 @@ namespace UI
 
         void draw(float sx, float sy)
         {
-            if(tex == notexture) { Object::draw(sx, sy); return; }
+            if(tex == notexture || texturepending(tex)) { Object::draw(sx, sy); return; }
 
             streakx = sx;
             streakw = w;
@@ -4637,7 +4646,7 @@ namespace UI
 
         void draw(float sx, float sy)
         {
-            if(tex == notexture) { Object::draw(sx, sy); return; }
+            if(tex == notexture || texturepending(tex)) { Object::draw(sx, sy); return; }
 
             streakx = sx;
             streakw = w;
@@ -4728,7 +4737,7 @@ namespace UI
 
         void draw(float sx, float sy)
         {
-            if(tex == notexture) { Object::draw(sx, sy); return; }
+            if(tex == notexture || texturepending(tex)) { Object::draw(sx, sy); return; }
 
             streakx = sx;
             streakw = w;
@@ -4903,7 +4912,7 @@ namespace UI
 
         void draw(float sx, float sy)
         {
-            if(tex == notexture) { Object::draw(sx, sy); return; }
+            if(tex == notexture || texturepending(tex)) { Object::draw(sx, sy); return; }
 
             streakx = sx;
             streakw = w;
@@ -7174,9 +7183,18 @@ namespace UI
         float yaw, pitch, roll, fov;
         vec skycol, suncol, sundir, excol, exdir, translate, rimcol;
         float offsetx, offsety, offsetyaw, offsetpitch, rimsharp, glow, viewlightpitch;
-        bool dragging, interact, viewlight;
+        bool dragging, interact, viewlight, empty;
+        int arrived;
 
-        Preview() { resetoffset(); }
+        Preview() : empty(false), arrived(0) { resetoffset(); }
+
+        // how much of the picture shows, which fades in once there's something in it, having been drawn with nothing
+        float fadein(bool there)
+        {
+            if(!there) { empty = true; return 1; }
+            if(empty) { empty = false; arrived = max(int(getclockticks()), 1); }
+            return arrivefade(arrived);
+        }
 
         void resetoffset() { offsetx = offsety = offsetyaw = offsetpitch = 0; dragging = false; }
 
@@ -7311,7 +7329,7 @@ namespace UI
             setanim(animspec);
             mdl.size = scale_;
             mdl.color = vec4(1, 1, 1, blend_);
-            attached.setsize(0);
+            attached.shrink(0); // which frees their names
             hudfov = 0;
             animtime = -1;
         }
@@ -7414,7 +7432,7 @@ namespace UI
                 mdl.attached = NULL;
             }
             if(hasclipstack) clipstack.last().scissor();
-            modelpreview::end(renderfbo, skycol, suncol, lightdir(sundir), excol, lightdir(exdir), 1, vec4(rimcol, rimsharp), glow);
+            modelpreview::end(renderfbo, skycol, suncol, lightdir(sundir), excol, lightdir(exdir), fadein(m != NULL), vec4(rimcol, rimsharp), glow);
 
             Object::draw(sx, sy);
         }
@@ -7446,7 +7464,7 @@ namespace UI
     UICMDT(ModelPreview, modelpreview, materialcol, "ii", (int *mat, int *c), if(*mat >= 0 && *mat < MAXMDLMATERIALS) o->mdl.material[*mat] = bvec::fromcolor(*c));
     UICMDT(ModelPreview, modelpreview, streak, "fffffff", (float *r, float *g, float *b, float *progress, float *bright, float *sharp, float *glow), o->mdl.streak = vec4(*r, *g, *b, *bright); o->mdl.streakprogress = *progress; o->mdl.streakshape = vec2(*sharp, *glow));
     UICMDT(ModelPreview, modelpreview, matbright, "ffff", (float *x, float *y, float *z, float *w), o->mdl.matbright = vec4(*x, *y, *z, *w));
-    UICMDT(ModelPreview, modelpreview, mixer, "s", (const char *texname), o->mdl.mixer = textureload(texname, 3, true, false));
+    UICMDT(ModelPreview, modelpreview, mixer, "s", (const char *texname), o->mdl.mixer = textureload(texname, 3, true, false, false, TEXKIND_DATA));
 
     struct PlayerPreview : Preview
     {
@@ -7454,6 +7472,7 @@ namespace UI
         char *actions;
         matrix4 lastmatrix;
         animinterpinfo animinterp[MAXANIMPARTS];
+        playerlook look;
         vector<vec> tags;
         vec origin;
 
@@ -7482,7 +7501,7 @@ namespace UI
             window->calcscissor(sx, sy, sx+w, sy+h, sx1, sy1, sx2, sy2, false);
 
             // load everything up front even while invisible, so it doesn't stall the frame it appears
-            game::prepareplayerpreview(actions);
+            game::prepareplayerpreview(actions, &look);
 
             // previews can't draw transparent models, so the blend fades the composited result instead
             float opacity = colors[0].val.a/255.0f*blend;
@@ -7491,13 +7510,13 @@ namespace UI
             modelpreview::start(sx1, sy1, sx2-sx1, sy2-sy1, pitch+offsetpitch, roll, fov, false, hasclipstack, translate);
             vec4 color = colors[0].val.tocolor4();
             color.a = 1;
-            game::renderplayerpreview(scale, color, actions, yaw, offsetyaw, animinterp);
+            bool there = game::renderplayerpreview(scale, color, actions, yaw, offsetyaw, animinterp, &look);
             if(hasclipstack) clipstack.last().scissor();
             // Steal the matrix for calculating positions on the model
             lastmatrix = camprojmatrix;
 
-            modelpreview::end(renderfbo, skycol, suncol, lightdir(sundir), excol, lightdir(exdir), opacity, vec4(rimcol, rimsharp), glow);
-            game::endplayerpreview(animinterp, tags, origin);
+            modelpreview::end(renderfbo, skycol, suncol, lightdir(sundir), excol, lightdir(exdir), opacity*fadein(there), vec4(rimcol, rimsharp), glow);
+            game::endplayerpreview(animinterp, tags, origin, &look);
 
             Object::draw(sx, sy);
         }
@@ -8197,7 +8216,7 @@ namespace UI
                 }
 
                 float bbx = blipx, bby = blipy;
-                if(tex != notexture)
+                if(tex != notexture && !texturepending(tex))
                 {
                     bbx = texx;
                     bby = texy;
@@ -8762,6 +8781,12 @@ namespace UI
             Texture *t = textures[i];
             if(!t || !(t->type & Texture::COMPOSITE)) continue;
 
+            if(t->waiting)
+            {
+                if(texturequeue::allowed() && assetjobs.pending(t->waiting)) continue;
+                t->waiting = 0;
+            }
+
             int wait = 0, elapsed = -1;
             if(!t->delay)
             { // one-time textures get priority
@@ -8780,10 +8805,12 @@ namespace UI
             e.elapsed = elapsed;
         }
 
-        // one-time textures first, then those on a fixed schedule, then oldest first so budget-skipped textures catch up
+        // one-time textures first, then those on a fixed schedule, then oldest first so budget-skipped textures catch up;
+        // of the one-time ones, those never drawn go before any that has been, which may have one in it and is finished after this
         compositequeue.sort([](const compentry &a, const compentry &b) {
             bool aonce = !a.t->delay, bonce = !b.t->delay;
             if(aonce != bonce) return aonce > bonce;
+            if(aonce && !a.t->rendered != !b.t->rendered) return !a.t->rendered;
             bool afixed = a.t->delay < 0, bfixed = b.t->delay < 0;
             if(afixed != bfixed) return afixed > bfixed;
             return a.t->last < b.t->last;
@@ -8819,6 +8846,7 @@ namespace UI
 
     Texture *composite(const char *name, int tclamp, bool mipit, bool msg, bool gc, Texture *tex, bool reload)
     {
+        texturequeue queue(false); // it's drawn with its images now, and may never be again
         if(!name || !*name || !pushsurface(SURFACE_COMPOSITE))
         {
             if(msg || compositedebug) conoutf(colourred, "Cannot create null composite texture: %s", name ? name : "<null>");
@@ -8832,6 +8860,8 @@ namespace UI
             if(!gc && t->type&Texture::GC) t->type &= ~Texture::GC;
             if(identflags&IDF_MAP) t->mapdef = true;
             popsurface();
+            if(!wanttexture(t)) return notexture;
+            if(t->waiting && !t->rendered) pendingtexture = t->waiting; // so one drawn with this one in it waits too
             return t;
         }
 
@@ -8910,8 +8940,10 @@ namespace UI
         if(tsize <= 0) tsize = compositesize;
         else if(tsize < 1<<1) tsize = 1<<1;
 
-        if(msg) progress(0, "Compositing texture: %s (%s)", cname, args && *args ? args : "-");
+        if(msg && assetsloading.scopes) progress(0, "Compositing texture: %s (%s)", cname, args && *args ? args : "-");
         if(compositedebug) conoutf(colourwhite, "Compositing texture: %s (%s)", cname, args && *args ? args : "-");
+        assetowner owner(assetowner::current == ASSET_OTHER ? int(ASSET_IMAGE) : assetowner::current);
+        loadtimer timer(LOADTIME_UPLOAD, name);
 
         Window *w = surface->windows.find(cname, NULL);
         if(!w)
@@ -8969,10 +9001,13 @@ namespace UI
         {
             char *key = newstring(name);
             t = &textures[key];
+            t->owner = assetowner::current;
+            t->phase = assetphase::current;
             t->name = key;
             t->comp = newstring(cname);
             t->args = args ? newstring(args) : NULL;
         }
+        t->wanted = assetworld;
         t->type = Texture::IMAGE | Texture::COMPOSITE | Texture::ALPHA;
         if(identflags&IDF_MAP) t->mapdef = true; // stays set, a texture Map script shares with the user keeps its arguments
         t->tclamp = tclamp;
@@ -9008,7 +9043,7 @@ namespace UI
         renderfbo = oldfbo;
         glViewport(0, 0, hudw, hudh);
 
-        if(msg) progress(1, "Compositing texture: %s (%s)", cname, args && *args ? args : "-");
+        if(msg && assetsloading.scopes) progress(1, "Compositing texture: %s (%s)", cname, args && *args ? args : "-");
 
         list.deletearrays();
         popsurface();
@@ -9026,7 +9061,7 @@ namespace UI
     {
         enumerate(textures, Texture, t,
         {
-            if(!(t.type&Texture::COMPOSITE)) continue;
+            if(!(t.type&Texture::COMPOSITE) || t.freed) continue;
             composite(t.name, t.tclamp, t.mipmap, true, t.type&Texture::GC, &t, true);
             t.rendered = 0;
         });
@@ -9090,6 +9125,7 @@ namespace UI
             {
                 if(!t->format) t->format = compformat();
                 glGenTextures(1, &t->id);
+                assetowner owner(ASSET_IMAGE);
                 createtexture(t->id, t->w, t->w, NULL, t->tclamp, t->mipmap ? 3 : 0, t->format, GL_TEXTURE_2D, 0, 0, 0, true, t->format, true);
                 created = true;
             }
@@ -9108,10 +9144,9 @@ namespace UI
 
             hudw = hudh = t->w;
             glViewport(0, 0, hudw, hudh);
-            glClearColor(0, 0, 0, 0);
-            glClear(GL_COLOR_BUFFER_BIT);
             surfaceformat = formatcomp(t->format);
 
+            pendingtexture = 0;
             Window *w = surface->windows.find(t->comp, NULL);
             if(w)
             {
@@ -9119,10 +9154,21 @@ namespace UI
                 compmapdef = t->mapdef;
 
                 surface->show(w);
-                surface->build();
-                surface->render();
+                surface->build(); // which asks for its images
+                bool keep = pendingtexture && t->rendered && !created; // what it has stays until they're there
+                if(!keep)
+                {
+                    glClearColor(0, 0, 0, 0);
+                    glClear(GL_COLOR_BUFFER_BIT);
+                    surface->render();
+                    if(pendingtexture && !t->rendered)
+                    { // empty until it's whole
+                        glClearColor(0, 0, 0, 0);
+                        glClear(GL_COLOR_BUFFER_BIT);
+                    }
+                }
 
-                if(t->mipmap)
+                if(t->mipmap && !keep)
                 {
                     glActiveTexture_(GL_TEXTURE0);
                     glBindTexture(GL_TEXTURE_2D, t->id);
@@ -9133,9 +9179,22 @@ namespace UI
                 compmapdef = false;
                 loopvj(uiargs) uiargs[j]->flags &= ~IDF_MAP;
             }
+            else
+            {
+                glClearColor(0, 0, 0, 0);
+                glClear(GL_COLOR_BUFFER_BIT);
+            }
 
             // keep the cadence by carrying over how late this update was
             t->last = wait > 1 && elapsed >= 0 ? uiclockticks - (elapsed % wait) : uiclockticks;
+
+            if(pendingtexture)
+            { // drawn again once there may be more to draw it with
+                t->waiting = pendingtexture;
+                if(!t->rendered) t->shown = -1; // to fade in once it is
+                continue;
+            }
+            if(t->shown < 0) t->shown = max(int(uiclockticks), 1);
 
             if(t->rendered < 2) t->rendered++;
             if(!t->delay && t->rendered >= 2 && t->fbo)

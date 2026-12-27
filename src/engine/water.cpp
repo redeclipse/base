@@ -8,7 +8,7 @@ void loadcaustics(bool force)
     if(force) needcaustics = true;
     if(!caustics || !needcaustics) return;
     useshaderbyname("caustics");
-    if(caustictex) return;
+    if(caustictex) { wanttexture(caustictex); return; }
     caustictex = textureload("<comp:1,0,2>caustic");
 }
 

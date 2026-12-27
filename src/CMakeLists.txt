@@ -48,7 +48,7 @@ if(APPLE)
     set(BIN_SUFFIX _macos)
 elseif(CMAKE_SYSTEM_NAME MATCHES "Linux")
     set(BIN_SUFFIX _linux)
-elseif(CMAKE_SYSTEM_NAME MATCHES "BSD")
+elseif(CMAKE_SYSTEM_NAME MATCHES "BSD|DragonFly")
     set(BIN_SUFFIX _bsd)
 else()
     set(BIN_SUFFIX _native)
@@ -82,6 +82,10 @@ set(GAME_LIBS enet PkgConfig::ZLIB Threads::Threads)
 file(GLOB TLS_SOURCES CONFIGURE_DEPENDS support/mbedtls/library/*.c)
 add_library(mbedtls STATIC ${TLS_SOURCES})
 target_compile_options(mbedtls PRIVATE -O2)
+if(CMAKE_SYSTEM_NAME MATCHES "FreeBSD")
+    # it asks for POSIX only, which hides explicit_bzero() in FreeBSD's strings.h unless that's included first
+    set_source_files_properties(support/mbedtls/library/platform_util.c PROPERTIES COMPILE_OPTIONS "-include;strings.h")
+endif()
 target_include_directories(mbedtls PUBLIC support/mbedtls/include PRIVATE support/mbedtls/library)
 list(APPEND GAME_LIBS mbedtls)
 
@@ -113,6 +117,7 @@ set(SERVER_SOURCES
     master/link.cpp
     master/mail.cpp
     master/master.cpp
+    master/peers.cpp
     master/queue.cpp
     master/relay.cpp
     master/shield.cpp
@@ -135,7 +140,7 @@ if(BUILD_CLIENT)
     add_library(md4c STATIC support/md4c/md4c.c support/md4c/entity.c)
     target_compile_options(md4c PRIVATE -O2)
 
-    add_executable(redeclipse ${CLIENT_SOURCES} tests/slotmanager.cpp)
+    add_executable(redeclipse ${CLIENT_SOURCES} tests/blendslice.cpp tests/jobs.cpp tests/slotmanager.cpp)
     target_compile_definitions(redeclipse PRIVATE ${VERSION_DEFINES})
     target_include_directories(redeclipse PRIVATE ${GAME_INCLUDES})
     target_link_libraries(redeclipse PRIVATE ${GAME_LIBS} md4c PkgConfig::CLIENT_DEPS)

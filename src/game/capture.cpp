@@ -160,12 +160,6 @@ namespace capture
         return true;
     }
 
-    void preload()
-    {
-        preloadmodel("props/point");
-        preloadmodel("props/flag");
-    }
-
     void spectvobjectives(vector<spectv::objective> &objs)
     {
         loopv(st.flags)

@@ -458,6 +458,10 @@ SOUNDVOL(musicedit, musicedit, 0.25f);
 
 int musiccontext = MUSIC_MENU; // set by the game as it changes
 
+// whether sounds held whole are 16 bits a sample rather than 32
+VARF(IDF_INIT, soundcompact, 0, 0, 1, initwarning("sound configuration", INIT_RESET, CHANGE_SOUND));
+static inline int sampletype() { return al_ext_float32 && !soundcompact ? soundfile::FLOAT : soundfile::SHORT; }
+
 float soundmusicvolume()
 {
     switch(musiccontext)
@@ -532,6 +536,16 @@ static void soundvfsetup()
     soundvfio.tell = soundvftell;
 }
 
+// and the same for a file a worker opened itself
+static sf_count_t soundrwsize(void *data) { return (sf_count_t)SDL_RWsize((SDL_RWops *)data); }
+static sf_count_t soundrwseek(sf_count_t pos, int whence, void *data)
+{
+    return (sf_count_t)SDL_RWseek((SDL_RWops *)data, pos, whence == SEEK_SET ? RW_SEEK_SET : (whence == SEEK_CUR ? RW_SEEK_CUR : RW_SEEK_END));
+}
+static sf_count_t soundrwread(void *buf, sf_count_t len, void *data) { return (sf_count_t)SDL_RWread((SDL_RWops *)data, buf, 1, len); }
+static sf_count_t soundrwwrite(const void *buf, sf_count_t len, void *data) { return 0; }
+static sf_count_t soundrwtell(void *data) { return (sf_count_t)SDL_RWtell((SDL_RWops *)data); }
+
 const char *sounderror(bool msg)
 {
     ALenum err = alGetError();
@@ -582,6 +596,14 @@ void mapsoundslots()
     game::mapgamesounds();
 }
 
+// a stream with buffers to read into, music first
+static soundstream *emptystream()
+{
+    if(music && music->stream.wantsdata()) return &music->stream;
+    loopv(soundstreams) if(soundstreams[i]->wantsdata()) return soundstreams[i];
+    return NULL;
+}
+
 int musicloop(void *data)
 {
     SDL_LockMutex(music_mutex);
@@ -605,6 +627,7 @@ int musicloop(void *data)
 
         if(music && music->update() != AL_NO_ERROR) musicstopping = true;
         loopv(soundstreams) soundstreams[i]->update();
+        while(soundstream *s = emptystream()) s->refill();
 
         SDL_UnlockMutex(music_mutex);
         SDL_Delay(10);
@@ -922,7 +945,8 @@ void clearsound()
 soundfile *loadsoundfile(const char *name, int mixtype, bool streamed = false)
 {
     soundfile *w = new soundfile;
-    if(!w->setup(name, al_ext_float32 ? soundfile::FLOAT : soundfile::SHORT, mixtype, streamed))
+    bool whole = !streamed && mixtype != soundfile::MUSIC;
+    if(!w->setup(name, whole ? sampletype() : (al_ext_float32 ? soundfile::FLOAT : soundfile::SHORT), mixtype, streamed))
     {
         delete w;
         return NULL;
@@ -989,6 +1013,15 @@ int fademusic(int dir, bool fast)
 
 ICOMMAND(0, fademusic, "ii", (int *n, int *f), fademusic(*n, *f != 0));
 
+static float musiclevel = 1; // the volume for the music thread, only used with its mutex held
+
+// call with music_mutex held
+static void updatemusiclevel()
+{
+    musiclevel = soundmusicvolume() * lerp(1.0f, musicduckfactor, soundduckstate);
+    if(musiccontext == MUSIC_GAME || musiccontext == MUSIC_EDIT) musiclevel *= 1.0f - musicyield * musicyieldstate;
+}
+
 bool playmusic(const char *name, bool looping)
 {
     if(nosound) return false;
@@ -996,6 +1029,7 @@ bool playmusic(const char *name, bool looping)
     if(!name || !*name) return false;
 
     SDL_LockMutex(music_mutex);
+    updatemusiclevel();
     string buf;
     int passes = redirectpasses();
     loopj(passes) loopi(SOUND_MDRS) loopk(SOUND_EXTS)
@@ -1123,19 +1157,123 @@ void smartmusic(int type, bool init)
 }
 ICOMMAND(0, smartmusic, "i", (int *a), smartmusic(*a));
 
-static soundsample *loadsoundsample(const char *name, bool streamed = false)
+// streamed sounds are read as they play, so they hold next to nothing
+size_t soundmemory()
 {
-    soundsample *sample = NULL;
-    if(!(sample = soundsamples.access(name)))
+    size_t total = 0;
+    enumerate(soundsamples, soundsample, s,
     {
-        char *n = newstring(name);
-        sample = &soundsamples[n];
-        sample->name = n;
-        sample->reset();
+        ALint size = 0;
+        if(s.valid()) alGetBufferi(s.buffer, AL_SIZE, &size);
+        total += size;
+    });
+    return total;
+}
+
+static soundsample *loadsoundsample(const char *name, bool streamed = false, bool background = true);
+static bool gamesample(soundsample *sample);
+
+static void samplefailed(const char *name, soundsample *sample)
+{
+    if(!sample) filemissing(name);
+    conoutf(colourred, "Failed to load sample: %s (%s)", name, sample ? "Invalid sample" : "Not found");
+}
+
+// decodes a sound on a worker
+struct soundjob : assetjob
+{
+    soundsample *sample;
+    assetfile file;
+    soundfile sound;
+    int type, mixtype;
+
+    soundjob(soundsample *sample) : sample(sample), type(sampletype()), mixtype(al_soft_spatialize ? soundfile::SPATIAL : soundfile::MONO) {}
+
+    bool find()
+    {
+        int passes = redirectpasses();
+        loopj(passes) loopi(SOUND_FDRS) loopk(SOUND_EXTS)
+        {
+            defformatstring(name, "%s%s%s", sounddirs[i], sample->name, soundexts[k]);
+            if(file.find(name, j, passes)) return true;
+        }
+        return false;
     }
 
-    if(sample->valid(streamed)) return sample;
+    // the sample may be gone by now if this was cancelled
+    void run()
+    {
+        if(!sound.decode(file, file.path ? file.path : file.zipped, type, mixtype, error) && !error[0]) copystring(error, "failed");
+        bytes = max(sound.len, 0);
+    }
 
+    void ended()
+    {
+        sample->loading = 0;
+        assetsloading.ended(JOB_SOUND);
+    }
+
+    void dropped()
+    {
+        ended();
+        sample->asked = false;
+    }
+
+    bool apply()
+    {
+        ended();
+        if(!error[0])
+        {
+            loadtimer timer(LOADTIME_SOUND, sample->name);
+            SOUNDCHECK(sample->setup(&sound), { assetsloading.loaded("sound", sample->name); return true; }, );
+        }
+        // there may be another file it can come from, which also says what's wrong
+        soundsample *s = loadsoundsample(sample->name, false, false);
+        if(!s || !s->valid()) samplefailed(sample->name, s);
+        return true;
+    }
+};
+
+#define SOUNDJOBSCALE 9 // roughly how many times larger a sound is once it's decoded, as floats
+
+static bool queuesound(soundsample *sample)
+{
+    soundjob *job = new soundjob(sample);
+    if(!job->find())
+    {
+        delete job;
+        return false;
+    }
+    SDL_RWops *f = job->file.open();
+    if(f)
+    {
+        job->bytes = size_t(max(SDL_RWsize(f), Sint64(0)))*SOUNDJOBSCALE/(job->type == soundfile::SHORT ? 2 : 1);
+        SDL_RWclose(f);
+    }
+    assetsloading.started(JOB_SOUND);
+    sample->loading = assetjobs.submit(job, JOB_SOUND, REQUEST_SOUND);
+    return true;
+}
+
+static soundsample &addsample(const char *name)
+{
+    if(soundsample *sample = soundsamples.access(name)) return *sample;
+    char *n = newstring(name);
+    soundsample &sample = soundsamples[n];
+    sample.name = n;
+    sample.reset();
+    return sample;
+}
+
+static soundsample *loadsoundsample(const char *name, bool streamed, bool background)
+{
+    soundsample *sample = &addsample(name);
+    sample->wanted = assetworld;
+    if(sample->valid(streamed) || (!streamed && sample->loading)) return sample;
+    if(!streamed) sample->asked = true;
+
+    loadtimer timer(LOADTIME_SOUND, name);
+    if(!streamed && background && !assetsync && queuesound(sample)) return sample;
     string buf;
     int passes = redirectpasses();
     loopj(passes) loopi(SOUND_FDRS) loopk(SOUND_EXTS)
@@ -1165,24 +1303,51 @@ static soundsample *loadsoundsample(const char *name, bool streamed = false)
     return NULL;
 }
 
-static void loadsamples(soundslot &slot)
+// has a sample load unless it has been already, whether or not that worked
+static void asksample(soundsample *sample, bool streamed)
+{
+    sample->wanted = assetworld;
+    if(sample->valid(streamed) || (!streamed && (sample->loading || sample->asked)) || (streamed && sample->nofile)) return;
+    soundsample *s = loadsoundsample(sample->name, streamed);
+    if(s && (s->valid(streamed) || (!streamed && s->loading))) return;
+    if(streamed) sample->nofile = true;
+    samplefailed(sample->name, s);
+}
+
+static void asksamples(soundslot &slot) { loopv(slot.samples) asksample(slot.samples[i], slot.streamed); }
+
+// a slot that isn't asked for only lists its samples, which load once something plays them
+static void loadsamples(soundslot &slot, bool ask = true)
 {
     if(!slot.name) return; // looking up an unknown slot by name creates an empty one
 
-    soundsample *sample;
     string sam;
-
     loopi(slot.variants)
     {
         copystring(sam, slot.name);
         if(i) concatstring(sam, intstr(i + 1));
-
-        sample = loadsoundsample(sam, slot.streamed);
-        slot.samples.add(sample);
-
-        if(!sample) filemissing(sam);
-        if(!sample || !sample->valid(slot.streamed)) conoutf(colourred, "Failed to load sample: %s (%s)", sam, sample ? "Invalid sample" : "Not found");
+        slot.samples.add(&addsample(sam));
     }
+    if(ask) asksamples(slot);
+}
+
+// loads those of the map's sounds its entities play, as most maps list nearly every ambient sound there is
+void requestmapsounds()
+{
+    if(nosound) return;
+    vector<extentity *> &ents = entities::getents();
+    loopv(ents)
+    {
+        extentity &e = *ents[i];
+        if(e.type == ET_SOUND && !e.attrs.empty() && mapsounds.inrange(e.attrs[0])) asksamples(mapsounds[e.attrs[0]]);
+    }
+}
+
+// what the last map was still loading isn't wanted by the next
+void cancelmapsounds()
+{
+    if(nosound) return;
+    enumerate(soundsamples, soundsample, s, if(s.loading && !gamesample(&s)) assetjobs.cancel(s.loading));
 }
 
 // the name a sound that's gone is saved as instead, found the way it's loaded from each folder with each extension,
@@ -1237,6 +1402,9 @@ soundslot &addsoundslot(const char *id, int &index, vector<soundslot> &soundset)
     return soundset.add();
 }
 
+static inline bool isondemand(const vector<soundslot> &) { return true; }
+static inline bool isondemand(const Slotmanager<soundslot> &) { return false; }
+
 template<class SetType>
 int addsound(const char *id, const char *name, float gain, float pitch, float rolloff, float refdist, float maxdist, int variants, SetType &soundset, bool streamed = false)
 {
@@ -1255,7 +1423,7 @@ int addsound(const char *id, const char *name, float gain, float pitch, float ro
     slot.variants = clamp(variants, 1, 32); // keep things sane please
     slot.streamed = streamed;
 
-    loadsamples(slot);
+    loadsamples(slot, !isondemand(soundset));
 
     return index;
 }
@@ -1310,7 +1478,7 @@ struct mapsoundold
 
 // a map's config saves a slot's settings through floatstr, which needn't read back as exactly the float hand-written text gives
 #define MAPSOUNDPARAMEPS 1e-3f
-static inline bool mapsoundparamsame(float a, float b) { return fabs(a - b) <= MAPSOUNDPARAMEPS*max(1.f, max(fabs(a), fabs(b))); }
+static inline bool mapsoundparamsame(float a, float b) { return fabsf(a - b) <= MAPSOUNDPARAMEPS*max(1.f, max(fabsf(a), fabsf(b))); }
 
 static bool mapsoundsame(const soundslot &a, const mapsoundold &b)
 {
@@ -1340,6 +1508,7 @@ void loadmapsounds(char *file)
         o.streamed = slot.streamed;
     }
     clearmapsoundslots();
+    assetloads loads;
     execfile(file);
 
     static vector<int> remap;
@@ -1368,6 +1537,8 @@ void loadmapsounds(char *file)
         DELETEA(old[i].name);
     }
     remapentslots(ET_SOUND, remap);
+    requestmapsounds();
+    finishsounds();
     if(kept) conoutf(colourwhite, "Kept %d map sound slot%s in use that %s doesn't have", kept, kept == 1 ? "" : "s", file);
 }
 COMMAND(0, loadmapsounds, "s");
@@ -1403,12 +1574,24 @@ void mapsoundcull(int *from, int *to, int *numargs)
 }
 COMMAND(0, mapsoundcull, "iiN");
 
+static bool gamesample(soundsample *sample)
+{
+    loopv(gamesounds) if(!gamesounds[i].streamed && gamesounds[i].samples.find(sample) >= 0) return true;
+    return !previewslot.streamed && previewslot.samples.find(sample) >= 0;
+}
+
 // a sample's whole buffer is only worth keeping while a slot that isn't streamed plays it
 static bool samplewhole(soundsample *sample)
 {
     loopv(mapsounds) if(!mapsounds[i].streamed && mapsounds[i].samples.find(sample) >= 0) return true;
-    loopv(gamesounds) if(!gamesounds[i].streamed && gamesounds[i].samples.find(sample) >= 0) return true;
-    return !previewslot.streamed && previewslot.samples.find(sample) >= 0;
+    return gamesample(sample);
+}
+
+// frees the sounds only the last map used
+void freesounds()
+{
+    if(nosound) return;
+    enumerate(soundsamples, soundsample, s, if(s.valid() && !gamesample(&s) && (s.wanted != assetworld || !samplewhole(&s))) s.cleanup());
 }
 
 void mapsoundstream(int *index, int *streamed, int *numargs)
@@ -1432,6 +1615,13 @@ void mapsoundstream(int *index, int *streamed, int *numargs)
 }
 COMMAND(0, mapsoundstream, "iiN");
 
+
+// whether a sample is there or on its way, asking for it if it hasn't been
+static bool sampleplayable(soundsample *sample, bool streamed)
+{
+    asksample(sample, streamed);
+    return sample->valid(streamed) || (!streamed && sample->loading);
+}
 
 static inline bool sourcecmp(const soundsource *x, const soundsource *y) // sort with most likely to be culled first!
 {
@@ -1529,7 +1719,8 @@ void updatesounds()
         if((!s.ends || lastmillis < s.ends) && s.active())
         {
             s.update();
-            continue;
+            if(s.slot && (s.waiting || alIsSource(s.source))) continue;
+            // it gave up waiting for its sample, so on to what comes after it
         }
         s.cleanup();
 
@@ -1544,11 +1735,11 @@ void updatesounds()
             soundslot *slot = &soundset[n];
             int variant = slot->variants > 1 ? rnd(slot->variants) : 0;
             soundsample *sample = slot->samples.inrange(variant) ? slot->samples[variant] : slot->samples[0];
-            if(!sample || !sample->valid(slot->streamed)) continue;
+            if(!sample || !sampleplayable(sample, slot->streamed)) continue;
 
             s.slot = slot;
             s.slotnum = n;
-            SOUNDCHECK(s.push(sample), break, conoutf(colourred, "Error playing buffered sample [%d] %s (%d): %s [%s@%s:%d]", n, sample->name, s.index, alGetString(err), al_errfunc, al_errfile, al_errline));
+            SOUNDCHECK(s.start(sample), break, conoutf(colourred, "Error playing buffered sample [%d] %s (%d): %s [%s@%s:%d]", n, sample->name, s.index, alGetString(err), al_errfunc, al_errfile, al_errline));
         }
         //conoutf(colourgrey, "Clearing sound source %d [%d] %d [%d] %s", s.source, s.index, s.ends, lastmillis, soundsources[i].playing() ? "playing" : "not playing");
         if(!s.active()) s.clear();
@@ -1558,10 +1749,11 @@ void updatesounds()
 
     SDL_LockMutex(music_mutex);
     bool hasmusic = music != NULL;
-    bool musicvalid = music && music->valid();
+    bool musicvalid = music && music->valid(), stopping = musicstopping;
+    updatemusiclevel();
     SDL_UnlockMutex(music_mutex);
 
-    if(!musicvalid || (hasmusic && (musicstopping || nosound || !soundmastervol || soundmusicvolume() <= 0 || !playingmusic())))
+    if(!musicvalid || (hasmusic && (stopping || nosound || !soundmastervol || soundmusicvolume() <= 0 || !playingmusic())))
         stopmusic();
 
     game::updatemusic();
@@ -1680,7 +1872,7 @@ int emitsound(int n, vec *pos, physent *d, int *hook, int flags, float gain, flo
 
         int variant = slot->variants > 1 ? rnd(slot->variants) : 0;
         soundsample *sample = slot->samples.inrange(variant) ? slot->samples[variant] : slot->samples[0];
-        if(!sample || !sample->valid(slot->streamed)) return -1;
+        if(!sample || !sampleplayable(sample, slot->streamed)) return -1;
         if(slot->streamed && !streamroom(slot, *pos, flags, gain, rolloff, refdist, maxdist, hook)) return -1;
 
         int index = soundindex(slot, n, *pos, flags, hook);
@@ -1718,7 +1910,7 @@ int emitsound(int n, vec *pos, physent *d, int *hook, int flags, float gain, flo
 
         // conoutf(colouryellow, "SND: %d / %.6g %.6g %.6g [%d] (%d)", index, s.pos.x, s.pos.y, s.pos.z, s.owner ? s.owner->type : -1, s.hook ? *s.hook : -1);
 
-        SOUNDCHECK(s.push(sample), return index, conoutf(colourred, "Error playing sample [%d] %s (%d): %s [%s@%s:%d]", n, sample->name, index, alGetString(err), al_errfunc, al_errfile, al_errline));
+        SOUNDCHECK(s.start(sample), return index, conoutf(colourred, "Error playing sample [%d] %s (%d): %s [%s@%s:%d]", n, sample->name, index, alGetString(err), al_errfunc, al_errfile, al_errline));
     }
 
     return -1;
@@ -1837,6 +2029,7 @@ void resetsound()
         soundsamples.clear();
         return;
     }
+    assetloads loads;
     loopv(gamesounds)
     {
         gamesounds[i].samples.shrink(0);
@@ -1845,8 +2038,10 @@ void resetsound()
     loopv(mapsounds)
     {
         mapsounds[i].samples.shrink(0);
-        loadsamples(mapsounds[i]);
+        loadsamples(mapsounds[i], false);
     }
+    requestmapsounds();
+    finishsounds();
     buildenvzones();
 }
 
@@ -1862,16 +2057,34 @@ bool soundfile::setup(const char *name, int t, int m, bool streamed)
         return false;
     }
 
-    sndfile = sf_open_virtual(&soundvfio, SFM_READ, &info, viofile);
+    string error = "";
+    if(start(name, t, m, streamed, error)) return true;
+    if(error[0]) conoutf(colourred, "%s", error);
+    return false;
+}
+
+// all of a sound held whole, for a worker
+bool soundfile::decode(const assetfile &file, const char *name, int t, int m, string &error)
+{
+    rwfile = file.open();
+    if(!rwfile || !start(name, t, m, false, error)) return false;
+    closefile();
+    return true;
+}
+
+bool soundfile::start(const char *name, int t, int m, bool streamed, string &error)
+{
+    static SF_VIRTUAL_IO rwio = { soundrwsize, soundrwseek, soundrwread, soundrwwrite, soundrwtell };
+    sndfile = rwfile ? sf_open_virtual(&rwio, SFM_READ, &info, rwfile) : sf_open_virtual(&soundvfio, SFM_READ, &info, viofile);
     if(!sndfile)
     {
-        conoutf(colourred, "Failed to create libsndfile context: %s (%s)", name, sf_strerror(NULL));
+        formatstring(error, "Failed to create libsndfile context: %s (%s)", name, sf_strerror(NULL));
         clear();
         return false;
     }
     if(info.frames <= 0 || info.frames >= SF_COUNT_MAX)
     {
-        conoutf(colourred, "Invalid sound file frame count: %s (%li)", name, info.frames);
+        formatstring(error, "Invalid sound file frame count: %s (%li)", name, long(info.frames));
         clear();
         return false;
     }
@@ -1917,12 +2130,13 @@ bool soundfile::setup(const char *name, int t, int m, bool streamed)
 
     if(!format)
     {
-        conoutf(colourred, "Unsupported channel count in: %s (%d)", name, info.channels);
+        formatstring(error, "Unsupported channel count in: %s (%d)", name, info.channels);
         clear();
         return false;
     }
 
-    return mixtype == soundfile::MUSIC || streamed ? setupmus() : setupsnd();
+    if(type == soundfile::SHORT) sf_command(sndfile, SFC_SET_CLIPPING, NULL, SF_TRUE); // or a peak over full volume wraps around
+    return mixtype == soundfile::MUSIC || streamed ? setupmus() : setupsnd(error);
 }
 
 bool soundfile::setupmus()
@@ -1948,7 +2162,7 @@ bool soundfile::setupmus()
 void soundfile::seek(float secs)
 {
     if(!sndfile || info.frames <= 0) return;
-    sf_seek(sndfile, sf_count_t(max(secs, 0.f) * info.samplerate) % info.frames, SF_SEEK_SET);
+    position = max(sf_seek(sndfile, sf_count_t(max(secs, 0.f) * info.samplerate) % info.frames, SF_SEEK_SET), sf_count_t(0));
 }
 
 bool soundfile::fillmus(bool retry)
@@ -1970,10 +2184,12 @@ bool soundfile::fillmus(bool retry)
         if(!retry)
         {
             sf_seek(sndfile, 0, SF_SEEK_SET);
+            position = 0;
             return fillmus(true);
         }
         return false;
     }
+    position += frames;
     if(downmix) switch(type)
     {
         case soundfile::FLOAT:
@@ -1998,12 +2214,31 @@ bool soundfile::fillmus(bool retry)
     return true;
 }
 
-bool soundfile::setupsnd()
+#define SHORTREADSAMPLES 4096
+
+// reads all of it as 16 bits by way of floats, as a peak over full volume could wrap around otherwise
+sf_count_t soundfile::readshorts()
+{
+    float buf[SHORTREADSAMPLES];
+    sf_count_t total = 0, step = max(SHORTREADSAMPLES/info.channels, 1);
+    if(info.channels > SHORTREADSAMPLES) return 0;
+    while(total < info.frames)
+    {
+        sf_count_t got = sf_readf_float(sndfile, buf, min(step, info.frames - total));
+        if(got <= 0) break;
+        short *dst = &data_s[total*info.channels];
+        loopi(int(got)*info.channels) dst[i] = short(floorf(clamp(buf[i]*32768.f + 0.5f, -32768.f, 32767.f)));
+        total += got;
+    }
+    return total;
+}
+
+bool soundfile::setupsnd(string &error)
 {
     // a sound held whole is counted in samples, and one longer than this is for streaming, as its header's count could be anything
     if(info.channels <= 0 || info.frames > SOUND_MAXSAMPLES / info.channels)
     {
-        conoutf(colourred, "Sound is too long to hold whole (%li frames), stream it instead", long(info.frames));
+        formatstring(error, "Sound is too long to hold whole (%li frames), stream it instead", long(info.frames));
         return false;
     }
     size_t samples = size_t(info.frames) * size_t(info.channels);
@@ -2017,7 +2252,7 @@ bool soundfile::setupsnd()
         case soundfile::SHORT:
             data_s = new (false) short[samples];
             if(!data_s) return false;
-            frames = sf_readf_short(sndfile, data_s, info.frames);
+            frames = readshorts();
             break;
         default: return false;
     }
@@ -2076,7 +2311,9 @@ void soundfile::reset()
     data_s = NULL;
     sndfile = NULL;
     viofile = NULL;
-    downmix = false;
+    rwfile = NULL;
+    downmix = reading = dropped = false;
+    position = 0;
     memset(&info, 0, sizeof (info));
 }
 
@@ -2088,9 +2325,18 @@ void soundfile::clear()
         case FLOAT: if(data_f) delete[] data_f; break;
         default: break;
     }
-    if(sndfile) sf_close(sndfile);
-    if(viofile) viofile->close();
+    closefile();
     reset();
+}
+
+void soundfile::closefile()
+{
+    if(sndfile) sf_close(sndfile);
+    delete viofile;
+    if(rwfile) SDL_RWclose(rwfile);
+    sndfile = NULL;
+    viofile = NULL;
+    rwfile = NULL;
 }
 
 ALenum soundsample::setup(soundfile *s)
@@ -2099,10 +2345,10 @@ ALenum soundsample::setup(soundfile *s)
     if(alIsBuffer(buffer))
     {
         alDeleteBuffers(1, &buffer);
-        SOUNDERRORTRACK(clear(); return err);
+        SOUNDERRORTRACK(cleanup(); return err);
     }
     alGenBuffers(1, &buffer);
-    SOUNDERRORTRACK(clear(); return err);
+    SOUNDERRORTRACK(cleanup(); return err);
 
     time = s->frames / (float)s->info.samplerate;
 
@@ -2112,7 +2358,7 @@ ALenum soundsample::setup(soundfile *s)
         case soundfile::FLOAT: alBufferData(buffer, s->format, s->data_f, s->len, s->info.samplerate); break;
         default: return AL_INVALID_OPERATION;
     }
-    SOUNDERRORTRACK(clear(); return err);
+    SOUNDERRORTRACK(cleanup(); return err);
     return AL_NO_ERROR;
 }
 
@@ -2123,6 +2369,8 @@ void soundsample::reset()
 
 void soundsample::cleanup()
 {
+    if(loading) assetjobs.cancel(loading);
+    asked = false;
     if(valid()) alDeleteBuffers(1, &buffer);
     buffer = AL_INVALID;
 }
@@ -2163,6 +2411,7 @@ void soundstream::track(ALuint bufid, sf_count_t frames)
     {
         queuedframes += frames - bufframes[i];
         bufframes[i] = frames;
+        if(frames) readframes = data->position;
         break;
     }
 }
@@ -2186,7 +2435,11 @@ ALenum soundstream::queue()
     int r = 0;
     for(; r < MUSICBUFS; r++)
     {
-        if(!data->fillmus(!looping)) break;
+        if(!data->fillmus(!looping))
+        {
+            drained = true;
+            break;
+        }
         SOUNDCHECKTRACK(fill(buffer[r]), , return err);
         track(buffer[r], data->frames);
     }
@@ -2202,7 +2455,7 @@ ALenum soundstream::queue()
     return AL_NO_ERROR;
 }
 
-// runs on the music thread: refills the buffers the source has played and restarts it if it ran dry waiting for them
+// runs on the music thread: takes back the buffers the source has played and restarts it if it ran dry waiting for them
 ALenum soundstream::update()
 {
     if(ended || !data || !alIsSource(source)) return AL_NO_ERROR;
@@ -2220,13 +2473,7 @@ ALenum soundstream::update()
         alSourceUnqueueBuffers(source, 1, &bufid);
         SOUNDERRORTRACK(ended = true; return err);
         track(bufid, 0);
-
-        if(!data->fillmus(!looping)) continue;
-        SOUNDCHECKTRACK(fill(bufid), , { ended = true; return err; });
-        track(bufid, data->frames);
-
-        alSourceQueueBuffers(source, 1, &bufid);
-        SOUNDERRORTRACK(ended = true; return err);
+        if(empty.length() < MUSICBUFS) empty.add(bufid);
     }
 
     alGetSourcei(source, AL_SOURCE_STATE, &state);
@@ -2234,24 +2481,65 @@ ALenum soundstream::update()
     {
         alGetSourcei(source, AL_BUFFERS_QUEUED, &queued);
         if(queued > 0) alSourcePlay(source);
-        else ended = true;
+        else if(drained || empty.empty()) ended = true;
         SOUNDERRORTRACK(ended = true; return err);
     }
 
     return AL_NO_ERROR;
 }
 
+// runs on the music thread with its lock, which it lets go of while it reads, as the disk can take a while to answer;
+// what was reading may be gone by the time it has it back
+void soundstream::refill()
+{
+    soundfile *file = data;
+    bool retry = !looping;
+    file->reading = true;
+    SDL_UnlockMutex(music_mutex);
+    bool filled = file->fillmus(retry);
+    SDL_LockMutex(music_mutex);
+    file->reading = false;
+    if(file->dropped)
+    {
+        delete file;
+        return;
+    }
+    if(seekto >= 0)
+    {
+        float offset = seekto;
+        seekto = -1;
+        seek(offset);
+        return;
+    }
+    if(!filled)
+    {
+        drained = true;
+        return;
+    }
+    ALuint bufid = empty.remove(0);
+    SOUNDCHECKTRACK(fill(bufid), , { ended = true; return; });
+    track(bufid, file->frames);
+    alSourceQueueBuffers(source, 1, &bufid);
+    SOUNDERRORTRACK(ended = true; return);
+}
+
 // restarts the source from another place in the file
 ALenum soundstream::seek(float offset)
 {
     if(!data || !alIsSource(source)) return AL_INVALID_OPERATION;
+    if(data->reading)
+    { // the music thread does it once it's done with the file
+        seekto = max(offset, 0.f);
+        return AL_NO_ERROR;
+    }
 
     SOUNDERROR();
     alSourceStop(source);
     alSourcei(source, AL_BUFFER, 0);
     SOUNDERRORTRACK(ended = true; return err);
 
-    ended = false;
+    ended = drained = false;
+    empty.setsize(0);
     loopi(MUSICBUFS) bufframes[i] = 0;
     queuedframes = 0;
     data->seek(offset);
@@ -2269,12 +2557,19 @@ void soundstream::clear()
         buffer[i] = 0;
     }
     alGetError();
+    if(data && data->reading)
+    { // the music thread deletes it once it's done with it
+        data->dropped = true;
+        data = NULL;
+    }
     DELETEP(data);
     source = AL_INVALID;
+    empty.setsize(0);
     loopi(MUSICBUFS) bufframes[i] = 0;
     queuedframes = 0;
+    seekto = -1;
     looping = true;
-    ended = false;
+    ended = drained = false;
 }
 
 void soundslot::reset()
@@ -2287,6 +2582,7 @@ ALenum soundsource::setup(soundsample *s)
 {
     if(!s->valid(slot->streamed)) return AL_NO_ERROR;
 
+    loadtimer timer(LOADTIME_SOUND, slot->streamed ? s->name : NULL);
     SOUNDERROR();
     if(alIsSource(source))
     {
@@ -2421,7 +2717,7 @@ float soundsource::startoffset()
 
 void soundsource::resync()
 {
-    if(!valid() || length <= 0) return;
+    if(!valid() || waiting || length <= 0) return;
     if(stream)
     {
         SDL_LockMutex(music_mutex);
@@ -2451,6 +2747,7 @@ void soundsource::cleanup()
     bool streamed = stream != NULL;
     if(streamed) SDL_LockMutex(music_mutex);
 
+    waiting = NULL;
     if(valid())
     {
         if(al_ext_efx)
@@ -2479,6 +2776,8 @@ void soundsource::cleanup()
 void soundsource::reset(bool dohook)
 {
     source = dirfilter = efxfilter = AL_INVALID;
+    waiting = NULL;
+    asked = 0;
     pos = curpos = vel = vec(0, 0, 0);
     vpos = NULL;
     slot = NULL;
@@ -2545,6 +2844,7 @@ ALenum soundsource::update()
         if(owner) vpos = game::getplayersoundpos(owner);
         if(vpos) pos = *vpos;
     }
+    if(waiting) return wait();
     material = lookupmaterial(pos);
 
     if(mute) curgain = 0.0f;
@@ -2659,13 +2959,14 @@ ALenum soundsource::update()
 
 bool soundsource::valid()
 {
-    if(nosound || !alIsSource(source)) return false;
+    if(nosound || (!waiting && !alIsSource(source))) return false;
     return true;
 }
 
 bool soundsource::active()
 {
     if(!valid()) return false;
+    if(waiting) return true;
     if(stream) return !stream->ended; // it may run dry for a moment, which the music thread recovers from
     ALint value;
     alGetSourcei(source, AL_SOURCE_STATE, &value);
@@ -2675,7 +2976,7 @@ bool soundsource::active()
 
 bool soundsource::playing()
 {
-    if(!valid()) return false;
+    if(!valid() || waiting) return false;
     ALint value;
     alGetSourcei(source, AL_SOURCE_STATE, &value);
     if(value != AL_PLAYING) return false;
@@ -2706,6 +3007,44 @@ ALenum soundsource::stop()
     SOUNDERROR();
     alSourceStop(source);
     SOUNDERRORTRACK(clear(); return err);
+    return AL_NO_ERROR;
+}
+
+#define SOUNDLATE 100 // milliseconds after which a sound that hadn't loaded is no longer worth playing
+#define SOUNDLATEANNOUNCE 1000 // likewise for an announcement
+
+// plays a sample, or waits for it with nothing to hear if it's still loading
+ALenum soundsource::start(soundsample *s)
+{
+    if(slot->streamed || !s->loading) return push(s);
+    waiting = s;
+    asked = totalmillis;
+    assetjobs.setpriority(s->loading, REQUEST_HEARD);
+    return AL_NO_ERROR;
+}
+
+// while there's still nothing to hear; stops waiting if it's too late for it
+ALenum soundsource::wait()
+{
+    int late = totalmillis - asked;
+    bool resumes = (flags&(SND_LOOP|SND_MAP)) != 0; // goes on from where it would have got to, however late it is
+    if(!resumes && !(flags&SND_PREVIEW) && late > (flags&SND_DUCKING ? SOUNDLATEANNOUNCE : SOUNDLATE))
+    {
+        waiting = NULL;
+        return AL_NO_ERROR;
+    }
+    if(waiting->loading) return AL_NO_ERROR;
+    soundsample *s = waiting;
+    waiting = NULL;
+    float skip = resumes && (flags&(SND_LOOP|SND_MAP)) != (SND_LOOP|SND_MAP) ? late/1000.f*clamp(pitch*slot->pitch, FVAR_NONZERO, 100.f) : 0.f; // looping map sounds follow the match
+    if(!s->valid() || (!(flags&SND_LOOP) && skip >= s->time)) return AL_NO_ERROR;
+    if(flags&SND_PREVIEW) millis = lastmillis;
+    SOUNDCHECK(push(s), , return err);
+    if(skip > 0 && s->time > 0 && alIsSource(source))
+    {
+        alSourcef(source, AL_SEC_OFFSET, fmodf(skip, s->time));
+        alGetError();
+    }
     return AL_NO_ERROR;
 }
 
@@ -2808,8 +3147,7 @@ bool musicstream::updategain()
         return false;
     }
 
-    gain = soundmusicvolume() * lerp(1.0f, musicduckfactor, soundduckstate);
-    if(musiccontext == MUSIC_GAME || musiccontext == MUSIC_EDIT) gain *= 1.0f - musicyield * musicyieldstate;
+    gain = musiclevel;
 
     if(fademillis)
     {
@@ -2925,9 +3263,7 @@ int musicstream::millis()
     ALint offset = 0;
     alGetSourcei(source, AL_SAMPLE_OFFSET, &offset);
     if(alGetError() != AL_NO_ERROR) return -1;
-    sf_count_t pos = sf_seek(data->sndfile, 0, SF_SEEK_CUR);
-    if(pos < 0) return -1;
-    pos += offset - stream.queuedframes;
+    sf_count_t pos = stream.readframes + offset - stream.queuedframes; // the music thread may be reading the file
     if(data->info.frames > 0)
     {
         pos %= data->info.frames;

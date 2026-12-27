@@ -257,6 +257,9 @@ char *cubecasefind(const char *haystack, const char *needle)
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <dirent.h>
+#include <utime.h>
+#else
+#include <sys/utime.h>
 #endif
 
 string homedir = "";
@@ -349,7 +352,7 @@ void backup(const char *fname, const char *ext, int revision, int start, bool st
 char *makerelpath(const char *dir, const char *file, const char *prefix, const char *cmd)
 {
     static string tmp;
-    if(file && !strncmp(file, "<comp", 5))
+    if(file && compositename(file))
     {
         copystring(tmp, file);
         return tmp;
@@ -490,6 +493,40 @@ int filemodifystamp(const char *path)
     return buf.st_mtime;
 }
 
+// where a file of ours is kept in the home directory, without making its folders as findfile() does when writing
+const char *homefile(const char *name)
+{
+    static string s;
+    formatstring(s, "%s%s", homedir, name);
+    path(s);
+    return s;
+}
+
+// the size and modified time of the file at path itself, false when it isn't an ordinary file
+bool filedetails(const char *path, llong &size, llong &modified)
+{
+#ifdef WIN32
+    struct _stat64 buf;
+    if(_stat64(path, &buf) < 0 || !(buf.st_mode&_S_IFREG)) return false;
+#else
+    struct stat buf;
+    if(stat(path, &buf) < 0 || !S_ISREG(buf.st_mode)) return false;
+#endif
+    size = buf.st_size;
+    modified = buf.st_mtime;
+    return true;
+}
+
+// sets the modified time of the file at path to now
+bool touchfile(const char *path)
+{
+#ifdef WIN32
+    return _utime(path, NULL) == 0;
+#else
+    return utime(path, NULL) == 0;
+#endif
+}
+
 bool createdir(const char *path)
 {
     size_t len = strlen(path);
@@ -517,8 +554,11 @@ size_t fixdir(char *dir)
     return len;
 }
 
+int filesources = 0; // goes up whenever a name can come to mean another file, for what remembers where files are
+
 void sethomedir(const char *dir)
 {
+    filesources++;
     fixdir(copystring(homedir, dir));
 }
 
@@ -531,6 +571,7 @@ void appendhomedir(const char *dir)
 {
     concformatstring(homedir, "%c%s", PATHDIV, dir);
     fixdir(homedir);
+    filesources++;
 }
 
 int maskpackagedirs(int flags)
@@ -540,11 +581,22 @@ int maskpackagedirs(int flags)
     return oldmask;
 }
 
+// whether a folder is one that files are found in without its name
+bool ispackagedir(const char *dir)
+{
+    string s;
+    formatstring(s, "%s%c", dir, PATHDIV);
+    path(s);
+    loopv(packagedirs) if(!strcmp(packagedirs[i].name, s)) return true;
+    return false;
+}
+
 void addpackagedir(const char *dir, int flags)
 {
     packagedir &pdir = packagedirs.add();
     fixdir(copystring(pdir.name, dir));
     pdir.flags = flags;
+    filesources++;
     conoutf(colourwhite, "Added package: %s", pdir.name);
 }
 
@@ -587,6 +639,7 @@ static struct redirectstate
 
     void clear()
     {
+        if(defs.length()) filesources++;
         loopv(defs)
         {
             DELETEA(defs[i].removed);
@@ -783,6 +836,7 @@ static void fileredirect(const char *removed, const char *replacement, int *colo
     redirectkey(removed, key);
     if(!redirectvalid(key, replacement)) return;
     redirects.clearcache();
+    filesources++;
     bool pattern = strpbrk(key, "*?|") != NULL;
     int *index = pattern ? NULL : redirects.exact.access(key);
     if(pattern) loopv(redirects.patterns) if(!strcmp(redirects.defs[redirects.patterns[i]].removed, key))
@@ -901,7 +955,7 @@ static bool redirectfound(const char *name, void *data)
 
 static bool redirectresolved(const char *name, void *data)
 {
-    return !strncmp(name, "<comp", 5) || redirectfound(name, data);
+    return compositename(name) || redirectfound(name, data);
 }
 
 // whether the redirects from name, followed while each step is gone, end in a drop (an empty replacement)
@@ -914,7 +968,7 @@ static bool redirectdropped(const char *name)
         if(!cur) return false;
         if(!*cur) return true;
         string buf;
-        if(!strncmp(cur, "<comp", 5) || findzipfile(cur) || searchfile(cur, "r", buf)) return false;
+        if(compositename(cur) || findzipfile(cur) || searchfile(cur, "r", buf)) return false;
         cur = redirectlookup(cur).replacement;
     }
     return false;
@@ -1723,6 +1777,32 @@ stream *openrawfile(const char *filename, const char *mode)
     if(!found) return NULL;
     filestream *file = new filestream;
     if(!file->open(found, mode)) { delete file; return NULL; }
+    return file;
+}
+
+// everywhere findfile() looks for a file to read, in the same order, for something else to try as that needs the main thread
+void filepaths(const char *filename, vector<char *> &paths)
+{
+    string s;
+    if(homedir[0])
+    {
+        formatstring(s, "%s%s", homedir, filename);
+        paths.add(newstring(path(s)));
+    }
+    copystring(s, filename);
+    paths.add(newstring(path(s)));
+    loopvrev(packagedirs) if((packagedirs[i].flags & packagedirmask) == packagedirs[i].flags)
+    {
+        formatstring(s, "%s%s", packagedirs[i].name, filename);
+        paths.add(newstring(path(s)));
+    }
+}
+
+// opens exactly this file, which any thread can do
+stream *openpath(const char *path, const char *mode)
+{
+    filestream *file = new filestream;
+    if(!file->open(path, mode)) { delete file; return NULL; }
     return file;
 }
 

@@ -101,10 +101,13 @@ struct SlotShaderParamState : LocalShaderParamState
 #define SHADER_ENUM(en, um) \
     en(um, Default, DEFAULT, 0) en(um, World, WORLD, 1<<0) en(um, Environment Map, ENVMAP, 1<<1) en(um, Refract, REFRACT, 1<<2) \
     en(um, Option, OPTION, 1<<3) en(um, Dynamic, DYNAMIC, 1<<4) en(um, Triplanar, TRIPLANAR, 1<<5) \
-    en(um, Invlaid, INVALID, 1<<6) en(um, Deferred, DEFERRED, 1<<7)
+    en(um, Invlaid, INVALID, 1<<6) en(um, Deferred, DEFERRED, 1<<7) \
+    en(um, On Demand, ONDEMAND, 1<<8)
 ENUM_ALN(SHADER);
 
 #define MAXVARIANTROWS 32
+
+enum { SHADER_UNBUILT = 0, SHADER_ASKED, SHADER_STARTED, SHADER_BUILT }; // how far a shader's program is: the driver may still be compiling one that's started
 
 struct Slot;
 struct VSlot;
@@ -139,7 +142,7 @@ struct Shader
 
     char *name, *vsstr, *psstr, *defer;
     int defsrc = -1, defline = 0, fromsrc = -1, fromline = 0; // the file and line that defined it, and that called the alias that did, for its compile errors
-    int type;
+    int type, build;
     GLuint program, vsobj, psobj;
     vector<SlotShaderParamState> defaultparams;
     vector<GlobalShaderParamUse> globalparams;
@@ -148,14 +151,14 @@ struct Shader
     Shader *variantshader;
     vector<Shader *> variants;
     ushort *variantrows;
-    bool standard, forced, used, mapdef, defermap;
+    bool standard, forced, used, mapdef, defermap, ondemand; // ondemand: neither it nor its variants are compiled until something asks for them
     Shader *reusevs, *reuseps;
     vector<UniformLoc> uniformlocs;
     vector<AttribLoc> attriblocs;
     vector<FragDataLoc> fragdatalocs;
     const void *owner;
 
-    Shader() : name(NULL), vsstr(NULL), psstr(NULL), defer(NULL), type(SHADER_DEFAULT), program(0), vsobj(0), psobj(0), variantshader(NULL), variantrows(NULL), standard(false), forced(false), used(false), mapdef(false), defermap(false), reusevs(NULL), reuseps(NULL), owner(NULL)
+    Shader() : name(NULL), vsstr(NULL), psstr(NULL), defer(NULL), type(SHADER_DEFAULT), build(SHADER_UNBUILT), program(0), vsobj(0), psobj(0), variantshader(NULL), variantrows(NULL), standard(false), forced(false), used(false), mapdef(false), defermap(false), ondemand(false), reusevs(NULL), reuseps(NULL), owner(NULL)
     {
     }
 
@@ -175,6 +178,7 @@ struct Shader
 
     void flushparams(Slot *slot = NULL)
     {
+        if(!program) return; // the loading screen can draw with one that's still to be compiled again, which has yet to find its parameters
         if(!used) { allocparams(slot); used = true; }
         loopv(globalparams) globalparams[i].flush();
     }
@@ -214,14 +218,20 @@ struct Shader
         for(int i = row+1; i <= MAXVARIANTROWS; ++i) ++variantrows[i];
     }
 
-    void setvariant_(int col, int row)
+    // the one drawn with for a variant, which can be a lower one
+    Shader *pickvariant(int col, int row)
     {
-        Shader *s = this;
         if(variantrows)
         {
             int start = variantrows[row], end = variantrows[row+1];
-            for(col = min(start + col, end-1); col >= start; --col) if(!variants[col]->invalid()) { s = variants[col]; break; }
+            for(col = min(start + col, end-1); col >= start; --col) if(!variants[col]->invalid()) return variants[col];
         }
+        return this;
+    }
+
+    void setvariant_(int col, int row)
+    {
+        Shader *s = pickvariant(col, row);
         if(lastshader!=s) s->bindprograms();
     }
 
@@ -276,7 +286,11 @@ struct Shader
         lastshader->setslotparams(slot, vslot);
     }
 
-    bool compile();
+    void ask();
+    void start();
+    bool compiled() const;
+    bool finish();
+    GLuint getobj(bool vs);
     void cleanup(bool full = false);
 
     static int uniformlocversion();
@@ -468,8 +482,7 @@ extern int savemapshaders(stream *h);
 
 struct ImageData
 {
-    int w, h, bpp, levels, align, pitch;
-    GLenum compressed;
+    int w, h, bpp, pitch;
     uchar *data;
     void *owner;
     void (*freefunc)(void *);
@@ -479,9 +492,9 @@ struct ImageData
     {}
 
 
-    ImageData(int nw, int nh, int nbpp, int nlevels = 1, int nalign = 0, GLenum ncompressed = GL_FALSE)
+    ImageData(int nw, int nh, int nbpp)
     {
-        setdata(NULL, nw, nh, nbpp, nlevels, nalign, ncompressed);
+        setdata(NULL, nw, nh, nbpp);
     }
 
     ImageData(int nw, int nh, int nbpp, uchar *data)
@@ -493,36 +506,14 @@ struct ImageData
     ImageData(SDL_Surface *s) { wrap(s); }
     ~ImageData() { cleanup(); }
 
-    void setdata(uchar *ndata, int nw, int nh, int nbpp, int nlevels = 1, int nalign = 0, GLenum ncompressed = GL_FALSE)
+    void setdata(uchar *ndata, int nw, int nh, int nbpp)
     {
         w = nw;
         h = nh;
         bpp = nbpp;
-        levels = nlevels;
-        align = nalign;
-        pitch = align ? 0 : w*bpp;
-        compressed = ncompressed;
-        data = ndata ? ndata : new uchar[calcsize()];
+        pitch = w*bpp;
+        data = ndata ? ndata : new uchar[w*h*bpp];
         if(!ndata) { owner = this; freefunc = NULL; }
-    }
-
-    int calclevelsize(int level) const { return ((max(w>>level, 1)+align-1)/align)*((max(h>>level, 1)+align-1)/align)*bpp; }
-
-    int calcsize() const
-    {
-        if(!align) return w*h*bpp;
-        int lw = w, lh = h,
-            size = 0;
-        loopi(levels)
-        {
-            if(lw<=0) lw = 1;
-            if(lh<=0) lh = 1;
-            size += ((lw+align-1)/align)*((lh+align-1)/align)*bpp;
-            if(lw*lh==1) break;
-            lw >>= 1;
-            lh >>= 1;
-        }
-        return size;
     }
 
     void disown()
@@ -568,7 +559,40 @@ struct TextureAnim
 };
 
 extern int texturepause;
+
+// what an image is for, which decides how it can be made smaller
+enum
+{
+    TEXKIND_OTHER = 0, // left as it is unless it has <compress>
+    TEXKIND_COLOUR,
+    TEXKIND_NORMAL,    // may lose its blue, which unpackbump() in shaders puts back
+    TEXKIND_DATA       // a mixer or masks, with channels that have nothing to do with each other
+};
+
 extern Uint32 getclockticks();
+
+struct Texture;
+extern void canceltexture(Texture *t);
+
+// how a slot's texture was made, which can be from two images, so it can be made again from more than its name
+struct texsource
+{
+    char *name, *combine;
+    int type, combinetype;
+    bool premul, hidden;
+
+    texsource(const char *name, const char *combine, int type, int combinetype, bool premul, bool hidden) : name(newstring(name)), combine(combine ? newstring(combine) : NULL),
+        type(type), combinetype(combinetype), premul(premul), hidden(hidden) {}
+    ~texsource()
+    {
+        delete[] name;
+        delete[] combine;
+    }
+
+private:
+    texsource(const texsource &);
+    texsource &operator=(const texsource &);
+};
 
 struct Texture
 {
@@ -585,6 +609,7 @@ struct Texture
         MIRROR     = 1<<12,
         GC         = 1<<13,
         COMPOSITE  = 1<<14,
+        NOBLUE     = 1<<15, // a normal map that has only red and green
         FLAGS      = 0xFF00
     };
 
@@ -595,9 +620,38 @@ struct Texture
     GLuint id, fbo;
     GLenum format;
     uchar *alphamask;
+    int owner, phase; // what its memory was first counted as, so it stays that when reloaded
+    int kind; // what it was loaded for, one of TEXKIND_*
+    int wanted; // the world it was last asked for in, see assetworld
+    int failed; // the world it couldn't be brought back in
+    uint loading; // the job loading it, during which it shows its placeholder
+    int shown; // when it finished loading during play, to fade in from, or 0
+    uint waiting; // for a composite, the job of an image it was drawn without
+    bvec4 colour; // its average, for a slot's texture or one shown before it has loaded
+    bool coloured; // whether that is known
+    bool maskused; // something has asked for the alpha mask
+    bool freed; // a map change freed its pixels, or it's a skin nothing has drawn yet; they're loaded when it's next wanted
+    bool needed; // a load is waiting for it
+    bool mapped; // loading for the map, whose kept pictures are drawn again after the last of these
+    bool guessed; // its placeholder isn't from its own colour
+    bool maskless; // its alpha mask couldn't be made
+    int priority, nextpriority; // while it's loading
+    uint masking; // the job making its alpha mask
+    int detail; // the size it was lowered to, or 0 if it has all of it
+    bool viewlowered; // that was for what's in view, rather than by eviction
+    int seen, seenstart; // when the main view last drew it, and since when it has without a break
+    float need; // the most pixels one repeat of it covered on screen lately, see needtexels()
+    int needtime; // when it last needed that many, or 0 if it isn't known
+    GLuint blurry; // what it was lowered to, shown while the whole of it is loading
+    int asked; // when the match last asked for it, which keeps more of its detail
+    int evictions; // since the world was loaded
+    bool whole; // it was loaded without the levels to lower it to
+    bool evicted; // freed whole during play to stay within the memory budget
+    texsource *source; // for a slot's
 
-
-    Texture() : comp(NULL), args(NULL), used(0), frame(0), delay(0), last(0), rendered(0), throb(false), mapdef(false), id(0), fbo(0), format(0), alphamask(NULL)
+    Texture() : comp(NULL), args(NULL), bpp(0), used(0), frame(0), delay(0), last(0), rendered(0), canreduce(false), throb(false), mapdef(false), id(0), fbo(0), format(0), alphamask(NULL), owner(ASSET_OTHER), phase(ASSETPHASE_STARTUP), kind(TEXKIND_OTHER), wanted(0), failed(0), loading(0), shown(0), waiting(0), colour(128, 128, 128, 255), coloured(false), maskused(false), freed(false),
+        needed(false), mapped(false), guessed(false), maskless(false), priority(0), nextpriority(0), masking(0),
+        detail(0), viewlowered(false), seen(0), seenstart(0), need(0), needtime(0), blurry(0), asked(0), evictions(0), whole(false), evicted(false), source(NULL)
     {
         frames.shrink(0);
     }
@@ -606,11 +660,13 @@ struct Texture
     {
         DELETEA(comp);
         DELETEA(args);
+        DELETEP(source);
         cleanup();
     }
 
     void cleanup()
     {
+        canceltexture(this);
         DELETEA(alphamask);
 
         if(fbo)
@@ -632,6 +688,9 @@ struct Texture
         frames.shrink(0);
 
         id = 0;
+        detail = 0;
+        whole = false;
+        maskless = false;
         delay = last = 0;
         format = 0;
         rendered = 0;
@@ -1014,6 +1073,7 @@ struct Slot
 
     int findtextype(int type, int last = -1) const;
 
+    int texkind(int textype) const;
     void load(int index, Slot::Tex &t);
     void load();
 
@@ -1126,7 +1186,69 @@ struct DecalSlot : Slot, VSlot
 extern void scaleimage(ImageData &s, int w, int h);
 extern void texcrop(ImageData &s, ImageData &d, int x, int y, int w, int h);
 extern void texmad(ImageData &s, const vec &mul, const vec &add = vec(0 , 0, 0));
-extern void preloadtextures(uint flags = IDF_PRELOAD);
+extern void findimages();
+extern void finishtexture(Texture *t);
+extern bool texturebroken(Texture *t);
+extern bool texturepending(Texture *t);
+extern void needtexture(Texture *t);
+extern void requestmaptexture(Texture *t);
+extern void prioritizetexture(Texture *t, int priority);
+extern float arrivefade(int &arrived); // how much shows of what arrived at that tick, which goes back to 0 once it all does
+extern float texturefade(Texture *t);
+extern GLuint slotcolour(Texture *t);
+extern uint pendingtexture;
+
+// puts back what's bound, as a texture can be loaded in the middle of drawing something
+struct texturestate
+{
+    GLint unit, bound, first, view[4];
+
+    texturestate() : unit(GL_TEXTURE0), bound(0), first(0)
+    {
+        memset(view, 0, sizeof(view));
+        glGetIntegerv(GL_VIEWPORT, view);
+        glGetIntegerv(GL_ACTIVE_TEXTURE, &unit);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+        glActiveTexture_(GL_TEXTURE0);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &first);
+    }
+
+    ~texturestate()
+    {
+        glActiveTexture_(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, first);
+        glActiveTexture_(unit);
+        glBindTexture(GL_TEXTURE_2D, bound);
+        glViewport(view[0], view[1], view[2], view[3]);
+    }
+};
+
+// for a picture that's kept, such as a mapshot, which during play would otherwise have the placeholders of what's still loading in it
+struct texturewhole
+{
+    bool play;
+
+    texturewhole(bool want = true);
+    ~texturewhole();
+};
+
+// within an assetloads, code that can go on with a texture that isn't there yet; anything else gets it at once, but during play
+// it's the other way around, and only what's denied does
+struct texturequeue
+{
+    static bool on;
+    static int denied; // code that has to have them at once also needs what it calls to
+    bool old, deny;
+
+    static bool allowed(); // whether a texture may be left loading now
+
+    texturequeue(bool allow = true);
+    ~texturequeue()
+    {
+        on = old;
+        if(deny) denied--;
+    }
+};
 extern void updatetextures();
 extern int formatsize(GLenum format);
 
@@ -1164,6 +1286,11 @@ extern bool shouldreuseparams(Slot &s, VSlot &p);
 extern void setupshaders();
 extern void reloadshaders();
 extern void cleanupshaders();
+extern void countshaders(int &programs, int &used);
+extern void askshader(Shader *s);
+extern void updateshaders(int millis);
+extern void finishshaders();
+extern void askblurshaders(int radius);
 
 ENUM_VAR(MAXBLURRADIUS, 7);
 
@@ -1180,7 +1307,7 @@ enum
     IFMT_MAX,
 };
 extern const char *ifmtexts[IFMT_MAX];
-extern char *notexturetex, *blanktex, *logotex, *logotexttex, *logocrop, *emblemtex, *icontex, *nothumbtex;
+extern char *notexturetex, *blanktex, *logotex, *logotexttex, *logocroptex, *icontex;
 extern int imageformat;
 
 extern void savepng(const char *filename, ImageData &image, int compress = 9, bool flip = false);
@@ -1188,7 +1315,7 @@ extern void savetga(const char *filename, ImageData &image, int compress = 1, bo
 extern void saveimage(const char *name, ImageData &image, int format = IFMT_NONE, int compress = 9, bool flip = false, bool skip = false);
 extern SDL_Surface *loadsurface(const char *name, bool noload = false);
 extern bool loadimage(const char *name, ImageData &image);
-extern bool loaddds(const char *filename, ImageData &image, int force = 0);
+extern bool loaddds(const char *filename, ImageData &image);
 extern bool loadimage(const char *filename, ImageData &image);
 
 enum

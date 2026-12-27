@@ -442,6 +442,18 @@ namespace projs
         return false;
     }
 
+    // when the list of vanities goes, as those dropped have the names of their models from it
+    void removevanities()
+    {
+        loopvrev(projs) if(projs[i]->projtype == PROJ_VANITY)
+        {
+            junkprojs.removeobj(projs[i]);
+            typeprojs[PROJ_VANITY].removeobj(projs[i]);
+            delete projs[i];
+            projs.removeunordered(i);
+        }
+    }
+
     void removeplayer(gameent *d)
     {
         loopv(projs)
@@ -686,26 +698,22 @@ namespace projs
         }
     }
 
-    void preload()
+    static const char * const gibmodels[] = {
+        "projectiles/gibs/gib01",
+        "projectiles/gibs/gib02",
+        "projectiles/gibs/gib03",
+        "projectiles/debris/debris01",
+        "projectiles/debris/debris02",
+        "projectiles/debris/debris03",
+        "projectiles/debris/debris04"
+    };
+
+    // asks for the skins of what's left of whoever dies
+    void requestgibs()
     {
-        loopi(W_ALL) loopj(2)
-        {
-            loopk(weaptype[i].proj[j].count) preloadmodel(weaptype[i].proj[j].name[k]);
-            loopk(weaptype[i].eprj[j].count) preloadmodel(weaptype[i].eprj[j].name[k]);
-        }
-        const char *mdls[] = {
-            "projectiles/gibs/gib01",
-            "projectiles/gibs/gib02",
-            "projectiles/gibs/gib03",
-            "projectiles/debris/debris01",
-            "projectiles/debris/debris02",
-            "projectiles/debris/debris03",
-            "projectiles/debris/debris04",
-            ""
-        };
-        for(int i = 0; *mdls[i]; i++) preloadmodel(mdls[i]);
-        loopi(PLAYERPARTS) preloadmodel(playerparts[i].filename);
-        loopi(JANITORPARTS) preloadmodel(janitorparts[i].filename);
+        loopi(sizeof(gibmodels)/sizeof(gibmodels[0])) requestmodel(gibmodels[i], REQUEST_MAP);
+        loopi(PLAYERPARTS) requestmodel(playerparts[i].filename, REQUEST_MAP);
+        loopi(JANITORPARTS) requestmodel(janitorparts[i].filename, REQUEST_MAP);
     }
 
     void reflect(projent &proj, vec &pos)
@@ -876,7 +884,9 @@ namespace projs
                         break;
                     }
                 } // all falls through to ..
-            default: return false;
+            default:
+                if(proj.sized || modelready(proj.mdlname) <= 0) return false;
+                break; // its model wasn't there to size it by until now
         }
         size = clamp(size*proj.curscale, 0.1f, 1.f);
         model *m = NULL;
@@ -901,6 +911,7 @@ namespace projs
                 proj.yradius = radius.y;
             }
             proj.height = proj.zradius = proj.aboveeye = radius.z;
+            proj.sized = true;
         }
         else switch(proj.projtype)
         {
@@ -1121,13 +1132,13 @@ namespace projs
                     if(isweap(proj.weap))
                     {
                         proj.mdlname = weaptype[proj.weap].eprj[WS(proj.flags) ? 1 : 0].count ? weaptype[proj.weap].eprj[WS(proj.flags) ? 1 : 0].name[rnd(weaptype[proj.weap].eprj[WS(proj.flags) ? 1 : 0].count)] : "";
-                        if(!proj.mdlname || !*proj.mdlname) proj.mdlname = "projectiles/catridge";
+                        if(!proj.mdlname || !*proj.mdlname) proj.mdlname = "projectiles/cartridge";
                         proj.lifesize = weaptype[proj.weap].esize;
                         proj.material = bvec::fromcolor(W(proj.weap, colour));
                     }
                     else
                     {
-                        proj.mdlname = "projectiles/catridge";
+                        proj.mdlname = "projectiles/cartridge";
                         proj.lifesize = 1;
                     }
                     if(proj.owner) proj.lifesize *= proj.owner->curscale;

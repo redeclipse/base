@@ -126,11 +126,6 @@ namespace defend
         return n;
     }
 
-    void preload()
-    {
-        preloadmodel("props/point");
-    }
-
     static vec skewcolour(int owner, int enemy, float occupy)
     {
         vec colour = vec::fromcolor(TEAM(owner, colour));
