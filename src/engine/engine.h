@@ -1338,7 +1338,7 @@ extern void clearbatchedmapmodels();
 extern void takemapmodel(int index, vector<int> &taken);
 extern void putmapmodels(const vector<int> &taken);
 extern void updatemodelasks(int millis);
-extern void finishmodelasks();
+extern void finishmodelasks(const char *title = "Waiting for models");
 extern void askmodelshaders();
 extern void asklightshaders();
 extern void clearmodelasks();

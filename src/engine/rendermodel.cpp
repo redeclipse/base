@@ -598,6 +598,7 @@ static struct modelscriptcache
         folders.clear();
         sources = filesources;
         listed = -1;
+        forgetwornshaders();
     }
 
     static bool isformat(const char *name)
@@ -1163,10 +1164,10 @@ static void finishmodel(modelask *a)
 }
 
 // loads all that's been asked for, for the end of a load, as the shaders to wait for can't be known before
-void finishmodelasks()
+void finishmodelasks(const char *title)
 {
     if(modelasks.empty()) return;
-    loadstep step("Waiting for models");
+    loadstep step(title);
     int total = modelasks.length(), idle = 0;
     while(modelasks.length() && idle < 1000)
     {
@@ -1178,49 +1179,49 @@ void finishmodelasks()
     }
 }
 
-static vector<char *> modelkinds;
+static bool wornasked = false; // whether the shaders of all that players can wear have been asked for
+static void deletemodels(vector<model *> &gone);
 
-// the shaders to have compiled for models that a match can come to need at any time, as those players wear do: a list of
-// what follows "model" in their names, with :<n> for skeletal ones, where n is one less than the most bones a vertex has
-ICOMMAND(0, modelshaders, "s", (const char *list),
-{
-    modelkinds.deletearrays();
-    explodelist(list, modelkinds);
-});
+void forgetwornshaders() { wornasked = false; }
 
-// has those compiled
-static void askmodelkinds()
+// whether a model has a folder at all, as looking for each file it could have takes far longer
+static bool hasmodelfolder(const char *name)
 {
-    loopv(modelkinds)
+    string s, to;
+    copystring(s, copypath(name));
+    if(modelscripts.folders.access(s) || findfile(s, "e")) return true;
+    loopi(NUMMODELTYPES)
     {
-        string opts;
-        copystring(opts, modelkinds[i]);
-        int bones = -1;
-        if(char *sep = strchr(opts, ':'))
-        {
-            *sep = '\0';
-            bones = clamp(atoi(sep + 1), 0, 3);
-        }
-        defformatstring(name, "model%s", opts);
-        Shader *s = generateshader(name, "modelshader \"%s\"", opts);
-        if(!s) continue;
-        askshader(bones >= 0 ? s->pickvariant(bones, 0) : s);
-        askshader(s->pickvariant(bones + 1, 1));
-
-        const char *kind = strchr(opts, 'a') ? (strchr(opts, 'w') ? "wind" : "alpha") : (strchr(opts, 'w') ? "windsolid" : "");
-        static const char * const noskins[] = { "shadowmodel", "auramodel", "transdepthmodel" };
-        loopj(int(sizeof(noskins)/sizeof(noskins[0])))
-        {
-            defformatstring(noskin, "%s%s", kind, noskins[j]);
-            if(Shader *n = useshaderbyname(noskin)) askshader(bones >= 0 ? n->pickvariant(bones, 0) : n);
-        }
+        formatstring(s, "%s/%s.cfg", name, modelformats[i]);
+        if(findzipfile(copypath(s)) || findredirect(s, to)) return true;
     }
+    return false;
+}
+
+// has compiled what a player or bot who joins later can turn up wearing, whatever that is. Only their models know which shaders
+// they need, so all of them are loaded and deleted again, once, as the shaders are kept.
+static void askwornshaders()
+{
+    static int skelmode = -1;
+    if(wornasked && skelmode == gpuskel) return;
+    wornasked = true;
+    skelmode = gpuskel;
+    loadstep step("Shaders of vanities");
+    vector<char *> names;
+    vector<model *> had, gone;
+    enumerate(models, model *, m, had.add(m));
+    game::wornmodels(names);
+    loopv(names) if(!models.access(names[i]) && !failedmodels.find(names[i], NULL) && hasmodelfolder(names[i])) askmodel(names[i], REQUEST_PROP, false);
+    names.deletearrays();
+    finishmodelasks("Shaders of vanities");
+    enumerate(models, model *, m, if(had.find(m) < 0) gone.add(m));
+    deletemodels(gone);
 }
 
 // has what the world being loaded can draw compiled
 void askmodelshaders()
 {
-    askmodelkinds();
+    askwornshaders();
     vector<extentity *> &ents = entities::getents();
     loopv(ents) if(ents[i]->type == ET_MAPMODEL && ents[i]->attrs[4] > 0 && ents[i]->attrs[4] < 100 && mapmodels.inrange(ents[i]->attrs[0]))
     {

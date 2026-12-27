@@ -1643,6 +1643,7 @@ void countshaders(int &programs, int &used)
 void cleanupshaders()
 {
     cleanuppostfx(true);
+    forgetwornshaders();
 
     loadedshaders = false;
     nullshader = hudshader = hudrectshader = hudoutlineshader = hudnotextureshader = NULL;

@@ -455,6 +455,7 @@ extern bool requesttexture(Texture *t, int priority);
 extern bool resetrequests();
 extern int modelanimlength(const char *name, int anim, dynent *d = NULL, int basetime = 0);
 extern void flushpreloadedmodels(bool msg = true);
+extern void forgetwornshaders();
 extern void resetmapmodels(int n = 0);
 
 // ragdoll

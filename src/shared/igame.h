@@ -152,6 +152,7 @@ namespace game
     extern void start();
     extern bool clientoption(char *arg);
     extern void preload();
+    extern void wornmodels(vector<char *> &names);
     extern void cleangl();
     extern void start();
     extern void updatemusic(int type = -1, bool force = false);

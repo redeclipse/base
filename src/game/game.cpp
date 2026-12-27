@@ -590,6 +590,7 @@ namespace game
     void vanityreset()
     {
         vanitygen++;
+        forgetwornshaders();
         projs::removevanities();
         loopvrev(vanities) vanities.remove(i);
         loopv(players) if(players[i]) players[i]->vitems.shrink(0);
@@ -617,6 +618,7 @@ namespace game
         v.tag = newstring(tag);
         v.cond = cond;
         v.style = style;
+        forgetwornshaders();
 
         if(!vanitytypetags.inrange(type)) scriptconoutf(colourorange, "WARNING: Vanity type %d is not declared", type);
 
@@ -728,6 +730,40 @@ namespace game
             }
         }
         return file;
+    }
+
+    // the model of every vanity for each head, body and privilege it can have one for, though not all of those are there
+    void wornmodels(vector<char *> &names)
+    {
+        vector<const char *> bodies, privs;
+        loopi(PLAYERTYPES) bodies.add(playertypes[i][5]);
+        for(int i = A_ENEMY; i < A_MAX; i++) bodies.add(actors[i].name);
+        privs.add(server::privnamex(PRIV_NONE, A_BOT, true));
+        loopi(PRIV_LAST+1) loopj(2)
+        {
+            const char *priv = server::privnamex(j ? i|PRIV_LOCAL : i, A_PLAYER, true);
+            bool found = false;
+            loopvk(privs) if(!strcmp(privs[k], priv)) { found = true; break; }
+            if(!found) privs.add(priv);
+        }
+        loopv(vanities)
+        {
+            int style = vanities[i].style;
+            for(int head = -1; head < (style&VANITYSTYLE_HEAD ? vanities.length() : 0); head++)
+            {
+                if(head >= 0 && vanities[head].type) continue; // only those of the first type are heads
+                bool hasbody = style&VANITYSTYLE_MODEL || (style&VANITYSTYLE_HEAD && (head < 0 || vanities[head].style&VANITYSTYLE_MODEL));
+                loopvj(bodies)
+                {
+                    if(j && !hasbody) break;
+                    loopvk(privs)
+                    {
+                        if(k && !(style&VANITYSTYLE_PRIV)) break;
+                        loopl(vanities[i].cond&6 ? 2 : 1) names.add(newstring(vanityfile(i, head, bodies[j], privs[k], l != 0)));
+                    }
+                }
+            }
+        }
     }
 
     const char *vanityfname(gameent *d, int n, int head, bool proj)
