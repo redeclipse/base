@@ -69,7 +69,7 @@ struct glmemcount
 
 GLuint glmembound[GLMEM_BINDINGS+1] = { 0 };
 
-static hashtable<GLuint, glmem> glmems[GLMEM_TYPES];
+static hashtable<GLuint, glmem> *glmems = new hashtable<GLuint, glmem>[GLMEM_TYPES]; // never deleted, as global surfaces free their textures on exit, on Windows after this file's own globals are gone
 static glmemcount glowners[ASSET_OWNERS] = { { 0, 0 } }, glphases[ASSETPHASE_MAX] = { { 0, 0 } }, gltotal = { 0, 0 };
 
 static void glmemadd(const glmem &m, bool add)
