@@ -509,6 +509,16 @@ vector<uchar> preloadquiet;
 static vector<const char *> preloadsteps; // the step of the load each was asked for in, which its time goes to
 hashset<char *> failedmodels;
 
+// has a model that couldn't be loaded tried again the next time it's asked for
+static void forgetfailedmodel(const char *name)
+{
+    char **failed = failedmodels.access(name);
+    if(!failed) return;
+    char *old = *failed;
+    failedmodels.remove(name);
+    delete[] old;
+}
+
 // a required model that couldn't load, noted for fileredirectmissing when its folder is gone rather than broken
 static void modelmissing(const char *name)
 {
@@ -1212,13 +1222,22 @@ static void askwornshaders()
     wornasked = true;
     skelmode = gpuskel;
     loadstep step("Shaders of vanities");
-    vector<char *> names;
+    vector<char *> names, asked;
     vector<model *> had, gone;
     enumerate(models, model *, m, had.add(m));
     game::wornmodels(names);
-    loopv(names) if(!models.access(names[i]) && !failedmodels.find(names[i], NULL) && hasmodelfolder(names[i])) askmodel(names[i], REQUEST_PROP, false);
-    names.deletearrays();
+    loopv(names) if(!models.access(names[i]) && !failedmodels.find(names[i], NULL) && hasmodelfolder(names[i]))
+    {
+        askmodel(names[i], REQUEST_PROP, false);
+        asked.add(names[i]);
+    }
     finishmodelasks("Shaders of vanities");
+    loopv(asked) if(failedmodels.access(asked[i]))
+    { // which is only worth saying of what someone wears, so that has to find out for itself
+        forgetfailedmodel(asked[i]);
+        parses.forget(asked[i]);
+    }
+    names.deletearrays();
     enumerate(models, model *, m, if(had.find(m) < 0) gone.add(m));
     deletemodels(gone);
 }
@@ -1655,12 +1674,7 @@ void freemodels()
 void clearmodel(const char *name, bool msg)
 {
     modelscripts.clear(); // its config may have been changed, also if the model isn't loaded any more
-    if(char **failed = failedmodels.access(name))
-    { // or it's been made since
-        char *old = *failed;
-        failedmodels.remove(name);
-        delete[] old;
-    }
+    forgetfailedmodel(name); // or it's been made since
     model *m = models.find(name, NULL);
     if(!m) { if(msg) conoutf(colourred, "Model %s is not loaded", name); return; }
     vector<model *> gone;
