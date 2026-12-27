@@ -1177,9 +1177,49 @@ void finishmodelasks()
     }
 }
 
+static vector<char *> modelkinds;
+
+// the shaders to have compiled for models that a match can come to need at any time, as those players wear do: a list of
+// what follows "model" in their names, with :<n> for skeletal ones, where n is one less than the most bones a vertex has
+ICOMMAND(0, modelshaders, "s", (const char *list),
+{
+    modelkinds.deletearrays();
+    explodelist(list, modelkinds);
+});
+
+// has those compiled
+static void askmodelkinds()
+{
+    loopv(modelkinds)
+    {
+        string opts;
+        copystring(opts, modelkinds[i]);
+        int bones = -1;
+        if(char *sep = strchr(opts, ':'))
+        {
+            *sep = '\0';
+            bones = clamp(atoi(sep + 1), 0, 3);
+        }
+        defformatstring(name, "model%s", opts);
+        Shader *s = generateshader(name, "modelshader \"%s\"", opts);
+        if(!s) continue;
+        askshader(bones >= 0 ? s->pickvariant(bones, 0) : s);
+        askshader(s->pickvariant(bones + 1, 1));
+
+        const char *kind = strchr(opts, 'a') ? (strchr(opts, 'w') ? "wind" : "alpha") : (strchr(opts, 'w') ? "windsolid" : "");
+        static const char * const noskins[] = { "shadowmodel", "auramodel", "transdepthmodel" };
+        loopj(int(sizeof(noskins)/sizeof(noskins[0])))
+        {
+            defformatstring(noskin, "%s%s", kind, noskins[j]);
+            if(Shader *n = useshaderbyname(noskin)) askshader(bones >= 0 ? n->pickvariant(bones, 0) : n);
+        }
+    }
+}
+
 // has what the world being loaded can draw compiled
 void askmodelshaders()
 {
+    askmodelkinds();
     vector<extentity *> &ents = entities::getents();
     loopv(ents) if(ents[i]->type == ET_MAPMODEL && ents[i]->attrs[4] > 0 && ents[i]->attrs[4] < 100 && mapmodels.inrange(ents[i]->attrs[0]))
     {
