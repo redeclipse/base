@@ -699,37 +699,31 @@ namespace game
         return playertypes[d->model%PLAYERTYPES][5];
     }
 
+    // the model a vanity has for a head, body and privilege, as far as its style goes by them
+    static void vanityname(string &id, int n, int head, const char *mdl, const char *priv, bool proj)
+    {
+        copystring(id, vanities[n].model);
+        if(vanities[n].style&VANITYSTYLE_HEAD)
+        {
+            bool hashead = head >= 0 && vanities.inrange(head);
+            concformatstring(id, "/%s", hashead ? vanities[head].ref : mdl);
+            if(hashead && vanities[head].style&VANITYSTYLE_MODEL) concformatstring(id, "/%s", mdl);
+        }
+        else if(vanities[n].style&VANITYSTYLE_MODEL) concformatstring(id, "/%s", mdl);
+
+        if(vanities[n].style&VANITYSTYLE_PRIV) concformatstring(id, "/%s", priv);
+        if(proj) concatstring(id, "/proj");
+    }
+
     // shared by drawing and asking for it early, so both always build the same model name
     const char *vanityfile(int n, int head, const char *mdl, const char *priv, bool proj)
     {
-        const char *file = NULL;
-        if(vanities.inrange(n))
-        {
-            // No need for advanced checks if there is no style.
-            if(vanities[n].style == 0) file = proj ? vanities[n].proj : vanities[n].model;
-            else
-            {
-                // Unique ID for this vanity setup.
-                defformatstring(id, "%s", vanities[n].model);
-                if(vanities[n].style&VANITYSTYLE_HEAD)
-                {
-                    bool hashead = head >= 0 && vanities.inrange(head);
-                    concformatstring(id, "/%s", hashead ? vanities[head].ref : mdl);
-                    if(hashead && vanities[head].style&VANITYSTYLE_MODEL) concformatstring(id, "/%s", mdl);
-                }
-                else if(vanities[n].style&VANITYSTYLE_MODEL) concformatstring(id, "/%s", mdl);
-
-                if(vanities[n].style&VANITYSTYLE_PRIV) concformatstring(id, "/%s", priv);
-                if(proj) concatstring(id, "/proj");
-
-                // Check if we've already found the file.
-                loopv(vanities[n].files) if(!strcmp(vanities[n].files[i], id)) file = vanities[n].files[i];
-
-                // If not already found, build file name from each style.
-                if(!file) file = vanities[n].files.add(newstring(id));
-            }
-        }
-        return file;
+        if(!vanities.inrange(n)) return NULL;
+        if(vanities[n].style == 0) return proj ? vanities[n].proj : vanities[n].model;
+        string id;
+        vanityname(id, n, head, mdl, priv, proj);
+        loopv(vanities[n].files) if(!strcmp(vanities[n].files[i], id)) return vanities[n].files[i];
+        return vanities[n].files.add(newstring(id)); // kept as what's drawn holds on to it, and searched each time, so only for those worn
     }
 
     // the model of every vanity for each head, body and privilege it can have one for, though not all of those are there
@@ -759,7 +753,12 @@ namespace game
                     loopvk(privs)
                     {
                         if(k && !(style&VANITYSTYLE_PRIV)) break;
-                        loopl(vanities[i].cond&6 ? 2 : 1) names.add(newstring(vanityfile(i, head, bodies[j], privs[k], l != 0)));
+                        loopl(vanities[i].cond&6 ? 2 : 1)
+                        {
+                            string id;
+                            vanityname(id, i, head, bodies[j], privs[k], l != 0);
+                            names.add(newstring(id));
+                        }
                     }
                 }
             }
