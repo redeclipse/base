@@ -599,8 +599,9 @@ void updateassetjobs()
         burst.on = false;
         setloadpace();
     }
-    static bool loading = false;
+    static bool loading = false, sounds = false;
     if(assetsloading.left[JOB_TEXTURE] > 0) loading = true;
+    if(assetsloading.left[JOB_SOUND] > 0) sounds = !burst.played;
     int millis = burst.on ? max(int(assetuploadtime), BURSTUPLOADTIME) : int(assetuploadtime), start = getclockticks();
     assetjobs.update(millis);
     if(loading && !assetsloading.left[JOB_TEXTURE])
@@ -615,6 +616,12 @@ void updateassetjobs()
             return;
         }
     }
+    if(sounds && !assetsloading.left[JOB_SOUND] && !loading)
+    { // what their files were decoded with
+        sounds = false;
+        trimmemory();
+        return;
+    }
     updatemodelasks(max(millis - (int(getclockticks()) - start), 1)); // with what's left of the time, though always some
     updatemapviews();
     updatebudget();
@@ -624,9 +631,9 @@ void updateassetjobs()
 void nextassetworld()
 {
     assetworld++;
-    assetjobs.cancelall();
+    loopi(JOB_KINDS) if(i != JOB_SOUND) assetjobs.cancelall(i);
+    cancelmapsounds(); // the game's own go on
     clearmodelasks();
-    requeuesounds(false);
     clearmapviews();
     clearmdlrecords();
     burst.on = burst.played = false;
@@ -780,7 +787,6 @@ void finishsounds()
 void finishloads()
 {
     finishneeded();
-    waitloads(assetsloading.left[JOB_SOUND], "Waiting for sounds", true);
 }
 
 assetloads::assetloads()

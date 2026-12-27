@@ -155,9 +155,10 @@ struct soundsample
     float time;
     int filepass;
     uint loading; // the job loading it in the background
-    bool dropped; // which was cancelled
+    int wanted; // the last world that asked for it
+    bool asked, nofile; // asked: to be loaded whole, whether or not that worked; nofile: there's nothing to stream
 
-    soundsample() : name(NULL), file(NULL), filepass(0), loading(0), dropped(false) { reset(); }
+    soundsample() : name(NULL), file(NULL), time(0), filepass(0), loading(0), wanted(0), asked(false), nofile(false) { reset(); }
     ~soundsample() { clear(); }
 
     ALenum setup(soundfile *s);
@@ -169,7 +170,8 @@ struct soundsample
 extern hashnameset<soundsample> soundsamples;
 extern size_t soundmemory();
 extern void freesounds();
-extern void requeuesounds(bool map);
+extern void requestmapsounds();
+extern void cancelmapsounds();
 
 struct soundslot
 {
@@ -292,11 +294,15 @@ struct soundsource
     vector<int> buffer;
     ident *cshook;
     soundstream *stream;
+    soundsample *waiting; // what it will play once that has loaded
+    int asked; // when it should have started
 
     soundsource() : vpos(NULL), index(-1), hook(NULL), cshook(NULL), stream(NULL) { reset(); }
     ~soundsource() { clear(); }
 
     ALenum setup(soundsample *s);
+    ALenum start(soundsample *s);
+    ALenum wait();
     float startoffset();
     void resync();
     float loudness();

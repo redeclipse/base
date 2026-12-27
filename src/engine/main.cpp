@@ -601,9 +601,8 @@ void resetgl()
 {
     assetphase phase(assetphase::current);
     clearchanges(CHANGE_GFX|CHANGE_SHADERS);
-    assetjobs.cancelall();
+    loopi(JOB_KINDS) if(i != JOB_SOUND) assetjobs.cancelall(i); // sounds have nothing to do with it
     assetloads loads;
-    requeuesounds(true);
     progress(0, "Resetting OpenGL..");
 
     bool oldengineready = engineready;

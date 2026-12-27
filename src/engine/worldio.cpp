@@ -1829,6 +1829,7 @@ bool load_world(const char *mname, int crc, int variant, stream *snapmap, const 
         else LIFTMAP(checkmaterials("config/map/material.cfg"));
         identflags = oldflags;
         portmap(); // what's gone becomes its replacement, which the map then saves
+        requestmapsounds();
         splitmaptitle();
 
         progress(0, "Preloading map models..");
