@@ -185,7 +185,7 @@ struct md5 : skelloader<md5>
 
         bool loadmesh(const char *filename, float smooth)
         {
-            stream *f = openmesh(filename, "r");
+            stream *f = openmesh(filename, "rb"); // Windows loses its place in a text file when f->size() seeks
             if(!f) return false;
 
             char buf[512];
@@ -336,7 +336,7 @@ struct md5 : skelloader<md5>
             skelanimspec *sa = skel->findskelanim(filename);
             if(sa) return sa;
 
-            stream *f = openmesh(filename, "r");
+            stream *f = openmesh(filename, "rb");
             if(!f) return NULL;
 
             vector<skeladjustment> &adjusts = reader ? adjusting : adjustments;
