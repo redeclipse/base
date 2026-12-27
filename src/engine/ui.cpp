@@ -3885,7 +3885,7 @@ namespace UI
             Target::setup(minw_, minh_, color_);
             shdr = lookupshaderbyname(name_);
             if(!shdr) conoutf(colourred, "Cannot locate UI render shader: %s", name_);
-            params.setsize(0);
+            params.shrink(0); // which frees their names
             texs.setsize(0);
         }
 
@@ -3899,7 +3899,7 @@ namespace UI
             else
             {
                 hudshader->set();
-                params.setsize(0);
+                params.shrink(0);
                 texs.setsize(0);
                 texs.add(notexture);
             }
@@ -7329,7 +7329,7 @@ namespace UI
             setanim(animspec);
             mdl.size = scale_;
             mdl.color = vec4(1, 1, 1, blend_);
-            attached.setsize(0);
+            attached.shrink(0); // which frees their names
             hudfov = 0;
             animtime = -1;
         }
