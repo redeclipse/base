@@ -123,12 +123,13 @@ struct soundfile
 	ALsizei len;
     ALenum format;
     SF_INFO info;
-    sf_count_t frames;
+    sf_count_t frames, position; // position: how far a stream has read
     size_t size;
     SNDFILE *sndfile;
     stream *viofile;
     SDL_RWops *rwfile; // instead of viofile, on a worker
     bool downmix;
+    bool reading, dropped; // by the music thread, and by what it was read for meanwhile
 
     soundfile() { reset(); }
     ~soundfile() { clear(); }
@@ -248,11 +249,13 @@ struct soundstream
 {
     ALuint source;
     ALuint buffer[MUSICBUFS];
-    sf_count_t bufframes[MUSICBUFS], queuedframes;
+    sf_count_t bufframes[MUSICBUFS], queuedframes, readframes; // readframes: how far into the file what has been queued goes
+    vector<ALuint> empty; // those of buffer that are waiting for more
     soundfile *data;
-    bool looping, ended;
+    float seekto; // where to go on from once what's being read has been, below 0 for nowhere else
+    bool looping, ended, drained; // drained: there's no more to read
 
-    soundstream() : source(AL_INVALID), queuedframes(0), data(NULL), looping(true), ended(false) { loopi(MUSICBUFS) { buffer[i] = 0; bufframes[i] = 0; } }
+    soundstream() : source(AL_INVALID), queuedframes(0), readframes(0), data(NULL), seekto(-1), looping(true), ended(false), drained(false) { loopi(MUSICBUFS) { buffer[i] = 0; bufframes[i] = 0; } }
     ~soundstream() { clear(); }
 
     ALenum setup(ALuint src, soundfile *s, bool looped, float offset);
@@ -260,6 +263,8 @@ struct soundstream
     void track(ALuint bufid, sf_count_t frames);
     ALenum queue();
     ALenum update();
+    bool wantsdata() const { return data && !ended && !drained && !empty.empty(); }
+    void refill();
     ALenum seek(float offset);
     void clear();
 };

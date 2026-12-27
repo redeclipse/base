@@ -592,6 +592,14 @@ void mapsoundslots()
     game::mapgamesounds();
 }
 
+// a stream with buffers to read into, music first
+static soundstream *emptystream()
+{
+    if(music && music->stream.wantsdata()) return &music->stream;
+    loopv(soundstreams) if(soundstreams[i]->wantsdata()) return soundstreams[i];
+    return NULL;
+}
+
 int musicloop(void *data)
 {
     SDL_LockMutex(music_mutex);
@@ -615,6 +623,7 @@ int musicloop(void *data)
 
         if(music && music->update() != AL_NO_ERROR) musicstopping = true;
         loopv(soundstreams) soundstreams[i]->update();
+        while(soundstream *s = emptystream()) s->refill();
 
         SDL_UnlockMutex(music_mutex);
         SDL_Delay(10);
@@ -2124,7 +2133,7 @@ bool soundfile::setupmus()
 void soundfile::seek(float secs)
 {
     if(!sndfile || info.frames <= 0) return;
-    sf_seek(sndfile, sf_count_t(max(secs, 0.f) * info.samplerate) % info.frames, SF_SEEK_SET);
+    position = max(sf_seek(sndfile, sf_count_t(max(secs, 0.f) * info.samplerate) % info.frames, SF_SEEK_SET), sf_count_t(0));
 }
 
 bool soundfile::fillmus(bool retry)
@@ -2146,10 +2155,12 @@ bool soundfile::fillmus(bool retry)
         if(!retry)
         {
             sf_seek(sndfile, 0, SF_SEEK_SET);
+            position = 0;
             return fillmus(true);
         }
         return false;
     }
+    position += frames;
     if(downmix) switch(type)
     {
         case soundfile::FLOAT:
@@ -2253,7 +2264,8 @@ void soundfile::reset()
     sndfile = NULL;
     viofile = NULL;
     rwfile = NULL;
-    downmix = false;
+    downmix = reading = dropped = false;
+    position = 0;
     memset(&info, 0, sizeof (info));
 }
 
@@ -2351,6 +2363,7 @@ void soundstream::track(ALuint bufid, sf_count_t frames)
     {
         queuedframes += frames - bufframes[i];
         bufframes[i] = frames;
+        if(frames) readframes = data->position;
         break;
     }
 }
@@ -2374,7 +2387,11 @@ ALenum soundstream::queue()
     int r = 0;
     for(; r < MUSICBUFS; r++)
     {
-        if(!data->fillmus(!looping)) break;
+        if(!data->fillmus(!looping))
+        {
+            drained = true;
+            break;
+        }
         SOUNDCHECKTRACK(fill(buffer[r]), , return err);
         track(buffer[r], data->frames);
     }
@@ -2390,7 +2407,7 @@ ALenum soundstream::queue()
     return AL_NO_ERROR;
 }
 
-// runs on the music thread: refills the buffers the source has played and restarts it if it ran dry waiting for them
+// runs on the music thread: takes back the buffers the source has played and restarts it if it ran dry waiting for them
 ALenum soundstream::update()
 {
     if(ended || !data || !alIsSource(source)) return AL_NO_ERROR;
@@ -2408,13 +2425,7 @@ ALenum soundstream::update()
         alSourceUnqueueBuffers(source, 1, &bufid);
         SOUNDERRORTRACK(ended = true; return err);
         track(bufid, 0);
-
-        if(!data->fillmus(!looping)) continue;
-        SOUNDCHECKTRACK(fill(bufid), , { ended = true; return err; });
-        track(bufid, data->frames);
-
-        alSourceQueueBuffers(source, 1, &bufid);
-        SOUNDERRORTRACK(ended = true; return err);
+        if(empty.length() < MUSICBUFS) empty.add(bufid);
     }
 
     alGetSourcei(source, AL_SOURCE_STATE, &state);
@@ -2422,24 +2433,65 @@ ALenum soundstream::update()
     {
         alGetSourcei(source, AL_BUFFERS_QUEUED, &queued);
         if(queued > 0) alSourcePlay(source);
-        else ended = true;
+        else if(drained || empty.empty()) ended = true;
         SOUNDERRORTRACK(ended = true; return err);
     }
 
     return AL_NO_ERROR;
 }
 
+// runs on the music thread with its lock, which it lets go of while it reads, as the disk can take a while to answer;
+// what was reading may be gone by the time it has it back
+void soundstream::refill()
+{
+    soundfile *file = data;
+    bool retry = !looping;
+    file->reading = true;
+    SDL_UnlockMutex(music_mutex);
+    bool filled = file->fillmus(retry);
+    SDL_LockMutex(music_mutex);
+    file->reading = false;
+    if(file->dropped)
+    {
+        delete file;
+        return;
+    }
+    if(seekto >= 0)
+    {
+        float offset = seekto;
+        seekto = -1;
+        seek(offset);
+        return;
+    }
+    if(!filled)
+    {
+        drained = true;
+        return;
+    }
+    ALuint bufid = empty.remove(0);
+    SOUNDCHECKTRACK(fill(bufid), , { ended = true; return; });
+    track(bufid, file->frames);
+    alSourceQueueBuffers(source, 1, &bufid);
+    SOUNDERRORTRACK(ended = true; return);
+}
+
 // restarts the source from another place in the file
 ALenum soundstream::seek(float offset)
 {
     if(!data || !alIsSource(source)) return AL_INVALID_OPERATION;
+    if(data->reading)
+    { // the music thread does it once it's done with the file
+        seekto = max(offset, 0.f);
+        return AL_NO_ERROR;
+    }
 
     SOUNDERROR();
     alSourceStop(source);
     alSourcei(source, AL_BUFFER, 0);
     SOUNDERRORTRACK(ended = true; return err);
 
-    ended = false;
+    ended = drained = false;
+    empty.setsize(0);
     loopi(MUSICBUFS) bufframes[i] = 0;
     queuedframes = 0;
     data->seek(offset);
@@ -2457,12 +2509,19 @@ void soundstream::clear()
         buffer[i] = 0;
     }
     alGetError();
+    if(data && data->reading)
+    { // the music thread deletes it once it's done with it
+        data->dropped = true;
+        data = NULL;
+    }
     DELETEP(data);
     source = AL_INVALID;
+    empty.setsize(0);
     loopi(MUSICBUFS) bufframes[i] = 0;
     queuedframes = 0;
+    seekto = -1;
     looping = true;
-    ended = false;
+    ended = drained = false;
 }
 
 void soundslot::reset()
@@ -3113,9 +3172,7 @@ int musicstream::millis()
     ALint offset = 0;
     alGetSourcei(source, AL_SAMPLE_OFFSET, &offset);
     if(alGetError() != AL_NO_ERROR) return -1;
-    sf_count_t pos = sf_seek(data->sndfile, 0, SF_SEEK_CUR);
-    if(pos < 0) return -1;
-    pos += offset - stream.queuedframes;
+    sf_count_t pos = stream.readframes + offset - stream.queuedframes; // the music thread may be reading the file
     if(data->info.frames > 0)
     {
         pos %= data->info.frames;
