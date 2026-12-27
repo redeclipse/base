@@ -754,7 +754,6 @@ void gl_checkextensions()
     {
         bool khr = hasext("GL_KHR_parallel_shader_compile");
         glMaxShaderCompilerThreads_ = (void (APIENTRY *)(GLuint))getprocaddress(khr ? "glMaxShaderCompilerThreadsKHR" : "glMaxShaderCompilerThreadsARB");
-        if(glMaxShaderCompilerThreads_) glMaxShaderCompilerThreads_(0xFFFFFFFF); // as many as it likes
         hasparallelshaders = true;
         if(dbgexts) conoutf(colourred, "Using %s extension.", khr ? "GL_KHR_parallel_shader_compile" : "GL_ARB_parallel_shader_compile");
     }
@@ -991,6 +990,8 @@ void gl_resize()
 void gl_init()
 {
     GLERROR;
+
+    if(glMaxShaderCompilerThreads_) glMaxShaderCompilerThreads_(0xFFFFFFFF); // as many as it likes, for each context as NVIDIA's driver uses none until it's told
 
     glClearColor(0, 0, 0, 0);
     glClearDepth(1);
