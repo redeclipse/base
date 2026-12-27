@@ -987,11 +987,13 @@ void gl_resize()
     glViewport(0, 0, hudw, hudh);
 }
 
+#define SHADERTHREADS 4 // the most the driver compiles on: each holds on to memory, and more were no faster
+
 void gl_init()
 {
     GLERROR;
 
-    if(glMaxShaderCompilerThreads_) glMaxShaderCompilerThreads_(0xFFFFFFFF); // as many as it likes, for each context as NVIDIA's driver uses none until it's told
+    if(glMaxShaderCompilerThreads_) glMaxShaderCompilerThreads_(SHADERTHREADS); // for each context, as NVIDIA's driver uses none until it's told
 
     glClearColor(0, 0, 0, 0);
     glClearDepth(1);
