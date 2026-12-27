@@ -1894,6 +1894,7 @@ void allchanged(bool load)
     changedselchild();
     progresssteps steps(21, "Recalculating world..");
     updateworldcols(); // the shaders, envmaps and minimap below are made from them
+    if(load) startblendtiles(); // which only read the blendmap, so nothing until they're finished may change it
     PROGRESS(0); if(load) initlights();
     PROGRESS(1); clearvas(worldroot);
     PROGRESS(2); resetqueries();
@@ -1912,7 +1913,7 @@ void allchanged(bool load)
     {
         finishneeded(); // the rest of what's drawn below is drawn again once it has its textures
         PROGRESS(14); genshadowmeshes();
-        PROGRESS(15); updateblendtextures();
+        PROGRESS(15); updateblendtextures(); finishblendtiles();
         PROGRESS(16); seedparticles();
         if(maploading) asklightshaders(); // which the driver can compile side by side, where drawing with them would have it do them in turn
         PROGRESS(17); { loadstep step("Environment maps"); genenvtexs(); }
