@@ -4106,7 +4106,7 @@ namespace game
             else if(maptime < 0)
             {
                 requestassets(true);
-                finishmatch(); // loading what those need now, rather than have the first of them drawn hold up the game
+                finishscene(); // the server has only now said who and what is in the match, and the first of them drawn would hold up the game
                 maptime = lastmillis ? lastmillis : 1;
                 mapstart = totalmillis ? totalmillis : 1;
                 RUNMAP("on_start");

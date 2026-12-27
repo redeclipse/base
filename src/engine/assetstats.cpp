@@ -631,7 +631,14 @@ void updateassetjobs()
 // waits for the shaders of all that the match can have on screen, as compiling one in the middle of it would hold up a frame
 void finishscene()
 {
-    if(!connected()) return;
+    assetloads loads;
+    if(!connected())
+    {
+        static const char * const names[] = { "modelpreview", "uidepth", "area", "areadepth", "areaglass" }; // what the menus draw with
+        loopi(int(sizeof(names)/sizeof(names[0]))) useshaderbyname(names[i]);
+        finishshaders();
+        return;
+    }
     finishmodelasks();
     askmodelshaders();
     asklightshaders();
@@ -1084,23 +1091,10 @@ void loadbegin(bool map)
     curstage = 0;
 }
 
-// for once the server has said who and what is in the match, which is after the map has loaded
-void finishmatch()
-{
-    assetloads loads;
-    finishscene();
-}
-
 void loadend()
 {
     if(!curload) return;
-    if(curload == &loads[1]) finishscene();
-    else
-    {
-        static const char * const names[] = { "modelpreview", "uidepth", "area", "areadepth", "areaglass" }; // what the menus draw with
-        loopi(int(sizeof(names)/sizeof(names[0]))) useshaderbyname(names[i]);
-        finishshaders();
-    }
+    finishscene();
     DELETEP(curloads); // waits for what it needs
     startburst();
     freealphamasks();

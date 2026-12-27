@@ -452,7 +452,6 @@ extern void finishtextures();
 extern void finishneeded();
 extern void finishsounds();
 extern void finishloads();
-extern void finishscene();
 extern void trimmemory();
 
 extern bool reloadtexture(Texture *t, bool msg = true);

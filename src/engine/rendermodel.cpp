@@ -1035,6 +1035,7 @@ struct modelask
         if(!noted) return false;
         if(m)
         {
+            if(assetsloading.scopes) return true; // the load waits for its shaders by itself
             loopv(shaders) if(shaders[i]->build == SHADER_ASKED || shaders[i]->build == SHADER_STARTED) return false;
             return true;
         }
