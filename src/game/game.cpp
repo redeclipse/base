@@ -3119,31 +3119,20 @@ namespace game
     }
 
     // asks for the shapes of what this match can have, which nothing waits for; it does nothing for those already there
-    static void askmatch()
+    void askmatch()
     {
         bool acts[A_MAX], weaps[W_MAX];
         matchuses(acts, weaps);
         loopi(A_MAX) if(acts[i])
         {
-            if(actors[i].isplayer) loopj(PLAYERTYPES) loopk(3) preloadmodel(playertypes[j][k]);
-            else preloadmodel(actors[i].mdl);
+            if(actors[i].isplayer) loopj(PLAYERTYPES) loopk(3) loadmodel(playertypes[j][k], -1, true);
+            else loadmodel(actors[i].mdl, -1, true);
         }
-        weapons::preload(weaps);
-        flushpreloadedmodels();
-    }
-
-    void preload()
-    {
-        assetphase phase(ASSETPHASE_PRELOAD);
-        ai::preload();
-        askmatch();
-        {
-            loadstep step("Mode props");
-            if(m_edit(gamemode) || m_capture(gamemode)) capture::preload();
-            if(m_edit(gamemode) || m_defend(gamemode)) defend::preload();
-            if(m_edit(gamemode) || m_bomber(gamemode)) bomber::preload();
-        }
-        flushpreloadedmodels();
+        weapons::askmodels(weaps);
+        bool edit = m_edit(gamemode);
+        if(edit || m_capture(gamemode) || m_defend(gamemode)) loadmodel("props/point", -1, true);
+        if(edit || m_capture(gamemode)) loadmodel("props/flag", -1, true);
+        if(edit || m_bomber(gamemode)) loadmodel("props/ball", -1, true);
     }
 
     void resetmap(bool empty) // called just before a map load
@@ -3186,7 +3175,7 @@ namespace game
         physics::reset();
         resetworld();
         resetcursor();
-        if(!empty) preload();
+        if(!empty) askmatch();
         gameent *d;
         int numdyns = numdynents();
         loopi(numdyns) if((d = (gameent *)iterdynents(i)) && gameent::is(d)) d->mapchange(lastmillis, gamemode, mutators);

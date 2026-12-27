@@ -34,7 +34,7 @@ bool assetphase::loaded = false;
 int assetworld = 1; // goes up with each world loaded, so what was asked for since can be told from what only an earlier one used
 
 static const char * const ownernames[ASSET_OWNERS] = { "Other", "Render targets", "Shadow maps and GI", "Map textures", "Model skins", "UI, HUD and images", "Particles and stains", "Sky and envmaps", "Model geometry", "World geometry" };
-static const char * const phasenames[ASSETPHASE_MAX] = { "Startup", "Map", "Preload", "Play" };
+static const char * const phasenames[ASSETPHASE_MAX] = { "Startup", "Map", "Play" };
 static const char * const timenames[LOADTIME_MAX] = { "none", "image", "upload", "model", "sound", "shader", "screen", "wait" };
 
 #define ASSETMIB(size) (double(size)/(1<<20))
@@ -1064,12 +1064,6 @@ loadstep::loadstep(const char *name) : old(curstage)
 loadstep::~loadstep()
 {
     if(curload) switchstage(old);
-}
-
-// models are queued while a step asks for them and loaded later
-const char *loadstepname()
-{
-    return curload && curload->stages.inrange(curstage) ? curload->stages[curstage].name : "";
 }
 
 void loadbegin(bool map)

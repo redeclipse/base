@@ -218,11 +218,6 @@ namespace bomber
         return true;
     }
 
-    void preload()
-    {
-        preloadmodel("props/ball");
-    }
-
     int curtarget()
     {
         if(!gs_playing(game::gamestate) || !m_bomber(game::gamemode) || !m_team(game::gamemode, game::mutators) || !game::focus->isalive())

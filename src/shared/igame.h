@@ -151,7 +151,7 @@ namespace game
     extern void mapgamesounds();
     extern void start();
     extern bool clientoption(char *arg);
-    extern void preload();
+    extern void askmatch();
     extern void wornmodels(vector<char *> &names);
     extern void cleangl();
     extern void start();

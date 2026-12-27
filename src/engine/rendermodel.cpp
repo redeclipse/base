@@ -504,9 +504,6 @@ ICOMMAND(IDF_SAFE, mapmodelindex, "s", (char *a),
 // model registry
 
 hashnameset<model *> models;
-vector<const char *> preloadmodels;
-vector<uchar> preloadquiet;
-static vector<const char *> preloadsteps; // the step of the load each was asked for in, which its time goes to
 hashset<char *> failedmodels;
 
 // has a model that couldn't be loaded tried again the next time it's asked for
@@ -755,17 +752,6 @@ char *loadmodelscript(const char *name)
 {
     const char *buf = modelscripts.read(name);
     return buf ? newstring(buf) : NULL;
-}
-
-// quiet models are optional, so not finding one isn't an error
-void preloadmodel(const char *name, bool quiet)
-{
-    if(!name || !name[0]) return;
-    model *m = models.find(name, NULL);
-    if((m && m->wanted == assetworld) || failedmodels.find(name, NULL) || preloadmodels.htfind(name) >= 0) return;
-    preloadmodels.add(newstring(name));
-    preloadquiet.add(quiet ? 1 : 0);
-    preloadsteps.add(loadstepname());
 }
 
 int modelanimlength(const char *name, int anim, dynent *d, int basetime)
@@ -1286,18 +1272,6 @@ void updatemodelasks(int millis)
         finishmodel(best);
     }
     while(int(getclockticks()) - start < millis);
-}
-
-void flushpreloadedmodels(bool msg)
-{
-    loopv(preloadmodels)
-    {
-        loadstep step(preloadsteps[i]);
-        loadmodel(preloadmodels[i], -1, msg && !preloadquiet[i]);
-    }
-    preloadmodels.deletearrays();
-    preloadquiet.setsize(0);
-    preloadsteps.setsize(0);
 }
 
 void preloadusedmapmodels(bool msg, bool bih)

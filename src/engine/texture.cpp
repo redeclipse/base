@@ -5,14 +5,12 @@
 #include "SDL_image.h"
 #include "tools.h"
 
-TVAR(IDF_PERSIST|IDF_PRELOAD, notexturetex, "textures/notexture", 3);
-TVAR(IDF_PERSIST|IDF_PRELOAD, blanktex, "<comp:0,-2>blank", 3);
-TVAR(IDF_PERSIST|IDF_PRELOAD, logotex, "textures/logo", 3);
-TVAR(IDF_PERSIST|IDF_PRELOAD, logotexttex, "textures/logotext", 3); // without the eclipse, for over the menu scene
-TVAR(IDF_PERSIST|IDF_PRELOAD, logocroptex, "textures/logocrop", 3);
-TVAR(IDF_PERSIST|IDF_PRELOAD, emblemtex, "textures/emblem", 3);
-TVAR(IDF_PERSIST|IDF_PRELOAD, icontex, "textures/icon", 3);
-TVAR(IDF_PERSIST|IDF_PRELOAD, nothumbtex, "textures/nothumb", 3);
+TVAR(IDF_PERSIST, notexturetex, "textures/notexture", 3);
+TVAR(IDF_PERSIST, blanktex, "<comp:0,-2>blank", 3);
+TVAR(IDF_PERSIST, logotex, "textures/logo", 3);
+TVAR(IDF_PERSIST, logotexttex, "textures/logotext", 3); // without the eclipse, for over the menu scene
+TVAR(IDF_PERSIST, logocroptex, "textures/logocrop", 3);
+TVAR(IDF_PERSIST, icontex, "textures/icon", 3);
 
 template<int BPP> static void halvetexture(uchar * RESTRICT src, uint sw, uint sh, uint stride, uchar * RESTRICT dst)
 {
@@ -1157,16 +1155,6 @@ void updatetextures()
     }
 
     UI::updatetextures();
-}
-
-void preloadtextures(uint flags)
-{
-    if(!blanktexture) blanktexture = textureload(blanktex, 3); // shown for the rest while they load
-    texturequeue queue;
-    enumerate(idents, ident, id, {
-        if(id.type == ID_SVAR && (id.flags&IDF_TEXTURE) && (id.flags&(IDF_PRELOAD|IDF_GAMEPRELOAD)) == flags)
-            id.changed();
-    });
 }
 
 static GLenum texformat(int bpp, bool swizzle = false)

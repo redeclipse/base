@@ -2981,7 +2981,7 @@ namespace weapons
     extern float accmodspread(gameent *d, int weap, bool secondary, bool zooming);
     extern bool doshot(gameent *d, vec &targ, int weap, bool pressed = false, bool secondary = false, int force = 0, gameent *v = NULL);
     extern void shoot(gameent *d, vec &targ, int force = 0);
-    extern void preload(const bool *weaps);
+    extern void askmodels(const bool *weaps);
     extern bool canuse(int weap);
 }
 

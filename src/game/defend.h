@@ -221,7 +221,6 @@ namespace defend
     extern void updateaffinity(int i, int owner, int owners, int enemy, int enemies, int converted, int points);
     extern void setscore(int team, int total);
     extern void reset();
-    extern void preload();
     extern void render();
     extern void adddynlights();
     extern void aifind(gameent *d, ai::aistate &b, vector<ai::interest> &interests);

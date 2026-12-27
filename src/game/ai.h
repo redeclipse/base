@@ -428,7 +428,6 @@ namespace ai
     extern void avoid();
     extern void think(gameent *d, bool run);
     extern void render();
-    extern void preload();
 
     extern void scanchat(gameent *d, gameent *t, int flags, const char *text);
 };

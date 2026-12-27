@@ -336,7 +336,7 @@ fileredirect "textures/red_s.png" ""                       // a slot texture wit
 - `fileredirectmissing` (default 0) logs `Missing with no redirect: name` once for each piece of content that can't be
   found and has no redirect, even where loading is otherwise quiet, to list what needs one. It covers texture files,
   composites, sound samples (named without an extension, which a redirect can match as is), and models that are
-  required (map models, collide models and preloads not marked quiet) whose folder is gone; a model folder needs a
+  required (map models, collide models and what a match asks for) whose folder is gone; a model folder needs a
   `name/*` redirect. Content that exists but fails to load isn't listed, and neither are optional probes, such as the
   texture an `.md5mesh` names for each mesh, which is the exporter's own path and which the model's config replaces.
 - `fileredirectlist` returns the redirects as a list of removed path, replacement and colour triples, `fileredirectmatch path`

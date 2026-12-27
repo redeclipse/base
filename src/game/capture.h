@@ -228,7 +228,6 @@ namespace capture
     extern void reset();
     extern void setscore(int team, int total);
     extern void update();
-    extern void preload();
     extern void render();
     extern void adddynlights();
     extern bool aihomerun(gameent *d, ai::aistate &b);

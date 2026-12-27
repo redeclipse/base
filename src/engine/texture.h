@@ -1186,7 +1186,6 @@ struct DecalSlot : Slot, VSlot
 extern void scaleimage(ImageData &s, int w, int h);
 extern void texcrop(ImageData &s, ImageData &d, int x, int y, int w, int h);
 extern void texmad(ImageData &s, const vec &mul, const vec &add = vec(0 , 0, 0));
-extern void preloadtextures(uint flags = IDF_PRELOAD);
 extern void findimages();
 extern void finishtexture(Texture *t);
 extern bool texturebroken(Texture *t);
@@ -1308,7 +1307,7 @@ enum
     IFMT_MAX,
 };
 extern const char *ifmtexts[IFMT_MAX];
-extern char *notexturetex, *blanktex, *logotex, *logotexttex, *logocrop, *emblemtex, *icontex, *nothumbtex;
+extern char *notexturetex, *blanktex, *logotex, *logotexttex, *logocroptex, *icontex;
 extern int imageformat;
 
 extern void savepng(const char *filename, ImageData &image, int compress = 9, bool flip = false);

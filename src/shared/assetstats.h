@@ -24,7 +24,6 @@ enum
 {
     ASSETPHASE_STARTUP = 0,
     ASSETPHASE_MAP,
-    ASSETPHASE_PRELOAD,
     ASSETPHASE_PLAY,
     ASSETPHASE_MAX
 };
@@ -112,7 +111,6 @@ struct loadstep
 
 extern void loadbegin(bool map);
 extern void loadend();
-extern const char *loadstepname();
 
 struct maploadscope
 {

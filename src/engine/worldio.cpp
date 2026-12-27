@@ -1832,7 +1832,7 @@ bool load_world(const char *mname, int crc, int variant, stream *snapmap, const 
         requestmapsounds();
         splitmaptitle();
 
-        progress(0, "Preloading map models..");
+        progress(0, "Loading map models..");
         {
             loadstep step("Map models");
             findmodelscripts(); // which only does anything if they could have moved since
@@ -1854,10 +1854,9 @@ bool load_world(const char *mname, int crc, int variant, stream *snapmap, const 
             allchanged(true);
         }
 
-        progress(0, "Preloading textures..");
+        progress(0, "Finding images..");
         {
             loadstep step("Images");
-            preloadtextures(IDF_GAMEPRELOAD);
             findimages(); // which only does anything if they could have moved since
         }
 

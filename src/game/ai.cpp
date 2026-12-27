@@ -4238,10 +4238,6 @@ namespace ai
         }
     }
 
-    void preload()
-    {
-    }
-
     void botsay(gameent *d, gameent *t, const char *fmt, ...)
     {
         if(!d || !t) return;

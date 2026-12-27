@@ -430,7 +430,6 @@ extern void interpolateorientation(dynent *d, float &interpyaw, float &interppit
 extern void setbbfrommodel(dynent *d, const char *mdl, float size = 1);
 extern const char *mapmodelname(int i);
 extern model *loadmodel(const char *name, int i = -1, bool msg = false, model *parent = NULL);
-extern void preloadmodel(const char *name, bool quiet = false);
 extern int modelready(const char *name, bool msg = false); // 1 if it's loaded, 0 having asked for it, -1 if it can't be, which msg says once
 extern bool modelarriving(const char *name); // it's still fading in
 
@@ -454,7 +453,6 @@ extern void finishscene();
 extern bool requesttexture(Texture *t, int priority);
 extern bool resetrequests();
 extern int modelanimlength(const char *name, int anim, dynent *d = NULL, int basetime = 0);
-extern void flushpreloadedmodels(bool msg = true);
 extern void forgetwornshaders();
 extern void resetmapmodels(int n = 0);
 
