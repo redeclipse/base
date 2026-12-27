@@ -1224,7 +1224,7 @@ ICOMMANDV(0, progresstype, game::getprogresswait());
 FVAR(0, loadprogress, 0, 0, 1);
 SVAR(0, progresstitle, "");
 FVAR(0, progressamt, -1, 0, 1);
-VAR(IDF_PERSIST, progressfps, -1, -1, VAR_MAX);
+VAR(IDF_PERSIST, progressfps, -1, 30, VAR_MAX); // -1 is the monitor's refresh rate, 0 is no limit
 int lastprogress = 0;
 
 #define PROGRESSAPPLYTIME 5 // milliseconds given to textures the workers have finished each time, so they don't pile up
@@ -1254,7 +1254,7 @@ void progress(float amt, const char *s, ...)
     if(progressfps && lastprogress)
     {
         int curprog = progressfps >= 0 ? progressfps : refreshrate, diff = getclockticks() - lastprogress;
-        if(curprog > 0 && amt > 0 && diff >= 0 && diff < (1000 + curprog-1)/curprog) goto progresskip;
+        if(curprog > 0 && diff >= 0 && diff < (1000 + curprog-1)/curprog) goto progresskip;
     }
 
     clientkeepalive();
