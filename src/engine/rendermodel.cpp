@@ -1655,6 +1655,12 @@ void freemodels()
 void clearmodel(const char *name, bool msg)
 {
     modelscripts.clear(); // its config may have been changed, also if the model isn't loaded any more
+    if(char **failed = failedmodels.access(name))
+    { // or it's been made since
+        char *old = *failed;
+        failedmodels.remove(name);
+        delete[] old;
+    }
     model *m = models.find(name, NULL);
     if(!m) { if(msg) conoutf(colourred, "Model %s is not loaded", name); return; }
     vector<model *> gone;
