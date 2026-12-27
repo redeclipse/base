@@ -803,8 +803,8 @@ void finishshaders()
     }
     loopv(shaderqueue)
     {
-        if(shaderqueue[i]->build != SHADER_STARTED) continue;
-        progress(i/float(total), "Loading shader: %s", shaderqueue[i]->name);
+        if(shaderqueue[i]->build != SHADER_ASKED && shaderqueue[i]->build != SHADER_STARTED) continue; // some can be asked for by what the loading screen draws
+        progress(min(i/float(total), 1.f), "Loading shader: %s", shaderqueue[i]->name);
         shaderqueue[i]->finish();
     }
     shaderqueue.setsize(0);
