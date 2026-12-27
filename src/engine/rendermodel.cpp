@@ -1187,15 +1187,20 @@ void forgetwornshaders() { wornasked = false; }
 // whether a model has a folder at all, as looking for each file it could have takes far longer
 static bool hasmodelfolder(const char *name)
 {
-    string s, to;
+    string s;
     copystring(s, copypath(name));
-    if(modelscripts.folders.access(s) || findfile(s, "e")) return true;
-    loopi(NUMMODELTYPES)
-    {
-        formatstring(s, "%s/%s.cfg", name, modelformats[i]);
-        if(findzipfile(copypath(s)) || findredirect(s, to)) return true;
-    }
-    return false;
+    if(modelscripts.folders.access(s)) return true;
+    int prevpass = startredirectpass(0, 2);
+    bool found = findfile(s, "e") != NULL;
+    endredirectpass(prevpass);
+    if(found) return true;
+    vector<char *> files;
+    found = listzipfiles(s, NULL, files) > 0;
+    files.deletearrays();
+    if(found) return true;
+    string file, to;
+    formatstring(file, "%s/iqm.cfg", name); // a removed model's redirect takes its whole folder, so any file of it will do
+    return findredirect(file, to);
 }
 
 // has compiled what a player or bot who joins later can turn up wearing, whatever that is. Only their models know which shaders
