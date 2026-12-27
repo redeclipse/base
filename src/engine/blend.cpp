@@ -1711,15 +1711,15 @@ struct BlendTileResult
 };
 
 static vector<uint> blendtilejobs;
-static vector<BlendTileResult *> blendtileresults;
+static vector<BlendTileResult *> blendtileresults; // for each job, so they're used in the same order each time; NULL until it's applied
 
 struct blendtilejob : assetjob
 {
-    int dim;
+    int dim, index;
     vector<int> depths; // of the pages to build, in pages along dim
     BlendTileResult *result;
 
-    blendtilejob(int dim) : dim(dim), result(new BlendTileResult) { result->dim = dim; }
+    blendtilejob(int dim, int index) : dim(dim), index(index), result(new BlendTileResult) { result->dim = dim; }
     ~blendtilejob() { delete result; }
 
     void run()
@@ -1748,7 +1748,7 @@ struct blendtilejob : assetjob
 
     bool apply()
     {
-        blendtileresults.add(result);
+        blendtileresults[index] = result;
         result = NULL;
         return true;
     }
@@ -1782,8 +1782,9 @@ void startblendtiles()
         int numjobs = min(depths.length(), BLENDTILEJOBS/3);
         loopi(numjobs)
         {
-            blendtilejob *job = new blendtilejob(k);
+            blendtilejob *job = new blendtilejob(k, blendtilejobs.length());
             for(int j = i; j < depths.length(); j += numjobs) job->depths.add(depths[j]); // so what's painted close together is shared out
+            blendtileresults.add(NULL);
             blendtilejobs.add(assetjobs.submit(job, JOB_WORLD, REQUEST_NEEDED));
         }
     }
@@ -1792,15 +1793,15 @@ void startblendtiles()
 static void buildblendtextures()
 {
     // with nothing started, or if any were cancelled, all of them are built here
-    int started = blendtilejobs.length();
     waitblendtiles();
+    bool ready = blendtileresults.length() && blendtileresults.find((BlendTileResult *)NULL) < 0;
     vector<BlendTileResult *> results;
     results.move(blendtileresults);
     clearblendtextures();
     blendtex.rootsize = max(worldsize/BT_REGION_SIZE, 1);
     allocblendindex(3*blendtex.rootsize*blendtex.rootsize*blendtex.rootsize, BT_UNPAINTED);
     blendtex.built = blendtex.overfull = true;
-    if(started && results.length() == started)
+    if(ready)
     {
         loopv(results)
         {
