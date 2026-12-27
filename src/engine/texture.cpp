@@ -1546,6 +1546,7 @@ SDL_Surface *fixsurfaceformat(SDL_Surface *s)
             if(!checkgrayscale(s)) return SDL_GetColorKey(s, NULL) >= 0 ? creatergbasurface(s) : creatergbsurface(s);
             break;
         case 3:
+            if(SDL_GetColorKey(s, NULL) >= 0) return creatergbasurface(s); // some decoders only note a PNG's transparent colour, and others make it alpha
             if(s->format->Rmask != rgbmasks[0] || s->format->Gmask != rgbmasks[1] || s->format->Bmask != rgbmasks[2])
                 return creatergbsurface(s);
             break;
@@ -2332,9 +2333,8 @@ static bool readsize(const imagefile &image, int &w, int &h, int &bpp)
             else
             {
                 bool transparent = pngtransparent(f);
-                if(type == 3) bpp = transparent ? 4 : 3;
-                else if(type == 2) bpp = transparent ? 0 : 3;
-                else if(!type && depth >= 8) bpp = transparent ? 0 : 1;
+                if(type == 3 || type == 2) bpp = transparent ? 4 : 3;
+                else if(!type && depth >= 8) bpp = transparent ? 4 : 1;
             }
         }
         else if(b[0] == 0xFF && b[1] == 0xD8)
