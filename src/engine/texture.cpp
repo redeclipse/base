@@ -685,10 +685,11 @@ struct texsizing
     texsizing() : hwsize(hwtexsize), hwcubesize(hwcubetexsize), maxsize(maxtexsize), reduce(texreduce), compressmin(texcompress), np2(usenp2 != 0), compress(hasS3TC), reducefilter(::reducefilter != 0) {}
 };
 
-static void resizetexture(int w, int h, bool mipmap, bool canreduce, GLenum target, int compress, int &tw, int &th, const texsizing &sizing = texsizing())
+// capped is for what maxtexsize applies to: map textures, model skins and environment maps, but not images of the UI, HUD or particles
+static void resizetexture(int w, int h, bool capped, bool canreduce, GLenum target, int compress, int &tw, int &th, const texsizing &sizing = texsizing())
 {
     int hwlimit = target==GL_TEXTURE_CUBE_MAP ? sizing.hwcubesize : sizing.hwsize,
-        sizelimit = mipmap && sizing.maxsize ? min(sizing.maxsize, hwlimit) : hwlimit;
+        sizelimit = capped && sizing.maxsize ? min(sizing.maxsize, hwlimit) : hwlimit;
     if(compress > 0 && !sizing.compress)
     {
         w = max(w/compress, 1);
@@ -1104,7 +1105,7 @@ void createtexture(int tnum, int w, int h, const void *pixels, int tclamp, int f
     assetowner owner(!pixels && assetowner::current == ASSET_OTHER ? int(ASSET_TARGET) : assetowner::current);
     int tw = w, th = h;
     bool mipmap = filter > 1;
-    if(resize && pixels) resizetexture(w, h, mipmap, false, target, 0, tw, th);
+    if(resize && pixels) resizetexture(w, h, false, false, target, 0, tw, th);
     bool prealloc = !resize && hasTS && !uncompressedformat(component);
     if(filter >= 0 && tclamp >= 0)
     {
@@ -1233,7 +1234,7 @@ struct teximage
         if(!s.data || levels) return;
         if(kind == TEXKIND_NORMAL && s.bpp > 2) keepblue();
         int fw = animated() ? anim.w : s.w, fh = animated() ? anim.h : s.h;
-        resizetexture(fw, fh, mipit, canreduce, GL_TEXTURE_2D, compress, w, h, sizing);
+        resizetexture(fw, fh, mipit && (canreduce || kind), canreduce, GL_TEXTURE_2D, compress, w, h, sizing);
         frames = animated() ? anim.count : 1;
         levels = new texlevels[frames];
         loopi(frames)
