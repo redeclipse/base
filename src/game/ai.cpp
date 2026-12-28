@@ -2112,7 +2112,7 @@ namespace ai
                 vecfromyawpitch(d->ai->targyaw, d->ai->targpitch, 1, 0, want);
                 vecfromyawpitch(d->yaw, clamp(d->pitch + 90.f, -89.9f, 89.9f), 1, 0, up);
                 float rise = asinf(clamp(want.dot(up), -1.f, 1.f))/RAD, angle = A(d->actortype, aipitchangle), best = -2;
-                int vert = rise > angle ? 1 : (rise < -angle ? -1 : 0), bestmove = 0, beststrafe = 0;
+                int vert = rise > angle ? 1 : (rise < -angle && d->physstate < PHYS_SLOPE ? -1 : 0), bestmove = 0, beststrafe = 0;
                 loopi(vert ? 1 : 3) loopj(3)
                 {
                     int move = vert ? 1 : i - 1, strafe = j - 1;
