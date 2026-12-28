@@ -398,6 +398,24 @@ Comment:
  Special permission for relicensing under CC-BY-SA-3.0 have been granted by the
  author.
 
+Files: data/sounds/janitor/*
+Copyright: JoanaP_130315021 <https://freesound.org/people/JoanaP_130315021/>
+           J3TTF <https://freesound.org/people/J3TTF/>
+           Godowan <https://freesound.org/people/Godowan/>
+           fthgurdy <https://freesound.org/people/fthgurdy/>
+           rubberduck <https://opengameart.org/users/rubberduck>
+License: CC0-1.0
+Comment:
+ These sounds originate from samples found at:
+ https://freesound.org/s/424677/
+ https://freesound.org/s/685765/
+ https://freesound.org/s/240466/
+ https://freesound.org/s/676827/
+ https://opengameart.org/content/100-cc0-sfx
+ https://opengameart.org/content/100-cc0-sfx-2
+ .
+ See data/sounds/janitor/readme.txt for which sound came from which.
+
 Files: data/sounds/ambience/hum.ogg
 Copyright: 2006, Therac-25
            <http://www.freesound.org/usersViewSingle.php?id=173825>

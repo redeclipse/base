@@ -1475,7 +1475,7 @@ struct gameent : dynent, clientstate
     vector<recoilevent> recoils;
     vector<int> vitems;
     playerlook look;
-    fx::emitter *weaponfx, *impulsefx, *flashlightfx, *prizefx, *envfx, *armfx, *movefx, *lockfx;
+    fx::emitter *weaponfx, *impulsefx, *flashlightfx, *prizefx, *envfx, *armfx, *movefx, *lockfx, *suckfx, *fullfx;
     projent *projchain;
 
     struct collectlist
@@ -1485,13 +1485,15 @@ struct gameent : dynent, clientstate
         const char *name;
     };
     vector<collectlist> collects;
-    int fullmillis;
+    int lastcollect, nextcough, fullmillis;
     vec homepos; // where a janitor goes to empty itself
+    vec suckdir; // which way a janitor's suction reaches
+    float suckamt; // and how strong it is
 
     gameent() : edit(NULL), ai(NULL), team(T_NEUTRAL), clientnum(-1), privilege(PRIV_NONE), cplast(0), lastupdate(0), lastpredict(0), plag(0), ping(0),
         totaldamage(0), smoothmillis(-1), lastattacker(-1), lastpoints(0), quake(0), wasfiring(-1), conopen(false), k_up(false), k_down(false), k_left(false), k_right(false), obliterated(false), blockedworld(false),
-        weaponfx(NULL), impulsefx(NULL), flashlightfx(NULL), prizefx(NULL), envfx(NULL), armfx(NULL), movefx(NULL), lockfx(NULL), projchain(NULL),
-        fullmillis(0), homepos(-1, -1, -1)
+        weaponfx(NULL), impulsefx(NULL), flashlightfx(NULL), prizefx(NULL), envfx(NULL), armfx(NULL), movefx(NULL), lockfx(NULL), suckfx(NULL), fullfx(NULL), projchain(NULL),
+        lastcollect(0), nextcough(0), fullmillis(0), homepos(-1, -1, -1), suckdir(0, 0, -1), suckamt(0)
     {
         type = ENT_PLAYER;
         loopi(SEQ_MAX) seqid[i] = 0;
@@ -1839,6 +1841,8 @@ struct gameent : dynent, clientstate
         if(armfx) fx::stopfx(armfx);
         if(movefx) fx::stopfx(movefx);
         if(lockfx) fx::stopfx(lockfx);
+        if(suckfx) fx::stopfx(suckfx);
+        if(fullfx) fx::stopfx(fullfx);
     }
 
     void removesounds(bool init = false)
@@ -1929,8 +1933,10 @@ struct gameent : dynent, clientstate
         recoils.shrink(0);
         used.shrink(0);
         collects.shrink(0);
-        fullmillis = 0;
+        lastcollect = nextcough = fullmillis = 0;
         homepos = vec(-1, -1, -1);
+        suckdir = vec(0, 0, -1);
+        suckamt = 0;
         clearimpulse();
         cleartags();
     }
@@ -2066,6 +2072,11 @@ struct gameent : dynent, clientstate
     int getmuzzle()
     {
         return seqid[SEQ_SHOT]%2 != 0 ? TAG_MUZZLE2 : TAG_MUZZLE1;
+    }
+
+    vec nozzlepos()
+    { // the underside of a janitor, where the junk goes in
+        return feetpos(height * 0.1f);
     }
 
     vec &muzzletag(int weap = -1, int tagid = -1)
@@ -3095,6 +3106,7 @@ namespace game
     extern void arm(gameent *d);
     extern void evade(gameent *d, gameent *e);
     extern void evadeeffect(gameent *d);
+    extern void collecteffect(gameent *d);
     extern bool lockready(gameent *d, gameent *e);
     extern void spot(gameent *d, gameent *e);
     extern void spoteffect(gameent *d);

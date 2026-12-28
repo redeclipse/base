@@ -1686,6 +1686,80 @@ namespace game
         fx::createfx(*curfx, &d->movefx).setentity(d).setparam(0, clamp(d->vel.magnitude() / max(d->speed, 1.f), 0.f, 1.f));
     }
 
+    void collecteffect(gameent *d)
+    { // a piece of junk going into a janitor, no more than so many a second or a pile of it is just noise
+        static fx::FxHandle collectfx = fx::getfxhandle("FX_JANITOR_COLLECT");
+        if(d->lastcollect && lastmillis - d->lastcollect < JANITORCOLLECTDELAY) return;
+        d->lastcollect = max(lastmillis, 1);
+        fx::createfx(collectfx).setentity(d).setfrom(d->nozzlepos());
+    }
+
+    void janitoreffect(gameent *d)
+    { // air drawn in from the junk while it collects, coughs once it has a prize, and smoke and a straining motor when it's full
+        static fx::FxHandle suckfx = fx::getfxhandle("FX_JANITOR_SUCK");
+        static fx::FxHandle coughfx = fx::getfxhandle("FX_JANITOR_COUGH");
+        static fx::FxHandle fullfx = fx::getfxhandle("FX_JANITOR_FULL");
+
+        if(d->actortype != A_JANITOR || paused) return;
+
+        if(d->isfull)
+        {
+            fx::createfx(fullfx, &d->fullfx).setentity(d);
+            return;
+        }
+
+        vec nozzle = d->nozzlepos(), pull(0, 0, 0);
+        int pieces = 0;
+        loopv(projs::junkprojs)
+        {
+            projent &proj = *projs::junkprojs[i];
+            if(!proj.isjunk(m_messy(gamemode, mutators), true)) continue;
+
+            vec dir = vec(proj.o).sub(nozzle);
+            float dist = dir.magnitude();
+            if(dist < 1 || dist >= janitorsuckdist) continue;
+
+            pull.add(dir.div(dist));
+            if(++pieces >= JANITORSUCKFULL) break;
+        }
+
+        // one whirl of dust for all of it, leaning towards the junk and growing with how much there is
+        float ease = min(curtime / float(JANITORSUCKEASE), 1.f);
+        d->suckamt += ((pieces ? 0.5f + 0.5f * pieces / float(JANITORSUCKFULL) : 0.f) - d->suckamt) * ease;
+        if(pieces)
+        {
+            pull.div(pieces).add(vec(0, 0, -0.75f)); // always somewhat downwards, so that it reads as coming out of the nozzle
+            d->suckdir.lerp(pull.safenormalize(), ease);
+        }
+        if(d->suckamt > 0.05f)
+        {
+            vec dir = vec(d->suckdir).safenormalize(), side, up;
+            if(dir.iszero()) dir = vec(0, 0, -1);
+            side.orthogonal(dir);
+            side.normalize();
+            up.cross(dir, side);
+
+            float len = janitorsuckdist * 0.4f * d->suckamt;
+            loopi(JANITORWISPS)
+            { // each turns up the funnel from its mouth to the nozzle, faster and tighter as it nears
+                float amt = fmodf(lastmillis / float(JANITORWISPTIME) + i / float(JANITORWISPS), 1.f), left = 1 - powf(amt, 1.4f),
+                      angle = (i * 137.5f + amt * amt * 540.f) * RAD, radius = 0.5f + len * 0.3f * left;
+                vec pos = vec(nozzle).add(vec(dir).mul(len * left)).add(vec(side).mul(cosf(angle) * radius)).add(vec(up).mul(sinf(angle) * radius));
+                part_create(PART_SMOKE_SOFT, 1, pos, 0xFFF4E4, 3.f + 3.f * left, 0.65f * d->suckamt * min(amt * 4, 1.f));
+            }
+            fx::createfx(suckfx, &d->suckfx).setentity(d).setfrom(nozzle).setparam(0, min(d->suckamt, 1.f));
+        }
+
+        if(!d->hasprize) return;
+        if(d->nextcough && lastmillis >= d->nextcough)
+        {
+            fx::createfx(coughfx).setentity(d).setfrom(nozzle);
+            // HIT_JANITOR keeps the scraps from being junk again
+            loopi(1 + rnd(2)) projs::create(nozzle, vec(nozzle).add(vec(rnd(21) - 10, rnd(21) - 10, rnd(11))), true, d, PROJ_DEBRIS, -1, HIT_JANITOR, 1500 + rnd(1500), 0, 0, rnd(25) + 15);
+        }
+        if(!d->nextcough || lastmillis >= d->nextcough) d->nextcough = lastmillis + JANITORCOUGHMIN + rnd(JANITORCOUGHMIN);
+    }
+
     float armprogress(gameent *d)
     { // how far an armed kamikaze's fuse has run, or -1 when it isn't armed
         int fuse = A(d->actortype, fuse);
@@ -1857,6 +1931,7 @@ namespace game
             moveeffect(d);
             armeffect(d);
             lockeffect(d);
+            janitoreffect(d);
         }
         else
         {
@@ -2943,6 +3018,11 @@ namespace game
 
         if(issound(d->plchan[PLCHAN_ALERT])) soundsources[d->plchan[PLCHAN_ALERT]].clear();
         if(flags&HIT_PRIZE) prizeeffect(d);
+        if(flags&HIT_JANITOR && d->actortype == A_JANITOR)
+        {
+            static fx::FxHandle emptyfx = fx::getfxhandle("FX_JANITOR_EMPTY");
+            fx::createfx(emptyfx).setfrom(d->center());
+        }
 
         if(gs_playing(gamestate))
         {

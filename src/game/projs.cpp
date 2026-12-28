@@ -2330,7 +2330,7 @@ namespace projs
                 gameent *e = (gameent *)f;
                 if(e->actortype != A_JANITOR || e->isfull) continue;
 
-                vec ray = vec(e->muzzletag()).sub(proj.o);
+                vec ray = e->nozzlepos().sub(proj.o);
                 float dist = ray.magnitude();
                 if(dist >= janitorsuckdist) continue;
                 ray.safenormalize();
@@ -2340,6 +2340,7 @@ namespace projs
                     if(!proj.beenused) // it goes on being sucked in as it fades, but only counts once
                     {
                         e->addcollect(proj.projtype, proj.lifesize, proj.mdlname);
+                        game::collecteffect(e);
                         if(e->ai && e->caughtprize())
                         {
                             e->hasprize = -1;
@@ -2355,7 +2356,7 @@ namespace projs
                     proj.lifetime = min(proj.lifetime, proj.fadetime);
                 }
 
-                proj.dest = e->muzzletag();
+                proj.dest = e->nozzlepos();
                 float amt = clamp(10*secs, FVAR_NONZERO, 1.f), mag = max(proj.vel.magnitude(), physics::movevelocity(&proj), janitorsuckspeed + dist * 2.f);
                 vec dir = vec(proj.vel).safenormalize().mul(1.f-amt).add(vec(ray).mul(amt)).safenormalize();
                 if(!dir.iszero()) (proj.vel = dir).mul(mag);

@@ -24,6 +24,12 @@ struct actor
 #define JANITORPARTS 7
 #define JANITORPRIZEFLOAT 0.75f // how high a janitor with a prize flies against one without
 #define JANITORFULLFLOAT 0.5f // how high a full janitor flies
+#define JANITORCOLLECTDELAY 250 // least time between the sounds and puffs of the pieces it collects
+#define JANITORSUCKFULL 8 // pieces of junk in reach that have its suction at its strongest
+#define JANITORSUCKEASE 250 // how long the suction takes to follow what's in reach
+#define JANITORWISPS 36 // wisps of dust in the whirl it draws in
+#define JANITORWISPTIME 900 // how long a wisp takes to reach the nozzle
+#define JANITORCOUGHMIN 4000 // least time between the coughs of a janitor with a prize, with up to as long again on top
 
 #ifdef CPP_GAME_SERVER
 actor actors[] = {
