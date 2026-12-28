@@ -547,7 +547,7 @@ server: $(APPSERVER)$(APPMODIFIER)$(PLATFORM_SUFFIX)$(BIN_SUFFIX)
 genkey: genkey$(BIN_SUFFIX)
 
 genkey$(BIN_SUFFIX): $(GENKEY_OBJS)
-	$(CXX) $(LDFLAGS) -o $@ $(GENKEY_OBJS) $(SERVER_LIBS)
+	$(CXX) $(LDFLAGS) -o $@ $(GENKEY_OBJS) $(filter-out -mwindows,$(SERVER_LIBS))
 
 shared/genkey.o: shared/genkey.cpp
 	$(CXX) $(CXXFLAGS) $(SERVER_INCLUDES) -c -o shared/genkey.o shared/genkey.cpp
