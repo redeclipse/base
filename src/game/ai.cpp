@@ -3861,7 +3861,11 @@ namespace ai
         }
 
         float rise = 0;
-        if(looked && climbing(d, rise) && (lookpitch < AICLIMBAIM || fabs(rise) < MINWPDIST)) looked = false; // finish the climb first, aiming only where it can without letting go, and not while getting off
+        if(looked && climbing(d, rise) && (lookpitch < AICLIMBAIM || fabs(rise) < MINWPDIST))
+        {
+            looked = false;
+            tracking = -1;
+        } // finish the climb first, aiming only where it can without letting go, and not while getting off
         if(!looked && !dancing) lookaround(d, b, lookyaw, lookpitch);
         turn(d, lookyaw, lookpitch, frame, tracking);
 
