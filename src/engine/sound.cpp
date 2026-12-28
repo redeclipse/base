@@ -96,9 +96,16 @@ VAR(0, soundefxslotdebug, 0, 0, 1);
 
 static void putsoundefxslots() { loopv(soundefxslots) soundefxslots[i].put(); }
 
-static void delsoundfxslots()
+// these point into envzones, so have to go whenever it changes, until the next update sorts them again
+static void dropsortedenvzones()
 {
     sortedenvzones.setsize(0);
+    insideenvzone = NULL;
+}
+
+static void delsoundfxslots()
+{
+    dropsortedenvzones();
     putsoundefxslots();
     loopv(soundefxslots) soundefxslots[i].del();
     soundefxslots.shrink(0);
@@ -289,8 +296,7 @@ bool soundenvzone::isvalid() { return ent && env; }
 
 static void sortenvzones()
 {
-    sortedenvzones.setsize(0);
-    insideenvzone = NULL;
+    dropsortedenvzones();
 
     if(envzones.empty()) return;
 
@@ -352,6 +358,7 @@ static soundenvzone *getactiveenvzone(const vec &pos)
 
 static soundenvzone *buildenvzone(entity *ent)
 {
+    dropsortedenvzones();
     soundenvzone &newzone = envzones.add();
     newzone.froment(ent);
 
@@ -360,6 +367,7 @@ static soundenvzone *buildenvzone(entity *ent)
 
 static void buildenvzones()
 {
+    dropsortedenvzones();
     envzones.shrink(0);
     vector<extentity *> &ents = entities::getents();
     loopv(ents)
@@ -380,7 +388,11 @@ void updateenvzone(entity *ent)
         break;
     }
 
-    if(ent->type != ET_SOUNDENV && index >= 0) envzones.remove(index);
+    if(ent->type != ET_SOUNDENV && index >= 0)
+    {
+        dropsortedenvzones();
+        envzones.remove(index);
+    }
     else if(ent->type == ET_SOUNDENV)
     {
         if(index >= 0) envzones[index].froment(ent);
@@ -939,6 +951,7 @@ void clearsound()
     loopv(soundsources) soundsources[i].clear();
     mapsounds.shrink(0);
     soundenvs.shrink(0);
+    dropsortedenvzones();
     envzones.shrink(0);
 }
 
