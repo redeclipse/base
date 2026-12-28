@@ -3925,8 +3925,8 @@ namespace ai
             d->ai->lastaction = d->actiontime[AC_USE] = lastmillis;
         }
 
-        gameent *f = game::getclient(d->ai->enemy);
-        bool unreached = f && !firing && d->weapstate[d->weapselect] == W_S_IDLE && judgedout(d, f) && canreach(d, f), // draws a weapon that reaches at once
+        gameent *f = game::getclient(d->ai->enemy), *out = d->ai->outmillis ? game::getclient(d->ai->outenemy) : NULL; // the one in sight out of reach, who needn't be its chosen enemy
+        bool unreached = out && !firing && d->weapstate[d->weapselect] == W_S_IDLE && judgedout(d, out) && canreach(d, out), // draws a weapon that reaches at once
              timepassed = unreached || (d->weapstate[d->weapselect] == W_S_IDLE && (d->weapammo[d->weapselect][W_A_CLIP] <= 0 || lastmillis-d->weaptime[d->weapselect] >= max(6000-(d->skill*50), W(d->weapselect, delayswitch))));
 
         bool empty = d->weapammo[d->weapselect][W_A_CLIP] <= 0,
@@ -3943,14 +3943,14 @@ namespace ai
             return true;
         }
 
-        if(!firing && (topup || (occupied && empty)) && timepassed && d->hasweap(d->weapselect, sweap) && weapons::weapreload(d, d->weapselect))
+        if(!firing && !unreached && (topup || (occupied && empty)) && timepassed && d->hasweap(d->weapselect, sweap) && weapons::weapreload(d, d->weapselect))
         {
             d->ai->lastaction = lastmillis;
             return true;
         }
 
         bool usedeploy = d->actortype == A_JANITOR && !d->hasprize && d->lasthacker < 0;
-        gameent *e = game::getclient(d->ai->enemy);
+        gameent *e = unreached ? out : game::getclient(d->ai->enemy);
         if(e && !targetable(d, e)) e = NULL;
         if(!usedeploy && d->actortype != A_HAZARD && !firing) planthrow(d, b, e);
         int super = usedeploy || d->actortype == A_HAZARD ? -1 : (isweap(d->ai->throwweap) ? d->ai->throwweap : (isweap(d->ai->toolweap) ? d->ai->toolweap : superweap(d, e)));
