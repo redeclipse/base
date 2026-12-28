@@ -1144,6 +1144,7 @@ static void finishmodel(modelask *a)
         }
         if(mapped)
         {
+            texturequeue queue; // or a load wouldn't ask for them, and what's drawn again after the last of them wouldn't wait
             m->requestskins(REQUEST_MAP, true);
             lateshadows = true;
             if(makingshadowmeshes()) latemeshes = true; // those made so far lack it
