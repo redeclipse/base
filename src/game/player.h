@@ -403,6 +403,9 @@ AIVAR(IDF_GAMEMOD, 0, aireleaseslow, 0, VAR_MAX,
 AIFVAR(IDF_GAMEMOD, 0, airetreathealth, 0, 1,
                     0.35f,          0.35f,          0.35f,          0.35f,          0.35f,          0.35f,          0.35f
 );
+AIFVAR(IDF_GAMEMOD, 0, airevenge, 0, 1,
+                    0.3f,           0.3f,           0.3f,           0.3f,           0.3f,           0.3f,           0.3f
+);
 AIFVAR(IDF_GAMEMOD, 0, aiscavengemax, 0.01f, FVAR_MAX,
                     1.5f,           1.5f,           1.5f,           1.5f,           1.5f,           1.5f,           1.5f
 );

@@ -347,6 +347,12 @@ namespace ai
 
     static float skillrange(gameent *d, float slow, float fast) { return slow + (fast - slow)*skillcurve(d); }
 
+    static float revenge(gameent *d, gameent *e) { return e && d->dominator.find(e) >= 0 ? A(d->actortype, airevenge) : 0.f; } // how desperate it is to get back at this enemy for dominating it
+
+    static float hothead(gameent *d) { return 1 - composure(d)*skillcurve(d); } // how it goes about that, from 0 = biding its time to 1 = losing its head
+
+    static float boldness(gameent *d, gameent *e) { return min(aggression(d) + revenge(d, e)*hothead(d), 1.f); } // aggression towards this enemy
+
     static bool shotcarries(gameent *d, int weap, bool alt, float dist)
     { // whether a shot gets this far at all, though past the weapon's effective range
         if(!isweap(weap) || weapswing(weap, alt)) return false;
@@ -363,7 +369,7 @@ namespace ai
         bool quick = W2(weap, delayattack, alt) < A(d->actortype, aidisciplinedelay);
         if(insight)
         {
-            float offy = yaw - d->yaw, dist = max(d->o.dist(e->center()), 1.f), widths = skillrange(d, A(d->actortype, aidisciplinewide), A(d->actortype, aidisciplinenarrow))*(quick ? A(d->actortype, aidisciplinequick) : 1.f),
+            float offy = yaw - d->yaw, dist = max(d->o.dist(e->center()), 1.f), widths = skillrange(d, A(d->actortype, aidisciplinewide), A(d->actortype, aidisciplinenarrow))*(quick ? A(d->actortype, aidisciplinequick) : 1.f)*(1 + revenge(d, e)*hothead(d)),
                   spread = atanf(WSP(weap, alt, game::gamemode, game::mutators, 1.f)/200.f)/RAD;
             offy -= 360*floorf((offy + 180)/360);
             if(fabs(offy) <= atan2f(e->radius*widths, dist)/RAD + spread && fabs(pitch - d->pitch) <= atan2f(e->height*0.5f*widths, dist)/RAD + spread)
@@ -373,7 +379,7 @@ namespace ai
                 return true;
             }
         }
-        return quick && d->ai->onmillis && d->ai->onenemy == e->clientnum && lastmillis - d->ai->onmillis <= int(skillrange(d, A(d->actortype, aireleaseslow), A(d->actortype, aireleasefast)));
+        return quick && d->ai->onmillis && d->ai->onenemy == e->clientnum && lastmillis - d->ai->onmillis <= int(skillrange(d, A(d->actortype, aireleaseslow), A(d->actortype, aireleasefast))*(1 + revenge(d, e)*hothead(d)));
     }
 
     static float humanerror(gameent *d) { return d->skill > 100 ? 0.f : skillrange(d, 1, A(d->actortype, aierrorfloor)); } // how much of skill 0's lead bias an actor has
@@ -456,7 +462,7 @@ namespace ai
         float every = skillrange(d, A(d->actortype, aicorrectslow), A(d->actortype, aicorrectfast));
         d->ai->correctmillis = max(lastmillis + int(every*(0.75f + rndscale(0.5f))), 1);
 
-        float offy = yaw - d->yaw, offp = pitch - d->pitch, shaken = stress(d), miss = skillrange(d, A(d->actortype, aimissslow), A(d->actortype, aimissfast))*shaken,
+        float offy = yaw - d->yaw, offp = pitch - d->pitch, shaken = stress(d)*(1 + revenge(d, e)*(hothead(d) - 0.5f)), miss = skillrange(d, A(d->actortype, aimissslow), A(d->actortype, aimissfast))*shaken,
               along = (missroll() - 0.25f)*miss, across = missroll()*0.4f*miss; // more often short than long, and less to the side
         offy -= 360*floorf((offy + 180)/360);
         vec dir = vec(e->o).sub(d->o);
@@ -926,7 +932,7 @@ namespace ai
         loopv(d->ai->known) if(d->ai->known[i].enemy == e->clientnum)
         {
             int since = lastmillis - d->ai->known[i].millis;
-            if(since > A(d->actortype, aichasetime)*patience(d)*(d->ai->chasing && d->ai->chaseenemy == e->clientnum ? 1.5f : 1.f)) return false; // a bold chase searches longer
+            if(since > A(d->actortype, aichasetime)*patience(d)*(d->ai->chasing && d->ai->chaseenemy == e->clientnum ? 1.5f : 1.f)*(1 + 2*revenge(d, e)*(1 - hothead(d)))) return false; // a bold chase searches longer, as does one biding its time for revenge
             pos = d->ai->known[i].pos;
             if(age) *age = since;
             return true;
@@ -1671,11 +1677,11 @@ namespace ai
                         if(!knows(d, e, pos, &age)) return false;
                         if(!age) d->ai->chaseenemy = -1; // in sight or on the radar, so the next time they slip away is a fresh decision
                         else if(d->ai->chaseenemy != e->clientnum)
-                        { // a hurt enemy breaking away gets chased straight down by the bold
+                        { // a hurt enemy breaking away gets chased straight down by the bold, as does one dominating it however hurt
                             d->ai->chaseenemy = e->clientnum;
-                            d->ai->chasing = e->health <= e->gethealth(game::gamemode, game::mutators)/2 && rnd(1000) < int(aggression(d)*1000) ? 1 : 0;
+                            d->ai->chasing = (revenge(d, e) > 0 || e->health <= e->gethealth(game::gamemode, game::mutators)/2) && rnd(1000) < int(boldness(d, e)*1000) ? 1 : 0;
                         }
-                        if(age > 0 && !d->ai->chasing && age < A(d->actortype, aichasetime)*(0.5f - aggression(d))) // the cautious hold where they are for a while before following
+                        if(age > 0 && !d->ai->chasing && age < A(d->actortype, aichasetime)*(0.5f - boldness(d, e))) // the cautious hold where they are for a while before following
                             return defense(d, b, getbottom(d), CLOSEDIST, 0, 0, AI_A_IDLE);
                         return patrol(d, b, radarknows(d, e) ? getbottom(e) : pos, weapmindist(d->weapselect, alt), weapmaxdist(d->weapselect, alt));
                     }
@@ -2531,7 +2537,7 @@ namespace ai
         float rangemin = weapmindist(d->weapselect, alt), rangemax = weapmaxdist(d->weapselect, alt);
         if(rangemax <= rangemin) return;
         float like = d->ai->fightstand && d->ai->fightenemy == e->clientnum ? A(d->actortype, airangemin) : trait(d, AI_P_RANGE, A(d->actortype, airangemin), A(d->actortype, airangemax)), // standing its ground, it closes to the near end of what it likes
-              want = rangemin + (rangemax - rangemin)*like, dist = d->o.dist(e->o);
+              want = rangemin + (rangemax - rangemin)*like*(1 - revenge(d, e)*hothead(d)), dist = d->o.dist(e->o);
         int move = dist > want*1.2f ? 1 : (dist < want*0.8f ? -1 : 0);
         if(move)
         {
@@ -2909,11 +2915,11 @@ namespace ai
         if(d->ai->covertry && lastmillis - d->ai->covertry < AICOVERRETRY) return; // the search is costly, so not every frame
         int hp = d->gethealth(game::gamemode, game::mutators);
         bool losing = d->health <= hp*A(d->actortype, airetreathealth)*clamp(d->skill, 0, 100)/100.f && e->health > d->health;
-        if(!losing && (!outranged || (d->health > hp/2 && aggression(d) >= 0.25f))) return;
+        if(!losing && (!outranged || (d->health > hp/2 && boldness(d, e) >= 0.25f))) return;
         if(d->ai->fightenemy != e->clientnum)
         { // once per fight, the cautious break away and the aggressive stand their ground
             d->ai->fightenemy = e->clientnum;
-            d->ai->fightstand = rnd(1000) < int(aggression(d)*1000) ? 1 : 0;
+            d->ai->fightstand = rnd(1000) < int(boldness(d, e)*1000) ? 1 : 0;
         }
         if(d->ai->fightstand) return;
         d->ai->covertry = lastmillis;
