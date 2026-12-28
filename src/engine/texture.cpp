@@ -7518,6 +7518,7 @@ GLuint entityenvmap(int id)
 void clearenvtexs()
 {
     clearenvmaps();
+    cleanenvbufs(); // still there if resetgl comes while they are drawn again a little each frame, and no good to the next context
 }
 
 void initenvtexs()
