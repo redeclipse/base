@@ -1278,7 +1278,11 @@ namespace physics
             gameent *e = (gameent *)d;
             if(dopitch)
             {
-                if(e->action[AC_JUMP] || (!onfloor && e->action[AC_CROUCH]))
+                if(onfloor && !laddercheck(d) && e->action[AC_CROUCH] && !e->action[AC_JUMP])
+                { // crouching on the bottom moves along it, as sinking would only push into it
+                    if(wantsmove) vecfromyawpitch(d->yaw, 0, d->move, d->strafe, m);
+                }
+                else if(e->action[AC_JUMP] || e->action[AC_CROUCH])
                     vecfromyawpitch(d->yaw, clamp(d->pitch + (e->action[AC_JUMP] ? 90.0f : -90.0f), -89.9f, 89.9f), 1, d->strafe, m);
             }
             else
