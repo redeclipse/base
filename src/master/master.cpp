@@ -391,17 +391,19 @@ namespace master
     VAR(0, masterauthblock, 1, 3600, VAR_MAX); // seconds such an address gets no challenges once blocked
 
     VAR(0, masterauthlimit, 0, MAXCLIENTS, VAR_MAX); // maximum pending auth requests per peer, 0 = unlimited
-    // servers too old to bind an answer to their own address and port may still answer the old way: 0 = never, 1 = only from addresses on a trust, 2 = always
+    // servers too old to bind a player's answer to their own address and port may still pass on the old way: 0 = never, 1 = only from addresses on a trust or signed in with a server account, 2 = always
     VAR(0, masterauthlegacy, 0, 1, 2);
+    // the same for a server's own sign-in, which no other server gets to see and pass on as its own: 0 = never, 1 = only from addresses on a trust, 2 = always
+    VAR(0, masterauthserverlegacy, 0, 2, 2);
 
     #define LEGACY_NONE 0 // not an old way answer
     #define LEGACY_REFUSE 1 // an old way answer this server may not give
     #define LEGACY_ALLOW 2
 
-    static int checklegacyauth(masterclient &c, const char *val, void *answer)
+    static int checklegacyauth(masterclient &c, const char *val, void *answer, int allow, bool vouched = false)
     {
         if(c.gamever > AUTH_LEGACYVER || !checkchallenge(val, answer)) return LEGACY_NONE;
-        if(masterauthlegacy >= 2 || (masterauthlegacy == 1 && checkipinfo(control, ipinfo::TRUST, c.address.host))) return LEGACY_ALLOW;
+        if(allow >= 2 || (allow == 1 && (vouched || checkipinfo(control, ipinfo::TRUST, c.address.host)))) return LEGACY_ALLOW;
         return LEGACY_REFUSE;
     }
 
@@ -633,7 +635,7 @@ namespace master
                 foldnoticef("signin", NOTICE_WARNING, tempformatstring("changed %s %s %s", c.authreqs[i].name, c.authreqs[i].hostname, ip), "Failed '%s' (%u) from %s on server %s:%d (CHANGED)", c.authreqs[i].name, id, c.authreqs[i].hostname, ip, c.port);
                 signinpeer(c, "CHANGED", c.authreqs[i].name, false);
             }
-            else if(checkgamechallenge(val, c.authreqs[i].answer, u->name, ip, c.port) || (legacy = checklegacyauth(c, val, c.authreqs[i].answer)) == LEGACY_ALLOW)
+            else if(checkgamechallenge(val, c.authreqs[i].answer, u->name, ip, c.port) || (legacy = checklegacyauth(c, val, c.authreqs[i].answer, masterauthlegacy, c.authhandle[0] != '\0')) == LEGACY_ALLOW)
             {
                 masteroutf(c, "succauth %u \"%s\" \"%s\"\n", id, u->name, u->flags);
                 bool known = false;
@@ -781,7 +783,7 @@ namespace master
             foldnoticef("signin", NOTICE_WARNING, tempformatstring("server changed %s %s", c.serverauthreq.name, ip), "Failed server '%s' from %s:%d (CHANGED)", c.serverauthreq.name, ip, c.port);
             signinpeer(c, "CHANGED", c.serverauthreq.name, true);
         }
-        else if(checkserverchallenge(val, c.serverauthreq.answer, u->name) || (legacy = checklegacyauth(c, val, c.serverauthreq.answer)) == LEGACY_ALLOW)
+        else if(checkserverchallenge(val, c.serverauthreq.answer, u->name) || (legacy = checklegacyauth(c, val, c.serverauthreq.answer, masterauthserverlegacy)) == LEGACY_ALLOW)
         {
             masteroutf(c, "succserverauth \"%s\" \"%s\"\n", u->name, u->flags);
             conoutf(colourwhite, "Succeeded server '%s' [%s]\n", u->name, u->flags);
