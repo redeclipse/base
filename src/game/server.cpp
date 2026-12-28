@@ -6969,11 +6969,7 @@ namespace server
             wsmax += ci.position.length();
             if(ci.messages.length()) wsmax += 10 + ci.messages.length();
         }
-        if(wsmax <= 0)
-        {
-            reliablemessages = false;
-            return false;
-        }
+        if(wsmax <= 0) return false;
         worldstate &ws = worldstates.add();
         ws.setup(2*wsmax);
         int mtu = getservermtu() - 100;
@@ -6995,7 +6991,6 @@ namespace server
             loopvj(ci.bots) addmessages(ws, wsbuf, mtu, *ci.bots[j], ci);
         }
         sendmessages(ws, wsbuf);
-        reliablemessages = false;
         if(ws.uses) return true;
         ws.cleanup();
         worldstates.drop();
@@ -7008,6 +7003,7 @@ namespace server
         enet_uint32 millis = enet_time_get()-lastsend;
         if(millis < WORLDSTATEMILLIS && !force) return false;
         bool flush = buildworldstate();
+        if(!force) reliablemessages = false; // one that is forced may come part way through a packet, the rest of which has to arrive too
         lastsend += millis - (millis%WORLDSTATEMILLIS);
         return flush;
     }
