@@ -4042,7 +4042,7 @@ namespace ai
         if(physics::onladder(d))
         { // pressing against a ladder isn't being stuck while it gets closer to the way on
             float dist = d->feetpos().dist(d->ai->spot);
-            if(!d->ai->climbmillis || d->ai->climbnode != d->ai->targnode || dist <= d->ai->climbdist - JUMPMIN)
+            if(!d->ai->climbmillis || (d->ai->climbnode != d->ai->targnode ? !d->ai->hasprevnode(d->ai->targnode) : dist <= d->ai->climbdist - JUMPMIN))
             {
                 d->ai->climbnode = d->ai->targnode;
                 d->ai->climbdist = dist;
