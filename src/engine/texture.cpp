@@ -6798,7 +6798,7 @@ const cubemapside cubemapsides[6] =
     { GL_TEXTURE_CUBE_MAP_POSITIVE_Z, "up", true,  false, true  },
 };
 
-VARF(IDF_PERSIST, envmapsize, 0, 7, 12, setupmaterials());
+VARF(IDF_PERSIST, envmapsize, 0, 7, 10, setupmaterials());
 VAR(IDF_MAP, envmapradius, 0, 128, 10000);
 VAR(IDF_MAP, envmapbb, 0, 0, 1);
 VAR(IDF_PERSIST, aaenvmap, 0, 1, 1);
