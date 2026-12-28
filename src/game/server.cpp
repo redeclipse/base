@@ -5230,7 +5230,7 @@ namespace server
                         if(G(spreebreakprize)) setprize(v, G(spreebreakprize));
 
                         if(offset == FRAG_SPREES) { if(G(spreemaxprize)) setprize(m, G(spreemaxprize)); }
-                        else if(G(spreeprize)) setprize(m, G(spreemaxprize));
+                        else if(G(spreeprize)) setprize(m, G(spreeprize));
                     }
 
                     logs = 0;
