@@ -1627,8 +1627,8 @@ struct gameent : dynent, clientstate
     {
         if(!isalive() || actortype == A_HAZARD) return 0;
         if(hasprize) return 1;
-        if(d && d->dominator.find(this) >= 0 && whichprize(G(revengeprize), game::gamemode, game::mutators)) return 2;
         loopi(W_SUPERS) if(getammo(i + W_SUPER, lastmillis) > 0) return 3;
+        if(d && d->dominator.find(this) >= 0) return 2; // even if revenge has no prize to give
         return 0;
     }
 

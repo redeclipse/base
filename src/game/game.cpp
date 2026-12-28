@@ -1857,7 +1857,8 @@ namespace game
     void checkprizepulse(gameent *d)
     {
         bool hassound = issound(d->plchan[PLCHAN_ALERT]);
-        if(!d->isprize(viewer()))
+        int prize = d->isprize(viewer());
+        if(!prize)
         {
             if(hassound) soundsources[d->plchan[PLCHAN_ALERT]].clear();
             d->prizecycle = -1;
@@ -1865,7 +1866,7 @@ namespace game
             return;
         }
 
-        bool cansound = (cuefocus(d) ? prizeeffectsself : prizeeffects)&1;
+        bool cansound = prize != 2 && (cuefocus(d) ? prizeeffectsself : prizeeffects)&1; // dominating the viewer only shows
         float gain = cuefocus(d) ? prizeloopself : (d->actortype == A_JANITOR ? prizeloopjanitor : prizeloopplayer);
         if(hassound)
         {
