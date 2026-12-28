@@ -554,7 +554,7 @@ void cleanupsmaa()
     clearsmaashaders();
 }
 
-VARF(IDF_PERSIST, smaa, 0, 0, 1, cleanupgbuffer());
+VARF(IDF_PERSIST, smaa, 0, 1, 1, cleanupgbuffer());
 VARF(IDF_PERSIST, smaaspatial, 0, 1, 1, cleanupgbuffer());
 VARF(IDF_PERSIST, smaaquality, 0, 2, 3, cleanupsmaa());
 VARF(IDF_PERSIST, smaacoloredge, 0, 0, 1, cleanupsmaa());

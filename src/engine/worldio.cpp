@@ -29,7 +29,7 @@ void changemapvariant(int variant)
     }
 }
 
-VARF(IDF_PERSIST, mapeffects, 1, 3, 3, { reloadmapmodels(); allchanged(true); });
+VARF(IDF_PERSIST, mapeffects, 1, 2, 3, { reloadmapmodels(); allchanged(true); });
 
 bool checkmapeffects(int fxlevel)
 {

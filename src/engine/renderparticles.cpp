@@ -13,7 +13,7 @@ FVAR(IDF_PERSIST, particlebright, 0, 2, 100);
 VAR(IDF_PERSIST, particlesize, 20, 100, 500);
 VAR(IDF_PERSIST, particlewind, 0, 1, 1);
 
-VARF(IDF_PERSIST, maxparticles, 10, 5000, 10000, initparticles());
+VARF(IDF_PERSIST, maxparticles, 10, 6000, 10000, initparticles());
 VARF(IDF_PERSIST, fewparticles, 10, 100, 10000, initparticles());
 VAR(IDF_PERSIST, maxparticledistance, 256, 1536, 4096);
 VAR(IDF_PERSIST, maxparticletrail, 256, 512, VAR_MAX);

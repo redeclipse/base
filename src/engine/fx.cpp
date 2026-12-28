@@ -106,7 +106,7 @@ namespace fx
     }
 
     VARF(IDF_PERSIST, maxfxinstances, 1, 2000, 10000, setup());
-    VARF(IDF_PERSIST, maxfxemitters, 1, 500, 10000, setup());
+    VARF(IDF_PERSIST, maxfxemitters, 1, 1000, 10000, setup());
 
     void instance::reset(bool initialize)
     {

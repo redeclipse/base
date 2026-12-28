@@ -1,7 +1,7 @@
 #include "engine.h"
 
 VAR(IDF_PERSIST, grass, 0, 1, 1);
-VAR(IDF_PERSIST, grassdist, 0, 1024, 10000);
+VAR(IDF_PERSIST, grassdist, 0, 768, 10000);
 VAR(IDF_MAP, grassanimmillis, 0, 3000, 60000); // the period of the wind's gusts
 FVAR(IDF_MAP, grassanimscale, 0, 0.03f, 1); // how far the wind bends the grass
 
@@ -75,8 +75,8 @@ FVAR(IDF_PERSIST, grassheadlodpixels, 1, 24, 256); // heads narrower than this o
 FVAR(IDF_PERSIST, grassheadpixels, 0, 0.75f, 16); // heads narrower than this on screen aren't drawn
 FVAR(IDF_PERSIST, grassfrondpixels, 0, 1.5f, 16); // fronds whose ribbons are narrower than this on screen are drawn as plain blades, which cost less
 FVAR(IDF_PERSIST, grassleafpixels, 0, 3, 32); // leaves shorter than this on screen aren't drawn
-FVAR(IDF_PERSIST, grassdensityscale, 0.25f, 1, 1); // share of each texture's blades drawn, widened to cover the same ground
-VAR(IDF_PERSIST, grassshadow, 0, 0, 1); // blades cast shadows from the sun, static or animated as the texture's texgrasscastshadow chooses
+FVAR(IDF_PERSIST, grassdensityscale, 0.25f, 0.75f, 1); // share of each texture's blades drawn, widened to cover the same ground
+VAR(IDF_PERSIST, grassshadow, 0, 1, 1); // blades cast shadows from the sun, static or animated as the texture's texgrasscastshadow chooses
 VAR(IDF_PERSIST, grassshadowdist, 0, 256, 10000); // how far from the camera blades cast them, fading out over the last quarter
 VAR(0, oqgrass, 0, 1, 1);
 

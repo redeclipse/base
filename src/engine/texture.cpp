@@ -575,10 +575,10 @@ VAR(0, hwtexbuffersize, 1, 0, 0);
 VARF(IDF_PERSIST, maxtexsize, 0, 0, 1<<12, initwarning("texture quality", INIT_LOAD));
 VARF(IDF_PERSIST, reducefilter, 0, 1, 1, initwarning("texture quality", INIT_LOAD));
 VARF(IDF_PERSIST, texreduce, 0, 0, 12, initwarning("texture quality", INIT_LOAD));
-VARF(IDF_PERSIST, texcompress, 0, 256, 1<<12, initwarning("texture quality", INIT_LOAD));
+VARF(IDF_PERSIST, texcompress, 0, 1024, 1<<12, initwarning("texture quality", INIT_LOAD));
 VARF(0, trilinear, 0, 1, 1, initwarning("texture filtering", INIT_LOAD));
 VARF(0, bilinear, 0, 1, 1, initwarning("texture filtering", INIT_LOAD));
-VARF(IDF_PERSIST, aniso, 0, 0, 16, initwarning("texture filtering", INIT_LOAD));
+VARF(IDF_PERSIST, aniso, 0, 8, 16, initwarning("texture filtering", INIT_LOAD));
 
 extern int usetexcompress;
 

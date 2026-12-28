@@ -27,8 +27,8 @@ enum
     SF_ENVMAP       = 1<<6
 };
 
-VARF(IDF_PERSIST, maxstaintris, 1, 2048, 16384, initstains());
-VAR(IDF_PERSIST, stainfade, 1000, 15000, 60000);
+VARF(IDF_PERSIST, maxstaintris, 1, 4096, 16384, initstains());
+VAR(IDF_PERSIST, stainfade, 1000, 30000, 60000);
 VAR(0, dbgstain, 0, 0, 1);
 
 struct stainbuffer
