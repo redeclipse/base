@@ -1070,9 +1070,14 @@ namespace ai
         }
     }
 
+    void sethome(gameent *d)
+    { // everyone keeps track of it, as any of them can end up running the janitor
+        d->homepos = entities::ents.inrange(d->spawnpoint) ? ((gameentity *)entities::ents[d->spawnpoint])->pos() : d->o;
+    }
+
     void janitor(gameent *d, aistate &b, vector<interest> &interests)
     {
-        if(d->homepos.x < 0) d->homepos = entities::ents.inrange(d->spawnpoint) ? ((gameentity *)entities::ents[d->spawnpoint])->pos() : d->o;
+        if(d->homepos.x < 0) sethome(d); // wasn't here when it appeared
 
         if(d->isfull)
         {
@@ -1331,6 +1336,7 @@ namespace ai
     void respawned(gameent *d, bool local, int ent)
     {
         if(d->ai) setup(d, ent);
+        if(d->actortype == A_JANITOR) sethome(d);
     }
 
     void killed(gameent *d, gameent *e)
