@@ -17,9 +17,11 @@ namespace ai
     const float SIGHTMAX        = 1024.f;  // maximum line of sight
     const float ALERTMIN        = 64.f;    // minimum alert distance
     const float ALERTMAX        = 512.f;   // maximum alert distance
-    const float DRIFTSWEEP      = 45.f;    // degrees a second a target crosses the view at which tracking drift builds fastest
-    const int DRIFTHOLD         = 200;     // milliseconds after a shot that the trigger still counts as held
-    const int DRIFTTRAIL        = 250;     // milliseconds the side tracking drift trails towards takes to follow the target turning
+    const float SWEEPMAX        = 180.f;   // most degrees a second a target crossing the view adds to how far off a correction of the aim lands
+    const float SWEEPSETTLE     = 0.6f;    // the share of that gone once the target has kept its course for a while
+    const int SWEEPTIME         = 1500;    // milliseconds of keeping its course that takes
+    const int SEENSTEP          = 10;      // least milliseconds between the samples kept of how an enemy in sight moved
+    const int MAXSEEN           = 64;      // samples kept, enough to reach back AISEEMAX
     const int AVOIDDELAY        = 100;     // milliseconds between rebuilding the list of things bots steer clear of
     const float LEADMAX         = 1.f;     // most seconds of flight a bot leads a target by, so a slow shot doesn't send its aim far off
     const int LEADSOLVE         = 3;       // passes solving where a moving target and the shot meet
@@ -255,21 +257,28 @@ namespace ai
         vec pos;
     };
 
+    struct aiseen
+    {
+        int millis;
+        vec pos, vel;
+    };
+
     struct aiinfo
     {
         vector<aistate> state;
         vector<int> route;
-        vec target, spot, views, aimpos, bottom, lookpos, alertpos, seenpos, seenvel, leaddir, throwat, steerpos, driftdir, drifttrail, toolat;
-        float turnvel[2], trackvel[2], tracklast[2], turnleft, traits[AI_P_MAX], mood, drift, leaderror, climbdist;
+        vec target, spot, views, aimpos, bottom, lookpos, alertpos, seenpos, seenvel, leaddir, throwat, steerpos, toolat;
+        float turnvel[2], trackvel[2], tracklast[2], turnleft, traits[AI_P_MAX], mood, aimmiss[2], climbdist;
         int moodmillis, itemgoal, itemgoalat;
         vector<int> items; // weapons this actor believes are waiting, from seeing them or hearing them announced
         int enemy, enemyseen, enemymillis, prevnodes[NUMPREVNODES], targnode, targlast, targtime, targseq,
             lastrun, lastaction, lastcheck, jumpseed, blocktime, blockseq, blocklast, lastmelee, lastturn, lastbottom, fleeseen,
             rollshot, rolls[AI_R_MAX], strafedir, strafemillis, lostmillis, lostnode, reactto, reactmillis, trackenemy,
-            lookmillis, lookuntil, lookkind, glancemillis, dodgemillis, dodgeat, covernode, coverlast, covertry, fightenemy, fightstand, chaseenemy, chasing, steernode, steermillis, steered, steerlen, steerdest, throwweap, throwmillis, throwpress, throwstart, panicmillis, backupmillis, settlemillis, fidgetmillis, fidgetkind, fidgetuntil, alertmillis, alertlast, alerthurt, alertcheck, seenmillis, seenenemy, driftmillis, driftenemy,
+            lookmillis, lookuntil, lookkind, glancemillis, dodgemillis, dodgeat, covernode, coverlast, covertry, fightenemy, fightstand, chaseenemy, chasing, steernode, steermillis, steered, steerlen, steerdest, throwweap, throwmillis, throwpress, throwstart, panicmillis, backupmillis, settlemillis, fidgetmillis, fidgetkind, fidgetuntil, alertmillis, alertlast, alerthurt, alertcheck, seenmillis, seenenemy, seencount, seennext, coursemillis, correctmillis, onmillis, onenemy,
             toolkind, toolweap, toolalt, toolkey, toolseen, toolskip, toolnotice, toolcheck, toolstart, toolpress, waternode, waterburn, watercheck, closemillis, climbnode, climbmillis;
         float targyaw, targpitch;
         bool dontmove, tryreset, dodgeblunder, fleeblunder;
+        aiseen seen[MAXSEEN]; // how the enemy in sight has moved lately, a ring of seencount samples with the next going in at seennext
         vector<ivec2> spots; // who this actor last spotted, and when
         vector<aiknown> known; // where this actor last saw, heard or felt each enemy, and when
         avoidset obstacles;
@@ -305,10 +314,10 @@ namespace ai
             toolat = vec(0, 0, 0);
             lookmillis = lookuntil = lookkind = glancemillis = dodgemillis = dodgeat = alertmillis = alertlast = alerthurt = alertcheck = seenmillis = 0;
             loopk(2) turnvel[k] = trackvel[k] = tracklast[k] = 0;
-            seenvel = leaddir = driftdir = drifttrail = vec(0, 0, 0);
-            drift = leaderror = climbdist = 0;
-            driftmillis = 0;
-            driftenemy = -1;
+            seenvel = leaddir = vec(0, 0, 0);
+            aimmiss[0] = aimmiss[1] = climbdist = 0;
+            seencount = seennext = coursemillis = correctmillis = onmillis = 0;
+            onenemy = -1;
             known.setsize(0);
             turnleft = 0;
             loopi(AI_R_MAX) rolls[i] = 0;

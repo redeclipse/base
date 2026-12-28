@@ -70,6 +70,8 @@
         &EXPAND(PD_PREFIX, janitor##name) \
     );
 
+#define AISEEMAX 450 // most milliseconds behind an enemy an actor can be set to see it, which MAXSEEN samples must cover
+
 // settings only AI actors read, so there is no player version and the player's slot reads the bot's
 #define AIVAR(flags, level, name, mn, mx, bot0, turret0, grunt0, drone0, roller0, hazard0, janitor0) \
     GVAR(flags, level, bot##name, mn, bot0, mx); \

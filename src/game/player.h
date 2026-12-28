@@ -211,17 +211,11 @@ AIFVAR(IDF_GAMEMOD, 0, aicomposuremax, 0, 1,
 AIFVAR(IDF_GAMEMOD, 0, aicomposuremin, 0, 1,
                     0,              0,              0,              0,              0,              0,              0
 );
-AIFVAR(IDF_GAMEMOD, 0, aiconenarrow, 0, FVAR_MAX,
-                    0.25f,          0.25f,          0.25f,          0.25f,          0.25f,          0.25f,          0.25f
+AIVAR(IDF_GAMEMOD, 0, aicorrectfast, 1, VAR_MAX,
+                    90,             90,             90,             90,             90,             90,             90
 );
-AIFVAR(IDF_GAMEMOD, 0, aiconesettle, 0, 1,
-                    0.25f,          0.25f,          0.25f,          0.25f,          0.25f,          0.25f,          0.25f
-);
-AIVAR(IDF_GAMEMOD, 0, aiconetime, 0, VAR_MAX,
-                    1000,           1000,           1000,           1000,           1000,           1000,           1000
-);
-AIFVAR(IDF_GAMEMOD, 0, aiconewide, 0, FVAR_MAX,
-                    1,              1,              1,              1,              1,              1,              1
+AIVAR(IDF_GAMEMOD, 0, aicorrectslow, 1, VAR_MAX,
+                    500,            500,            500,            500,            500,            500,            500
 );
 AIFVAR(IDF_GAMEMOD, 0, aicoverrange, 0, FVAR_MAX,
                     512,            512,            512,            512,            512,            512,            512
@@ -234,6 +228,9 @@ AIVAR(IDF_GAMEMOD, 0, aidisciplinedelay, 0, VAR_MAX,
 );
 AIFVAR(IDF_GAMEMOD, 0, aidisciplinenarrow, 0, FVAR_MAX,
                     1,              1,              1,              1,              1,              1,              1
+);
+AIFVAR(IDF_GAMEMOD, 0, aidisciplinequick, 0, FVAR_MAX,
+                    1.5f,           1.5f,           1.5f,           1.5f,           1.5f,           1.5f,           1.5f
 );
 AIFVAR(IDF_GAMEMOD, 0, aidisciplinewide, 0, FVAR_MAX,
                     3,              3,              3,              3,              3,              3,              3
@@ -249,9 +246,6 @@ AIVAR(IDF_GAMEMOD, 0, aidodgefast, 0, VAR_MAX,
 );
 AIVAR(IDF_GAMEMOD, 0, aidodgeslow, 0, VAR_MAX,
                     3000,           3000,           3000,           3000,           3000,           3000,           3000
-);
-AIFVAR(IDF_GAMEMOD, 0, aidriftscale, 0, FVAR_MAX,
-                    1,              1,              1,              1,              1,              1,              1
 );
 AIFVAR(IDF_GAMEMOD, 0, aierrorfloor, 0, 1,
                     0.25f,          0.25f,          0.25f,          0.25f,          0.25f,          0.25f,          0.25f
@@ -316,17 +310,11 @@ AIFVAR(IDF_GAMEMOD, 0, aileadbiasmax, -1, 1,
 AIFVAR(IDF_GAMEMOD, 0, aileadbiasmin, -1, 1,
                     -0.2f,          -0.2f,          -0.2f,          -0.2f,          -0.2f,          -0.2f,          -0.2f
 );
-AIFVAR(IDF_GAMEMOD, 0, aileaderrorfast, 0, 1,
-                    0.0f,           0.0f,           0.0f,           0.0f,           0.0f,           0.0f,           0.0f
-);
-AIFVAR(IDF_GAMEMOD, 0, aileaderrorslow, 0, 1,
-                    0.5f,           0.5f,           0.5f,           0.5f,           0.5f,           0.5f,           0.5f
-);
 AIVAR(IDF_GAMEMOD, 0, aileadfast, 1, VAR_MAX,
-                    100,            100,            100,            100,            100,            100,            100
+                    80,             80,             80,             80,             80,             80,             80
 );
 AIVAR(IDF_GAMEMOD, 0, aileadslow, 1, VAR_MAX,
-                    1000,           1000,           1000,           1000,           1000,           1000,           1000
+                    1200,           1200,           1200,           1200,           1200,           1200,           1200
 );
 AIFVAR(IDF_GAMEMOD, 0, aileadturn, 0, 180,
                     45,             45,             45,             45,             45,             45,             45
@@ -342,6 +330,12 @@ AIVAR(IDF_GAMEMOD, 0, ailostswitch, 0, VAR_MAX,
 );
 AIVAR(IDF_GAMEMOD, 0, ailosttime, 0, VAR_MAX,
                     10000,          10000,          10000,          10000,          10000,          10000,          10000
+);
+AIFVAR(IDF_GAMEMOD, 0, aimissfast, 0, FVAR_MAX,
+                    0.02f,          0.02f,          0.02f,          0.02f,          0.02f,          0.02f,          0.02f
+);
+AIFVAR(IDF_GAMEMOD, 0, aimissslow, 0, FVAR_MAX,
+                    0.5f,           0.5f,           0.5f,           0.5f,           0.5f,           0.5f,           0.5f
 );
 AIFVAR(IDF_GAMEMOD, 0, aimoodstep, 0, 1,
                     0.35f,          0.35f,          0.35f,          0.35f,          0.35f,          0.35f,          0.35f
@@ -394,6 +388,12 @@ AIVAR(IDF_GAMEMOD, 0, aireactforget, 0, VAR_MAX,
 AIVAR(IDF_GAMEMOD, 0, aireactslow, 0, VAR_MAX,
                     400,            400,            400,            400,            400,            400,            400
 );
+AIVAR(IDF_GAMEMOD, 0, aireleasefast, 0, VAR_MAX,
+                    80,             80,             80,             80,             80,             80,             80
+);
+AIVAR(IDF_GAMEMOD, 0, aireleaseslow, 0, VAR_MAX,
+                    500,            500,            500,            500,            500,            500,            500
+);
 AIFVAR(IDF_GAMEMOD, 0, airetreathealth, 0, 1,
                     0.35f,          0.35f,          0.35f,          0.35f,          0.35f,          0.35f,          0.35f
 );
@@ -402,6 +402,12 @@ AIFVAR(IDF_GAMEMOD, 0, aiscavengemax, 0.01f, FVAR_MAX,
 );
 AIFVAR(IDF_GAMEMOD, 0, aiscavengemin, 0.01f, FVAR_MAX,
                     0.5f,           0.5f,           0.5f,           0.5f,           0.5f,           0.5f,           0.5f
+);
+AIVAR(IDF_GAMEMOD, 0, aiseefast, 0, AISEEMAX,
+                    45,             45,             45,             45,             45,             45,             45
+);
+AIVAR(IDF_GAMEMOD, 0, aiseeslow, 0, AISEEMAX,
+                    340,            340,            340,            340,            340,            340,            340
 );
 AIFVAR(IDF_GAMEMOD, 0, aisightmax, 0, FVAR_MAX,
                     1024,           1024,           1024,           1024,           1024,           1024,           1024
@@ -426,6 +432,12 @@ AIFVAR(IDF_GAMEMOD, 0, aistrafemin, 0, FVAR_MAX,
 );
 AIVAR(IDF_GAMEMOD, 0, aistrafetime, 0, VAR_MAX,
                     1000,           1000,           1000,           1000,           1000,           1000,           1000
+);
+AIFVAR(IDF_GAMEMOD, 0, aisweepfast, 0, FVAR_MAX,
+                    0.003f,         0.003f,         0.003f,         0.003f,         0.003f,         0.003f,         0.003f
+);
+AIFVAR(IDF_GAMEMOD, 0, aisweepslow, 0, FVAR_MAX,
+                    0.26f,          0.26f,          0.26f,          0.26f,          0.26f,          0.26f,          0.26f
 );
 AIFVAR(IDF_GAMEMOD, 0, aitargetcarrier, 0, FVAR_MAX,
                     0.5f,           0.5f,           0.5f,           0.5f,           0.5f,           0.5f,           0.5f
@@ -458,7 +470,7 @@ AIFVAR(IDF_GAMEMOD, 0, aiturndampfast, 0.1f, 10,
                     1.15f,          1.15f,          1.15f,          1.15f,          1.15f,          1.15f,          1.15f
 );
 AIFVAR(IDF_GAMEMOD, 0, aiturndampslow, 0.1f, 10,
-                    0.55f,          0.55f,          0.55f,          0.55f,          0.55f,          0.55f,          0.55f
+                    0.6f,           0.6f,           0.6f,           0.6f,           0.6f,           0.6f,           0.6f
 );
 AIFVAR(IDF_GAMEMOD, 0, aiturnfast, 1, FVAR_MAX,
                     1440,           1440,           1440,           1440,           1440,           1440,           1440
@@ -467,7 +479,7 @@ AIVAR(IDF_GAMEMOD, 0, aiturnsettlefast, 1, VAR_MAX,
                     80,             80,             80,             80,             80,             80,             80
 );
 AIVAR(IDF_GAMEMOD, 0, aiturnsettleslow, 1, VAR_MAX,
-                    2000,           2000,           2000,           2000,           2000,           2000,           2000
+                    1600,           1600,           1600,           1600,           1600,           1600,           1600
 );
 AIFVAR(IDF_GAMEMOD, 0, aiturnslow, 1, FVAR_MAX,
                     180,            180,            180,            180,            180,            180,            180
@@ -476,7 +488,7 @@ AIFVAR(IDF_GAMEMOD, 0, aiturntrackfast, 0, 1,
                     1,              1,              1,              1,              1,              1,              1
 );
 AIFVAR(IDF_GAMEMOD, 0, aiturntrackslow, 0, 1,
-                    0.5f,           0.5f,           0.5f,           0.5f,           0.5f,           0.5f,           0.5f
+                    0.8f,           0.8f,           0.8f,           0.8f,           0.8f,           0.8f,           0.8f
 );
 AIFVAR(IDF_GAMEMOD, 0, aiviewmax, 1, 360,
                     180,            180,            180,            180,            180,            180,            180
@@ -488,7 +500,7 @@ AIFVAR(IDF_GAMEMOD, 0, aiwanderrate, 0, FVAR_MAX,
                     1,              1,              1,              1,              1,              1,              1
 );
 AIFVAR(IDF_GAMEMOD, 0, aiwanderscale, 0, FVAR_MAX,
-                    8,              8,              8,              8,              8,              8,              8
+                    1,              1,              1,              1,              1,              1,              1
 );
 AIFVAR(IDF_GAMEMOD, 0, aiwatchmax, 0, FVAR_MAX,
                     1.5f,           1.5f,           1.5f,           1.5f,           1.5f,           1.5f,           1.5f

@@ -339,34 +339,37 @@ namespace ai
         return alt;
     }
 
-    bool hastarget(gameent *d, aistate &b, gameent *e, bool alt, bool insight, float yaw, float pitch)
-    { // a slow weapon fires once the aim is on the target's body, any other once inside a cone as wide as the bot is unskilled, narrowing the longer it tracks its target
-        int weap = d->weapselect;
-        if(insight && weaprange(d, weap, alt, e->o.squaredist(d->o)))
-        {
-            if(weapswing(weap, alt)) return true;
-            if(W2(weap, delayattack, alt) >= A(d->actortype, aidisciplinedelay))
-            { // a slow weapon's shot waits until the aim, or the spread of its shot, is on the target's body, allowing more the less skilled
-                float offy = yaw - d->yaw, dist = max(d->o.dist(e->center()), 1.f), widths = A(d->actortype, aidisciplinewide) + (A(d->actortype, aidisciplinenarrow) - A(d->actortype, aidisciplinewide))*clamp(d->skill, 0, 100)/100.f,
-                      spread = atanf(WSP(weap, alt, game::gamemode, game::mutators, 1.f)/200.f)/RAD;
-                offy -= 360*floorf((offy + 180)/360);
-                return fabs(offy) <= atan2f(e->radius*widths, dist)/RAD + spread && fabs(pitch - d->pitch) <= atan2f(e->height*0.5f*widths, dist)/RAD + spread;
-            }
-            float skill = clamp(d->skill, 0, 100)/100.f,
-                  tracked = A(d->actortype, aiconetime) > 0 ? clamp(float(lastmillis-d->ai->enemymillis)/A(d->actortype, aiconetime), 0.f, 1.f) : 1.f,
-                  cone = (A(d->actortype, aiconewide) + (A(d->actortype, aiconenarrow) - A(d->actortype, aiconewide))*skill)*(1 - tracked*clamp(A(d->actortype, aiconesettle), 0.f, 1.f)),
-                  offy = yaw-d->yaw, offp = pitch-d->pitch;
-            if(weaptype[weap].thrown[alt ? 1 : 0]) cone = min(cone, 0.25f);
-            if(offy > 180) offy -= 360;
-            else if(offy < -180) offy += 360;
-            if(fabs(offy) <= d->ai->views[0]*cone && fabs(offp) <= d->ai->views[1]*cone) return true;
-        }
-        return false;
+    static float skillcurve(gameent *d)
+    { // skill as a share of how much an actor slows down and errs, rising a little faster at the low end
+        float skill = clamp(d->skill, 0, 100)/100.f;
+        return skill*(1.25f - 0.25f*skill);
     }
 
-    static float skillrange(gameent *d, float slow, float fast) { return slow + (fast - slow)*clamp(d->skill, 0, 100)/100.f; }
+    static float skillrange(gameent *d, float slow, float fast) { return slow + (fast - slow)*skillcurve(d); }
 
-    static float humanerror(gameent *d) { return d->skill > 100 ? 0.f : skillrange(d, 1, A(d->actortype, aierrorfloor)); } // how much of skill 0's lead and tracking error an actor makes
+    bool hastarget(gameent *d, aistate &b, gameent *e, bool alt, bool insight, float yaw, float pitch)
+    { // fires once the aim, or the spread of its shot, is on where the actor believes the target's body to be, allowing more the less skilled, and starting early and letting go late with a quick weapon
+        int weap = d->weapselect;
+        if(!weaprange(d, weap, alt, e->o.squaredist(d->o))) return false;
+        if(weapswing(weap, alt)) return insight;
+
+        bool quick = W2(weap, delayattack, alt) < A(d->actortype, aidisciplinedelay);
+        if(insight)
+        {
+            float offy = yaw - d->yaw, dist = max(d->o.dist(e->center()), 1.f), widths = skillrange(d, A(d->actortype, aidisciplinewide), A(d->actortype, aidisciplinenarrow))*(quick ? A(d->actortype, aidisciplinequick) : 1.f),
+                  spread = atanf(WSP(weap, alt, game::gamemode, game::mutators, 1.f)/200.f)/RAD;
+            offy -= 360*floorf((offy + 180)/360);
+            if(fabs(offy) <= atan2f(e->radius*widths, dist)/RAD + spread && fabs(pitch - d->pitch) <= atan2f(e->height*0.5f*widths, dist)/RAD + spread)
+            {
+                d->ai->onmillis = lastmillis;
+                d->ai->onenemy = e->clientnum;
+                return true;
+            }
+        }
+        return quick && d->ai->onmillis && d->ai->onenemy == e->clientnum && lastmillis - d->ai->onmillis <= int(skillrange(d, A(d->actortype, aireleaseslow), A(d->actortype, aireleasefast)));
+    }
+
+    static float humanerror(gameent *d) { return d->skill > 100 ? 0.f : skillrange(d, 1, A(d->actortype, aierrorfloor)); } // how much of skill 0's lead bias an actor has
 
     static float leadbias(gameent *d)
     { // how much more or less than it should this actor leads, a habit of its personality
@@ -379,64 +382,96 @@ namespace ai
         return vec(d->ai->seenvel).mul(min(lastmillis - d->ai->seenmillis, follow)/1000.f).add(d->ai->seenpos);
     }
 
-    static void judgelead(gameent *d)
-    { // a fresh guess at how far ahead to lead, over or under by as much as the bot is unskilled, kept until the target is new or changes course
-        d->ai->leaderror = d->skill > 100 ? 0.f : (rndscale(2.f) - 1)*skillrange(d, A(d->actortype, aileaderrorslow), A(d->actortype, aileaderrorfast));
+    static const aiseen *seenat(gameent *d, int millis)
+    { // the last sample of the enemy's movement from this long ago, or the oldest there is
+        const aiseen *best = NULL;
+        loopi(d->ai->seencount)
+        {
+            const aiseen &n = d->ai->seen[(d->ai->seennext + MAXSEEN - 1 - i)%MAXSEEN];
+            best = &n;
+            if(lastmillis - n.millis >= millis) break;
+        }
+        return best;
+    }
+
+    static int seelag(gameent *d) { return d->skill > 100 ? 0 : int(skillrange(d, A(d->actortype, aiseeslow), A(d->actortype, aiseefast))); } // how far behind an actor sees an enemy move
+
+    static vec seenoffset(gameent *d, gameent *e)
+    { // how far from the enemy the actor believes them to be: where it saw them a moment ago, carried on by how it judges they were moving
+        const aiseen *n = seenat(d, seelag(d));
+        if(!n || d->skill > 100) return vec(0, 0, 0);
+        return vec(d->ai->seenvel).mul((lastmillis - n->millis)/1000.f).add(n->pos).sub(e->o);
     }
 
     static void observe(gameent *d, gameent *e, bool fresh)
-    { // judge how the enemy in sight is moving, catching up with changes the quicker the more skilled
-        vec dir = vec(e->vel).add(e->falling); // jumping and falling change course too
+    { // judge how the enemy in sight is moving, seeing it late and catching up with changes the quicker the more skilled
+        if(fresh)
+        {
+            d->ai->seencount = d->ai->seennext = 0;
+            d->ai->coursemillis = lastmillis;
+            d->ai->correctmillis = 0;
+            d->ai->leaddir = d->ai->seenvel = vec(0, 0, 0);
+        }
+        if(!d->ai->seencount || lastmillis - d->ai->seen[(d->ai->seennext + MAXSEEN - 1)%MAXSEEN].millis >= SEENSTEP)
+        {
+            aiseen &n = d->ai->seen[d->ai->seennext];
+            n.millis = lastmillis;
+            n.pos = e->o;
+            n.vel = vec(e->vel).add(e->falling); // jumping and falling change course too
+            d->ai->seennext = (d->ai->seennext + 1)%MAXSEEN;
+            d->ai->seencount = min(d->ai->seencount + 1, MAXSEEN);
+        }
+
+        vec vel = seenat(d, seelag(d))->vel, dir = vel;
         if(dir.magnitude() < LEADMOVE) dir = vec(0, 0, 0);
         else dir.normalize();
-        if(fresh || (!dir.iszero() && (d->ai->leaddir.iszero() || dir.dot(d->ai->leaddir) < cosf(A(d->actortype, aileadturn)*RAD))))
+        if(!dir.iszero() && (d->ai->leaddir.iszero() || dir.dot(d->ai->leaddir) < cosf(A(d->actortype, aileadturn)*RAD)))
         { // measured from the course it was last judged on, so a gradual turn counts too
-            judgelead(d);
+            d->ai->coursemillis = lastmillis;
             d->ai->leaddir = dir;
         }
         else if(dir.iszero()) d->ai->leaddir = dir;
-        if(fresh)
-        {
-            d->ai->seenvel = vec(0, 0, 0);
-            return;
-        }
+        if(fresh) return;
         float window = max(skillrange(d, A(d->actortype, aileadslow), A(d->actortype, aileadfast)), 1.f);
-        d->ai->seenvel.add(vec(e->vel).add(e->falling).sub(d->ai->seenvel).mul(min((lastmillis - d->ai->lastrun)/window, 1.f)));
+        d->ai->seenvel.add(vel.sub(d->ai->seenvel).mul(min((lastmillis - d->ai->lastrun)/window, 1.f)));
     }
 
-    static void trackdrift(gameent *d, gameent *e, int weap, bool alt, bool insight, float dist)
-    { // the aim slips behind a target crossing the view while the trigger stays held, building to a limit and settling once released
-        int elapsed = lastmillis - d->ai->driftmillis;
-        float limit = W2(weap, aidrift, alt)*A(d->actortype, aidriftscale)*humanerror(d), build = max(W2(weap, aidrifttime, alt), 1);
-        vec dir = vec(e->o).sub(d->o).safenormalize();
-        bool held = insight && d->lastshoot && lastmillis - d->lastshoot <= max(W2(weap, delayattack, alt), DRIFTHOLD);
-        if(limit <= 0) d->ai->drift = 0;
-        else if(held && d->ai->driftenemy == e->clientnum && elapsed > 0 && elapsed < DRIFTHOLD)
+    static float missroll() { return (rndscale(1.f) + rndscale(1.f) + rndscale(1.f) - 1.5f)*2; } // near enough a normal distribution
+
+    static void correct(gameent *d, gameent *e, float yaw, float pitch)
+    { // every so often move the aim onto where the enemy is believed to be, landing off by a share of how far it had to go and of how fast they cross the view, so it homes in on one that stands still or keeps its course and loses one that turns
+        if(d->skill > 100)
         {
-            vec sweep = vec(dir).sub(d->ai->driftdir);
-            float rate = acosf(clamp(dir.dot(d->ai->driftdir), -1.f, 1.f))/RAD*1000.f/elapsed;
-            if(!sweep.iszero()) d->ai->drifttrail.add(sweep.normalize().sub(d->ai->drifttrail).mul(min(elapsed/float(DRIFTTRAIL), 1.f)));
-            d->ai->drift = min(d->ai->drift + limit*min(rate/DRIFTSWEEP, 1.f)*elapsed/build, limit);
+            d->ai->aimmiss[0] = d->ai->aimmiss[1] = 0;
+            return;
         }
-        else if(elapsed > 0) d->ai->drift = max(d->ai->drift - limit*elapsed/build, 0.f);
-        if(d->ai->driftenemy != e->clientnum) d->ai->drifttrail = vec(0, 0, 0);
-        d->ai->driftdir = dir;
-        d->ai->driftenemy = e->clientnum;
-        d->ai->driftmillis = lastmillis;
-        if(d->ai->drift > 0 && !d->ai->drifttrail.iszero()) d->ai->aimpos.sub(vec(d->ai->drifttrail).mul(tanf(d->ai->drift*RAD)*dist));
+        if(d->ai->correctmillis && lastmillis < d->ai->correctmillis) return;
+        float every = skillrange(d, A(d->actortype, aicorrectslow), A(d->actortype, aicorrectfast));
+        d->ai->correctmillis = max(lastmillis + int(every*(0.75f + rndscale(0.5f))), 1);
+
+        float offy = yaw - d->yaw, offp = pitch - d->pitch, shaken = stress(d), miss = skillrange(d, A(d->actortype, aimissslow), A(d->actortype, aimissfast))*shaken,
+              along = (missroll() - 0.25f)*miss, across = missroll()*0.4f*miss; // more often short than long, and less to the side
+        offy -= 360*floorf((offy + 180)/360);
+        vec dir = vec(e->o).sub(d->o);
+        float dist = max(dir.magnitude(), 1.f);
+        dir.div(dist);
+        float sweep = min(vec(d->ai->seenvel).sub(vec(dir).mul(d->ai->seenvel.dot(dir))).magnitude()/dist/RAD, SWEEPMAX),
+              lost = sweep*skillrange(d, A(d->actortype, aisweepslow), A(d->actortype, aisweepfast))*shaken*(1 - SWEEPSETTLE*clamp((lastmillis - d->ai->coursemillis)/float(SWEEPTIME), 0.f, 1.f));
+        d->ai->aimmiss[0] = offy*along - offp*across + missroll()*lost;
+        d->ai->aimmiss[1] = offp*along + offy*across + missroll()*0.5f*lost;
     }
 
     vec &getaimpos(gameent *d, gameent *e, bool alt, bool insight)
-    { // ahead of where the target is going and above it for shots that fall, drifting around it as far as the bot is unskilled, or where it should be when out of sight
+    { // ahead of where the bot believes the target is going and above it for shots that fall, with a slight tremor, or where it should be when out of sight
         int weap = d->weapselect;
         vec base = insight ? e->o : holdpos(d);
         float speed = weapflight(weap, alt, weaprelease(weap, alt)), head = clamp(clamp(d->skill, 0, 100)/100.f + trait(d, AI_P_HEAD, A(d->actortype, aiheadmin), A(d->actortype, aiheadmax)), 0.f, 1.f);
         if(insight && e->physstate >= PHYS_SLOPE && WX(false, weap, radial, alt, game::gamemode, game::mutators, 1.f) > e->height) base = e->feetpos(); // a blast wider than the target is aimed at its feet
         else base.add(vec(e->center()).sub(e->o).mul(1 - head)); // from the middle of the body at low skill up to the head at high skill
-        float dist = d->o.dist(base);
+        if(insight) base.add(seenoffset(d, e));
         d->ai->aimpos = base;
         if(!(A(d->actortype, abilities)&(1<<A_A_KAMIKAZE)) && d->skill < 100)
-        { // three slow waves on each axis, out of step with every other bot, so the aim wanders smoothly instead of jumping
+        { // three slow waves on each axis, out of step with every other bot, so the aim trembles smoothly instead of jumping
             static const float waves[3] = { 0.31f, 0.67f, 1.43f };
             float radius = e->radius*W2(weap, aiskew, alt)*A(d->actortype, aiwanderscale)*stress(d)*(100 - d->skill)/100.f, secs = lastmillis/1000.f*A(d->actortype, aiwanderrate);
             loopk(3)
@@ -448,13 +483,12 @@ namespace ai
         }
         if(insight && speed > 0)
         { // ahead by as far as the target moves, as the bot judges it, while the shot flies to meet it, less what the shot carries of the bot's own movement
-            vec vel = vec(d->ai->seenvel).mul(W2(weap, aileadscale, alt)*leadbias(d)*max(1 + d->ai->leaderror, 0.f)).sub(vec(d->vel).add(d->falling).mul(W2(weap, relativity, alt))),
+            vec vel = vec(d->ai->seenvel).mul(W2(weap, aileadscale, alt)*leadbias(d)).sub(vec(d->vel).add(d->falling).mul(W2(weap, relativity, alt))),
                 off = vec(d->ai->aimpos).sub(d->o);
             float secs = 0;
             loopi(LEADSOLVE) secs = min(vec(vel).mul(secs).add(off).magnitude()/speed, LEADMAX);
             d->ai->aimpos.add(vel.mul(secs));
         }
-        if(!(A(d->actortype, abilities)&(1<<A_A_KAMIKAZE))) trackdrift(d, e, weap, alt, insight, dist);
 
         float weight = WF(false, weap, weight, alt);
         if(speed > 0 && weight > 0)
@@ -2501,7 +2535,7 @@ namespace ai
     }
 
     static void turn(gameent *d, float yaw, float pitch, float speed, int tracking)
-    { // turn the view like a hand on a mouse: quickly at first, easing in, overshooting a little at low skill, and matching the sweep of a tracked enemy
+    { // turn the view like a hand on a mouse: quickly at first, easing in, overshooting a little at low skill, and matching the sweep of a tracked enemy, off by as much as its last correction was
         fixrange(yaw, pitch);
         if(d->skill > 100)
         {
@@ -2513,11 +2547,10 @@ namespace ai
         }
 
         int elapsed = lastmillis - d->ai->lastrun;
-        float skill = clamp(d->skill, 0, 100)/100.f,
-              top = A(d->actortype, aiturnslow) + (A(d->actortype, aiturnfast) - A(d->actortype, aiturnslow))*skill,
-              settle = max(A(d->actortype, aiturnsettleslow) + (A(d->actortype, aiturnsettlefast) - A(d->actortype, aiturnsettleslow))*skill, 1.f)/1000.f,
-              damp = A(d->actortype, aiturndampslow) + (A(d->actortype, aiturndampfast) - A(d->actortype, aiturndampslow))*skill,
-              track = A(d->actortype, aiturntrackslow) + (A(d->actortype, aiturntrackfast) - A(d->actortype, aiturntrackslow))*skill,
+        float top = skillrange(d, A(d->actortype, aiturnslow), A(d->actortype, aiturnfast)),
+              settle = max(skillrange(d, A(d->actortype, aiturnsettleslow), A(d->actortype, aiturnsettlefast)), 1.f)/1000.f,
+              damp = skillrange(d, A(d->actortype, aiturndampslow), A(d->actortype, aiturndampfast)),
+              track = skillrange(d, A(d->actortype, aiturntrackslow), A(d->actortype, aiturntrackfast)),
               flick = trait(d, AI_P_FLICK, A(d->actortype, aiflickmin), A(d->actortype, aiflickmax)) - 0.5f; // flickers settle faster, overshoot more and follow less
         settle *= (1 - flick*0.6f)*stress(d);
         damp *= 1 - flick*0.3f;
@@ -2541,7 +2574,7 @@ namespace ai
         float left = min(d->ai->turnleft + max(elapsed, 0)/1000.f*speed, 0.25f);
         for(; left >= step; left -= step) loopk(2)
         {
-            float off = targ[k] - view[k], w = min(freq*scale[k], 0.5f/step), cap = top*scale[k]; // no stiffer than the step can follow, whatever the settings
+            float off = targ[k] + (tracking >= 0 ? d->ai->aimmiss[k] : 0.f) - view[k], w = min(freq*scale[k], 0.5f/step), cap = top*scale[k]; // no stiffer than the step can follow, whatever the settings
             if(!k) off -= 360*floorf((off + 180)/360);
             float &vel = d->ai->turnvel[k], drag = 2*damp*w*step;
             vel = clamp((vel + (w*w*off + 2*damp*w*d->ai->trackvel[k]*track)*step)/(1 + drag), -cap, cap); // damping taken implicitly so it can't overshoot itself
@@ -3625,6 +3658,8 @@ namespace ai
                         lookpitch = pitch;
                         looked = true;
                         tracking = e->clientnum;
+                        if(kamikaze) d->ai->aimmiss[0] = d->ai->aimmiss[1] = 0; // it hits by running into them
+                        else if(insight) correct(d, e, yaw, pitch);
                     }
 
                     if(shootable && !reacting && d->weapselect != d->ai->throwweap) // a grenade or mine in hand is thrown on purpose, not fired at will

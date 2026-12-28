@@ -288,14 +288,6 @@ WPSVAR(IDF_GAMEMOD, 0, name, // keep this incase longname is too long
 WPVAR(IDF_GAMEMOD, 0, aialtchance, 0, 100,
     50,         100,        50,         50,         50,         10,         50,         50,         0,          0,          50,         50,         50,         0,          50,         50,         50,         0
 );
-WPFVARM(IDF_GAMEMOD, 0, aidrift, 0, 90,
-    0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       6.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,
-    0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f,       0.0f
-);
-WPVARM(IDF_GAMEMOD, 0, aidrifttime, 1, VAR_MAX,
-    1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,
-    1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000,       1000
-);
 WPVAR(IDF_GAMEMOD, 0, aiflags, 0, AI_W_ALL,
     0,          0,          0,          0,          0,          AIW(SECONDARYTOOL), 0,  0,          0,          0,          0,          0,          0,          0,          0,          0,          0,          0
 );
