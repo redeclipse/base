@@ -787,10 +787,21 @@ static inline bool allowedweap(int weap, int gamemode, int mutators)
     return isweap(weap) && !W(weap, disabled) && m_check(W(weap, modes), W(weap, muts), gamemode, mutators);
 }
 
+// what one of the prize variables gives, -1 if it's a random one, or 0 if there's nothing to give
+static inline int whichprize(int prize, int gamemode, int mutators)
+{
+    if(!prize || (prize > 0 && prize <= W_PRIZES && allowedweap(W_PRIZE + prize - 1, gamemode, mutators))) return prize;
+
+    int prizes[W_PRIZES] = { G(prizegrenade), G(prizemine), G(prizerocket), G(prizeminigun), G(prizejetsaw), G(prizeeclipse) };
+    loopi(W_PRIZES) if(prizes[i] > 0 && allowedweap(W_PRIZE + i, gamemode, mutators)) return -1;
+    return 0;
+}
+
 // the prize to give for one of the prize variables, random if the one asked for isn't available, or 0 if there's nothing to give
 static inline int pickprize(int prize, int gamemode, int mutators)
 {
-    if(!prize || (prize > 0 && prize <= W_PRIZES && allowedweap(W_PRIZE + prize - 1, gamemode, mutators))) return prize;
+    prize = whichprize(prize, gamemode, mutators);
+    if(prize >= 0) return prize;
 
     int prizes[W_PRIZES] = { G(prizegrenade), G(prizemine), G(prizerocket), G(prizeminigun), G(prizejetsaw), G(prizeeclipse) }, amt = 0;
     loopi(W_PRIZES)
@@ -1616,7 +1627,7 @@ struct gameent : dynent, clientstate
     {
         if(!isalive() || actortype == A_HAZARD) return 0;
         if(hasprize) return 1;
-        if(d && revengeprize && d->dominator.find(this) >= 0) return 2;
+        if(d && d->dominator.find(this) >= 0 && whichprize(G(revengeprize), game::gamemode, game::mutators)) return 2;
         loopi(W_SUPERS) if(getammo(i + W_SUPER, lastmillis) > 0) return 3;
         return 0;
     }

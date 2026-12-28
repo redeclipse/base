@@ -5813,6 +5813,7 @@ namespace client
 
     CLCOMMAND(buffing, intret(d->lastbuff));
     CLCOMMAND(hasprize, intret(d->hasprize));
+    ICOMMAND(0, getrevengeprize, "", (), intret(whichprize(G(revengeprize), game::gamemode, game::mutators))); // -1 = random, 0 = none
     CLCOMMAND(isfull, intret(d->isfull ? 1 : 0));
     CLCOMMAND(isprize, intret(d->isprize(game::focus)));
     CLCOMMAND(prizepulse, floatret(game::prizepulse(d))); // how strongly the colours of their prize pulse show, 0 to 1
