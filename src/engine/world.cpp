@@ -1497,9 +1497,18 @@ COMMAND(0, entset, "ss");
 
 void entlink(int *parent)
 {
+    if(noentedit()) return;
     if(entgroup.length() > 1)
     {
         const vector<extentity *> &ents = entities::getents();
+        // only what links something makes an undo record
+        for(int i = 1; i < entgroup.length(); i++)
+        {
+            int index = entgroup[*parent ? 0 : i-1], node = entgroup[i];
+            if(!entities::canlink(index, node) && !entities::canlink(node, index)) continue;
+            makeundoent();
+            break;
+        }
         int index = entgroup[0];
         if(ents.inrange(index))
         {
@@ -1532,6 +1541,15 @@ void entlinkidx(int *ent1, int *ent2, int *mode, int *numargs)
 
     if (*numargs < 3) *mode = 0;
 
+    if(*mode == 1 ? entities::canlink(*ent2, *ent1) : entities::canlink(*ent1, *ent2))
+    {
+        vector<int> group;
+        group.add(*ent1);
+        group.add(*ent2);
+        addundo(newundoent(group));
+        undonext = true; // what's done to the selection after this is a step of its own
+    }
+
     switch(*mode)
     {
         case 0: linked = entities::linkents(*ent1, *ent2); break;
@@ -1546,6 +1564,10 @@ COMMAND(0, entlinkidx, "iiiN");
 void entunlink()
 {
     if(noentedit()) return;
+    vector<undolink> links;
+    grouplinks(entgroup, links);
+    if(links.empty()) return;
+    makeundoent();
     loopv(entgroup)
         entities::unlinkent(entgroup[i], true);
 }
