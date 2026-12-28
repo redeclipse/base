@@ -29,6 +29,8 @@ namespace ai
     #define AICLEARAHEAD 1.5f // how many seconds of flight away a bot watches an incoming projectile it could clear
     #define AISTICKYSAFE 1.25f // how far past its blast, or the shot's, a stuck explosive must be from the bot's side before the bot sets it off
     #define AIWATERTRIES 3 // how many of the nearest deep enough waypoints a burning bot weighs by their routes
+    #define AIKICKTIME 750 // how long after hopping up an actor keeps trying to land the kick
+    #define AIKICKPRESS 150 // how long an actor holds jump for the hop if it doesn't leave the floor sooner
     #define AICLIMBUP 60.f // how far up an actor looks to climb a ladder
     #define AICLIMBHOLD 15.f // how far up an actor looks to hold on to a ladder while climbing down or getting off, clear of level so an overshoot doesn't let go
     #define AICLIMBAIM 5.f // how far up an enemy must be for an actor on a ladder to aim at them
@@ -2072,6 +2074,12 @@ namespace ai
         return rnd(10000) < int(A(d->actortype, aidodgeblunder)*unskilled*unskilled*stress(d)*10000);
     }
 
+    static bool kickready(gameent *d)
+    { // able to kick, and not too soon after the last one
+        return (!d->ai->lastmelee || lastmillis - d->ai->lastmelee >= int(skillrange(d, A(d->actortype, aikickslow), A(d->actortype, aikickfast)))) &&
+            d->canmelee(m_weapon(d->actortype, game::gamemode, game::mutators), lastmillis);
+    }
+
     void jumpto(gameent *d, aistate &b, const vec &pos)
     {
         bool task = ontask(d, b), crowded = d->blocked && !d->blockedworld; // pressed on only by players, which is no reason to climb
@@ -2134,7 +2142,7 @@ namespace ai
         if(allowspecial)
         { // special in the air kicks whoever is in the way, so it's only pressed to climb with nobody there or to kick an enemy
             bool climb = (off.z >= JUMPMIN || d->blockedworld) && !d->hasparkour() && (d->skill >= 100 || !rnd(max(int((101-d->skill)/agility(d)), 1))) && d->canimpulse(airtime > impulsejumpdelay ? IM_T_DASH : IM_T_WALLRUN), // only when the way on needs it
-                 melee = lastmillis-d->ai->lastmelee >= (201-d->skill)*35 && d->canmelee(m_weapon(d->actortype, game::gamemode, game::mutators), lastmillis);
+                 melee = kickready(d);
             gameent *kick = climb || melee ? kicktarget(d) : NULL;
             if(climb && !kick) d->action[AC_SPECIAL] = true;
             else if(melee && kick && targetable(d, kick))
@@ -2903,6 +2911,73 @@ namespace ai
         }
     }
 
+    bool hasrange(gameent *d, gameent *e, int weap)
+    {
+        if(!targetable(d, e)) return false;
+        loopk(2)
+        {
+            float dist = e->o.squaredist(d->o);
+            if(weapfights(weap, k!=0) && weaprange(d, weap, k!=0, dist)) return true;
+        }
+        return false;
+    }
+
+    static bool kickreach(gameent *d, gameent *e)
+    { // next to this enemy and facing them, so a hop towards them can land a kick
+        float r = d->radius + e->radius + MINWPDIST;
+        if(fabs(d->o.x - e->o.x) > r || fabs(d->o.y - e->o.y) > r || fabs(d->feetpos().z - e->feetpos().z) > e->height*0.5f) return false;
+        float yaw, pitch;
+        game::getyawpitch(d->o, e->o, yaw, pitch);
+        return fabs(yawdiff(yaw, d->yaw)) <= 45;
+    }
+
+    static void kick(gameent *d, aistate &b, gameent *e)
+    { // hop up at an enemy it's touching and kick them, as a kick only works in the air
+        if(d->ai->kickmillis)
+        {
+            bool grounded = d->physstate >= PHYS_SLOPE;
+            int since = lastmillis - d->ai->kickmillis;
+            if(!e || e->clientnum != d->ai->kickenemy || since > (grounded ? AIKICKPRESS : AIKICKTIME))
+            {
+                d->ai->kickmillis = 0;
+                return;
+            }
+            d->move = 1; // into them
+            d->strafe = 0;
+            if(grounded)
+            {
+                if(!d->action[AC_JUMP]) d->actiontime[AC_JUMP] = lastmillis;
+                d->action[AC_JUMP] = true;
+            }
+            else if(kickready(d) && kicktarget(d) == e)
+            {
+                d->action[AC_SPECIAL] = true;
+                d->ai->lastmelee = lastmillis;
+                d->ai->kickmillis = 0;
+            }
+            return;
+        }
+
+        if(!e || A(d->actortype, aikick) <= 0 || b.type == AI_S_OVERRIDE || lastmillis < d->ai->kickcheck || lastmillis < d->ai->reactmillis) return;
+        if(d->physstate < PHYS_SLOPE || d->action[AC_SPECIAL] || d->hasparkour() || physics::onladder(d) || physics::liquidcheck(d)) return;
+        if(!kickreach(d, e) || !kickready(d) || !d->canimpulse(IM_T_JUMP)) return;
+        d->ai->kickcheck = lastmillis + reactdelay(d); // thinks of it once in a while rather than every frame
+
+        int weap = d->weapselect;
+        bool useless = !isweap(weap) || d->weapammo[weap][W_A_CLIP] <= 0 || d->weapstate[weap] == W_S_RELOAD || !hasrange(d, e, weap); // empty, reloading or too close for its own blast
+        float chance = A(d->actortype, aikick)*skillrange(d, 0.25f, 1)*(0.5f + (useless ? 1.f : 0.f) + boldness(d, e));
+        if(rnd(1000) >= int(chance*1000)) return;
+
+        vec dir(d->yaw*RAD, 0.f);
+        if(!safeway(d, dir, AIDASHREACH, false)) return; // it may carry on past them
+        d->ai->kickmillis = max(lastmillis, 1);
+        d->ai->kickenemy = e->clientnum;
+        d->move = 1;
+        d->strafe = 0;
+        d->action[AC_JUMP] = true;
+        d->actiontime[AC_JUMP] = lastmillis;
+    }
+
     static int findcover(gameent *d, gameent *e)
     { // the nearest waypoint within reach the enemy can't see, favouring those away from them
         static vector<int> found;
@@ -3513,17 +3588,6 @@ namespace ai
         }
     }
 
-    bool hasrange(gameent *d, gameent *e, int weap)
-    {
-        if(!targetable(d, e)) return false;
-        loopk(2)
-        {
-            float dist = e->o.squaredist(d->o);
-            if(weapfights(weap, k!=0) && weaprange(d, weap, k!=0, dist)) return true;
-        }
-        return false;
-    }
-
     static float fightreach(gameent *d, gameent *e, int weap)
     { // the furthest this weapon reaches of the actions the bot would use on an enemy at this distance, or -1 if none gets there
         float reach = -1, dist = e->o.squaredist(d->o);
@@ -3814,6 +3878,8 @@ namespace ai
                 d->action[AC_JUMP] = true;
                 d->actiontime[AC_JUMP] = lastmillis;
             }
+
+            kick(d, b, foe);
 
             bool crouch = d->actortype == A_TURRET || (d->ai->dontmove && (b.type != AI_S_OVERRIDE || b.overridetype == AI_O_CROUCH));
             if(d->action[AC_CROUCH] != crouch)

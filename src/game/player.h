@@ -310,6 +310,15 @@ AIVAR(IDF_GAMEMOD, 0, aijudgefast, 0, VAR_MAX,
 AIVAR(IDF_GAMEMOD, 0, aijudgeslow, 0, VAR_MAX,
                     1000,           1000,           1000,           1000,           1000,           1000,           1000
 );
+AIFVAR(IDF_GAMEMOD, 0, aikick, 0, 1,
+                    0.5f,           0.5f,           0.5f,           0.5f,           0.5f,           0.5f,           0.5f
+);
+AIVAR(IDF_GAMEMOD, 0, aikickfast, 0, VAR_MAX,
+                    1500,           1500,           1500,           1500,           1500,           1500,           1500
+);
+AIVAR(IDF_GAMEMOD, 0, aikickslow, 0, VAR_MAX,
+                    6000,           6000,           6000,           6000,           6000,           6000,           6000
+);
 AIFVAR(IDF_GAMEMOD, 0, aileadbiasmax, -1, 1,
                     0.2f,           0.2f,           0.2f,           0.2f,           0.2f,           0.2f,           0.2f
 );
