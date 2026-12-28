@@ -2705,7 +2705,7 @@ namespace entities
                     f.lastemit = e.lastemit;
                     if(e.type == TRIGGER) f.setspawned(TRIGSTATE(e.spawned(), e.attrs[4]));
                     else if(local) commit = true;
-                    if(e.type == TRIGGER && !f.spawned() && issound(f.schan)) break; // switching off doesn't restart it
+                    if(e.type == TRIGGER && !e.spawned() && issound(f.schan)) break; // switching off doesn't restart it
                     emitmapsound(f, false);
                     break;
                 }
