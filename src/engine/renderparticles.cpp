@@ -2305,7 +2305,7 @@ void makeparticle(const vec &o, attrvector &attr)
         case 14: // flames <radius> <height> <rgb>
         case 15: // smoke plume
         {
-            const int typemap[] = { PART_FLAME, PART_SMOKE }, colormap[] = { 0xF05010, 0x101008 }, fademap[] = { 500, 1000 }, densitymap[] = { 3, 1 }, gravitymap[] = { -5, -10 };
+            const int typemap[] = { PART_FLAME, PART_SMOKE_LERP }, colormap[] = { 0xF05010, 0x101008 }, fademap[] = { 500, 1000 }, densitymap[] = { 3, 1 }, gravitymap[] = { -5, -10 };
             const float sizemap[] = { 2, 2 }, velmap[] = { 25, 50 };
             float radius = attr[1] > 0 ? float(attr[1])/100.0f : 1.5f,
                   height = attr[2] > 0 ? float(attr[2])/100.0f : radius*3,
