@@ -3018,8 +3018,8 @@ namespace game
 
         if(issound(d->plchan[PLCHAN_ALERT])) soundsources[d->plchan[PLCHAN_ALERT]].clear();
         if(flags&HIT_PRIZE) prizeeffect(d);
-        if(flags&HIT_JANITOR && d->actortype == A_JANITOR)
-        {
+        if(flags&HIT_JANITOR && d->isfull)
+        { // at the end of a match they all go this way, full or not
             static fx::FxHandle emptyfx = fx::getfxhandle("FX_JANITOR_EMPTY");
             fx::createfx(emptyfx).setfrom(d->center());
         }
