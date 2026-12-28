@@ -29,6 +29,9 @@ namespace ai
     #define AICLEARAHEAD 1.5f // how many seconds of flight away a bot watches an incoming projectile it could clear
     #define AISTICKYSAFE 1.25f // how far past its blast, or the shot's, a stuck explosive must be from the bot's side before the bot sets it off
     #define AIWATERTRIES 3 // how many of the nearest deep enough waypoints a burning bot weighs by their routes
+    #define AICLIMBUP 60.f // how far up an actor looks to climb a ladder
+    #define AICLIMBHOLD 15.f // how far up an actor looks to hold on to a ladder while climbing down or getting off, clear of level so an overshoot doesn't let go
+    #define AICLIMBAIM 5.f // how far up an enemy must be for an actor on a ladder to aim at them
     #define AIDRIFTANGLE 5.f // how far its keys may move an actor off its way before it checks the floor along where they take it
 
     static int playstart = 0;
@@ -1774,7 +1777,7 @@ namespace ai
             {
                 vec feet = getbottom(d);
 
-                if(!physics::movepitch(d))
+                if(!physics::movepitch(d) && !physics::onladder(d))
                 {
                     float zoff = epos.z - feet.z;
                     if(!d->canimpulse(IM_T_JUMP) && !d->airtime(lastmillis) && zoff >= JUMPMIN) epos.z = feet.z;
@@ -2084,6 +2087,42 @@ namespace ai
         return false;
     }
 
+    static float yawdiff(float a, float b)
+    {
+        float off = a - b;
+        return off - 360*floorf((off + 180)/360);
+    }
+
+    static bool climbing(gameent *d, float &rise)
+    { // on a ladder with the way on above it, or holding on with no floor underfoot, and how far up or down that is
+        rise = 0;
+        if(!physics::onladder(d) || d->ai->dontmove || !(A(d->actortype, abilities)&(1<<A_A_MOVE)) || physics::movepitch(d, true)) return false;
+        rise = d->ai->spot.z - d->feetpos().z;
+        return rise >= JUMPMIN || d->physstate < PHYS_SLOPE;
+    }
+
+    static float climbreach(gameent *d) { return vec(d->ai->spot).sub(d->o).magnitude2(); } // how far to the side the way on is
+
+    static void climb(gameent *d, float rise)
+    { // up by walking into the ladder while looking up it, or straight up when facing elsewhere, and down by crouching, as players do
+        bool up = rise >= JUMPMIN, down = rise <= -JUMPMIN, facing = climbreach(d) > 1 && fabs(yawdiff(d->ai->targyaw, d->yaw)) <= 45, press[2] = { up && (!facing || d->pitch < AICLIMBUP/2), down };
+        loopk(2)
+        {
+            int act = k ? AC_CROUCH : AC_JUMP;
+            if(d->action[act] == press[k]) continue;
+            d->action[act] = press[k];
+            d->actiontime[act] = press[k] ? lastmillis : -lastmillis;
+        }
+        d->move = d->strafe = 0;
+        if(up) d->move = facing ? 1 : 0;
+        else if(!down)
+        { // level with the way on, so step across to it
+            float off = yawdiff(d->ai->targyaw, d->yaw);
+            d->move = fabs(off) < 67.5f ? 1 : (fabs(off) > 112.5f ? -1 : 0);
+            d->strafe = fabs(off) > 22.5f && fabs(off) < 157.5f ? (off > 0 ? -1 : 1) : 0;
+        }
+    }
+
     bool updatemovement(gameent *d, bool occupied)
     {
         bool ret = true;
@@ -2113,8 +2152,15 @@ namespace ai
                 {  1,  1,   315 }
             };
 
+            float rise = 0;
+            if(climbing(d, rise) && physics::laddercheck(d))
+            {
+                climb(d, rise);
+                return false;
+            }
+
             if(physics::movepitch(d))
-            { // floating, swimming or climbing moves along the view's pitch, so pick the keys that move closest to the way on, rising or sinking with jump or crouch once it lies far enough above or below the view
+            { // floating or swimming moves along the view's pitch, so pick the keys that move closest to the way on, rising or sinking with jump or crouch once it lies far enough above or below the view
                 vec want, up;
                 vecfromyawpitch(d->ai->targyaw, d->ai->targpitch, 1, 0, want);
                 vecfromyawpitch(d->yaw, clamp(d->pitch + 90.f, -89.9f, 89.9f), 1, 0, up);
@@ -2514,11 +2560,6 @@ namespace ai
 
     enum { AI_L_NONE = 0, AI_L_AHEAD, AI_L_SCAN, AI_L_GLANCE };
 
-    static float yawdiff(float a, float b)
-    {
-        float off = a - b;
-        return off - 360*floorf((off + 180)/360);
-    }
 
     static float eyeheight(gameent *d) { return max(d->o.z - getbottom(d).z, 0.f); }
 
@@ -2613,7 +2654,13 @@ namespace ai
 
     static void lookaround(gameent *d, aistate &b, float &yaw, float &pitch)
     { // where a bot looks when it isn't aiming: at an alert or where it last saw an enemy, along its route with the odd glance aside, or around while it stands or defends
-        if(physics::laddercheck(d)) return; // climbing needs the view on the way up or down
+        float rise = 0;
+        if(climbing(d, rise))
+        { // looking down lets go of a ladder, so look up it to climb, and just above level to climb down or step off
+            yaw = climbreach(d) > 1 ? d->ai->targyaw : d->yaw;
+            pitch = rise >= JUMPMIN ? AICLIMBUP : AICLIMBHOLD;
+            return;
+        }
         vec pos;
         bool haspos = false, mover = A(d->actortype, abilities)&(1<<A_A_MOVE);
         if(d->ai->alertlast && lastmillis >= d->ai->alertmillis && lastmillis - d->ai->alertlast < A(d->actortype, aialerttime))
@@ -2749,7 +2796,7 @@ namespace ai
     static void steer(gameent *d)
     { // head for a point further along the route when the floor there is level, clear and solid, cutting corners instead of zigzagging between waypoints
         float reach = A(d->actortype, aisteer);
-        if(reach <= 0 || physics::movepitch(d) || d->blocked) return;
+        if(reach <= 0 || physics::movepitch(d) || physics::onladder(d) || d->blocked) return;
         int k = d->ai->route.find(d->ai->targnode);
         if(k <= 0) return; // at the end, or avoiding someone in the way
         if(d->ai->steernode == d->ai->targnode && d->ai->steerlen == d->ai->route.length() && d->ai->steerdest == d->ai->route[0] && lastmillis - d->ai->steermillis < AISTEERTIME)
@@ -3688,6 +3735,8 @@ namespace ai
             }
         }
 
+        float rise = 0;
+        if(looked && climbing(d, rise) && (lookpitch < AICLIMBAIM || fabs(rise) < MINWPDIST)) looked = false; // finish the climb first, aiming only where it can without letting go, and not while getting off
         if(!looked && !dancing) lookaround(d, b, lookyaw, lookpitch);
         turn(d, lookyaw, lookpitch, frame, tracking);
 
@@ -3866,6 +3915,23 @@ namespace ai
 
     void timeouts(gameent *d, aistate &b)
     {
+        if(physics::onladder(d))
+        { // pressing against a ladder isn't being stuck while it gets closer to the way on
+            float dist = d->feetpos().dist(d->ai->spot);
+            if(!d->ai->climbmillis || d->ai->climbnode != d->ai->targnode || dist <= d->ai->climbdist - JUMPMIN)
+            {
+                d->ai->climbnode = d->ai->targnode;
+                d->ai->climbdist = dist;
+                d->ai->climbmillis = lastmillis;
+            }
+            if(lastmillis - d->ai->climbmillis < G(aitimeout))
+            {
+                d->ai->blocktime = d->ai->blockseq = d->ai->targtime = d->ai->targseq = 0;
+                return;
+            }
+        }
+        else d->ai->climbmillis = 0;
+
         bool crowded = d->blocked && !d->blockedworld; // other players in the way only ever make it find another way, never move it or end it
         if(d->blocked)
         {

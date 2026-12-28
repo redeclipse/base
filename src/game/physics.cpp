@@ -271,16 +271,17 @@ namespace physics
         return false;
     }
 
-    bool laddercheck(physent *d)
-    {
-        if(!gameent::is(d) || d->pitch < 0) return false;
-
-        if(!isladder(d->inmaterial)) return false;
+    bool onladder(physent *d)
+    { // on a ladder, whether or not looking level or up to hold on to it
+        if(!gameent::is(d) || !isladder(d->inmaterial)) return false;
 
         int clipmat = d->inmaterial&MATF_CLIP;
-        if(clipmat == MAT_CLIP || clipmat == MAT_NOCLIP) return false;
+        return clipmat != MAT_CLIP && clipmat != MAT_NOCLIP;
+    }
 
-        return true;
+    bool laddercheck(physent *d)
+    {
+        return d->pitch >= 0 && onladder(d);
     }
 
     bool liquidcheck(physent *d, float val)

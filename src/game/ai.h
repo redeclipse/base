@@ -260,14 +260,14 @@ namespace ai
         vector<aistate> state;
         vector<int> route;
         vec target, spot, views, aimpos, bottom, lookpos, alertpos, seenpos, seenvel, leaddir, throwat, steerpos, driftdir, drifttrail, toolat;
-        float turnvel[2], trackvel[2], tracklast[2], turnleft, traits[AI_P_MAX], mood, drift, leaderror;
+        float turnvel[2], trackvel[2], tracklast[2], turnleft, traits[AI_P_MAX], mood, drift, leaderror, climbdist;
         int moodmillis, itemgoal, itemgoalat;
         vector<int> items; // weapons this actor believes are waiting, from seeing them or hearing them announced
         int enemy, enemyseen, enemymillis, prevnodes[NUMPREVNODES], targnode, targlast, targtime, targseq,
             lastrun, lastaction, lastcheck, jumpseed, blocktime, blockseq, blocklast, lastmelee, lastturn, lastbottom, fleeseen,
             rollshot, rolls[AI_R_MAX], strafedir, strafemillis, lostmillis, lostnode, reactto, reactmillis, trackenemy,
             lookmillis, lookuntil, lookkind, glancemillis, dodgemillis, dodgeat, covernode, coverlast, covertry, fightenemy, fightstand, chaseenemy, chasing, steernode, steermillis, steered, steerlen, steerdest, throwweap, throwmillis, throwpress, throwstart, panicmillis, backupmillis, settlemillis, fidgetmillis, fidgetkind, fidgetuntil, alertmillis, alertlast, alerthurt, alertcheck, seenmillis, seenenemy, driftmillis, driftenemy,
-            toolkind, toolweap, toolalt, toolkey, toolseen, toolskip, toolnotice, toolcheck, toolstart, toolpress, waternode, waterburn, watercheck, closemillis;
+            toolkind, toolweap, toolalt, toolkey, toolseen, toolskip, toolnotice, toolcheck, toolstart, toolpress, waternode, waterburn, watercheck, closemillis, climbnode, climbmillis;
         float targyaw, targpitch;
         bool dontmove, tryreset, dodgeblunder, fleeblunder;
         vector<ivec2> spots; // who this actor last spotted, and when
@@ -300,13 +300,13 @@ namespace ai
             steerdest = -1;
             coverlast = covertry = throwmillis = throwpress = throwstart = panicmillis = backupmillis = settlemillis = fidgetmillis = fidgetkind = fidgetuntil = 0;
             throwweap = -1;
-            toolkind = toolweap = toolkey = toolseen = toolskip = waternode = -1;
-            toolalt = toolnotice = toolcheck = toolstart = toolpress = waterburn = watercheck = closemillis = 0;
+            toolkind = toolweap = toolkey = toolseen = toolskip = waternode = climbnode = -1;
+            toolalt = toolnotice = toolcheck = toolstart = toolpress = waterburn = watercheck = closemillis = climbmillis = 0;
             toolat = vec(0, 0, 0);
             lookmillis = lookuntil = lookkind = glancemillis = dodgemillis = dodgeat = alertmillis = alertlast = alerthurt = alertcheck = seenmillis = 0;
             loopk(2) turnvel[k] = trackvel[k] = tracklast[k] = 0;
             seenvel = leaddir = driftdir = drifttrail = vec(0, 0, 0);
-            drift = leaderror = 0;
+            drift = leaderror = climbdist = 0;
             driftmillis = 0;
             driftenemy = -1;
             known.setsize(0);
