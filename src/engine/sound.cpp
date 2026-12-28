@@ -359,6 +359,7 @@ static soundenvzone *getactiveenvzone(const vec &pos)
 static soundenvzone *buildenvzone(entity *ent)
 {
     dropsortedenvzones();
+    putsoundefxslots(); // they point into envzones too, and are taken again as sounds need them
     soundenvzone &newzone = envzones.add();
     newzone.froment(ent);
 
@@ -391,6 +392,7 @@ void updateenvzone(entity *ent)
     if(ent->type != ET_SOUNDENV && index >= 0)
     {
         dropsortedenvzones();
+        putsoundefxslots();
         envzones.remove(index);
     }
     else if(ent->type == ET_SOUNDENV)
