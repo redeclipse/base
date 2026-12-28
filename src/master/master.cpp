@@ -393,18 +393,23 @@ namespace master
     VAR(0, masterauthlimit, 0, MAXCLIENTS, VAR_MAX); // maximum pending auth requests per peer, 0 = unlimited
     // servers too old to bind a player's answer to their own address and port may still pass on the old way: 0 = never, 1 = only from addresses on a trust or signed in with a server account, 2 = always
     VAR(0, masterauthlegacy, 0, 1, 2);
-    // the same for a server's own sign-in, which no other server gets to see and pass on as its own: 0 = never, 1 = only from addresses on a trust, 2 = always
+    // whether a player whose old way sign-in was taken only for the server's account gets no more than a player's rank, as anyone who joins such a server
+    // could give it an answer they got from someone playing on their own: 0 = never, 1 = unless the account's level is featured or official
+    VAR(0, masterauthlegacylimit, 0, 1, 1);
+    // the same as masterauthlegacy for a server's own sign-in, which no other server gets to see and pass on as its own: 0 = never, 1 = only from addresses on a trust, 2 = always
     VAR(0, masterauthserverlegacy, 0, 2, 2);
 
     #define LEGACY_NONE 0 // not an old way answer
     #define LEGACY_REFUSE 1 // an old way answer this server may not give
-    #define LEGACY_ALLOW 2
+    #define LEGACY_LIMIT 2 // one it may give, for no more than a player's rank
+    #define LEGACY_ALLOW 3
 
-    static int checklegacyauth(masterclient &c, const char *val, void *answer, int allow, bool vouched = false)
+    static int checklegacyauth(masterclient &c, const char *val, void *answer, int allow, bool player)
     {
         if(c.gamever > AUTH_LEGACYVER || !checkchallenge(val, answer)) return LEGACY_NONE;
-        if(allow >= 2 || (allow == 1 && (vouched || checkipinfo(control, ipinfo::TRUST, c.address.host)))) return LEGACY_ALLOW;
-        return LEGACY_REFUSE;
+        if(allow >= 2 || (allow == 1 && checkipinfo(control, ipinfo::TRUST, c.address.host))) return LEGACY_ALLOW;
+        if(!player || !allow || !c.authhandle[0]) return LEGACY_REFUSE;
+        return masterauthlegacylimit && !strpbrk(c.flags, "mu") ? LEGACY_LIMIT : LEGACY_ALLOW;
     }
 
     struct authrate
@@ -635,13 +640,14 @@ namespace master
                 foldnoticef("signin", NOTICE_WARNING, tempformatstring("changed %s %s %s", c.authreqs[i].name, c.authreqs[i].hostname, ip), "Failed '%s' (%u) from %s on server %s:%d (CHANGED)", c.authreqs[i].name, id, c.authreqs[i].hostname, ip, c.port);
                 signinpeer(c, "CHANGED", c.authreqs[i].name, false);
             }
-            else if(checkgamechallenge(val, c.authreqs[i].answer, u->name, ip, c.port) || (legacy = checklegacyauth(c, val, c.authreqs[i].answer, masterauthlegacy, c.authhandle[0] != '\0')) == LEGACY_ALLOW)
+            else if(checkgamechallenge(val, c.authreqs[i].answer, u->name, ip, c.port) || (legacy = checklegacyauth(c, val, c.authreqs[i].answer, masterauthlegacy, true)) >= LEGACY_LIMIT)
             {
-                masteroutf(c, "succauth %u \"%s\" \"%s\"\n", id, u->name, u->flags);
+                const char *flags = legacy == LEGACY_LIMIT && *u->flags ? "u" : u->flags;
+                masteroutf(c, "succauth %u \"%s\" \"%s\"\n", id, u->name, flags);
                 bool known = false;
                 loopvj(c.verified) if(!strcmp(c.verified[j], u->name)) { known = true; break; }
                 if(!known) { if(c.verified.length() >= MASTER_VERIFIED) delete[] c.verified.remove(0); c.verified.add(newstring(u->name)); }
-                conoutf(colourwhite, "Succeeded '%s' [%s] (%u) from %s on server %s\n", u->name, u->flags, id, c.authreqs[i].hostname, ip);
+                conoutf(colourwhite, "Succeeded '%s' [%s%s] (%u) from %s on server %s\n", u->name, flags, flags != u->flags ? ", limited" : "", id, c.authreqs[i].hostname, ip);
             }
             else if(legacy == LEGACY_REFUSE)
             {
@@ -783,7 +789,7 @@ namespace master
             foldnoticef("signin", NOTICE_WARNING, tempformatstring("server changed %s %s", c.serverauthreq.name, ip), "Failed server '%s' from %s:%d (CHANGED)", c.serverauthreq.name, ip, c.port);
             signinpeer(c, "CHANGED", c.serverauthreq.name, true);
         }
-        else if(checkserverchallenge(val, c.serverauthreq.answer, u->name) || (legacy = checklegacyauth(c, val, c.serverauthreq.answer, masterauthserverlegacy)) == LEGACY_ALLOW)
+        else if(checkserverchallenge(val, c.serverauthreq.answer, u->name) || (legacy = checklegacyauth(c, val, c.serverauthreq.answer, masterauthserverlegacy, false)) == LEGACY_ALLOW)
         {
             masteroutf(c, "succserverauth \"%s\" \"%s\"\n", u->name, u->flags);
             conoutf(colourwhite, "Succeeded server '%s' [%s]\n", u->name, u->flags);
