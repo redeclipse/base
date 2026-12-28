@@ -581,7 +581,7 @@ GFVAR(IDF_GAMEMOD, 0, ejectweight, -10000, 180, 10000);
 GFVAR(IDF_GAMEMOD, 0, ejectbuoyancy, -10000, 0, 10000);
 
 GVAR(IDF_GAMEMOD, 0, janitorlimit, 0, 8, MAXAI); // maximum number of janitors
-GVAR(IDF_GAMEMOD, 0, janitorprize, 0, -1, W_PRIZES); // -1 = random, 0 = none, 1 = grenade, 2 = mine, 3 = rocket, 4 = minigun, 5 = jetsaw, 6 = eclipse
+GVAR(IDF_GAMEMOD, 0, janitorprize, -1, -1, W_PRIZES); // -1 = random, 0 = none, 1 = grenade, 2 = mine, 3 = rocket, 4 = minigun, 5 = jetsaw, 6 = eclipse
 GVAR(IDF_GAMEMOD, 0, janitorghost, 0, 0, 1); // 0 = off, 1 = ghost until prize is ready
 GVAR(IDF_GAMEMOD, 0, janitorready, 0, 1000, VAR_MAX); // ready to award a prize at this much stuff
 GVAR(IDF_GAMEMOD, 0, janitorcollect, 0, 2000, VAR_MAX); // collect this much before dumping
