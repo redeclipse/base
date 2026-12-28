@@ -1694,6 +1694,7 @@ namespace ai
                         vec pos; // chase where it knows them to be, searching there for a while once it loses track
                         int age = 0;
                         if(!knows(d, e, pos, &age)) return false;
+                        if(age <= SEENGAP) age = 0; // seen a frame ago is still in sight
                         if(!age) d->ai->chaseenemy = -1; // in sight or on the radar, so the next time they slip away is a fresh decision
                         else if(d->ai->chaseenemy != e->clientnum)
                         { // a hurt enemy breaking away gets chased straight down by the bold, as does one dominating it however hurt
