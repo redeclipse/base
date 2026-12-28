@@ -1543,7 +1543,7 @@ namespace game
 
             if((d != focus ? prizeeffects : prizeeffectsself)&2 && d->isprize(viewer()) > 0)
                 adddynlight(d->center(), d->height * 2, pulsecolour(d, PULSE_PRIZE), 0, 0, L_NOSHADOW|L_NODYNSHADOW);
-            else if(d->lasthacker >= 0) adddynlight(d->center(), d->height * 2, pulsecolour(d, PULSE_PRIZE), 0, 0, L_NOSHADOW|L_NODYNSHADOW);
+            else if(d->lasthacker >= 0) adddynlight(d->center(), d->height * 2, pulsecolour(d, PULSE_ALERT), 0, 0, L_NOSHADOW|L_NODYNSHADOW);
         }
     }
 
