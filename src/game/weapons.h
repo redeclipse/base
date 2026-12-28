@@ -877,7 +877,7 @@ WPVAR(IDF_GAMEMOD, 0, modes, -G_ALL, G_ALL,
     0,          0,          0,          0,          0,          0,          0,          0,          0,          0,          0,          0,          0,          0,          0,          0,          0,          0
 );
 WPVAR(IDF_GAMEMOD, 0, muts, -G_M_ALL, G_M_ALL,
-    0,          0,          0,          0,          0,          0,          0,          0,          0,          0,          0,          0,          0,          0,          0,          0,          0,          -G_M_DUKE
+    0,          0,          0,          0,          0,          0,          0,          0,          0,          0,          0,          0,          0,          -G_M_DUKE,  -G_M_DUKE,  -G_M_DUKE,  -G_M_DUKE,  0
 );
 WPSVARR(IDF_GAMEMOD, 0, obitsuicide,
     "hit themself",
