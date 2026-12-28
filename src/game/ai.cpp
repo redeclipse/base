@@ -2074,9 +2074,11 @@ namespace ai
         return rnd(10000) < int(A(d->actortype, aidodgeblunder)*unskilled*unskilled*stress(d)*10000);
     }
 
+    static float armedradius(gameent *e);
+
     static bool kickready(gameent *d)
-    { // able to kick, and not too soon after the last one
-        return (!d->ai->lastmelee || lastmillis - d->ai->lastmelee >= int(skillrange(d, A(d->actortype, aikickslow), A(d->actortype, aikickfast)))) &&
+    { // able to kick, and not too soon after the last one, on a frame that physics runs in or the press would be lost
+        return physics::physsteps > 0 && (!d->ai->lastmelee || lastmillis - d->ai->lastmelee >= int(skillrange(d, A(d->actortype, aikickslow), A(d->actortype, aikickfast)))) &&
             d->canmelee(m_weapon(d->actortype, game::gamemode, game::mutators), lastmillis);
     }
 
@@ -2145,7 +2147,7 @@ namespace ai
                  melee = kickready(d);
             gameent *kick = climb || melee ? kicktarget(d) : NULL;
             if(climb && !kick) d->action[AC_SPECIAL] = true;
-            else if(melee && kick && targetable(d, kick))
+            else if(melee && kick && targetable(d, kick) && armedradius(kick) <= 0)
             {
                 d->action[AC_SPECIAL] = true;
                 d->ai->lastmelee = lastmillis;
@@ -2940,6 +2942,7 @@ namespace ai
             if(!e || e->clientnum != d->ai->kickenemy || since > (grounded ? AIKICKPRESS : AIKICKTIME))
             {
                 d->ai->kickmillis = 0;
+                d->ai->kickcheck = lastmillis + int(skillrange(d, A(d->actortype, aikickslow), A(d->actortype, aikickfast))); // missed, so it doesn't keep hopping at them
                 return;
             }
             d->move = 1; // into them
@@ -2960,7 +2963,7 @@ namespace ai
 
         if(!e || A(d->actortype, aikick) <= 0 || b.type == AI_S_OVERRIDE || lastmillis < d->ai->kickcheck || lastmillis < d->ai->reactmillis) return;
         if(d->physstate < PHYS_SLOPE || d->action[AC_SPECIAL] || d->hasparkour() || physics::onladder(d) || physics::liquidcheck(d)) return;
-        if(!kickreach(d, e) || !kickready(d) || !d->canimpulse(IM_T_JUMP)) return;
+        if(armedradius(e) > 0 || !kickreach(d, e) || !kickready(d) || !d->canimpulse(IM_T_JUMP)) return;
         d->ai->kickcheck = lastmillis + reactdelay(d); // thinks of it once in a while rather than every frame
 
         int weap = d->weapselect;
