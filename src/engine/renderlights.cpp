@@ -16,9 +16,135 @@ GLuint msfbo = 0, msdepthtex = 0, mscolortex = 0, msnormaltex = 0, msglowtex = 0
 vector<vec2> msaapositions;
 int aow = -1, aoh = -1;
 GLuint aofbo[4] = { 0, 0, 0, 0 }, aotex[4] = { 0, 0, 0, 0 }, aonoisetex = 0;
+static int volw = -1, volh = -1;
+static GLuint volfbo[2] = { 0, 0 }, voltex[2] = { 0, 0 };
 matrix4 eyematrix, worldmatrix, linearworldmatrix, screenmatrix;
 
 extern int amd_pf_bug;
+
+#define LARGEVIEWSIZE 4096 // most pixels along a side, fewer with MSAA as each of its samples takes as much again
+#define LARGEVIEWTIME 5000 // milliseconds without a use before they're freed
+
+static void freegbuffer();
+static void freeao();
+static void freevolumetric();
+static void makegbuffer(int w, int h);
+
+// a second set of what a view is drawn into, for views that don't fit the main one's, which takes its place while one is drawn
+static struct largeviewbuffers
+{
+    int w, h, aw, ah, vw, vh, clear, used;
+    GLuint g[7], hdr[2], early[2], ms[11], aof[4], aot[4], noise, volf[2], volt[2];
+    GLenum glow;
+    bool depthinit, active;
+
+    largeviewbuffers() : w(-1), h(-1), aw(-1), ah(-1), vw(-1), vh(-1), clear(0), used(0), noise(0), glow(0), depthinit(false), active(false)
+    {
+        memset(g, 0, sizeof(g));
+        memset(hdr, 0, sizeof(hdr));
+        memset(early, 0, sizeof(early));
+        memset(ms, 0, sizeof(ms));
+        memset(aof, 0, sizeof(aof));
+        memset(aot, 0, sizeof(aot));
+        memset(volf, 0, sizeof(volf));
+        memset(volt, 0, sizeof(volt));
+    }
+
+    void exchange()
+    {
+        GLuint *gs[7] = { &gfbo, &gdepthtex, &gcolortex, &gnormaltex, &gglowtex, &gdepthrb, &gstencilrb },
+               *mss[11] = { &msfbo, &msdepthtex, &mscolortex, &msnormaltex, &msglowtex, &msdepthrb, &msstencilrb, &mshdrfbo, &mshdrtex, &msearlydepthfbo, &msearlydepthtex };
+        loopi(7) swap(*gs[i], g[i]);
+        loopi(11) swap(*mss[i], ms[i]);
+        swap(hdrfbo, hdr[0]);
+        swap(hdrtex, hdr[1]);
+        swap(earlydepthfbo, early[0]);
+        swap(earlydepthtex, early[1]);
+        loopi(4)
+        {
+            swap(aofbo[i], aof[i]);
+            swap(aotex[i], aot[i]);
+        }
+        swap(aonoisetex, noise);
+        loopi(2)
+        {
+            swap(volfbo[i], volf[i]);
+            swap(voltex[i], volt[i]);
+        }
+        swap(gw, w);
+        swap(gh, h);
+        swap(aow, aw);
+        swap(aoh, ah);
+        swap(volw, vw);
+        swap(volh, vh);
+        swap(hdrclear, clear);
+        swap(gglowformat, glow);
+        swap(gdepthinit, depthinit);
+    }
+
+    // does something to both sets, for settings that change what they're made of
+    void both(void (*func)())
+    {
+        func();
+        exchange();
+        func();
+        exchange();
+    }
+
+    void release()
+    {
+        exchange();
+        freegbuffer();
+        freeao();
+        freevolumetric();
+        exchange();
+    }
+
+    void begin(int vieww, int viewh)
+    {
+        exchange();
+        active = true;
+        used = getclockticks();
+        if(vieww <= gw && viewh <= gh) return;
+        freeao();
+        freevolumetric();
+        makegbuffer(max(vieww, gw), max(viewh, gh));
+    }
+
+    void end()
+    {
+        exchange();
+        active = false;
+    }
+
+    void check()
+    {
+        if(!active && w > 0 && getclockticks() - used >= LARGEVIEWTIME) release();
+    }
+} largeview;
+
+// the largest view that can be drawn, whatever the size of the main one
+int maxviewsize()
+{
+    int size = LARGEVIEWSIZE;
+    for(int samples = msaasamples; samples > 1; samples /= 4) size /= 2;
+    return min(size, hwtexsize);
+}
+
+// has a view of this size drawn into buffers it fits in until endlargeview(), or gives false if it fits already or is too large
+bool startlargeview(int w, int h)
+{
+    if(largeview.active) return false;
+    if(gw < 0 || gh < 0) setuplights();
+    int size = maxviewsize();
+    if((w <= gw && h <= gh) || w > size || h > size) return false;
+    largeview.begin(w, h);
+    return true;
+}
+
+void endlargeview() { largeview.end(); }
+
+void checklargeview() { largeview.check(); }
 
 int gethdrformat(int prec, int fallback = GL_RGB)
 {
@@ -221,12 +347,17 @@ void setupao(int w, int h)
     loadbilateralshaders();
 }
 
-void cleanupao()
+static void freeao()
 {
     loopi(4) if(aofbo[i]) { glDeleteFramebuffers_(1, &aofbo[i]); aofbo[i] = 0; }
     loopi(4) if(aotex[i]) { glDeleteTextures(1, &aotex[i]); aotex[i] = 0; }
     if(aonoisetex) { glDeleteTextures(1, &aonoisetex); aonoisetex = 0; }
     aow = aoh = -1;
+}
+
+void cleanupao()
+{
+    largeview.both(freeao);
 
     clearaoshaders();
     clearbilateralshaders();
@@ -774,6 +905,8 @@ void bindgdepth()
 
 void setupgbuffer()
 {
+    if(largeview.active) return;
+
     int sw = renderw, sh = renderh;
     if(gscale != 100)
     {
@@ -785,13 +918,45 @@ void setupgbuffer()
 
     cleanupscale();
     cleanupbloom();
-    cleanupao();
-    cleanupvolumetric();
+    freeao();
+    freevolumetric();
     cleanupaa();
     cleanuppostfx();
 
-    gw = sw;
-    gh = sh;
+    makegbuffer(sw, sh);
+
+    // World UIs are drawn at the screen resolution whatever the gscale, so their depth is too
+    uidepthw = hudw;
+    uidepthh = hudh;
+    if(!uidepthrb) glGenRenderbuffers_(1, &uidepthrb);
+    glBindRenderbuffer_(GL_RENDERBUFFER, uidepthrb);
+    glRenderbufferStorage_(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, uidepthw, uidepthh); // the stencil clips World UIs
+    glBindRenderbuffer_(GL_RENDERBUFFER, 0);
+
+    if(!uidepthfbo) glGenFramebuffers_(1, &uidepthfbo);
+    glBindFramebuffer_(GL_FRAMEBUFFER, uidepthfbo);
+    glFramebufferRenderbuffer_(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, uidepthrb);
+    glDrawBuffer(GL_NONE);
+    glReadBuffer(GL_NONE);
+
+    if(glCheckFramebufferStatus_(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        fatal("Failed allocating World UI depth buffer!");
+
+    useshaderbyname("uidepth");
+    useshaderbyname("area");
+    useshaderbyname("areadepth");
+    useshaderbyname("areaglass");
+
+    glBindFramebuffer_(GL_FRAMEBUFFER, renderfbo);
+
+    setupscale(gw, gh, hudw, hudh);
+}
+
+// what a view of up to this size is drawn into
+static void makegbuffer(int w, int h)
+{
+    gw = w;
+    gh = h;
 
     hdrformat = gethdrformat(hdrprec);
     stencilformat = ghasstencil > 1 ? GL_DEPTH24_STENCIL8 : (ghasstencil ? GL_STENCIL_INDEX8 : 0);
@@ -886,34 +1051,10 @@ void setupgbuffer()
             fatal("Failed allocating earlydepth buffer!");
     }
 
-    // World UIs are drawn at the screen resolution whatever the gscale, so their depth is too
-    uidepthw = hudw;
-    uidepthh = hudh;
-    if(!uidepthrb) glGenRenderbuffers_(1, &uidepthrb);
-    glBindRenderbuffer_(GL_RENDERBUFFER, uidepthrb);
-    glRenderbufferStorage_(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, uidepthw, uidepthh); // the stencil clips World UIs
-    glBindRenderbuffer_(GL_RENDERBUFFER, 0);
-
-    if(!uidepthfbo) glGenFramebuffers_(1, &uidepthfbo);
-    glBindFramebuffer_(GL_FRAMEBUFFER, uidepthfbo);
-    glFramebufferRenderbuffer_(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, uidepthrb);
-    glDrawBuffer(GL_NONE);
-    glReadBuffer(GL_NONE);
-
-    if(glCheckFramebufferStatus_(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
-        fatal("Failed allocating World UI depth buffer!");
-
-    useshaderbyname("uidepth");
-    useshaderbyname("area");
-    useshaderbyname("areadepth");
-    useshaderbyname("areaglass");
-
     glBindFramebuffer_(GL_FRAMEBUFFER, renderfbo);
-
-    setupscale(gw, gh, hudw, hudh);
 }
 
-void cleanupgbuffer()
+static void freegbuffer()
 {
     if(gfbo) { glDeleteFramebuffers_(1, &gfbo); gfbo = 0; }
     if(gdepthtex) { glDeleteTextures(1, &gdepthtex); gdepthtex = 0; }
@@ -926,12 +1067,17 @@ void cleanupgbuffer()
     if(hdrtex) { glDeleteTextures(1, &hdrtex); hdrtex = 0; }
     if(earlydepthfbo) { glDeleteFramebuffers_(1, &earlydepthfbo); earlydepthfbo = 0; }
     if(earlydepthtex) { glDeleteTextures(1, &earlydepthtex); earlydepthtex = 0; }
+    cleanupmsbuffer();
+    gw = gh = -1;
+}
+
+void cleanupgbuffer()
+{
+    largeview.both(freegbuffer);
     if(uidepthfbo) { glDeleteFramebuffers_(1, &uidepthfbo); uidepthfbo = 0; }
     if(uidepthrb) { glDeleteRenderbuffers_(1, &uidepthrb); uidepthrb = 0; }
     uidepthw = uidepthh = -1;
-    gw = gh = -1;
     cleanupscale();
-    cleanupmsbuffer();
     cleardeferredlightshaders();
 }
 
@@ -2689,9 +2835,6 @@ void loadvolumetricshaders()
     }
 }
 
-static int volw = -1, volh = -1;
-static GLuint volfbo[2] = { 0, 0 }, voltex[2] = { 0, 0 };
-
 void setupvolumetric(int w, int h)
 {
     volw = w>>volreduce;
@@ -2717,11 +2860,16 @@ void setupvolumetric(int w, int h)
     loadvolumetricshaders();
 }
 
-void cleanupvolumetric()
+static void freevolumetric()
 {
     loopi(2) if(volfbo[i]) { glDeleteFramebuffers_(1, &volfbo[i]); volfbo[i] = 0; }
     loopi(2) if(voltex[i]) { glDeleteTextures(1, &voltex[i]); voltex[i] = 0; }
     volw = volh = -1;
+}
+
+void cleanupvolumetric()
+{
+    largeview.both(freevolumetric);
 
     clearvolumetricshaders();
 }
@@ -5928,7 +6076,7 @@ void setuplights()
 {
     GLERROR;
     setupgbuffer();
-    if(bloomw < 0 || bloomh < 0) setupbloom(gw, gh);
+    if(!largeview.active && (bloomw < 0 || bloomh < 0)) setupbloom(gw, gh);
     if(ao && (aow < 0 || aoh < 0)) setupao(gw, gh);
     if((volumetriclights || game::volumetrics()) && volumetric && (volw < 0 || volh < 0)) setupvolumetric(gw, gh);
     if(!shadowatlasfbo) setupshadowatlas();
@@ -5940,7 +6088,7 @@ void setuplights()
         askdeferredshaders(true);
     }
     if(drawtex == DRAWTEX_MINIMAP && !deferredminimapshader) deferredminimapshader = loaddeferredlightshader(msaalight ? "mM" : "m");
-    setupaa(gw, gh);
+    if(!largeview.active) setupaa(gw, gh);
     GLERROR;
 }
 

@@ -7170,7 +7170,7 @@ struct envmapview
 void envmapview::start(const envmap &em)
 {
     clear();
-    int esize = em.size ? min(em.size, envmapsize) : envmapsize, sizelimit = min(hwcubetexsize, min(gw, gh));
+    int esize = em.size ? min(em.size, envmapsize) : envmapsize, sizelimit = min(hwcubetexsize, max(maxviewsize(), min(gw, gh)));
     rendersize = 1<<(esize+aaenvmap);
     if(maxtexsize) sizelimit = min(sizelimit, maxtexsize);
     while(rendersize > sizelimit) rendersize /= 2;
@@ -7217,8 +7217,10 @@ void envmapview::draw(const envmap &em, int n)
         case GL_TEXTURE_CUBE_MAP_POSITIVE_Z: // up
             yaw = 270; pitch = 90; break;
     }
+    bool large = startlargeview(rendersize, rendersize);
     drawcubemap(rendersize, em.o, yaw, pitch, em.radius < 0);
     copyhdr(rendersize, rendersize, emfbo[0], texsize, texsize, side.flipx, !side.flipy, side.swapxy);
+    if(large) endlargeview();
     if(em.blur > 0)
     {
         float blurweights[MAXBLURRADIUS+1], bluroffsets[MAXBLURRADIUS+1];

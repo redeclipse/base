@@ -1857,8 +1857,9 @@ void drawminimap(bool redraw)
     GLERROR;
     gl_setupframe(true);
 
-    int size = 1<<minimapsize, sizelimit = min(hwtexsize, min(gw, gh));
+    int size = 1<<minimapsize, sizelimit = max(maxviewsize(), min(gw, gh));
     while(size > sizelimit) size /= 2;
+    bool large = startlargeview(size, size);
     if(!minimaptex) glGenTextures(1, &minimaptex);
 
     ivec bbmin(worldsize, worldsize, worldsize), bbmax(0, 0, 0);
@@ -1957,6 +1958,7 @@ void drawminimap(bool redraw)
     glBindFramebuffer_(GL_FRAMEBUFFER, fbo);
     glFramebufferTexture2D_(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, minimaptex, 0);
     copyhdr(size, size, fbo);
+    if(large) endlargeview();
     glBindFramebuffer_(GL_FRAMEBUFFER, renderfbo);
     glDeleteFramebuffers_(1, &fbo);
 
@@ -2114,7 +2116,8 @@ namespace modelpreview
         fovy = fov > 0 ? clamp(fov, 10.f, 100.f) : modelpreviewfov;
         curfov = 2*atan2(tan(fovy/2*RAD), 1/aspect)/RAD;
         farplane = modelpreviewfarplane;
-        // drawn a whole number of times larger so each pixel resolves from its own texels, in tiles where that won't fit the gbuffer
+        // drawn a whole number of times larger so each pixel resolves from its own texels, in tiles where that won't fit the gbuffer, as larger
+        // buffers would have to stay for as long as a menu shows one
         ss = clamp(modelpreviewss, 1, min(gw, gh));
         w = max(w, 1);
         h = max(h, 1);
@@ -2433,6 +2436,7 @@ void gl_setupframe(bool force)
 {
     hudw = renderw;
     hudh = renderh;
+    checklargeview();
     if(!force) return;
     setuplights();
 }

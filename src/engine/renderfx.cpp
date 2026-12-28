@@ -1553,13 +1553,14 @@ void ViewSurface::checkformat(int &w, int &h, GLenum &f, GLenum &t, int &n)
 {
     w = max(int(w > 0 ? w : vieww), 1);
     h = max(int(h > 0 ? h : viewh), 1);
-    gscaledims(w, h);
+    if(texmode != DRAWTEX_MAP) gscaledims(w, h); // a map's picture is kept, so it doesn't depend on settings for speed
 
-    if(gw > 0 && gh > 0 && (w > gw || h > gh))
-    {   // the view is drawn into the corner of the g-buffer, so it has to fit inside it
-        float scale = min(gw / float(w), gh / float(h));
-        w = clamp(int(w * scale), 1, gw);
-        h = clamp(int(h * scale), 1, gh);
+    int size = maxviewsize();
+    if(gw > 0 && gh > 0 && (w > gw || h > gh) && (w > size || h > size))
+    {   // it has to fit the main view's buffers or a large view's
+        float scale = max(min(gw / float(w), gh / float(h)), size / float(max(w, h)));
+        w = max(int(w * scale), 1);
+        h = max(int(h * scale), 1);
     }
 }
 
@@ -1577,8 +1578,13 @@ bool ViewSurface::render(int w, int h, GLenum f, GLenum t, int count)
 {
     if(!create(w, h, f, t, count)) return false;
 
+    bool large = startlargeview(buffers[0]->width, buffers[0]->height);
     savefbo();
-    if(!bindfbo()) return false;
+    if(!bindfbo())
+    {
+        if(large) endlargeview();
+        return false;
+    }
 
     //if(!oqstate) oqstate = new OQState();
     //pushoqstate(oqstate);
@@ -1622,6 +1628,7 @@ bool ViewSurface::render(int w, int h, GLenum f, GLenum t, int count)
     gl_drawview();
     restoreocclusion();
     copyhdr(buffers[0]->width, buffers[0]->height, buffers[0]->fbo);
+    if(large) endlargeview();
 
     drawtex = olddrawtex;
     ldrscale = oldldrscale;
