@@ -2082,6 +2082,11 @@ namespace ai
             d->canmelee(m_weapon(d->actortype, game::gamemode, game::mutators), lastmillis);
     }
 
+    static bool kickfree(gameent *d)
+    { // off the floor long enough for special to kick, as just after leaving it special still dashes
+        return d->airtime(lastmillis) > A(d->actortype, airtolerance) || !d->canimpulse(IM_T_DASH);
+    }
+
     void jumpto(gameent *d, aistate &b, const vec &pos)
     {
         bool task = ontask(d, b), crowded = d->blocked && !d->blockedworld; // pressed on only by players, which is no reason to climb
@@ -2144,7 +2149,7 @@ namespace ai
         if(allowspecial)
         { // special in the air kicks whoever is in the way, so it's only pressed to climb with nobody there or to kick an enemy
             bool climb = (off.z >= JUMPMIN || d->blockedworld) && !d->hasparkour() && (d->skill >= 100 || !rnd(max(int((101-d->skill)/agility(d)), 1))) && d->canimpulse(airtime > impulsejumpdelay ? IM_T_DASH : IM_T_WALLRUN), // only when the way on needs it
-                 melee = kickready(d);
+                 melee = kickready(d) && kickfree(d);
             gameent *kick = climb || melee ? kicktarget(d) : NULL;
             if(climb && !kick) d->action[AC_SPECIAL] = true;
             else if(melee && kick && targetable(d, kick) && armedradius(kick) <= 0)
@@ -2952,7 +2957,7 @@ namespace ai
                 if(!d->action[AC_JUMP]) d->actiontime[AC_JUMP] = lastmillis;
                 d->action[AC_JUMP] = true;
             }
-            else if(kickready(d) && kicktarget(d) == e)
+            else if(kickready(d) && kickfree(d) && kicktarget(d) == e)
             {
                 d->action[AC_SPECIAL] = true;
                 d->ai->lastmelee = lastmillis;
