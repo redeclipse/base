@@ -22,6 +22,7 @@ namespace ai
     const int SWEEPTIME         = 1500;    // milliseconds of keeping its course that takes
     const int SEENSTEP          = 10;      // least milliseconds between the samples kept of how an enemy in sight moved
     const int MAXSEEN           = 64;      // samples kept, enough to reach back AISEEMAX
+    const int SEENGAP           = 250;     // milliseconds out of sight after which what was seen of an enemy before no longer counts
     const int AVOIDDELAY        = 100;     // milliseconds between rebuilding the list of things bots steer clear of
     const float LEADMAX         = 1.f;     // most seconds of flight a bot leads a target by, so a slow shot doesn't send its aim far off
     const int LEADSOLVE         = 3;       // passes solving where a moving target and the shot meet

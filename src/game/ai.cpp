@@ -395,25 +395,37 @@ namespace ai
         return vec(d->ai->seenvel).mul(min(lastmillis - d->ai->seenmillis, follow)/1000.f).add(d->ai->seenpos);
     }
 
-    static const aiseen *seenat(gameent *d, int millis)
-    { // the last sample of the enemy's movement from this long ago, or the oldest there is
-        const aiseen *best = NULL;
+    static bool seenat(gameent *d, int millis, vec &pos, vec &vel)
+    { // where the enemy was this long ago and how it was moving, between the samples either side, or by the oldest there is, carried on to now by how the actor judges they move
+        if(!d->ai->seencount) return false;
+        const aiseen *newer = NULL, *n = NULL;
         loopi(d->ai->seencount)
         {
-            const aiseen &n = d->ai->seen[(d->ai->seennext + MAXSEEN - 1 - i)%MAXSEEN];
-            best = &n;
-            if(lastmillis - n.millis >= millis) break;
+            newer = n;
+            n = &d->ai->seen[(d->ai->seennext + MAXSEEN - 1 - i)%MAXSEEN];
+            if(lastmillis - n->millis >= millis) break;
         }
-        return best;
+        int ago = lastmillis - n->millis;
+        pos = n->pos;
+        vel = n->vel;
+        if(newer && ago > millis && newer->millis > n->millis)
+        {
+            float amt = (ago - millis)/float(newer->millis - n->millis);
+            pos.lerp(newer->pos, amt);
+            vel.lerp(newer->vel, amt);
+            ago = millis;
+        }
+        pos.add(vec(d->ai->seenvel).mul(ago/1000.f));
+        return true;
     }
 
     static int seelag(gameent *d) { return d->skill > 100 ? 0 : int(skillrange(d, A(d->actortype, aiseeslow), A(d->actortype, aiseefast))); } // how far behind an actor sees an enemy move
 
     static vec seenoffset(gameent *d, gameent *e)
     { // how far from the enemy the actor believes them to be: where it saw them a moment ago, carried on by how it judges they were moving
-        const aiseen *n = seenat(d, seelag(d));
-        if(!n || d->skill > 100) return vec(0, 0, 0);
-        return vec(d->ai->seenvel).mul((lastmillis - n->millis)/1000.f).add(n->pos).sub(e->o);
+        vec pos, vel;
+        if(d->skill > 100 || !seenat(d, seelag(d), pos, vel)) return vec(0, 0, 0);
+        return pos.sub(e->o);
     }
 
     static void observe(gameent *d, gameent *e, bool fresh)
@@ -425,6 +437,11 @@ namespace ai
             d->ai->correctmillis = 0;
             d->ai->leaddir = d->ai->seenvel = vec(0, 0, 0);
         }
+        else if(d->ai->seencount && lastmillis - d->ai->seenmillis > SEENGAP)
+        { // back in sight, so what it saw before they left it no longer says where they are
+            d->ai->seencount = d->ai->seennext = 0;
+            d->ai->coursemillis = lastmillis;
+        }
         if(!d->ai->seencount || lastmillis - d->ai->seen[(d->ai->seennext + MAXSEEN - 1)%MAXSEEN].millis >= SEENSTEP)
         {
             aiseen &n = d->ai->seen[d->ai->seennext];
@@ -435,7 +452,9 @@ namespace ai
             d->ai->seencount = min(d->ai->seencount + 1, MAXSEEN);
         }
 
-        vec vel = seenat(d, seelag(d))->vel, dir = vel;
+        vec pos, vel(0, 0, 0);
+        seenat(d, seelag(d), pos, vel);
+        vec dir = vel;
         if(dir.magnitude() < LEADMOVE) dir = vec(0, 0, 0);
         else dir.normalize();
         if(!dir.iszero() && (d->ai->leaddir.iszero() || dir.dot(d->ai->leaddir) < cosf(A(d->actortype, aileadturn)*RAD)))
