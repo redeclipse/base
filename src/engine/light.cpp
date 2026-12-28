@@ -67,7 +67,8 @@ bool getlightfx(const extentity &e, int *radius, int *spotlight, vec *color, boo
             break;
         }
 
-        if(hastrigger && !f.spawned())
+        // what's kept for the match has them as the map starts, or it could be left with a flash of lightning in it
+        if(hastrigger && !(DRAWTEX_KEPT&(1<<drawtex) ? entities::startspawned(f) : f.spawned()))
         {
             *radius = 0;
             break;

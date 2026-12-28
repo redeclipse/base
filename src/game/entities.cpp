@@ -877,6 +877,17 @@ namespace entities
         return isallowed(e);
     }
 
+    // whether what a trigger switches is on when the map starts, whatever has been done to it since
+    bool startspawned(const extentity &e)
+    {
+        loopv(e.links) if(ents.inrange(e.links[i]))
+        {
+            const extentity &f = *ents[e.links[i]];
+            if(f.type == TRIGGER && isallowed(f)) return TRIGSTATE(false, f.attrs[4]);
+        }
+        return e.spawned();
+    }
+
     bool getdynamic(const extentity &e, vec &pos, float *yaw, float *pitch)
     {
         if(!e.dynamic())
