@@ -3523,6 +3523,13 @@ namespace ai
         return false;
     }
 
+    static float fightreach(gameent *d, gameent *e, int weap)
+    { // the furthest this weapon reaches of the actions the bot would use on an enemy at this distance, or -1 if none gets there
+        float reach = -1, dist = e->o.squaredist(d->o);
+        loopk(2) if(weapfights(weap, k!=0) && weaprange(d, weap, k!=0, dist) && (!k || weap != W_TRIDENT || !holdthrow(d, e))) reach = max(reach, weapmaxdist(weap, k!=0));
+        return reach;
+    }
+
     static bool judgedout(gameent *d, gameent *e)
     { // has had time to realise the weapon in hand doesn't reach this enemy
         return d->ai->outmillis && d->ai->outenemy == e->clientnum && lastmillis - d->ai->outmillis >= int(skillrange(d, A(d->actortype, aijudgeslow), A(d->actortype, aijudgefast)));
@@ -3530,7 +3537,7 @@ namespace ai
 
     static bool canreach(gameent *d, gameent *e)
     { // whether another loadout weapon it carries reaches this enemy
-        for(int w = W_OFFSET; w < W_ITEM; w++) if(w != d->weapselect && carried(d, w) && hasweap(d, w) && hasrange(d, e, w)) return true;
+        for(int w = W_OFFSET; w < W_ITEM; w++) if(w != d->weapselect && carried(d, w) && hasweap(d, w) && fightreach(d, e, w) >= 0) return true;
         return false;
     }
 
@@ -3686,7 +3693,7 @@ namespace ai
                     violence(d, b, e, 1);
                 }
                 bool reacting = d->ai->reactto == e->clientnum && lastmillis < d->ai->reactmillis, overreach = false;
-                if(insight && !fleeing && !reacting && A(d->actortype, abilities)&(1<<A_A_MOVE) && !(A(d->actortype, abilities)&(1<<A_A_KAMIKAZE)) && isweap(d->weapselect) && d->weapselect != d->ai->throwweap && !hasrange(d, e, d->weapselect))
+                if(insight && !fleeing && !reacting && A(d->actortype, abilities)&(1<<A_A_MOVE) && !(A(d->actortype, abilities)&(1<<A_A_KAMIKAZE)) && isweap(d->weapselect) && d->weapselect != d->ai->throwweap && fightreach(d, e, d->weapselect) < 0)
                 { // the weapon in hand doesn't reach: fires it anyway until it realises, then draws one that does, else closes in, or where it has to stay fires while the shot might still get there
                     outsight = true;
                     if(!d->ai->outmillis || d->ai->outenemy != e->clientnum)
@@ -3862,10 +3869,10 @@ namespace ai
 
         float rise = 0;
         if(looked && climbing(d, rise) && (lookpitch < AICLIMBAIM || fabs(rise) < MINWPDIST))
-        {
+        { // finish the climb first, aiming only where it can without letting go, and not while getting off
             looked = false;
             tracking = -1;
-        } // finish the climb first, aiming only where it can without letting go, and not while getting off
+        }
         if(!looked && !dancing) lookaround(d, b, lookyaw, lookpitch);
         turn(d, lookyaw, lookpitch, frame, tracking);
 
@@ -3955,12 +3962,11 @@ namespace ai
             else if(!usedeploy && e)
             { // the carried loadout weapon made for the enemy's distance, the one whose furthest reach is the shortest that still gets there, in loadout order when they match
                 int best = -1, bestorder = 0;
-                float bestdist = 0, dist = e->o.squaredist(d->o);
+                float bestdist = 0;
                 for(int w = W_OFFSET; w < W_ITEM; w++)
                 {
                     if(!carried(d, w) || !hasweap(d, w)) continue;
-                    float reach = -1;
-                    loopk(2) if(weapfights(w, k!=0) && weaprange(d, w, k!=0, dist) && (!k || w != W_TRIDENT || !holdthrow(d, e))) reach = max(reach, weapmaxdist(w, k!=0));
+                    float reach = fightreach(d, e, w);
                     if(reach < 0) continue;
                     int order = d->loadweap.find(w);
                     if(order < 0) order = W_MAX;
