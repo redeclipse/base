@@ -382,6 +382,13 @@ namespace entities
             return true;
         }
 
+        void carry(gameentity &e)
+        {
+            e.offset = offset;
+            e.yaw = flags&(1<<RAIL_YAW) ? yaw : 0;
+            e.pitch = flags&(1<<RAIL_PITCH) ? pitch : 0;
+        }
+
         bool run(int secs)
         {
             if(rails.empty()) return false;
@@ -396,6 +403,7 @@ namespace entities
                         parents.remove(i--);
                         continue;
                     }
+                    carry(*(gameentity *)ents[parent]); // a rebuild puts everything back where it was placed
                     loopvj(inanimates) if(inanimates[j]->control == INANIMATE_RAIL && inanimates[j]->ent == parent)
                     {
                         inanimate *m = inanimates[j];
@@ -448,9 +456,7 @@ namespace entities
                 }
 
                 gameentity &e = *(gameentity *)ents[parent];
-                e.offset = offset;
-                e.yaw = flags&(1<<RAIL_YAW) ? yaw : 0;
-                e.pitch = flags&(1<<RAIL_PITCH) ? pitch : 0;
+                carry(e);
 
                 if(e.type == MAPMODEL && !(e.flags&EF_NOCOLLIDE))
                 {
