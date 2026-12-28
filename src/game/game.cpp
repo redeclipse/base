@@ -3392,7 +3392,7 @@ namespace game
 
     int findcolour(gameent *d, int comb, bool tone, float level, float mix)
     {
-        if(prizeeffects&4 && (d != focus || prizeeffects&8) && d != previewent && d->isprize(viewer()) && (tone || d->actortype == A_JANITOR))
+        if((d != focus ? prizeeffects : prizeeffectsself)&4 && d != previewent && d->isprize(viewer()) && (tone || d->actortype == A_JANITOR))
             return pulsehexcol(tone ? PULSE_READY : PULSE_PRIZE);
 
         if(d->lasthacker >= 0) return pulsehexcol(PULSE_ALERT);
