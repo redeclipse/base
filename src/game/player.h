@@ -304,6 +304,12 @@ AIFVAR(IDF_GAMEMOD, 0, aiheadmin, -1, 1,
 AIVAR(IDF_GAMEMOD, 0, aihearrange, 0, VAR_MAX,
                     1024,           1024,           1024,           1024,           1024,           1024,           1024
 );
+AIVAR(IDF_GAMEMOD, 0, aijudgefast, 0, VAR_MAX,
+                    50,             50,             50,             50,             50,             50,             50
+);
+AIVAR(IDF_GAMEMOD, 0, aijudgeslow, 0, VAR_MAX,
+                    1000,           1000,           1000,           1000,           1000,           1000,           1000
+);
 AIFVAR(IDF_GAMEMOD, 0, aileadbiasmax, -1, 1,
                     0.2f,           0.2f,           0.2f,           0.2f,           0.2f,           0.2f,           0.2f
 );

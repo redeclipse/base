@@ -347,10 +347,17 @@ namespace ai
 
     static float skillrange(gameent *d, float slow, float fast) { return slow + (fast - slow)*skillcurve(d); }
 
-    bool hastarget(gameent *d, aistate &b, gameent *e, bool alt, bool insight, float yaw, float pitch)
+    static bool shotcarries(gameent *d, int weap, bool alt, float dist)
+    { // whether a shot gets this far at all, though past the weapon's effective range
+        if(!isweap(weap) || weapswing(weap, alt)) return false;
+        float secs = 0, speed = weapflight(weap, alt, weaprelease(weap, alt), &secs);
+        return speed <= 0 || speed*secs >= dist;
+    }
+
+    bool hastarget(gameent *d, aistate &b, gameent *e, bool alt, bool insight, float yaw, float pitch, bool farend = true)
     { // fires once the aim, or the spread of its shot, is on where the actor believes the target's body to be, allowing more the less skilled, and starting early and letting go late with a quick weapon
         int weap = d->weapselect;
-        if(!weaprange(d, weap, alt, e->o.squaredist(d->o))) return false;
+        if(!weaprange(d, weap, alt, e->o.squaredist(d->o), farend)) return false;
         if(weapswing(weap, alt)) return insight;
 
         bool quick = W2(weap, delayattack, alt) < A(d->actortype, aidisciplinedelay);
@@ -2486,9 +2493,9 @@ namespace ai
         return -1;
     }
 
-    static void strafe(gameent *d, bool ranged)
-    { // bots fighting at range step side to side, the skilled ones more often and less predictably, but not off ledges or into walls
-        if(!ranged || d->ai->dontmove || A(d->actortype, aistrafetime) <= 0)
+    static void strafe(gameent *d, aistate &b, bool ranged, bool hold = false, bool outranged = false)
+    { // bots fighting at range step side to side, the skilled ones more often and less predictably, but not off ledges or into walls, nor out of the area they hold, and always when the enemy is out of reach
+        if(!ranged || (d->ai->dontmove && !hold) || A(d->actortype, aistrafetime) <= 0)
         {
             d->ai->strafedir = 0;
             return;
@@ -2499,10 +2506,18 @@ namespace ai
             d->ai->strafedir = rnd(100) < skill*trait(d, AI_P_STRAFE, A(d->actortype, aistrafemin), A(d->actortype, aistrafemax)) ? (d->ai->strafedir > 0 ? -1 : 1) : 0;
             d->ai->strafemillis = lastmillis + time + (time*(rnd(101)-50)/100)*skill/100;
         }
+        if(!d->ai->strafedir && hold && outranged) d->ai->strafedir = rnd(2) ? 1 : -1;
         if(!d->ai->strafedir || d->strafe) return;
-        vec side;
+        vec side, pos;
         vecfromyawpitch(d->yaw, 0, 0, d->ai->strafedir, side);
-        if(!safeway(d, side, d->radius*4, true))
+        float radius = 0;
+        bool leaving = false;
+        if(hold && taskarea(d, b, pos, radius))
+        {
+            vec in = vec(pos).sub(getbottom(d));
+            leaving = in.magnitude2() > radius*0.5f && side.dot2(in) < 0;
+        }
+        if(leaving || !safeway(d, side, d->radius*4, true))
         {
             d->ai->strafedir = -d->ai->strafedir;
             return;
@@ -2886,14 +2901,15 @@ namespace ai
         return best;
     }
 
-    static void retreat(gameent *d, aistate &b, gameent *e)
-    { // when hurt and losing to the enemy in sight, break away to cover or stand and fight, by a roll on aggression once per fight
+    static void retreat(gameent *d, aistate &b, gameent *e, bool outranged)
+    { // when hurt and losing to the enemy in sight, or hurt or cautious and unable to reach them, break away to cover or stand and fight, by a roll on aggression once per fight
         if(m_insta(game::gamemode, game::mutators) || A(d->actortype, aicoverrange) <= 0 || !(A(d->actortype, abilities)&(1<<A_A_MOVE)) || A(d->actortype, abilities)&(1<<A_A_KAMIKAZE)) return;
         if(b.targtype == AI_T_AFFINITY || b.targtype == AI_T_COVER || b.targtype == AI_T_WATER || b.type == AI_S_OVERRIDE || physics::hasaffinity(d)) return; // objectives, orders and water come first
         if(d->ai->covernode >= 0 || (d->ai->coverlast && lastmillis - d->ai->coverlast < A(d->actortype, aicovertime)*patience(d))) return;
         if(d->ai->covertry && lastmillis - d->ai->covertry < AICOVERRETRY) return; // the search is costly, so not every frame
         int hp = d->gethealth(game::gamemode, game::mutators);
-        if(d->health > hp*A(d->actortype, airetreathealth)*clamp(d->skill, 0, 100)/100.f || e->health <= d->health) return;
+        bool losing = d->health <= hp*A(d->actortype, airetreathealth)*clamp(d->skill, 0, 100)/100.f && e->health > d->health;
+        if(!losing && (!outranged || (d->health > hp/2 && aggression(d) >= 0.25f))) return;
         if(d->ai->fightenemy != e->clientnum)
         { // once per fight, the cautious break away and the aggressive stand their ground
             d->ai->fightenemy = e->clientnum;
@@ -3471,6 +3487,28 @@ namespace ai
         }
     }
 
+    bool hasrange(gameent *d, gameent *e, int weap)
+    {
+        if(!targetable(d, e)) return false;
+        loopk(2)
+        {
+            float dist = e->o.squaredist(d->o);
+            if(weapfights(weap, k!=0) && weaprange(d, weap, k!=0, dist)) return true;
+        }
+        return false;
+    }
+
+    static bool judgedout(gameent *d, gameent *e)
+    { // has had time to realise the weapon in hand doesn't reach this enemy
+        return d->ai->outmillis && d->ai->outenemy == e->clientnum && lastmillis - d->ai->outmillis >= int(skillrange(d, A(d->actortype, aijudgeslow), A(d->actortype, aijudgefast)));
+    }
+
+    static bool canreach(gameent *d, gameent *e)
+    { // whether another loadout weapon it carries reaches this enemy
+        for(int w = W_OFFSET; w < W_ITEM; w++) if(w != d->weapselect && carried(d, w) && hasweap(d, w) && hasrange(d, e, w)) return true;
+        return false;
+    }
+
     void process(gameent *d, aistate &b, bool &occupied, bool &firing, bool &wantitem)
     {
         if(d->actortype == A_HAZARD)
@@ -3497,7 +3535,7 @@ namespace ai
 
         d->action[AC_SPECIAL] = d->ai->dontmove = false;
 
-        bool fleeing = flee(d), ranged = false, foealt = false, settling = false;
+        bool fleeing = flee(d), ranged = false, foealt = false, settling = false, outranged = false, outsight = false;
         gameent *foe = NULL; // the enemy in sight being fought
         if(fleeing) d->ai->lastturn = 0; // running from a live explosive comes before anything else
         else if(b.acttype == AI_A_IDLE || !(A(d->actortype, abilities)&(1<<A_A_MOVE)))
@@ -3623,7 +3661,26 @@ namespace ai
                     d->ai->closemillis = lastmillis + AICLOSECHECK;
                     violence(d, b, e, 1);
                 }
-                bool reacting = d->ai->reactto == e->clientnum && lastmillis < d->ai->reactmillis;
+                bool reacting = d->ai->reactto == e->clientnum && lastmillis < d->ai->reactmillis, overreach = false;
+                if(insight && !fleeing && !reacting && A(d->actortype, abilities)&(1<<A_A_MOVE) && !(A(d->actortype, abilities)&(1<<A_A_KAMIKAZE)) && isweap(d->weapselect) && d->weapselect != d->ai->throwweap && !hasrange(d, e, d->weapselect))
+                { // the weapon in hand doesn't reach: fires it anyway until it realises, then draws one that does, else closes in, or where it has to stay fires while the shot might still get there
+                    outsight = true;
+                    if(!d->ai->outmillis || d->ai->outenemy != e->clientnum)
+                    {
+                        d->ai->outmillis = max(lastmillis, 1);
+                        d->ai->outenemy = e->clientnum;
+                    }
+                    outranged = judgedout(d, e);
+                    bool other = outranged && canreach(d, e), pursuing = b.type == AI_S_PURSUE && b.targtype == AI_T_ACTOR && b.target == e->clientnum;
+                    if(outranged && !other && !pursuing && lastmillis >= d->ai->closemillis && b.owner < 0 && b.type != AI_S_OVERRIDE && b.targtype != AI_T_AFFINITY && b.targtype != AI_T_WATER &&
+                       (d->ai->dontmove || b.type == AI_S_DEFEND || b.type == AI_S_WAIT))
+                    {
+                        d->ai->closemillis = lastmillis + AICLOSECHECK;
+                        violence(d, b, e, 1);
+                        pursuing = b.type == AI_S_PURSUE && b.targtype == AI_T_ACTOR && b.target == e->clientnum;
+                    }
+                    overreach = (!outranged || (!other && !pursuing && (d->ai->dontmove || b.owner >= 0 || b.targtype == AI_T_AFFINITY))) && shotcarries(d, d->weapselect, alt, d->o.dist(e->o));
+                }
                 bool aimable = insight || d->ai->seenenemy == e->clientnum; // never aim at an enemy the bot hasn't seen
                 float yaw = d->yaw, pitch = d->pitch;
                 if(aimable) game::getyawpitch(d->o, getaimpos(d, e, alt, insight), yaw, pitch);
@@ -3681,10 +3738,10 @@ namespace ai
                         {
                             bool charging = d->action[alt ? AC_SECONDARY : AC_PRIMARY] && W2(d->weapselect, cooktime, alt) && W2(d->weapselect, cooked, alt),
                                  held = charging && weapholds(d->weapselect, alt) && d->weapstate[d->weapselect] == W_S_POWER, // letting go fires it short and wherever the aim has slipped to
-                                 shoot = canshoot(d, e, alt, !held); // so a charge under way is held even once the enemy is past the weapon's range
+                                 shoot = canshoot(d, e, alt, !held && !overreach); // so a charge under way is held even once the enemy is past the weapon's range
                             if(charging && !weapholds(d->weapselect, alt)) shoot = false; // let go at once, as charging only shortens its life
                             if(!weapfights(d->weapselect, false) && !weapfights(d->weapselect, true)) shoot = false; // a weapon that is only a tool isn't fought with
-                            if(shoot && (held || hastarget(d, b, e, alt, insight, yaw, pitch)) && game::lockready(d, e))
+                            if(shoot && (held || hastarget(d, b, e, alt, insight, yaw, pitch, !overreach)) && game::lockready(d, e))
                             {
                                 d->action[alt ? AC_SECONDARY : AC_PRIMARY] = true;
                                 d->actiontime[alt ? AC_SECONDARY : AC_PRIMARY] = lastmillis;
@@ -3700,6 +3757,8 @@ namespace ai
         }
         else occupied = false;
 
+        if(!outsight) d->ai->outmillis = 0;
+
         if(throwing(d, lookyaw, lookpitch, firing) || tooling(d, b, lookyaw, lookpitch, firing))
         {
             looked = true;
@@ -3713,10 +3772,10 @@ namespace ai
 
         if(updatemovement(d, occupied))
         {
-            strafe(d, ranged && b.acttype != AI_A_LOCKON);
+            strafe(d, b, ranged && b.acttype != AI_A_LOCKON);
             if(foe && ranged && b.acttype != AI_A_LOCKON) keeprange(d, b, foe, fightalt(d->weapselect, foealt));
             if(foe && b.acttype != AI_A_LOCKON) dodge(d, b, foe, fightalt(d->weapselect, foealt));
-            if(foe) retreat(d, b, foe);
+            if(foe) retreat(d, b, foe, outranged);
             if(d->canimpulse(IM_T_JUMP) || d->canimpulse(IM_T_BOOST) || d->canimpulse(IM_T_KICK)) jumpto(d, b, d->ai->spot);
             if(d->ai->panicmillis == lastmillis && !d->action[AC_JUMP] && (d->ai->dodgeblunder || safecarry(d)))
             {
@@ -3732,7 +3791,14 @@ namespace ai
             }
         }
         else if(!physics::movepitch(d))
-        { // standing still: bots ordered to crouch do, the rest fidget now and then while they wait
+        {
+            if(foe && d->ai->dontmove && b.type != AI_S_OVERRIDE && A(d->actortype, abilities)&(1<<A_A_MOVE) && (!A(d->actortype, hurtstop) || lastmillis - d->lastpain > A(d->actortype, hurtstop)))
+            { // holds its ground without standing still in a fight
+                strafe(d, b, ranged, true, outranged);
+                if(outranged) retreat(d, b, foe, outranged);
+            }
+
+            // standing still: bots ordered to crouch do, the rest fidget now and then while they wait
             if(b.type == AI_S_OVERRIDE && b.overridetype == AI_O_CROUCH)
             {
                 if(!d->action[AC_CROUCH])
@@ -3776,17 +3842,6 @@ namespace ai
         turn(d, lookyaw, lookpitch, frame, tracking);
 
         safefindorientation(d->o, d->yaw, d->pitch, d->ai->target);
-    }
-
-    bool hasrange(gameent *d, gameent *e, int weap)
-    {
-        if(!targetable(d, e)) return false;
-        loopk(2)
-        {
-            float dist = e->o.squaredist(d->o);
-            if(weapfights(weap, k!=0) && weaprange(d, weap, k!=0, dist)) return true;
-        }
-        return false;
     }
 
     static int superweap(gameent *d, gameent *e)
@@ -3834,14 +3889,15 @@ namespace ai
             d->ai->lastaction = d->actiontime[AC_USE] = lastmillis;
         }
 
-        bool timepassed = d->weapstate[d->weapselect] == W_S_IDLE && (d->weapammo[d->weapselect][W_A_CLIP] <= 0 || lastmillis-d->weaptime[d->weapselect] >= max(6000-(d->skill*50), W(d->weapselect, delayswitch)));
+        gameent *f = game::getclient(d->ai->enemy);
+        bool unreached = f && !firing && d->weapstate[d->weapselect] == W_S_IDLE && judgedout(d, f) && canreach(d, f), // draws a weapon that reaches at once
+             timepassed = unreached || (d->weapstate[d->weapselect] == W_S_IDLE && (d->weapammo[d->weapselect][W_A_CLIP] <= 0 || lastmillis-d->weaptime[d->weapselect] >= max(6000-(d->skill*50), W(d->weapselect, delayswitch))));
 
         bool empty = d->weapammo[d->weapselect][W_A_CLIP] <= 0,
              topup = !occupied && (empty || airoll(d, AI_R_TOPUP) < 50 + d->skill/2); // the less skilled now and then forget to top up after a fight
         int swap = -1;
         if(occupied && empty && airoll(d, AI_R_SWAP) < d->skill)
         { // out of rounds in a fight, the skilled draw another loaded weapon rather than reload
-            gameent *f = game::getclient(d->ai->enemy);
             for(int w = W_OFFSET; w < W_ALL && !isweap(swap); w++)
                 if(w != d->weapselect && w != W_GRENADE && w != W_MINE && d->weapammo[w][W_A_CLIP] > 0 && d->hasweap(w, sweap, 2) && (!f || hasrange(d, f, w))) swap = w;
         }
