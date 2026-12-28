@@ -427,28 +427,50 @@ void entadd(int id)
     entindexsync();
 }
 
-undoblock *newundoent()
+// every link to or from the entities of a group, in the order each entity has its own
+static void grouplinks(const vector<int> &group, vector<undolink> &links)
 {
-    int numents = entgroup.length();
+    vector<extentity *> &ents = entities::getents();
+    vector<bool> ingroup;
+    ingroup.add(false, ents.length());
+    loopv(group) if(ents.inrange(group[i])) ingroup[group[i]] = true;
+    loopv(ents) loopvj(ents[i]->links)
+    {
+        int to = ents[i]->links[j];
+        if(!ents.inrange(to) || (!ingroup[i] && !ingroup[to])) continue;
+        undolink &l = links.add();
+        l.from = i;
+        l.to = to;
+        l.pos = min(j, int(USHRT_MAX));
+    }
+}
+
+undoblock *newundoent(const vector<int> &group)
+{
+    int numents = group.length();
     if(numents <= 0) return NULL;
     vector<extentity *> &ents = entities::getents();
     int numattrs = 0;
-    loopv(entgroup) numattrs += ents[entgroup[i]]->attrs.length();
-    undoblock *u = (undoblock *)new uchar[sizeof(undoblock) + numents*sizeof(undoent) + numattrs*sizeof(int)];
+    loopv(group) numattrs += ents[group[i]]->attrs.length();
+    vector<undolink> links;
+    grouplinks(group, links);
+    undoblock *u = (undoblock *)new uchar[sizeof(undoblock) + numents*sizeof(undoent) + numattrs*sizeof(int) + links.length()*sizeof(undolink)];
     u->numents = numents;
     u->blend = NULL;
     u->blendlen = 0;
+    u->numlinks = links.length();
     undoent *e = (undoent *)(u + 1);
     int *attr = (int *)(e + numents);
-    loopv(entgroup)
+    loopv(group)
     {
-        entity &g = *(entity *)ents[entgroup[i]];
-        e->i = entgroup[i];
+        entity &g = *(entity *)ents[group[i]];
+        e->i = group[i];
         e->e = g;
         e->numattrs = g.attrs.length();
         loopvj(g.attrs) *attr++ = g.attrs[j];
         e++;
     }
+    if(!links.empty()) memcpy(attr, links.getbuf(), links.length()*sizeof(undolink));
     return u;
 }
 
@@ -458,7 +480,7 @@ void makeundoent()
     undonext = false;
     if(!editmode) return;
     oldhover = enthover;
-    undoblock *u = newundoent();
+    undoblock *u = newundoent(entgroup);
     if(u) addundo(u);
 }
 
@@ -516,22 +538,22 @@ undoblock *copyundoents(undoblock *u)
     undoent *e = u->ents();
     loopi(u->numents)
         entadd(e[i].i);
-    undoblock *c = newundoent();
+    undoblock *c = newundoent(entgroup);
     loopi(u->numents) if(e[i].e.type==ET_EMPTY)
         entgroup.removeobj(e[i].i);
     entindexsync();
     return c;
 }
 
+// restorelinks has to follow once all the entities of the record are pasted
 void pasteundoent(int idx, const entbase &ue, int *attrs, int numattrs, bool local)
 {
     if(!checkundoent(idx, ue, numattrs)) return; // an unknown type would index past the game's table of them
     vector<extentity *> &ents = entities::getents();
-    while(ents.length() < idx) ents.add(entities::newent())->type = ET_EMPTY;
+    while(ents.length() <= idx) ents.add(entities::newent())->type = ET_EMPTY;
     int entindex = -1, minattrs = entities::numattrs(ue.type);
     enteditv(idx,
     {
-        if(ue.type == ET_EMPTY) entities::unlinkent(idx, false); // whoever gets the undo does the same
         (entbase &)e = ue;
         e.attrs.setsize(max(numattrs, minattrs), 0);
         loopk(numattrs) e.attrs[k] = *attrs++;
@@ -539,15 +561,19 @@ void pasteundoent(int idx, const entbase &ue, int *attrs, int numattrs, bool loc
     }, ents, local);
 }
 
-void pasteundoents(undoblock *u)
+// sendlinks is for a record that isn't itself sent, otherwise whoever gets it restores the links from that
+void pasteundoents(undoblock *u, bool sendlinks)
 {
+    vector<int> group;
     undoent *ue = u->ents();
     int *attrs = u->attrs();
     loopi(u->numents)
     {
         pasteundoent(ue[i].i, ue[i].e, attrs, ue[i].numattrs, true);
         attrs += ue[i].numattrs;
+        group.add(ue[i].i);
     }
+    entities::restorelinks(group, u->links(), u->numlinks, sendlinks);
 }
 
 void entflip()

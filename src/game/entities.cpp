@@ -2896,7 +2896,7 @@ namespace entities
             }
             else if(toggle || add)
             {
-                e.links.add(node);
+                if(e.links.find(node) < 0) e.links.add(node);
                 if(recip && f.links.find(index) < 0) f.links.add(index);
                 fixentity(index, true);
                 if(local && m_edit(game::gamemode) && client::addmsg(N_EDITLINK, "ri3", 1, index, node)) client::addeditcost(EDITCOST_ENT);
@@ -2954,6 +2954,57 @@ namespace entities
             if(e.type != NOTUSED) fixentity(index, false);
             fixrails(index);
         }
+    }
+
+    // puts back the links to and from a group of entities as an undo record has them, leaving those between any others
+    void restorelinks(const vector<int> &group, const undolink *links, int numlinks, bool local)
+    {
+        vector<bool> ingroup;
+        vector<int> first, next, seen, kept, list, changed; // first and next chain the recorded links by the entity they're from
+        ingroup.add(false, ents.length());
+        loopv(group) if(ents.inrange(group[i])) ingroup[group[i]] = true;
+        first.add(-1, ents.length());
+        next.add(-1, numlinks);
+        loopirev(numlinks)
+        {
+            int from = links[i].from, to = links[i].to;
+            if(!ents.inrange(from) || !ents.inrange(to) || (!ingroup[from] && !ingroup[to])) continue;
+            next[i] = first[from];
+            first[from] = i;
+        }
+        seen.add(-1, ents.length());
+        loopv(ents)
+        {
+            gameentity &e = *(gameentity *)ents[i];
+            if(first[i] < 0 && e.links.empty()) continue;
+            kept.setsize(0);
+            list.setsize(0);
+            if(!ingroup[i]) loopvj(e.links) if(!ents.inrange(e.links[j]) || !ingroup[e.links[j]]) kept.add(e.links[j]);
+            int k = 0;
+            for(int j = first[i]; j >= 0; j = next[j])
+            {
+                int to = links[j].to;
+                if(seen[to] == i || !canlink(i, to)) continue;
+                seen[to] = i;
+                while(kept.inrange(k) && list.length() < links[j].pos) list.add(kept[k++]);
+                list.add(to);
+            }
+            while(kept.inrange(k)) list.add(kept[k++]);
+
+            if(list.length() == e.links.length() && (list.empty() || !memcmp(list.getbuf(), e.links.getbuf(), list.length()*sizeof(int)))) continue;
+            if(local && m_edit(game::gamemode))
+            {
+                loopvj(e.links) if(list.find(e.links[j]) < 0 && client::addmsg(N_EDITLINK, "ri3", 0, i, e.links[j])) client::addeditcost(EDITCOST_ENT);
+                loopvj(list) if(e.links.find(list[j]) < 0 && client::addmsg(N_EDITLINK, "ri3", 1, i, list[j])) client::addeditcost(EDITCOST_ENT);
+            }
+            e.links.shrink(0);
+            e.links.put(list.getbuf(), list.length());
+            changed.add(i);
+        }
+        if(changed.empty()) return;
+        changedmapmodels();
+        loopv(changed) if(ents[changed[i]]->type != NOTUSED) fixentity(changed[i], false);
+        loopv(group) fixrails(group[i]);
     }
 
     void entitylink(int index, int node, bool both = true)

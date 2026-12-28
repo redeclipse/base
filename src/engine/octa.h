@@ -226,13 +226,14 @@ struct editinfo
     editinfo() : copy(NULL) {}
 };
 
-struct undoent  { int i; entbase e; int numattrs; };
+struct undoent  { int i; entbase e; int numattrs; }; // see undolink for their links
 struct undoblock // undo header, all data sits in payload
 {
     undoblock *prev, *next;
     int size, timestamp, numents; // if numents is 0, is a cube undo record, otherwise an entity undo record
     uchar *blend;                 // the paint around a cube record's block, see copyblendregion; a paint record has an empty block
     int blendlen;
+    int numlinks;                 // of an entity record, to and from its entities
 
     block3 *block() { return (block3 *)(this + 1); }
     uchar *gridmap()
@@ -242,6 +243,13 @@ struct undoblock // undo header, all data sits in payload
     }
     undoent *ents() { return (undoent *)(this + 1); }
     int *attrs() { return (int *)(ents() + numents); }
+    int numattrs()
+    {
+        int num = 0;
+        loopi(numents) num += ents()[i].numattrs;
+        return num;
+    }
+    undolink *links() { return (undolink *)(attrs() + numattrs()); }
 };
 
 extern cube *worldroot;             // the world data. only a ptr to 8 cubes (ie: like cube.children above)

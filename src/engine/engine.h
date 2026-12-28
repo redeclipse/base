@@ -800,7 +800,7 @@ extern void cleanupaa();
 extern bool haveselent();
 extern undoblock *copyundoents(undoblock *u);
 extern void pasteundoent(int idx, const entbase &ue, int *attrs, int numattrs, bool local);
-extern void pasteundoents(undoblock *u);
+extern void pasteundoents(undoblock *u, bool sendlinks);
 struct entslotuse // what still refers to a slot: live entities, undo and redo records, and the copy buffers
 {
     int ents;

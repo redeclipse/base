@@ -1194,9 +1194,9 @@ void pasteundoblock(block3 *b, uchar *g)
     loopxyz(*b, 1<<min(int(*g++), worldscale-1), pastecube(*s++, c));
 }
 
-void pasteundo(undoblock *u)
+void pasteundo(undoblock *u, bool sendlinks = false)
 {
-    if(u->numents) pasteundoents(u);
+    if(u->numents) pasteundoents(u, sendlinks);
     else
     {
         pasteundoblock(u->block(), u->gridmap());
@@ -1206,13 +1206,7 @@ void pasteundo(undoblock *u)
 
 static inline int undosize(undoblock *u)
 {
-    if(u->numents)
-    {
-        undoent *e = u->ents();
-        int numattrs = 0;
-        loopi(u->numents) numattrs += e[i].numattrs;
-        return u->numents*sizeof(undoent) + numattrs*sizeof(int);
-    }
+    if(u->numents) return u->numents*sizeof(undoent) + u->numattrs()*sizeof(int) + u->numlinks*sizeof(undolink);
     else
     {
         block3 *b = u->block();
@@ -1468,6 +1462,8 @@ int swapundo(undolist &a, undolist &b, int op)
     selinfo l = sel;
     while(!a.empty() && ts==a.last->timestamp)
     {
+        // entities are also sent one by one, so a record of them too big to send only leaves out their links
+        bool sendlinks = a.last->numents && multiplayer(false) && (op < 0 || !undofits(a.last));
         if(op >= 0)
         {
             undochunks *c = NULL;
@@ -1498,7 +1494,7 @@ int swapundo(undolist &a, undolist &b, int op)
             r->timestamp = totalmillis;
             b.add(r);
         }
-        pasteundo(u);
+        pasteundo(u, sendlinks);
         if(!u->numents) changed(*u->block(), false);
         freeundo(u);
     }
@@ -1828,6 +1824,12 @@ static bool buildundo(undoblock *u, vector<uchar> &buf)
         int *attrs = (int *)buf.pad(numattrs*sizeof(int));
         memcpy(attrs, u->attrs(), numattrs*sizeof(int));
         lilswap(attrs, numattrs);
+        if(u->numlinks)
+        {
+            ushort *links = (ushort *)buf.pad(u->numlinks*sizeof(undolink));
+            memcpy(links, u->links(), u->numlinks*sizeof(undolink));
+            lilswap(links, u->numlinks*3);
+        }
     }
     else
     {
@@ -1878,14 +1880,24 @@ static bool unpackundo(ucharbuf &buf)
             hdr[i].i = lilswap(hdr[i].i);
             numattrs += hdr[i].numattrs;
         }
-        if(buf.remaining() != numattrs*int(sizeof(int))) return false;
+        if(buf.remaining() < numattrs*int(sizeof(int))) return false;
         int *attrs = (int *)buf.pad(numattrs*sizeof(int));
         lilswap(attrs, numattrs);
+        vector<int> group;
         loopi(numents)
         {
             pasteundoent(hdr[i].i, hdr[i].e, attrs, hdr[i].numattrs, false); // whoever made it sends the entities on
             attrs += hdr[i].numattrs;
+            group.add(hdr[i].i);
         }
+        vector<undolink> links; // copied, as they aren't aligned in what's packed
+        int numlinks = buf.remaining()/int(sizeof(undolink));
+        if(numlinks > 0)
+        {
+            memcpy(links.pad(numlinks), buf.pad(numlinks*sizeof(undolink)), numlinks*sizeof(undolink));
+            lilswap((ushort *)links.getbuf(), numlinks*3);
+        }
+        entities::restorelinks(group, links.getbuf(), numlinks, false);
         return true;
     }
 

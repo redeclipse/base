@@ -772,7 +772,7 @@ bool checkundoent(int idx, const entbase &e, int numattrs)
     return true;
 }
 
-// an undo record's entities, each checked, then exactly their attributes
+// an undo record's entities, each checked, then exactly their attributes and any number of links
 static bool checkpackedents(ucharbuf &buf, int numents)
 {
     if(numents > MAXENTS || buf.remaining() < numents*int(sizeof(undoenthdr))) return false;
@@ -786,7 +786,16 @@ static bool checkpackedents(ucharbuf &buf, int numents)
         if(!checkundoent(h.i, h.e, h.numattrs)) return false;
         numattrs += h.numattrs;
     }
-    return buf.remaining() == numattrs*int(sizeof(int));
+    int linklen = buf.remaining() - numattrs*int(sizeof(int));
+    if(linklen < 0 || linklen%int(sizeof(undolink))) return false;
+    buf.pad(numattrs*sizeof(int));
+    loopi(linklen/int(sizeof(undolink)))
+    {
+        undolink l;
+        memcpy(&l, buf.pad(sizeof(l)), sizeof(l));
+        if(lilswap(l.from) >= MAXENTS || lilswap(l.to) >= MAXENTS) return false;
+    }
+    return true;
 }
 
 // whether an unpacked edit holds all it claims: an undo record (its entities, or a block, its grid sizes and what follows),
