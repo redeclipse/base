@@ -2495,7 +2495,7 @@ namespace ai
         }
         if(lastmillis >= d->ai->strafemillis)
         {
-            int skill = clamp(d->skill, 0, 100), time = A(d->actortype, aistrafetime);
+            int skill = clamp(d->skill, 0, 100), time = int(A(d->actortype, aistrafetime)*skillrange(d, 1.5f, 1)); // the unskilled take longer to change direction
             d->ai->strafedir = rnd(100) < skill*trait(d, AI_P_STRAFE, A(d->actortype, aistrafemin), A(d->actortype, aistrafemax)) ? (d->ai->strafedir > 0 ? -1 : 1) : 0;
             d->ai->strafemillis = lastmillis + time + (time*(rnd(101)-50)/100)*skill/100;
         }
@@ -2530,7 +2530,7 @@ namespace ai
     static int reactdelay(gameent *d)
     { // how long the bot takes to start turning to something new, give or take a quarter
         if(d->skill > 100) return 0;
-        int base = A(d->actortype, aireactslow) + (A(d->actortype, aireactfast) - A(d->actortype, aireactslow))*clamp(d->skill, 0, 100)/100;
+        int base = int(skillrange(d, A(d->actortype, aireactslow), A(d->actortype, aireactfast)));
         return base*3/4 + rnd(base/2 + 1);
     }
 
@@ -3484,7 +3484,7 @@ namespace ai
         plantool(d, b);
         seekwater(d, b);
 
-        float frame = 1, lookyaw = d->ai->targyaw, lookpitch = d->ai->targpitch; // turning speeds up for a berserker, a prize carrier, close fights and haste
+        float frame = 1, lookyaw = d->ai->targyaw, lookpitch = d->ai->targpitch; // turning speeds up for a berserker, a prize carrier, a kamikaze and haste
         bool looked = false;
         int tracking = -1;
 
@@ -3640,7 +3640,7 @@ namespace ai
 
                     if(kamikaze || d->o.dist(e->o) < CLOSEDIST)
                     {
-                        frame *= 2.f;
+                        if(kamikaze) frame *= 2.f;
                         d->ai->dontmove = false;
 
                         if(!fleeing && (kamikaze || weapswing(d->weapselect, alt)) && lockon(d, e, CLOSEDIST))
