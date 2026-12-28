@@ -3649,6 +3649,7 @@ namespace ai
                     {
                         if(targetable(d, f, true))
                         {
+                            if(f != e && shootable && cansee(d, d->o, e->o)) f = e; // stays on the one it's fighting while they are in sight
                             if(!shootable)
                                 violence(d, b, f, !d->ai->dontmove && (b.type != AI_S_DEFEND || b.targtype != AI_T_AFFINITY) && weapswing(d->weapselect, altfire(d, f)) ? 1 : 0);
                             shootable = true;
