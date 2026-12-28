@@ -1883,7 +1883,7 @@ static bool unpackundo(ucharbuf &buf)
         lilswap(attrs, numattrs);
         loopi(numents)
         {
-            pasteundoent(hdr[i].i, hdr[i].e, attrs, hdr[i].numattrs);
+            pasteundoent(hdr[i].i, hdr[i].e, attrs, hdr[i].numattrs, false); // whoever made it sends the entities on
             attrs += hdr[i].numattrs;
         }
         return true;

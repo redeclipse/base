@@ -481,7 +481,7 @@ void makeundoent()
     } \
     else f; \
 }
-#define enteditv(i, f, v) \
+#define enteditv(i, f, v, local) \
 { \
     entfocusv(i, \
     { \
@@ -489,14 +489,14 @@ void makeundoent()
         f; \
         if(e.type!=ET_EMPTY) addentityedit(n); \
         UI::closemapuis(n); \
-        entities::editent(n, true); \
+        entities::editent(n, local); \
         clearshadowcache(); \
     }, v); \
 }
-#define entedit(i, f)   enteditv(i, f, entities::getents())
+#define entedit(i, f)   enteditv(i, f, entities::getents(), true)
 #define addgroup(exp)   { vector<extentity *> &ents = entities::getents(); loopv(ents) entfocusv(i, if(exp) entadd(n), ents); entindexsync(); }
 #define setgroup(exp)   { entcancel(); addgroup(exp); }
-#define groupeditloop(f){ vector<extentity *> &ents = entities::getents(); entlooplevel++; int _ = entindex; loopv(entgroup) enteditv(entgroup[i], f, ents); entindex = _; entlooplevel--; }
+#define groupeditloop(f){ vector<extentity *> &ents = entities::getents(); entlooplevel++; int _ = entindex; loopv(entgroup) enteditv(entgroup[i], f, ents, true); entindex = _; entlooplevel--; }
 #define groupeditpure(f){ if(entlooplevel>0) { entedit(entindex, f); } else { groupeditloop(f); commitchanges(); } }
 #define groupeditundo(f){ makeundoent(); groupeditpure(f); }
 #define groupedit(f)    { addimplicit(groupeditundo(f)); }
@@ -523,20 +523,20 @@ undoblock *copyundoents(undoblock *u)
     return c;
 }
 
-void pasteundoent(int idx, const entbase &ue, int *attrs, int numattrs)
+void pasteundoent(int idx, const entbase &ue, int *attrs, int numattrs, bool local)
 {
     if(!checkundoent(idx, ue, numattrs)) return; // an unknown type would index past the game's table of them
     vector<extentity *> &ents = entities::getents();
     while(ents.length() < idx) ents.add(entities::newent())->type = ET_EMPTY;
     int entindex = -1, minattrs = entities::numattrs(ue.type);
-    entedit(idx,
+    enteditv(idx,
     {
         if(ue.type == ET_EMPTY) entities::unlinkent(idx, false); // whoever gets the undo does the same
         (entbase &)e = ue;
         e.attrs.setsize(max(numattrs, minattrs), 0);
         loopk(numattrs) e.attrs[k] = *attrs++;
         for(int k = numattrs; k < minattrs; k++) e.attrs[k] = 0;
-    });
+    }, ents, local);
 }
 
 void pasteundoents(undoblock *u)
@@ -545,7 +545,7 @@ void pasteundoents(undoblock *u)
     int *attrs = u->attrs();
     loopi(u->numents)
     {
-        pasteundoent(ue[i].i, ue[i].e, attrs, ue[i].numattrs);
+        pasteundoent(ue[i].i, ue[i].e, attrs, ue[i].numattrs, true);
         attrs += ue[i].numattrs;
     }
 }
