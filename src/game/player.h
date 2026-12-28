@@ -56,7 +56,7 @@ ENUM_VAR(A_A_DRONE, (1<<A_A_MOVE)|(1<<A_A_PRIMARY)|(1<<A_A_SECONDARY)|(1<<A_A_PU
 ENUM_VAR(A_A_TURRET, (1<<A_A_PRIMARY)|(1<<A_A_SECONDARY)|(1<<A_A_DAMAGE)|(1<<A_A_REGEN)|(1<<A_A_FLOAT));
 ENUM_VAR(A_A_ROLLER, (1<<A_A_MOVE)|(1<<A_A_JUMP)|(1<<A_A_PUSHABLE)|(1<<A_A_KAMIKAZE)|(1<<A_A_DAMAGE));
 ENUM_VAR(A_A_HAZARD, (1<<A_A_PRIMARY)|(1<<A_A_SECONDARY));
-ENUM_VAR(A_A_JANITOR, (1<<A_A_MOVE)|(1<<A_A_PRIMARY)|(1<<A_A_SECONDARY)|(1<<A_A_PUSHABLE)|(1<<A_A_DAMAGE)|(1<<A_A_REGEN)|(1<<A_A_FLOAT));
+ENUM_VAR(A_A_JANITOR, (1<<A_A_MOVE)|(1<<A_A_PRIMARY)|(1<<A_A_SECONDARY)|(1<<A_A_PUSHABLE)|(1<<A_A_DAMAGE)|(1<<A_A_FLOAT));
 
 #define A_C_ENUM(en, um) \
     en(um, players, PLAYERS) en(um, bots, BOTS) en(um, enemies, ENEMIES) en(um, max, MAX)
@@ -530,7 +530,7 @@ APVAR(IDF_GAMEMOD, 0, fusepulseslow, 1, VAR_MAX,
     1000,           1000,           1000,           1000,           1000,           1000,           1000,           1000
 );
 APVAR(IDF_GAMEMOD, 0, health, 1, VAR_MAX,
-    1000,           1000,           1000,           500,            500,            500,            1000,           1000
+    1000,           1000,           1000,           500,            500,            500,            1000,           250
 );
 APVAR(IDF_GAMEMOD, 0, hurtstop, 0, VAR_MAX,
     0,              0,              0,              250,            250,            250,            0,              50
