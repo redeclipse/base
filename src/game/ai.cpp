@@ -1072,25 +1072,25 @@ namespace ai
 
     void janitor(gameent *d, aistate &b, vector<interest> &interests)
     {
-        if(janitorcollect && d->collects.length() >= janitorcollect)
+        if(d->homepos.x < 0) d->homepos = entities::ents.inrange(d->spawnpoint) ? ((gameentity *)entities::ents[d->spawnpoint])->pos() : d->o;
+
+        if(d->isfull)
         {
-            if(entities::ents.inrange(d->spawnpoint))
-            {
-                gameentity &e = *(gameentity *)entities::ents[d->spawnpoint];
-
-                interest &n = interests.add();
-                n.state = AI_S_INTEREST;
-                n.node = n.target = closestwaypoint(e.pos(), janitorsuckdist, true);
-                n.targtype = AI_T_HOME; // go home
-                n.setscore(d->o.dist(e.pos()), 1);
-                n.tolerance = 0;
-
+            int node = closestwaypoint(d->homepos, SIGHTMAX, true);
+            if(!iswaypoint(node) || (janitorfulltime && lastmillis - d->fullmillis >= janitorfulltime))
+            { // no way home, so it empties itself where it is
+                game::suicide(d, HIT_JANITOR);
                 return;
             }
 
-            game::suicide(d, HIT_JANITOR);
+            interest &n = interests.add();
+            n.state = AI_S_INTEREST;
+            n.node = n.target = node;
+            n.targtype = AI_T_HOME; // go home
+            n.setscore(d->o.dist(d->homepos), 1);
+            n.tolerance = 0;
 
-            return; // fail
+            return;
         }
 
         loopv(projs::junkprojs)
@@ -1491,7 +1491,7 @@ namespace ai
 
     bool dojanitorjunk(gameent *d, aistate &b)
     {
-        if(d->collects.length() >= janitorcollect) return false; // go home
+        if(d->isfull) return false; // go home
 
         int count = 0, numdyns = game::numdynents(1);
         loopi(numdyns)
@@ -1520,8 +1520,8 @@ namespace ai
 
     bool dojanitorhome(gameent *d, aistate &b)
     {
-        if(d->collects.empty()) return false;
-        if(d->o.dist(waypoints[b.target].o) <= janitorsuckdist)
+        if(!d->isfull) return false;
+        if(d->o.dist(waypoints[b.target].o) <= janitorsuckdist || (janitorfulltime && lastmillis - d->fullmillis >= janitorfulltime))
         {
             game::suicide(d, HIT_JANITOR);
             return defense(d, b, waypoints[b.target].o, MINWPDIST, janitorsuckdist, 0, AI_A_IDLE);
@@ -1715,7 +1715,7 @@ namespace ai
         {
             if(!d->blocked)
             {
-                d->ai->spot.z += A(d->actortype, aifloatheight);
+                d->ai->spot.z += A(d->actortype, aifloatheight) * (d->isfull ? JANITORFULLFLOAT : (d->actortype == A_JANITOR && d->hasprize ? JANITORPRIZEFLOAT : 1.f));
 
                 int blockmillis = d->ai->blocklast ? lastmillis - d->ai->blocklast : 3000;
 
@@ -3402,7 +3402,8 @@ namespace ai
         int tracking = -1;
 
         if(d->dominator.length()) frame *= 1 + d->dominator.length(); // berserker mode
-        if(d->hasprize) frame *= A(d->actortype, speedprize); // adjust for increased speed
+        if(d->isfull) frame *= G(janitorfullspeed); // adjust for the change of speed
+        else if(d->hasprize) frame *= A(d->actortype, speedprize);
 
         bool dancing = b.type == AI_S_OVERRIDE && b.overridetype == AI_O_DANCE,
             allowrnd = dancing || b.type == AI_S_WAIT || b.type == AI_S_PURSUE || b.type == AI_S_INTEREST;

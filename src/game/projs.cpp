@@ -2328,7 +2328,7 @@ namespace projs
                 if(!gameent::is(f) || !f->isalive()) continue;
 
                 gameent *e = (gameent *)f;
-                if(e->actortype != A_JANITOR) continue;
+                if(e->actortype != A_JANITOR || e->isfull) continue;
 
                 vec ray = vec(e->muzzletag()).sub(proj.o);
                 float dist = ray.magnitude();
@@ -2337,10 +2337,19 @@ namespace projs
 
                 if(dist <= f->radius + proj.radius + 1)
                 {
-                    if(e->collected(proj.projtype, proj.lifesize, proj.mdlname) && !e->hasprize)
+                    if(!proj.beenused) // it goes on being sucked in as it fades, but only counts once
                     {
-                        e->hasprize = -1;
-                        client::addmsg(N_SPHY, "ri2", e->clientnum, SPHY_PRIZE);
+                        e->addcollect(proj.projtype, proj.lifesize, proj.mdlname);
+                        if(e->ai && e->caughtprize())
+                        {
+                            e->hasprize = -1;
+                            client::addmsg(N_SPHY, "ri2", e->clientnum, SPHY_PRIZE);
+                        }
+                        if(e->ai && e->caughtfull())
+                        {
+                            e->collectfull();
+                            client::addmsg(N_SPHY, "ri2", e->clientnum, SPHY_FULL);
+                        }
                     }
                     proj.beenused = 1;
                     proj.lifetime = min(proj.lifetime, proj.fadetime);

@@ -4507,6 +4507,12 @@ namespace game
                   curx =  d->vel.x * cyaw + d->vel.y * syaw, cury = -d->vel.x * syaw + d->vel.y * cyaw;
             mdl.pitch = clamp(-cury * 22.5f / max(d->speed, 1.0f), -22.5f, 22.5f);
             mdl.roll  = clamp(-curx * 22.5f / max(d->speed, 1.0f), -22.5f, 22.5f);
+            if(atype == A_JANITOR && (d->hasprize || d->isfull))
+            { // unsteady under the weight, much more so when it's full
+                float wobble = d->isfull ? 12.f : 4.f, steps = lastmillis / (d->isfull ? 170.f : 350.f);
+                mdl.pitch += wobble * sinf(steps);
+                mdl.roll += wobble * cosf(steps * 0.73f);
+            }
         }
         else
         {

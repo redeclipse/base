@@ -3550,6 +3550,11 @@ namespace client
                             t->collectprize(param);
                             break;
                         }
+                        case SPHY_FULL:
+                        {
+                            if(t && !t->isfull) t->collectfull();
+                            break;
+                        }
                         case SPHY_HACKED:
                         {
                             int param = getint(p);
@@ -5801,6 +5806,7 @@ namespace client
 
     CLCOMMAND(buffing, intret(d->lastbuff));
     CLCOMMAND(hasprize, intret(d->hasprize));
+    CLCOMMAND(isfull, intret(d->isfull ? 1 : 0));
     CLCOMMAND(isprize, intret(d->isprize(game::focus)));
     CLCOMMAND(ishighlight, intret(d->ishighlight(game::focus)));
     CLCOMMAND(collects, intret(d->collects.length()));

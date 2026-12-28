@@ -22,6 +22,8 @@ struct actor
 #define PLAYERTYPES 2
 #define PLAYERPARTS 14
 #define JANITORPARTS 7
+#define JANITORPRIZEFLOAT 0.75f // how high a janitor with a prize flies against one without
+#define JANITORFULLFLOAT 0.5f // how high a full janitor flies
 
 #ifdef CPP_GAME_SERVER
 actor actors[] = {
@@ -624,7 +626,7 @@ APFVAR(IDF_GAMEMOD, 0, speedextra, FVAR_MIN, FVAR_MAX,
     0,              0,              0,              0,              0,              0,              0,              0
 );
 APFVAR(IDF_GAMEMOD, 0, speedprize, 0, FVAR_MAX,
-    1,              1,              1,              1,              1,              1,              1,              1.25f
+    1,              1,              1,              1,              1,              1,              1,              0.5f
 );
 APVAR(IDF_GAMEMOD, 0, sprinttime, 0, VAR_MAX,
     1000,           1000,           1000,           1000,           1000,           1000,           1000,           1000

@@ -4,7 +4,7 @@
 #include "engine.h"
 
 #define VERSION_GAMEID "fps"
-#define VERSION_GAME 299
+#define VERSION_GAME 300
 #define VERSION_DEMOMAGIC "RED_ECLIPSE_DEMO"
 
 #define MAXAI 256
@@ -342,7 +342,7 @@ ENUM_VAR(IM_T_ROLLER, (1<<IM_T_JUMP)|(1<<IM_T_WALLRUN)|(1<<IM_T_VAULT));
 #define SPHY_ENUM(en, um) \
     en(um, Jump, JUMP) en(um, Boost, BOOST) en(um, Dash, DASH) en(um, Slide, SLIDE) en(um, Launch, LAUNCH) en(um, Melee, MELEE) en(um, Kick, KICK) en(um, Grab, GRAB) \
     en(um, Wallrun, WALLRUN) en(um, Vault, VAULT) en(um, Pound, POUND) en(um, Material, MATERIAL) en(um, Prize, PRIZE) en(um, Switch, SWITCH) en(um, Extinguish, EXTINGUISH) \
-    en(um, Buff, BUFF) en(um, Hacked, HACKED) en(um, Arm, ARM) en(um, Evade, EVADE) en(um, Lock, LOCK) en(um, Spot, SPOT) en(um, Max, MAX)
+    en(um, Buff, BUFF) en(um, Hacked, HACKED) en(um, Arm, ARM) en(um, Evade, EVADE) en(um, Lock, LOCK) en(um, Spot, SPOT) en(um, Full, FULL) en(um, Max, MAX)
 ENUM_DLN(SPHY);
 ENUM_VAR(SPHY_SERVER, (1<<SPHY_EXTINGUISH)|(1<<SPHY_BUFF)|(1<<SPHY_HACKED)|(1<<SPHY_ARM));
 
@@ -791,6 +791,7 @@ struct clientstate
     int burntime, burndelay, burndamage, bleedtime, bleeddelay, bleeddamage, shocktime, shockdelay, shockdamage, shockstun, shockstuntime, corrodetime, corrodedelay, corrodedamage;
     float shockstunscale, shockstunfall;
     int actortype, spawnpoint, ownernum, skill, points, frags, deaths, totalpoints, totalfrags, totaldeaths, spree, lasttimeplayed, timeplayed, cpmillis, cptime, queuepos, hasprize;
+    bool isfull; // a janitor that has collected all it can carry
     bool quarantine;
     string vanity, mixer;
     vector<int> loadweap, lastweap, randweap, cpnodes;
@@ -798,7 +799,7 @@ struct clientstate
 
     clientstate() : model(-1), checkpointspawn(1), weapselect(W_CLAW), lastdeath(0), lastspawn(0), lastpain(0), lastregen(0), lastregenamt(0), lastbuff(0), lastshoot(0), lastcook(0), lastaffinity(0), lastarm(0), lasthacker(-1),
         actortype(A_PLAYER), spawnpoint(-1), ownernum(-1), skill(0), points(0), frags(0), deaths(0), totalpoints(0), totalfrags(0), totaldeaths(0), spree(0), lasttimeplayed(0), timeplayed(0),
-        cpmillis(0), cptime(0), queuepos(-1), hasprize(0), quarantine(false)
+        cpmillis(0), cptime(0), queuepos(-1), hasprize(0), isfull(false), quarantine(false)
     {
         loopi(2) colours[i] = -1;
         vanity[0] = mixer[0] = '\0';
@@ -1111,6 +1112,7 @@ struct clientstate
         loopi(2) if(colours[i] < 0) colours[i] = rnd(0xFFFFFF);
         if(model < 0) model = rnd(PLAYERTYPES);
         spree = lastdeath = lastpain = lastregen = lastregenamt = lastbuff = lastshoot = lastcook = lastaffinity = lastarm = hasprize = 0;
+        isfull = false;
         queuepos = lasthacker = -1;
         resetresidual();
     }
@@ -1483,10 +1485,13 @@ struct gameent : dynent, clientstate
         const char *name;
     };
     vector<collectlist> collects;
+    int fullmillis;
+    vec homepos; // where a janitor goes to empty itself
 
     gameent() : edit(NULL), ai(NULL), team(T_NEUTRAL), clientnum(-1), privilege(PRIV_NONE), cplast(0), lastupdate(0), lastpredict(0), plag(0), ping(0),
         totaldamage(0), smoothmillis(-1), lastattacker(-1), lastpoints(0), quake(0), wasfiring(-1), conopen(false), k_up(false), k_down(false), k_left(false), k_right(false), obliterated(false), blockedworld(false),
-        weaponfx(NULL), impulsefx(NULL), flashlightfx(NULL), prizefx(NULL), envfx(NULL), armfx(NULL), movefx(NULL), lockfx(NULL), projchain(NULL)
+        weaponfx(NULL), impulsefx(NULL), flashlightfx(NULL), prizefx(NULL), envfx(NULL), armfx(NULL), movefx(NULL), lockfx(NULL), projchain(NULL),
+        fullmillis(0), homepos(-1, -1, -1)
     {
         type = ENT_PLAYER;
         loopi(SEQ_MAX) seqid[i] = 0;
@@ -1532,26 +1537,34 @@ struct gameent : dynent, clientstate
         return max(hp, 1);
     }
 
-    bool collected(int type, float size = 1, const char *name = NULL)
+    void addcollect(int type, float size = 1, const char *name = NULL)
     {
         collectlist &c = collects.add();
         c.type = type != PROJ_ENTITY ? type : PROJ_DEBRIS;
         c.size = size;
         if(type == PROJ_ENTITY) c.size *= 0.3f;
         c.name = name;
+    }
 
-        if(ai != NULL && actortype == A_JANITOR && collects.length() >= janitorready)
-            return true; // award a prize
+    bool caughtprize() const { return actortype == A_JANITOR && G(janitorprize) && !hasprize && collects.length() >= G(janitorready); }
+    bool caughtfull() const { return actortype == A_JANITOR && G(janitorcollect) && !isfull && collects.length() >= G(janitorcollect); }
 
-        return false;
+    void fillcollects(int amt)
+    {
+        while(collects.length() < amt) addcollect(rnd(2) ? PROJ_GIB : PROJ_DEBRIS, 0.5f + rnd(101)/100.f);
     }
 
     void collectprize(int prize)
     {
-        if(actortype == A_JANITOR)
-            while(collects.length() < janitorready) // just ensure we have enough in there
-                collected(rnd(2) ? PROJ_GIB : PROJ_DEBRIS, 0.5f + rnd(101)/100.f);
+        if(actortype == A_JANITOR) fillcollects(G(janitorready)); // just ensure we have enough in there
         hasprize = prize;
+    }
+
+    void collectfull()
+    {
+        fillcollects(G(janitorcollect));
+        isfull = true;
+        fullmillis = max(lastmillis, 1);
     }
 
     int isprize(gameent *d = NULL)
@@ -1663,7 +1676,9 @@ struct gameent : dynent, clientstate
             if(entities::ents[spawnpoint]->attrs[8] > 0) speedscale *= entities::ents[spawnpoint]->attrs[8] / 100.f;
             if(entities::ents[spawnpoint]->attrs[9] > 0) scale *= entities::ents[spawnpoint]->attrs[9] / 100.f;
         }
-        if(hasprize) speedscale *= A(actortype, speedprize);
+        if(isfull) speedscale *= G(janitorfullspeed);
+        else if(hasprize) speedscale *= A(actortype, speedprize);
+        if(actortype == A_JANITOR && (isfull || hasprize)) scale *= isfull ? G(janitorfullscale) : G(janitorprizescale);
 
         if(m_resize(gamemode, mutators) && cur)
         {
@@ -1914,6 +1929,8 @@ struct gameent : dynent, clientstate
         recoils.shrink(0);
         used.shrink(0);
         collects.shrink(0);
+        fullmillis = 0;
+        homepos = vec(-1, -1, -1);
         clearimpulse();
         cleartags();
     }

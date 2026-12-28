@@ -4765,6 +4765,13 @@ namespace server
                     putint(p, SPHY_PRIZE);
                     putint(p, oi->hasprize);
                 }
+
+                if(oi->isfull)
+                {
+                    putint(p, N_SPHY);
+                    putint(p, oi->clientnum);
+                    putint(p, SPHY_FULL);
+                }
                 
                 if(oi->lasthacker >= 0)
                 {
@@ -5367,7 +5374,7 @@ namespace server
         ci->deaths++;
         ci->totaldeaths++;
 
-        bool kamikaze = dropitems(ci, DROP_DEATH);
+        bool kamikaze = dropitems(ci, flags&HIT_JANITOR ? DROP_DEATH&~DROP_PRIZE : DROP_DEATH); // a janitor that empties itself takes its prize with it
         if(ci->actortype < A_ENEMY && m_speedrun(gamemode) && (!m_sr_gauntlet(gamemode, mutators) || ci->team == T_ALPHA) && (m_sr_endurance(gamemode, mutators) || ci->cpnodes.length() == 1 || !ci->checkpointspawn))
         { // reset if endurance, suicided, or hasn't reached another checkpoint yet
             ci->resetcheckpoint();
@@ -7356,6 +7363,13 @@ namespace server
                         {
                             if(!proceed || cp->actortype != A_JANITOR || cp->state != CS_ALIVE) break;
                             setprize(cp, G(janitorprize));
+                            break;
+                        }
+                        case SPHY_FULL:
+                        {
+                            if(!proceed || cp->actortype != A_JANITOR || cp->state != CS_ALIVE || cp->isfull) break;
+                            cp->isfull = true;
+                            sendf(-1, 1, "ri3", N_SPHY, cp->clientnum, SPHY_FULL);
                             break;
                         }
                         case SPHY_ARM:
