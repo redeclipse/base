@@ -585,7 +585,7 @@ GVAR(IDF_GAMEMOD, 0, janitorprize, -1, -1, W_PRIZES); // -1 = random, 0 = none, 
 GVAR(IDF_GAMEMOD, 0, janitorghost, 0, 0, 1); // 0 = off, 1 = ghost until prize is ready
 GVAR(IDF_GAMEMOD, 0, janitorready, 0, 50, VAR_MAX); // has a prize after collecting this many pieces of junk
 GVAR(IDF_GAMEMOD, 0, janitorcollect, 0, 100, VAR_MAX); // full after collecting this many pieces of junk, and goes home to empty itself, 0 = never
-GVAR(IDF_GAMEMOD, 0, janitorfulltime, 0, 60000, VAR_MAX); // a full janitor that isn't home after this long empties itself where it is, 0 = never
+GVAR(IDF_GAMEMOD, 0, janitorfulltime, 0, 60000, VAR_MAX); // a full janitor that gets nowhere for this long empties itself where it is, 0 = never
 GFVAR(IDF_GAMEMOD, 0, janitorfullspeed, 0, 0.35f, FVAR_MAX); // speed multiplier when full, in place of janitorspeedprize
 GFVAR(IDF_GAMEMOD, 0, janitorprizescale, FVAR_NONZERO, 1.15f, FVAR_MAX); // size multiplier with a prize
 GFVAR(IDF_GAMEMOD, 0, janitorfullscale, FVAR_NONZERO, 1.3f, FVAR_MAX); // size multiplier when full

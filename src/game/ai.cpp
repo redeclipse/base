@@ -1083,7 +1083,7 @@ namespace ai
         if(d->isfull)
         {
             int node = closestwaypoint(d->homepos, SIGHTMAX, true);
-            if(!iswaypoint(node) || (janitorfulltime && lastmillis - d->fullmillis >= janitorfulltime))
+            if(!iswaypoint(node) || d->fullstuck())
             { // no way home, so it empties itself where it is
                 game::suicide(d, HIT_JANITOR);
                 return;
@@ -1528,7 +1528,7 @@ namespace ai
     bool dojanitorhome(gameent *d, aistate &b)
     {
         if(!d->isfull) return false;
-        if(d->o.dist(waypoints[b.target].o) <= janitorsuckdist || (janitorfulltime && lastmillis - d->fullmillis >= janitorfulltime))
+        if(d->o.dist(waypoints[b.target].o) <= janitorsuckdist || d->fullstuck())
         {
             game::suicide(d, HIT_JANITOR);
             return defense(d, b, waypoints[b.target].o, MINWPDIST, janitorsuckdist, 0, AI_A_IDLE);

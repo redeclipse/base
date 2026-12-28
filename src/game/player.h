@@ -24,6 +24,7 @@ struct actor
 #define JANITORPARTS 7
 #define JANITORPRIZEFLOAT 0.75f // how high a janitor with a prize flies against one without
 #define JANITORFULLFLOAT 0.5f // how high a full janitor flies
+#define JANITORSTUCKDIST 128.f // how far a full janitor has to move in janitorfulltime to not be stuck
 #define JANITORCOLLECTDELAY 250 // least time between the sounds and puffs of the pieces it collects
 #define JANITORSUCKFULL 8 // pieces of junk in reach that have its suction at its strongest
 #define JANITORSUCKEASE 250 // how long the suction takes to follow what's in reach

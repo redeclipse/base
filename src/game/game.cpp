@@ -1704,6 +1704,7 @@ namespace game
 
         if(d->isfull)
         {
+            d->trackfull();
             fx::createfx(fullfx, &d->fullfx).setentity(d);
             return;
         }
