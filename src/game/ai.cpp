@@ -3703,14 +3703,13 @@ namespace ai
                     }
                     outranged = judgedout(d, e);
                     bool other = outranged && canreach(d, e), pursuing = b.type == AI_S_PURSUE && b.targtype == AI_T_ACTOR && b.target == e->clientnum;
-                    if(outranged && !other && !pursuing && lastmillis >= d->ai->closemillis && b.owner < 0 && b.type != AI_S_OVERRIDE && b.targtype != AI_T_AFFINITY && b.targtype != AI_T_WATER &&
-                       (d->ai->dontmove || b.type == AI_S_DEFEND || b.type == AI_S_WAIT))
+                    if(outranged && !other && !pursuing && lastmillis >= d->ai->closemillis && b.owner < 0 && b.type != AI_S_OVERRIDE && b.targtype != AI_T_AFFINITY && b.targtype != AI_T_WATER && d->ai->dontmove)
                     {
                         d->ai->closemillis = lastmillis + AICLOSECHECK;
                         violence(d, b, e, 1);
                         pursuing = b.type == AI_S_PURSUE && b.targtype == AI_T_ACTOR && b.target == e->clientnum;
                     }
-                    overreach = (!outranged || (!other && !pursuing && (d->ai->dontmove || b.owner >= 0 || b.targtype == AI_T_AFFINITY))) && shotcarries(d, d->weapselect, alt, d->o.dist(e->o));
+                    overreach = (!outranged || (!other && (pursuing ? lastmillis - b.started > AICLOSECHECK && d->ai->dontmove : d->ai->dontmove || b.owner >= 0 || b.targtype == AI_T_AFFINITY))) && shotcarries(d, d->weapselect, alt, d->o.dist(e->o));
                 }
                 bool aimable = insight || d->ai->seenenemy == e->clientnum; // never aim at an enemy the bot hasn't seen
                 float yaw = d->yaw, pitch = d->pitch;
