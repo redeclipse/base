@@ -1487,7 +1487,7 @@ struct gameent : dynent, clientstate
         const char *name;
     };
     vector<collectlist> collects;
-    int lastcollect, nextcough, fullmillis; // when a full janitor last got anywhere
+    int lastcollect, nextcough, fullsince, fullmillis; // when a janitor became full, and when it last got anywhere since
     vec fullpos; // and where that was
     vec suckdir; // which way a janitor's suction reaches
     float suckamt; // and how strong it is
@@ -1495,7 +1495,7 @@ struct gameent : dynent, clientstate
     gameent() : edit(NULL), ai(NULL), team(T_NEUTRAL), clientnum(-1), privilege(PRIV_NONE), cplast(0), lastupdate(0), lastpredict(0), plag(0), ping(0),
         totaldamage(0), smoothmillis(-1), lastattacker(-1), lastpoints(0), quake(0), wasfiring(-1), conopen(false), k_up(false), k_down(false), k_left(false), k_right(false), obliterated(false), blockedworld(false),
         weaponfx(NULL), impulsefx(NULL), flashlightfx(NULL), prizefx(NULL), envfx(NULL), armfx(NULL), movefx(NULL), lockfx(NULL), suckfx(NULL), fullfx(NULL), projchain(NULL),
-        lastcollect(0), nextcough(0), fullmillis(0), fullpos(0, 0, 0), suckdir(0, 0, -1), suckamt(0)
+        lastcollect(0), nextcough(0), fullsince(0), fullmillis(0), fullpos(0, 0, 0), suckdir(0, 0, -1), suckamt(0)
     {
         type = ENT_PLAYER;
         loopi(SEQ_MAX) seqid[i] = 0;
@@ -1568,7 +1568,7 @@ struct gameent : dynent, clientstate
     {
         fillcollects(G(janitorcollect));
         isfull = true;
-        fullmillis = lastmillis;
+        fullsince = fullmillis = lastmillis;
         fullpos = o;
     }
 
@@ -1579,7 +1579,10 @@ struct gameent : dynent, clientstate
         fullmillis = lastmillis;
     }
 
-    bool fullstuck() const { return G(janitorfulltime) && lastmillis - fullmillis >= G(janitorfulltime); }
+    bool fullstuck() const
+    { // it can also keep moving without ever getting home
+        return G(janitorfulltime) && (lastmillis - fullmillis >= G(janitorfulltime) || (lastmillis - fullsince) / JANITORLOSTSCALE >= G(janitorfulltime));
+    }
 
     int isprize(gameent *d = NULL)
     {
@@ -1945,7 +1948,7 @@ struct gameent : dynent, clientstate
         recoils.shrink(0);
         used.shrink(0);
         collects.shrink(0);
-        lastcollect = nextcough = fullmillis = 0;
+        lastcollect = nextcough = fullsince = fullmillis = 0;
         fullpos = vec(0, 0, 0);
         suckdir = vec(0, 0, -1);
         suckamt = 0;
