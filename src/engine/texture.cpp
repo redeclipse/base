@@ -7260,11 +7260,11 @@ void envmapview::draw(const envmap &em, int n)
 // what's kept of the map drawn while some of its textures were placeholders, to draw again once it has them all
 static struct mapviews
 {
-    bool shadows, minimap, envmaps, guessed;
+    bool shadows, minimap, envmaps, guessed, late;
     int index, side, frame;
     envmapview view;
 
-    mapviews() : shadows(false), minimap(false), envmaps(false), guessed(false), index(0), side(0), frame(0) {}
+    mapviews() : shadows(false), minimap(false), envmaps(false), guessed(false), late(false), index(0), side(0), frame(0) {}
 
     void restart()
     {
@@ -7275,7 +7275,7 @@ static struct mapviews
     void clear()
     {
         restart();
-        shadows = minimap = envmaps = guessed = false;
+        shadows = minimap = envmaps = guessed = late = false;
     }
 } mapviews;
 
@@ -7290,7 +7290,27 @@ void queuemapviews(Texture *t)
 }
 
 // the minimap was just drawn, which has only the colours of what's still loading; those that are listed do for something so small
-void drewminimap() { mapviews.minimap = (assetsloading.map > 0 && mapviews.guessed) || mapmodelsasked(); }
+void drewminimap()
+{
+    mapviews.minimap = (assetsloading.map > 0 && mapviews.guessed) || mapmodelsasked();
+    mapviews.late = false;
+}
+
+// has a load leave the minimap until the map's models are there, as without them whole buildings can be missing
+bool waitminimap()
+{
+    if(!assetsloading.scopes || !mapmodelsasked()) return false;
+    mapviews.minimap = mapviews.late = true;
+    return true;
+}
+
+// draws the one the load left, now that it has waited for them, and has it drawn again once the map's textures are there too
+void finishminimap()
+{
+    if(!mapviews.late) return;
+    drawminimap();
+    mapviews.minimap = true;
+}
 
 void initenvmaps()
 {
@@ -7357,7 +7377,7 @@ void updatemapviews()
     if(mapviews.minimap)
     {
         redrawtimer timer(REDRAW_MINIMAP);
-        mapviews.minimap = false;
+        mapviews.minimap = mapviews.late = false;
         drawminimap(true);
     }
     else

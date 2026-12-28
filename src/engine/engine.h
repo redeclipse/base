@@ -364,6 +364,8 @@ extern void queuemapviews(Texture *t);
 extern void clearmapviews();
 extern void drewminimap();
 extern void updatemapviews();
+extern bool waitminimap();
+extern void finishminimap();
 extern void prioritizeslots();
 extern void measureslots();
 extern float screenscale();

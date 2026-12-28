@@ -1917,7 +1917,7 @@ void allchanged(bool load)
         PROGRESS(16); seedparticles();
         if(maploading) asklightshaders(); // which the driver can compile side by side, where drawing with them would have it do them in turn
         PROGRESS(17); { loadstep step("Environment maps"); genenvtexs(); }
-        PROGRESS(18); drawminimap();
+        PROGRESS(18); if(!waitminimap()) drawminimap();
     }
     PROGRESS(19); if(load) clearshadowmapcache(); else clearshadowcache(); // what loading drew shadows of is cleared, but the meshes it made are kept
     PROGRESS(20);

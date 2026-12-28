@@ -645,6 +645,7 @@ void finishscene()
     static const char * const names[] = { "hazebend", "hazeapply" }; // what only comes up once something in the match does
     loopi(int(sizeof(names)/sizeof(names[0]))) useshaderbyname(names[i]);
     finishshaders();
+    finishminimap();
 }
 
 // what the last world was still loading isn't wanted by the next
