@@ -449,8 +449,8 @@ namespace entities
 
                 gameentity &e = *(gameentity *)ents[parent];
                 e.offset = offset;
-                if(flags&(1<<RAIL_YAW)) e.yaw = yaw;
-                if(flags&(1<<RAIL_PITCH)) e.pitch = pitch;
+                e.yaw = flags&(1<<RAIL_YAW) ? yaw : 0;
+                e.pitch = flags&(1<<RAIL_PITCH) ? pitch : 0;
 
                 if(e.type == MAPMODEL && !(e.flags&EF_NOCOLLIDE))
                 {
@@ -710,7 +710,13 @@ namespace entities
 
     void buildrails()
     {
-        loopv(ents) ents[i]->flags &= ~EF_DYNAMIC;
+        loopv(ents)
+        {
+            gameentity &e = *(gameentity *)ents[i];
+            e.flags &= ~EF_DYNAMIC;
+            e.offset = vec(0, 0, 0);
+            e.yaw = e.pitch = 0;
+        }
         loopv(ents) if(ents[i]->type == RAIL) makerail(i);
         loopv(railways) if(!railways[i].build()) railways.remove(i--);
         railbuilt = totalmillis ? totalmillis : 1;
