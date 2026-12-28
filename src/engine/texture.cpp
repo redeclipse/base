@@ -7296,20 +7296,21 @@ void drewminimap()
     mapviews.late = false;
 }
 
-// has a load leave the minimap until the map's models are there, as without them whole buildings can be missing
-bool waitminimap()
+// has a load leave the environment maps and the minimap until the map's models are there, as without them whole buildings can be missing
+bool waitmapviews()
 {
     if(!assetsloading.scopes || !mapmodelsasked()) return false;
-    mapviews.minimap = mapviews.late = true;
+    mapviews.minimap = mapviews.envmaps = mapviews.late = true;
     return true;
 }
 
-// draws the one the load left, now that it has waited for them, and has it drawn again once the map's textures are there too
-void finishminimap()
+// draws those the load left, now that it has waited for them, and has them drawn again once the map's textures are there too, as environment maps also reflect each other
+void finishmapviews()
 {
     if(!mapviews.late) return;
+    genenvtexs();
     drawminimap();
-    mapviews.minimap = true;
+    mapviews.minimap = mapviews.envmaps = true;
 }
 
 void initenvmaps()
@@ -7548,6 +7549,7 @@ void initenvtexs()
 
 void genenvtexs()
 {
+    loadstep step("Environment maps");
     gl_setupframe(true);
     genenvmaps();
     cleanenvbufs();
