@@ -277,7 +277,7 @@ vec colourrgbtohsv(const vec &rgb)
 
 vec colourhsvtorgb(const vec &hsv, float maxval)
 {
-    float h = hsv.x,
+    float h = hsv.x >= 360.0f ? hsv.x - 360.0f : hsv.x, // a hue rounded up to 360 is red again
           s = hsv.y,
           v = hsv.z;
 
