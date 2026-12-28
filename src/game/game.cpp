@@ -336,6 +336,7 @@ namespace game
 
     VAR(IDF_PERSIST, prizeeffects, 0, 7, 7); // bit: 1 = sound, 2 = light, 4 = tone
     VAR(IDF_PERSIST, prizeeffectsself, 0, 2, 7); // bit: 1 = sound, 2 = light, 4 = tone
+    VAR(IDF_PERSIST, prizepulsetime, 2000, 4000, 10000); // time from the start of one prize pulse to the next
     FVAR(IDF_PERSIST, prizeloopself, 0, 0.5f, FVAR_MAX);
     FVAR(IDF_PERSIST, prizeloopplayer, 0, 0.75f, FVAR_MAX);
     FVAR(IDF_PERSIST, prizeloopjanitor, 0, 1.0f, FVAR_MAX);
@@ -1541,9 +1542,13 @@ namespace game
                 adddynlight(d->center(), d->height*intensity*pc, pulsecolour(d, PULSE_SHOCK, -1).mul(pc), 0, 0, L_NOSHADOW|L_NODYNSHADOW);
             }
 
-            if((d != focus ? prizeeffects : prizeeffectsself)&2 && d->isprize(viewer()) > 0)
-                adddynlight(d->center(), d->height * 2, pulsecolour(d, PULSE_PRIZE), 0, 0, L_NOSHADOW|L_NODYNSHADOW);
-            else if(d->lasthacker >= 0) adddynlight(d->center(), d->height * 2, pulsecolour(d, PULSE_ALERT), 0, 0, L_NOSHADOW|L_NODYNSHADOW);
+            float pulse = (d != focus ? prizeeffects : prizeeffectsself)&2 ? prizepulse(d) : 0.f;
+            if(pulse > 0 || d->lasthacker >= 0)
+            {
+                vec colour = d->lasthacker >= 0 ? pulsecolour(d, PULSE_ALERT) : vec(0, 0, 0);
+                if(pulse > 0) colour.lerp(pulsecolour(d, PULSE_PRIZE, PRIZEPULSECYCLE), pulse);
+                adddynlight(d->center(), d->height * 2, colour, 0, 0, L_NOSHADOW|L_NODYNSHADOW);
+            }
         }
     }
 
@@ -1841,6 +1846,45 @@ namespace game
         }
     }
 
+    float prizepulse(gameent *d)
+    { // how strongly the colours of their prize pulse show, coming in and going again with its sound
+        if(!d->prizestart) return 0.f;
+        int millis = lastmillis - d->prizestart;
+        if(millis < 0 || millis >= PRIZEPULSELEN) return 0.f;
+        return min(min(millis / float(PRIZEPULSEIN), (PRIZEPULSELEN - millis) / float(PRIZEPULSEOUT)), 1.f);
+    }
+
+    void checkprizepulse(gameent *d)
+    {
+        bool hassound = issound(d->plchan[PLCHAN_ALERT]);
+        if(!d->isprize(viewer()))
+        {
+            if(hassound) soundsources[d->plchan[PLCHAN_ALERT]].clear();
+            d->prizecycle = -1;
+            d->prizestart = 0;
+            return;
+        }
+
+        bool cansound = (cuefocus(d) ? prizeeffectsself : prizeeffects)&1;
+        float gain = cuefocus(d) ? prizeloopself : (d->actortype == A_JANITOR ? prizeloopjanitor : prizeloopplayer);
+        if(hassound)
+        {
+            if(cansound) soundsources[d->plchan[PLCHAN_ALERT]].gain = gain;
+            else soundsources[d->plchan[PLCHAN_ALERT]].clear();
+        }
+
+        int cycle = lastmillis / prizepulsetime; // the same for everyone, so that they all pulse together and are quiet together
+        if(d->prizecycle == cycle) return;
+        bool joining = d->prizecycle < 0; // waits for the next one rather than coming in partway
+        d->prizecycle = cycle;
+        if(joining || (d->prizestart && lastmillis - d->prizestart < PRIZEPULSELEN)) return; // changing prizepulsetime can skip ahead
+
+        d->prizestart = max(lastmillis, 1);
+        if(!cansound) return;
+        if(issound(d->plchan[PLCHAN_ALERT])) soundsources[d->plchan[PLCHAN_ALERT]].clear();
+        emitsound(S_PRIZELOOP, getplayersoundpos(d), d, &d->plchan[PLCHAN_ALERT], SND_PRIORITY, gain);
+    }
+
     void checkoften(gameent *d, bool local)
     {
         adjustscaled(d->quake, quakedelta, quakefade);
@@ -2105,15 +2149,7 @@ namespace game
             }
         }
 
-        if((cuefocus(d) ? prizeeffectsself : prizeeffects)&1 && d->isprize(viewer()))
-        {
-            float gain = cuefocus(d) ? prizeloopself : (d->actortype == A_JANITOR ? prizeloopjanitor : prizeloopplayer);
-            if(!issound(d->plchan[PLCHAN_ALERT]))
-                emitsound(S_PRIZELOOP, getplayersoundpos(d), d, &d->plchan[PLCHAN_ALERT], SND_LOOP|SND_PRIORITY, gain);
-            else soundsources[d->plchan[PLCHAN_ALERT]].gain = gain;
-        }
-        else if(issound(d->plchan[PLCHAN_ALERT]) && soundsources[d->plchan[PLCHAN_ALERT]].flags&SND_LOOP)
-            soundsources[d->plchan[PLCHAN_ALERT]].clear();
+        checkprizepulse(d);
     }
 
     void checkfloor(gameent *d)
@@ -3392,15 +3428,22 @@ namespace game
 
     int findcolour(gameent *d, int comb, bool tone, float level, float mix)
     {
-        if((d != focus ? prizeeffects : prizeeffectsself)&4 && d != previewent && d->isprize(viewer()) && (tone || d->actortype == A_JANITOR))
-            return pulsehexcol(tone ? PULSE_READY : PULSE_PRIZE);
+        int col = 0;
+        if(d->lasthacker >= 0) col = pulsehexcol(PULSE_ALERT);
+        else
+        {
+            col = d->colours[comb ? 1 : 0];
+            if(comb == 2) col = ((col>>1)&0x7F7F7F) + ((d->colours[0]>>1)&0x7F7F7F); // half body, half accent
+            col = findcolour(d->team, col, d->weapselect, tone, level, mix);
+        }
 
-        if(d->lasthacker >= 0) return pulsehexcol(PULSE_ALERT);
-        
-        int col = d->colours[comb ? 1 : 0];
-        if(comb == 2) col = ((col>>1)&0x7F7F7F) + ((d->colours[0]>>1)&0x7F7F7F); // half body, half accent
+        if((d != focus ? prizeeffects : prizeeffectsself)&4 && d != previewent && (tone || d->actortype == A_JANITOR))
+        {
+            float pulse = prizepulse(d);
+            if(pulse > 0) col = vec::fromcolor(col).lerp(pulsecolour(tone ? PULSE_READY : PULSE_PRIZE, PRIZEPULSECYCLE), pulse).tohexcolor();
+        }
 
-        return findcolour(d->team, col, d->weapselect, tone, level, mix);
+        return col;
     }
 
     int getcolour(gameent *d, int type, float level, float mix)

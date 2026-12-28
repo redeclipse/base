@@ -33,6 +33,11 @@ struct actor
 #define JANITORWISPTIME 900 // how long a wisp takes to reach the nozzle
 #define JANITORCOUGHMIN 4000 // least time between the coughs of a janitor with a prize, with up to as long again on top
 
+#define PRIZEPULSELEN 1450 // length of S_PRIZELOOP, and the swell of colour with it
+#define PRIZEPULSEIN 250 // how long the colour takes to come in
+#define PRIZEPULSEOUT 400 // and to go again as the sound ends
+#define PRIZEPULSECYCLE 350 // time each of its hues takes to turn into the next
+
 #ifdef CPP_GAME_SERVER
 actor actors[] = {
     { "player",         A_PLAYER,   CLZ_ALL,    2,  PLAYERPARTS,    0,                      true,   true,   true,   true,   false,  true,   false,  20.4f,      4.25f,  1.0f,   1.0f,   NULL },

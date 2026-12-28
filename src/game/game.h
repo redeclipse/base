@@ -1518,11 +1518,12 @@ struct gameent : dynent, clientstate
     vec fullpos; // and where that was
     vec suckdir; // which way a janitor's suction reaches
     float suckamt; // and how strong it is
+    int prizecycle, prizestart; // which of the shared prize pulses was last seen, and when the one showing started
 
     gameent() : edit(NULL), ai(NULL), team(T_NEUTRAL), clientnum(-1), privilege(PRIV_NONE), cplast(0), lastupdate(0), lastpredict(0), plag(0), ping(0),
         totaldamage(0), smoothmillis(-1), lastattacker(-1), lastpoints(0), quake(0), wasfiring(-1), conopen(false), k_up(false), k_down(false), k_left(false), k_right(false), obliterated(false), blockedworld(false),
         weaponfx(NULL), impulsefx(NULL), flashlightfx(NULL), prizefx(NULL), envfx(NULL), armfx(NULL), movefx(NULL), lockfx(NULL), suckfx(NULL), fullfx(NULL), projchain(NULL),
-        lastcollect(0), nextcough(0), fullsince(0), fullmillis(0), fullpos(0, 0, 0), suckdir(0, 0, -1), suckamt(0)
+        lastcollect(0), nextcough(0), fullsince(0), fullmillis(0), fullpos(0, 0, 0), suckdir(0, 0, -1), suckamt(0), prizecycle(-1), prizestart(0)
     {
         type = ENT_PLAYER;
         loopi(SEQ_MAX) seqid[i] = 0;
@@ -3190,6 +3191,7 @@ namespace game
     extern void setaffinitystreak(modelstate &mdl, const vec &colour, int start, bool repeat);
     extern float affinitystreak(int start, bool repeat);
     extern int playerstreak(gameent *d, float &progress);
+    extern float prizepulse(gameent *d);
     extern void addaffinitycarrier(gameent *d, const vec *colours, int n);
     extern void addaffinityrings(int team, const vec &colour, const vec &o, float radius, float height, int buffteam = 0, const vec &buffo = vec(0, 0, 0), float buffradius = 0, float buffheight = 0);
     extern bool rimlightallow(const vec &o, gameent *d, bool firstperson = false);

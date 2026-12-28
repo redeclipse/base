@@ -5815,6 +5815,8 @@ namespace client
     CLCOMMAND(hasprize, intret(d->hasprize));
     CLCOMMAND(isfull, intret(d->isfull ? 1 : 0));
     CLCOMMAND(isprize, intret(d->isprize(game::focus)));
+    CLCOMMAND(prizepulse, floatret(game::prizepulse(d))); // how strongly the colours of their prize pulse show, 0 to 1
+    VARR(prizepulsecycle, PRIZEPULSECYCLE);
     CLCOMMAND(ishighlight, intret(d->ishighlight(game::focus)));
     CLCOMMAND(collects, intret(d->collects.length()));
 
