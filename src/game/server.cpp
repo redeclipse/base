@@ -775,28 +775,8 @@ namespace server
 
     void setprize(clientinfo *ci, int prize)
     {
-        if(prize < 0)
-        {
-            const int prizes[W_PRIZES] = { G(prizegrenade), G(prizemine), G(prizerocket), G(prizeminigun), G(prizejetsaw), G(prizeeclipse) };
-            int amt = 0;
-            loopi(W_PRIZES) amt += prizes[i];
-
-            if(amt > 0)
-            {
-                int n = amt > 1 ? rnd(amt) : 0, count = 0;
-                loopi(W_PRIZES) if(prizes[i] > 0)
-                {
-                    count += prizes[i];
-                    if(n < count)
-                    {
-                        prize = i + 1;
-                        break;
-                    }
-                }
-            }
-        }
-
-        if(prize < 0) prize = 1; // default to grenade if no prize is set
+        prize = pickprize(prize, gamemode, mutators);
+        if(!prize) return;
 
         int oldprize = ci->hasprize;
         if(ci->hasprize <= 0 || prize > ci->hasprize) ci->hasprize = prize;
@@ -2305,7 +2285,7 @@ namespace server
         if((m_speedrun(gamemode) && !m_sr_gauntlet(gamemode, mutators)) || !sents.inrange(i) || sents[i].type != WEAPON) return false;
         if(!servermapvariant(sents[i].attrs[enttype[sents[i].type].mvattr]) || !checktrigid(i) || !m_check(sents[i].attrs[2], sents[i].attrs[3], gamemode, mutators)) return false;
         int attr = m_attr(sents[i].type, sents[i].attrs[0]);
-        if(!isweap(attr) || !m_check(W(attr, modes), W(attr, muts), gamemode, mutators) || W(attr, disabled)) return false;
+        if(!allowedweap(attr, gamemode, mutators)) return false;
         if(item && m_loadout(gamemode, mutators) && !W2(attr, ammosub, false) && !W2(attr, ammosub, true)) return false;
         return true;
     }

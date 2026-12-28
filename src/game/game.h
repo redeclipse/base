@@ -782,6 +782,33 @@ struct verinfo
     }
 };
 
+static inline bool allowedweap(int weap, int gamemode, int mutators)
+{
+    return isweap(weap) && !W(weap, disabled) && m_check(W(weap, modes), W(weap, muts), gamemode, mutators);
+}
+
+// the prize to give for one of the prize variables, random if the one asked for isn't available, or 0 if there's nothing to give
+static inline int pickprize(int prize, int gamemode, int mutators)
+{
+    if(!prize || (prize > 0 && prize <= W_PRIZES && allowedweap(W_PRIZE + prize - 1, gamemode, mutators))) return prize;
+
+    int prizes[W_PRIZES] = { G(prizegrenade), G(prizemine), G(prizerocket), G(prizeminigun), G(prizejetsaw), G(prizeeclipse) }, amt = 0;
+    loopi(W_PRIZES)
+    {
+        if(!allowedweap(W_PRIZE + i, gamemode, mutators)) prizes[i] = 0;
+        amt += prizes[i];
+    }
+    if(amt <= 0) return 0;
+
+    int n = rnd(amt);
+    loopi(W_PRIZES)
+    {
+        if(n < prizes[i]) return i + 1;
+        n -= prizes[i];
+    }
+    return 0;
+}
+
 // inherited by gameent and server clients
 struct clientstate
 {
@@ -1550,7 +1577,7 @@ struct gameent : dynent, clientstate
         c.name = name;
     }
 
-    bool caughtprize() const { return actortype == A_JANITOR && G(janitorprize) && !hasprize && collects.length() >= G(janitorready); }
+    bool caughtprize() const { return actortype == A_JANITOR && !hasprize && collects.length() >= G(janitorready) && pickprize(G(janitorprize), game::gamemode, game::mutators) > 0; }
     bool caughtfull() const { return actortype == A_JANITOR && G(janitorcollect) && !isfull && collects.length() >= G(janitorcollect); }
 
     void fillcollects(int amt)
