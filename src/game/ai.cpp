@@ -3522,11 +3522,10 @@ namespace ai
         plantool(d, b);
         seekwater(d, b);
 
-        float frame = 1, lookyaw = d->ai->targyaw, lookpitch = d->ai->targpitch; // turning speeds up for a berserker, a prize carrier, a kamikaze and haste
+        float frame = 1, lookyaw = d->ai->targyaw, lookpitch = d->ai->targpitch; // turning speeds up for a prize carrier, a kamikaze and haste
         bool looked = false;
         int tracking = -1;
 
-        if(d->dominator.length()) frame *= 1 + d->dominator.length(); // berserker mode
         if(d->isfull) frame *= G(janitorfullspeed); // adjust for the change of speed
         else if(d->hasprize) frame *= A(d->actortype, speedprize);
 
