@@ -1071,13 +1071,14 @@ namespace ai
     }
 
     void sethome(gameent *d)
-    { // everyone keeps track of it, as any of them can end up running the janitor
+    { // everyone keeps track of it, as any of them can end up running the janitor, and the server tells those who join later
+        if(d->homepos.x >= 0) return;
         d->homepos = entities::ents.inrange(d->spawnpoint) ? ((gameentity *)entities::ents[d->spawnpoint])->pos() : d->o;
     }
 
     void janitor(gameent *d, aistate &b, vector<interest> &interests)
     {
-        if(d->homepos.x < 0) sethome(d); // wasn't here when it appeared
+        sethome(d);
 
         if(d->isfull)
         {

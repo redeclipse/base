@@ -342,9 +342,9 @@ ENUM_VAR(IM_T_ROLLER, (1<<IM_T_JUMP)|(1<<IM_T_WALLRUN)|(1<<IM_T_VAULT));
 #define SPHY_ENUM(en, um) \
     en(um, Jump, JUMP) en(um, Boost, BOOST) en(um, Dash, DASH) en(um, Slide, SLIDE) en(um, Launch, LAUNCH) en(um, Melee, MELEE) en(um, Kick, KICK) en(um, Grab, GRAB) \
     en(um, Wallrun, WALLRUN) en(um, Vault, VAULT) en(um, Pound, POUND) en(um, Material, MATERIAL) en(um, Prize, PRIZE) en(um, Switch, SWITCH) en(um, Extinguish, EXTINGUISH) \
-    en(um, Buff, BUFF) en(um, Hacked, HACKED) en(um, Arm, ARM) en(um, Evade, EVADE) en(um, Lock, LOCK) en(um, Spot, SPOT) en(um, Full, FULL) en(um, Max, MAX)
+    en(um, Buff, BUFF) en(um, Hacked, HACKED) en(um, Arm, ARM) en(um, Evade, EVADE) en(um, Lock, LOCK) en(um, Spot, SPOT) en(um, Full, FULL) en(um, Home, HOME) en(um, Max, MAX)
 ENUM_DLN(SPHY);
-ENUM_VAR(SPHY_SERVER, (1<<SPHY_EXTINGUISH)|(1<<SPHY_BUFF)|(1<<SPHY_HACKED)|(1<<SPHY_ARM));
+ENUM_VAR(SPHY_SERVER, (1<<SPHY_EXTINGUISH)|(1<<SPHY_BUFF)|(1<<SPHY_HACKED)|(1<<SPHY_ARM)|(1<<SPHY_HOME));
 
 #define CROUCHLOW 0.7f
 #define CROUCHHIGH 0.9f
@@ -792,6 +792,7 @@ struct clientstate
     float shockstunscale, shockstunfall;
     int actortype, spawnpoint, ownernum, skill, points, frags, deaths, totalpoints, totalfrags, totaldeaths, spree, lasttimeplayed, timeplayed, cpmillis, cptime, queuepos, hasprize;
     bool isfull; // a janitor that has collected all it can carry
+    vec homepos; // where a janitor goes to empty itself, x below 0 until it is known
     bool quarantine;
     string vanity, mixer;
     vector<int> loadweap, lastweap, randweap, cpnodes;
@@ -799,7 +800,7 @@ struct clientstate
 
     clientstate() : model(-1), checkpointspawn(1), weapselect(W_CLAW), lastdeath(0), lastspawn(0), lastpain(0), lastregen(0), lastregenamt(0), lastbuff(0), lastshoot(0), lastcook(0), lastaffinity(0), lastarm(0), lasthacker(-1),
         actortype(A_PLAYER), spawnpoint(-1), ownernum(-1), skill(0), points(0), frags(0), deaths(0), totalpoints(0), totalfrags(0), totaldeaths(0), spree(0), lasttimeplayed(0), timeplayed(0),
-        cpmillis(0), cptime(0), queuepos(-1), hasprize(0), isfull(false), quarantine(false)
+        cpmillis(0), cptime(0), queuepos(-1), hasprize(0), isfull(false), homepos(-1, -1, -1), quarantine(false)
     {
         loopi(2) colours[i] = -1;
         vanity[0] = mixer[0] = '\0';
@@ -1113,6 +1114,7 @@ struct clientstate
         if(model < 0) model = rnd(PLAYERTYPES);
         spree = lastdeath = lastpain = lastregen = lastregenamt = lastbuff = lastshoot = lastcook = lastaffinity = lastarm = hasprize = 0;
         isfull = false;
+        homepos = vec(-1, -1, -1);
         queuepos = lasthacker = -1;
         resetresidual();
     }
@@ -1486,14 +1488,13 @@ struct gameent : dynent, clientstate
     };
     vector<collectlist> collects;
     int lastcollect, nextcough, fullmillis;
-    vec homepos; // where a janitor goes to empty itself
     vec suckdir; // which way a janitor's suction reaches
     float suckamt; // and how strong it is
 
     gameent() : edit(NULL), ai(NULL), team(T_NEUTRAL), clientnum(-1), privilege(PRIV_NONE), cplast(0), lastupdate(0), lastpredict(0), plag(0), ping(0),
         totaldamage(0), smoothmillis(-1), lastattacker(-1), lastpoints(0), quake(0), wasfiring(-1), conopen(false), k_up(false), k_down(false), k_left(false), k_right(false), obliterated(false), blockedworld(false),
         weaponfx(NULL), impulsefx(NULL), flashlightfx(NULL), prizefx(NULL), envfx(NULL), armfx(NULL), movefx(NULL), lockfx(NULL), suckfx(NULL), fullfx(NULL), projchain(NULL),
-        lastcollect(0), nextcough(0), fullmillis(0), homepos(-1, -1, -1), suckdir(0, 0, -1), suckamt(0)
+        lastcollect(0), nextcough(0), fullmillis(0), suckdir(0, 0, -1), suckamt(0)
     {
         type = ENT_PLAYER;
         loopi(SEQ_MAX) seqid[i] = 0;
@@ -1934,7 +1935,6 @@ struct gameent : dynent, clientstate
         used.shrink(0);
         collects.shrink(0);
         lastcollect = nextcough = fullmillis = 0;
-        homepos = vec(-1, -1, -1);
         suckdir = vec(0, 0, -1);
         suckamt = 0;
         clearimpulse();

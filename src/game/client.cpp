@@ -3555,6 +3555,13 @@ namespace client
                             if(t && !t->isfull) t->collectfull();
                             break;
                         }
+                        case SPHY_HOME:
+                        {
+                            vec home;
+                            loopk(3) home[k] = getint(p)/DMF;
+                            if(t) t->homepos = home;
+                            break;
+                        }
                         case SPHY_HACKED:
                         {
                             int param = getint(p);

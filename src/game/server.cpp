@@ -4766,6 +4766,14 @@ namespace server
                     putint(p, oi->hasprize);
                 }
 
+                if(oi->homepos.x >= 0)
+                {
+                    putint(p, N_SPHY);
+                    putint(p, oi->clientnum);
+                    putint(p, SPHY_HOME);
+                    loopk(3) putint(p, int(oi->homepos[k]*DMF));
+                }
+
                 if(oi->isfull)
                 {
                     putint(p, N_SPHY);
@@ -7303,6 +7311,7 @@ namespace server
                     {
                         vec oldpos = cp->o;
                         cp->o = pos;
+                        if(cp->actortype == A_JANITOR && cp->state == CS_ALIVE && cp->homepos.x < 0) cp->homepos = pos;
                         cp->floorpos = floorpos;
                         cp->vel = vel;
                         cp->falling = falling;
