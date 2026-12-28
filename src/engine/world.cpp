@@ -1501,12 +1501,13 @@ void entlink(int *parent)
     if(entgroup.length() > 1)
     {
         const vector<extentity *> &ents = entities::getents();
-        // only what links something makes an undo record
+        // only what links something makes an undo record, which is a step of its own
         for(int i = 1; i < entgroup.length(); i++)
         {
             int index = entgroup[*parent ? 0 : i-1], node = entgroup[i];
             if(!entities::canlink(index, node) && !entities::canlink(node, index)) continue;
-            makeundoent();
+            addundo(newundoent(entgroup));
+            undonext = true;
             break;
         }
         int index = entgroup[0];
@@ -1567,7 +1568,8 @@ void entunlink()
     vector<undolink> links;
     grouplinks(entgroup, links);
     if(links.empty()) return;
-    makeundoent();
+    addundo(newundoent(entgroup));
+    undonext = true;
     loopv(entgroup)
         entities::unlinkent(entgroup[i], true);
 }
