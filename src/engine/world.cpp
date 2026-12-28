@@ -531,7 +531,7 @@ void pasteundoent(int idx, const entbase &ue, int *attrs, int numattrs)
     int entindex = -1, minattrs = entities::numattrs(ue.type);
     entedit(idx,
     {
-        if(ue.type == ET_EMPTY) entities::unlinkent(idx, true);
+        if(ue.type == ET_EMPTY) entities::unlinkent(idx, false); // whoever gets the undo does the same
         (entbase &)e = ue;
         e.attrs.setsize(max(numattrs, minattrs), 0);
         loopk(numattrs) e.attrs[k] = *attrs++;
