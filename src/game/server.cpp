@@ -8596,10 +8596,12 @@ namespace server
                         });
                         if(tweaked)
                         {
-                            flushserver(true); // what these send about the entity has to arrive after it
-                            if(enttype[sents[n].type].usetype == EU_ITEM) setspawn(n, true, false, true);
-                            if(oldtype == PLAYERSTART || sents[n].type == PLAYERSTART) setupspawns(true);
-                            if(oldtype == TRIGGER || sents[n].type == TRIGGER) setuptriggers(true);
+                            bool item = enttype[sents[n].type].usetype == EU_ITEM, start = oldtype == PLAYERSTART || sents[n].type == PLAYERSTART,
+                                 trigger = oldtype == TRIGGER || sents[n].type == TRIGGER;
+                            if(item || start || trigger) flushserver(true); // what these send about the entity has to arrive after it
+                            if(item) setspawn(n, true, false, true);
+                            if(start) setupspawns(true);
+                            if(trigger) setuptriggers(true);
                         }
                     }
                     break;
