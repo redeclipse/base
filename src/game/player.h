@@ -22,21 +22,6 @@ struct actor
 #define PLAYERTYPES 2
 #define PLAYERPARTS 14
 #define JANITORPARTS 7
-#define JANITORPRIZEFLOAT 0.75f // how high a janitor with a prize flies against one without
-#define JANITORFULLFLOAT 0.5f // how high a full janitor flies
-#define JANITORSTUCKDIST 128.f // how far a full janitor has to move in janitorfulltime to not be stuck
-#define JANITORLOSTSCALE 5 // times janitorfulltime a full janitor that does move has to get home
-#define JANITORCOLLECTDELAY 250 // least time between the sounds and puffs of the pieces it collects
-#define JANITORSUCKFULL 8 // pieces of junk in reach that have its suction at its strongest
-#define JANITORSUCKEASE 250 // how long the suction takes to follow what's in reach
-#define JANITORWISPS 36 // wisps of dust in the whirl it draws in
-#define JANITORWISPTIME 900 // how long a wisp takes to reach the nozzle
-#define JANITORCOUGHMIN 4000 // least time between the coughs of a janitor with a prize, with up to as long again on top
-
-#define PRIZEPULSELEN 1450 // length of S_PRIZELOOP, and the swell of colour with it
-#define PRIZEPULSEIN 250 // how long the colour takes to come in
-#define PRIZEPULSEOUT 400 // and to go again as the sound ends
-#define PRIZEPULSECYCLE 350 // time each of its hues takes to turn into the next
 
 #ifdef CPP_GAME_SERVER
 actor actors[] = {

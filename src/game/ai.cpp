@@ -1722,7 +1722,7 @@ namespace ai
         {
             if(!d->blocked)
             {
-                d->ai->spot.z += A(d->actortype, aifloatheight) * (d->isfull ? JANITORFULLFLOAT : (d->actortype == A_JANITOR && d->hasprize ? JANITORPRIZEFLOAT : 1.f));
+                d->ai->spot.z += A(d->actortype, aifloatheight) * (d->isfull ? G(janitorfullfloat) : (d->actortype == A_JANITOR && d->hasprize ? G(janitorprizefloat) : 1.f));
 
                 int blockmillis = d->ai->blocklast ? lastmillis - d->ai->blocklast : 3000;
 

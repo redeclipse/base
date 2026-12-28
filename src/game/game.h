@@ -1613,14 +1613,14 @@ struct gameent : dynent, clientstate
 
     void trackfull()
     { // everyone keeps track of how a full janitor is getting on, as any of them can end up running it
-        if(o.dist(fullpos) < JANITORSTUCKDIST) return;
+        if(o.dist(fullpos) < G(janitorstuckdist)) return;
         fullpos = o;
         fullmillis = lastmillis;
     }
 
     bool fullstuck() const
     { // it can also keep moving without ever getting home
-        return G(janitorfulltime) && (lastmillis - fullmillis >= G(janitorfulltime) || (lastmillis - fullsince) / JANITORLOSTSCALE >= G(janitorfulltime));
+        return G(janitorfulltime) && (lastmillis - fullmillis >= G(janitorfulltime) || (lastmillis - fullsince) / G(janitorlostscale) >= G(janitorfulltime));
     }
 
     int isprize(gameent *d = NULL)

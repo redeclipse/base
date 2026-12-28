@@ -337,9 +337,20 @@ namespace game
     VAR(IDF_PERSIST, prizeeffects, 0, 7, 7); // bit: 1 = sound, 2 = light, 4 = tone
     VAR(IDF_PERSIST, prizeeffectsself, 0, 2, 7); // bit: 1 = sound, 2 = light, 4 = tone
     VAR(IDF_PERSIST, prizepulsetime, 2000, 4000, 10000); // time from the start of one prize pulse to the next
+    VAR(IDF_PERSIST, prizepulselen, 1, 1450, 10000); // how long the colours of each last, matching the length of S_PRIZELOOP
+    VAR(IDF_PERSIST, prizepulsein, 1, 250, 10000); // how long the colours of each take to come in
+    VAR(IDF_PERSIST, prizepulseout, 1, 400, 10000); // and to go again as it ends
+    VAR(IDF_PERSIST, prizepulsecycle, 1, 350, 10000); // time each of its hues takes to turn into the next
     FVAR(IDF_PERSIST, prizeloopself, 0, 0.5f, FVAR_MAX);
     FVAR(IDF_PERSIST, prizeloopplayer, 0, 0.75f, FVAR_MAX);
     FVAR(IDF_PERSIST, prizeloopjanitor, 0, 1.0f, FVAR_MAX);
+
+    VAR(IDF_PERSIST, janitorcollectdelay, 0, 250, VAR_MAX); // least time between the sounds and puffs of the pieces a janitor collects
+    VAR(IDF_PERSIST, janitorwispfull, 1, 8, VAR_MAX); // pieces of junk in reach that have the whirl of dust a janitor draws in at its strongest
+    VAR(IDF_PERSIST, janitorwispease, 1, 250, VAR_MAX); // how long the whirl takes to follow what is in reach
+    VAR(IDF_PERSIST, janitorwisps, 0, 36, 256); // wisps of dust in the whirl
+    VAR(IDF_PERSIST, janitorwisptime, 1, 900, VAR_MAX); // how long a wisp takes to reach the nozzle
+    VAR(IDF_PERSIST, janitorcoughtime, 1, 4000, 60000); // least time between the coughs of a janitor with a prize, with up to as long again on top
 
     VAR(IDF_PERSIST, playreloadnotify, 0, 3, 15);
     FVAR(IDF_PERSIST, reloadnotifygain, 0, 1, FVAR_MAX);
@@ -1546,7 +1557,7 @@ namespace game
             if(pulse > 0 || d->lasthacker >= 0)
             {
                 vec colour = d->lasthacker >= 0 ? pulsecolour(d, PULSE_ALERT) : vec(0, 0, 0);
-                if(pulse > 0) colour.lerp(pulsecolour(d, PULSE_PRIZE, PRIZEPULSECYCLE), pulse);
+                if(pulse > 0) colour.lerp(pulsecolour(d, PULSE_PRIZE, prizepulsecycle), pulse);
                 adddynlight(d->center(), d->height * 2, colour, 0, 0, L_NOSHADOW|L_NODYNSHADOW);
             }
         }
@@ -1694,7 +1705,7 @@ namespace game
     void collecteffect(gameent *d)
     { // a piece of junk going into a janitor, no more than so many a second or a pile of it is just noise
         static fx::FxHandle collectfx = fx::getfxhandle("FX_JANITOR_COLLECT");
-        if(d->lastcollect && lastmillis - d->lastcollect < JANITORCOLLECTDELAY) return;
+        if(d->lastcollect && lastmillis - d->lastcollect < janitorcollectdelay) return;
         d->lastcollect = max(lastmillis, 1);
         fx::createfx(collectfx).setentity(d).setfrom(d->nozzlepos());
     }
@@ -1726,12 +1737,12 @@ namespace game
             if(dist < 1 || dist >= janitorsuckdist) continue;
 
             pull.add(dir.div(dist));
-            if(++pieces >= JANITORSUCKFULL) break;
+            if(++pieces >= janitorwispfull) break;
         }
 
         // one whirl of dust for all of it, leaning towards the junk and growing with how much there is
-        float ease = min(curtime / float(JANITORSUCKEASE), 1.f);
-        d->suckamt += ((pieces ? 0.5f + 0.5f * pieces / float(JANITORSUCKFULL) : 0.f) - d->suckamt) * ease;
+        float ease = min(curtime / float(janitorwispease), 1.f);
+        d->suckamt += ((pieces ? 0.5f + 0.5f * pieces / float(janitorwispfull) : 0.f) - d->suckamt) * ease;
         if(pieces)
         {
             pull.div(pieces).add(vec(0, 0, -0.75f)); // always somewhat downwards, so that it reads as coming out of the nozzle
@@ -1746,9 +1757,9 @@ namespace game
             up.cross(dir, side);
 
             float len = janitorsuckdist * 0.4f * d->suckamt;
-            loopi(JANITORWISPS)
+            loopi(janitorwisps)
             { // each turns up the funnel from its mouth to the nozzle, faster and tighter as it nears
-                float amt = fmodf(lastmillis / float(JANITORWISPTIME) + i / float(JANITORWISPS), 1.f), left = 1 - powf(amt, 1.4f),
+                float amt = fmodf(lastmillis / float(janitorwisptime) + i / float(janitorwisps), 1.f), left = 1 - powf(amt, 1.4f),
                       angle = (i * 137.5f + amt * amt * 540.f) * RAD, radius = 0.5f + len * 0.3f * left;
                 vec pos = vec(nozzle).add(vec(dir).mul(len * left)).add(vec(side).mul(cosf(angle) * radius)).add(vec(up).mul(sinf(angle) * radius));
                 part_create(PART_SMOKE_SOFT, 1, pos, 0xFFF4E4, 3.f + 3.f * left, 0.65f * d->suckamt * min(amt * 4, 1.f));
@@ -1763,7 +1774,7 @@ namespace game
             // HIT_JANITOR keeps the scraps from being junk again
             loopi(1 + rnd(2)) projs::create(nozzle, vec(nozzle).add(vec(rnd(21) - 10, rnd(21) - 10, rnd(11))), true, d, PROJ_DEBRIS, -1, HIT_JANITOR, 1500 + rnd(1500), 0, 0, rnd(25) + 15);
         }
-        if(!d->nextcough || lastmillis >= d->nextcough) d->nextcough = lastmillis + JANITORCOUGHMIN + rnd(JANITORCOUGHMIN);
+        if(!d->nextcough || lastmillis >= d->nextcough) d->nextcough = lastmillis + janitorcoughtime + rnd(janitorcoughtime);
     }
 
     float armprogress(gameent *d)
@@ -1850,8 +1861,8 @@ namespace game
     { // how strongly the colours of their prize pulse show, coming in and going again with its sound
         if(!d->prizestart) return 0.f;
         int millis = lastmillis - d->prizestart;
-        if(millis < 0 || millis >= PRIZEPULSELEN) return 0.f;
-        return min(min(millis / float(PRIZEPULSEIN), (PRIZEPULSELEN - millis) / float(PRIZEPULSEOUT)), 1.f);
+        if(millis < 0 || millis >= prizepulselen) return 0.f;
+        return min(min(millis / float(prizepulsein), (prizepulselen - millis) / float(prizepulseout)), 1.f);
     }
 
     void checkprizepulse(gameent *d)
@@ -1878,7 +1889,7 @@ namespace game
         if(d->prizecycle == cycle) return;
         bool joining = d->prizecycle < 0; // waits for the next one rather than coming in partway
         d->prizecycle = cycle;
-        if(joining || (d->prizestart && lastmillis - d->prizestart < PRIZEPULSELEN)) return; // changing prizepulsetime can skip ahead
+        if(joining || (d->prizestart && lastmillis - d->prizestart < prizepulselen)) return; // changing prizepulsetime can skip ahead
 
         d->prizestart = max(lastmillis, 1);
         if(!cansound) return;
@@ -3441,7 +3452,7 @@ namespace game
         if((d != focus ? prizeeffects : prizeeffectsself)&4 && d != previewent && (tone || d->actortype == A_JANITOR))
         {
             float pulse = prizepulse(d);
-            if(pulse > 0) col = vec::fromcolor(col).lerp(pulsecolour(tone ? PULSE_READY : PULSE_PRIZE, PRIZEPULSECYCLE), pulse).tohexcolor();
+            if(pulse > 0) col = vec::fromcolor(col).lerp(pulsecolour(tone ? PULSE_READY : PULSE_PRIZE, prizepulsecycle), pulse).tohexcolor();
         }
 
         return col;
