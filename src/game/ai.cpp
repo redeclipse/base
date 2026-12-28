@@ -2934,7 +2934,7 @@ namespace ai
         if(d->ai->covertry && lastmillis - d->ai->covertry < AICOVERRETRY) return; // the search is costly, so not every frame
         int hp = d->gethealth(game::gamemode, game::mutators);
         bool losing = d->health <= hp*A(d->actortype, airetreathealth)*clamp(d->skill, 0, 100)/100.f && e->health > d->health;
-        if(!losing && (!outranged || (d->health > hp/2 && boldness(d, e) >= 0.25f))) return;
+        if(!losing && (!outranged || b.owner >= 0 || (d->health > hp/2 && boldness(d, e) >= 0.25f))) return;
         if(d->ai->fightenemy != e->clientnum)
         { // once per fight, the cautious break away and the aggressive stand their ground
             d->ai->fightenemy = e->clientnum;
