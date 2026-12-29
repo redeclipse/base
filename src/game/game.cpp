@@ -1110,7 +1110,7 @@ namespace game
 
     ICOMMANDV(0, tvmode, tvmode() ? 1 : 0);
 
-    #define SPECTV_DEATHVIEW 3000 // how long the death view shows before SpecTV takes over
+    VAR(IDF_PERSIST, spectvdeathview, 0, 3000, 60000); // how long the death view shows before SpecTV takes over
 
     bool tvmode()
     {
@@ -1119,7 +1119,7 @@ namespace game
         {
             case CS_SPECTATOR: return specmode != 0;
             case CS_WAITING: return waitmode && (!player1->lastdeath || lastmillis - player1->lastdeath >= 500);
-            case CS_DEAD: return waitmode && player1->lastdeath && lastmillis - player1->lastdeath >= SPECTV_DEATHVIEW; // after the death view, until they choose to respawn
+            case CS_DEAD: return waitmode && player1->lastdeath && lastmillis - player1->lastdeath >= spectvdeathview; // after the death view, until they choose to respawn
             default: break;
         }
         return false;
