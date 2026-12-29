@@ -58,7 +58,7 @@ enum { CAMERA_F_STATIC = 0, CAMERA_F_MAX, CAMERA_F_ALL = (1<<CAMERA_F_STATIC)};
 #define TRIGGERIDS      16
 #define TRIGTIMEMAX     3600000 // the longest an entity's duration and wait attributes can be, as triggerduration and triggerwait
 #define TRIGRESETMAX    100 // the most its resetscale can be, as triggerresetscale
-#define TRIGSTATE(a,b)  (b%2 ? !a : a)
+#define TRIGSTATE(a,b)  (b%2 ? !a : a) // what a trigger switches, from whether it has been used and its state attribute
 
 enum { CP_RESPAWN = 0, CP_START, CP_FINISH, CP_LAST, CP_MAX, CP_ALL = (1<<CP_RESPAWN)|(1<<CP_START)|(1<<CP_FINISH)|(1<<CP_LAST) };
 

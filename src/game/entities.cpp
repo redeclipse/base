@@ -1713,16 +1713,12 @@ namespace entities
 
                 if(d)
                 {
-                    bool spawn = (e.attrs[4]&(1<<TRIG_S_INVERTED)) != 0;
                     switch(e.attrs[1])
                     {
                         case TRIG_TOGGLE:
-                            if(e.attrs[4]&(1<<TRIG_S_ONEWAY) && e.spawned() != spawn) return false;
+                            if(e.attrs[4]&(1<<TRIG_S_ONEWAY) && e.spawned()) return false;
                             break;
-                        case TRIG_ONCE:
-                            if(e.spawned() != spawn) return false;
-                            break;
-                        case TRIG_EXIT:
+                        case TRIG_ONCE: case TRIG_EXIT:
                             if(e.spawned()) return false;
                             break;
                         case TRIG_SCRIPT: break;

@@ -2389,14 +2389,13 @@ namespace server
         {
             if(sents[triggers[i+1].ents[k]].type != TRIGGER) continue;
 
-            bool spawn = (sents[triggers[i+1].ents[k]].attrs[4]%(1<<TRIG_S_INVERTED)) != 0;
-            if(spawn != sents[triggers[i+1].ents[k]].spawned)
+            if(sents[triggers[i+1].ents[k]].spawned)
             {
-                sents[triggers[i+1].ents[k]].spawned = spawn;
+                sents[triggers[i+1].ents[k]].spawned = false;
                 sents[triggers[i+1].ents[k]].millis = gamemillis;
             }
 
-            sendf(-1, 1, "ri3", N_TRIGGER, triggers[i+1].ents[k], 1+(spawn ? 2 : 1));
+            sendf(-1, 1, "ri3", N_TRIGGER, triggers[i+1].ents[k], 2);
 
             loopvj(sents[triggers[i+1].ents[k]].kin) if(sents.inrange(sents[triggers[i+1].ents[k]].kin[j]))
             {
@@ -5965,10 +5964,9 @@ namespace server
                 if(!servermapvariant(sents[i].attrs[enttype[sents[i].type].mvattr])) continue;
                 if(sents[i].attrs[4]&(1<<TRIG_S_PERSIST) || (sents[i].attrs[1] != TRIG_TOGGLE && sents[i].attrs[1] != TRIG_LINKED)) continue;
 
-                bool spawn = (sents[i].attrs[4]&(1<<TRIG_S_INVERTED)) != 0;
-                if(spawn == sents[i].spawned) continue;
+                if(!sents[i].spawned) continue;
 
-                sents[i].spawned = spawn;
+                sents[i].spawned = false; // inverted ones rest off too, as it's what they switch that clients invert
                 sents[i].millis = gamemillis + triggertime(i);
 
                 sendf(-1, 1, "ri3", N_TRIGGER, i, 0);
@@ -7834,25 +7832,25 @@ namespace server
                         if(!servermapvariant(sents[ent].attrs[enttype[sents[ent].type].mvattr])) break;
                         if(!m_check(sents[ent].attrs[5], sents[ent].attrs[6], gamemode, mutators)) break;
 
-                        bool commit = false, kin = false, spawn = (sents[ent].attrs[4]&(1<<TRIG_S_INVERTED)) != 0;
+                        bool commit = false, kin = false;
                         switch(sents[ent].attrs[1])
                         {
                             case TRIG_TOGGLE:
                             {
-                                if(sents[ent].attrs[4]&(1<<TRIG_S_ONEWAY) && sents[ent].spawned != spawn) break;
+                                if(sents[ent].attrs[4]&(1<<TRIG_S_ONEWAY) && sents[ent].spawned) break;
                                 sents[ent].millis = gamemillis + triggerresettime(ent);
                                 sents[ent].spawned = !sents[ent].spawned;
                                 commit = kin = true;
                                 break;
                             }
-                            case TRIG_ONCE: if(sents[ent].spawned != spawn) break;
+                            case TRIG_ONCE: if(sents[ent].spawned) break;
                             case TRIG_LINKED:
                             {
                                 sents[ent].millis = gamemillis + triggerresettime(ent);
                                 kin = true;
-                                if(sents[ent].spawned == spawn)
+                                if(!sents[ent].spawned)
                                 {
-                                    sents[ent].spawned = !spawn;
+                                    sents[ent].spawned = true;
                                     commit = true;
                                 }
                                 break;
