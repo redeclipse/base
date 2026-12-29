@@ -1013,7 +1013,7 @@ static struct modelparses
 } parses;
 
 // models asked for and not loaded yet, which nothing waits for during play
-#define LOADMODELTIME 50 // milliseconds between updates of the loading screen
+VAR(IDF_PERSIST, loadmodeltime, 1, 50, 1000); // how often the loading screen is updated while loading models
 
 struct modelask
 {
@@ -1170,7 +1170,7 @@ void finishmodelasks(const char *title)
     {
         int left = modelasks.length();
         progress(clamp((total - left)/float(total), 0.01f, 1.f), "Loading model: %s", modelasks[0]->name);
-        updatemodelasks(LOADMODELTIME);
+        updatemodelasks(loadmodeltime);
         if(modelasks.length() < left || assetjobs.work(1)) idle = 0;
         else idle++; // nothing is on its way, so what's left can't be loaded
     }

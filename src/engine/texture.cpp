@@ -2970,7 +2970,7 @@ void prioritizetexture(Texture *t, int priority)
     assetjobs.setpriority(t->loading, priority);
 }
 
-#define REQUESTBUDGET 1 // milliseconds a frame for finding the files of what isn't on screen yet
+VAR(IDF_PERSIST, texturerequesttime, 1, 1, 100); // time each frame may spend finding the files of textures that aren't on screen yet
 
 // what of this frame's budget has gone, and whether something was left for a later one
 static struct requestbudget
@@ -2997,7 +2997,7 @@ bool requesttexture(Texture *t, int priority)
     if(t->freed)
     {
         bool limited = priority < REQUEST_SEEN && !assetsloading.scopes;
-        if(limited && budget.ticks*1000 >= SDL_GetPerformanceFrequency()*REQUESTBUDGET)
+        if(limited && budget.ticks*1000 >= SDL_GetPerformanceFrequency()*texturerequesttime)
         {
             budget.spent = true;
             return false;
@@ -3091,13 +3091,13 @@ bool texturepending(Texture *t)
     return true;
 }
 
-#define ARRIVEFADETIME 150 // milliseconds what arrives during play takes to fade in
+VAR(IDF_PERSIST, texturefadetime, 0, 150, 10000); // how long textures that arrive during play take to fade in
 
 float arrivefade(int &arrived)
 {
     if(arrived <= 0) return 1;
     int elapsed = int(getclockticks()) - arrived;
-    if(elapsed >= 0 && elapsed < ARRIVEFADETIME) return elapsed/float(ARRIVEFADETIME);
+    if(elapsed >= 0 && elapsed < texturefadetime) return elapsed/float(texturefadetime);
     arrived = 0;
     return 1;
 }
@@ -3456,29 +3456,29 @@ static bool lowertexture(Texture *t, int size)
     return true;
 }
 
-#define EVICTSIZE 64 // the size textures are lowered to when they haven't been drawn for a while
-#define EVICTMATCHSIZE 256 // the same for bodies, weapons and whatever else the match can show at any moment
-#define EVICTIDLE 2000 // milliseconds without being drawn before a texture can be lowered, doubling each time it is
-#define EVICTIMAGEIDLE 10000 // the same for an image of the UI or HUD, which is freed whole
-#define EVICTTIME 1 // milliseconds a frame for it
+VAR(IDF_PERSIST, textureevictsize, 1, 64, 4096); // the size textures are lowered to when they haven't been drawn for a while and memory is short
+VAR(IDF_PERSIST, textureevictmatchsize, 1, 256, 4096); // the size textures of bodies, weapons and whatever else the match can show at any moment are lowered to when memory is short
+VAR(IDF_PERSIST, textureevictidle, 0, 2000, 3600000); // how long a texture must go without being drawn before it can be lowered, doubling each time it is
+VAR(IDF_PERSIST, textureevictimageidle, 0, 10000, 3600000); // how long an image of the UI or HUD must go without being drawn before it can be freed, doubling each time it is
+VAR(IDF_PERSIST, textureevicttime, 1, 1, 100); // time each frame may spend lowering textures
 
 // the size a texture could be lowered to now, 0 for freeing it whole, or -1 if it has to stay as it is
 static int evictsize(Texture &t, int ticks)
 {
     if(t.freed || t.loading || !t.id || t.frames.length() != 1 || t.type&(Texture::TYPE|Texture::COMPOSITE) || &t == notexture || &t == blanktexture || t.phase == ASSETPHASE_STARTUP) return -1;
     int idle = ticks - t.used, backoff = min(t.evictions, 5);
-    bool asked = t.asked && ticks - t.asked < EVICTIDLE;
+    bool asked = t.asked && ticks - t.asked < textureevictidle;
     switch(t.owner)
     {
         case ASSET_SLOT: case ASSET_SKIN:
         {
-            if(!t.mipmap || t.whole || idle < EVICTIDLE<<backoff) return -1;
+            if(!t.mipmap || t.whole || idle < textureevictidle<<backoff) return -1;
             if(t.owner == ASSET_SKIN && t.maskused) return -1; // thin bars and leaves would be gone until it's back, letting players see through
-            int size = asked ? EVICTMATCHSIZE : EVICTSIZE;
+            int size = asked ? textureevictmatchsize : textureevictsize;
             return (t.detail ? t.detail : max(t.w, t.h)) > size ? size : -1;
         }
         case ASSET_IMAGE:
-            return !asked && idle >= EVICTIMAGEIDLE<<backoff ? 0 : -1;
+            return !asked && idle >= textureevictimageidle<<backoff ? 0 : -1;
     }
     return -1;
 }
@@ -3491,7 +3491,7 @@ struct evictable
     // what the match needs goes last, and the rest by when it was last drawn
     static bool cmp(const evictable &x, const evictable &y)
     {
-        bool xmatch = x.size == EVICTMATCHSIZE, ymatch = y.size == EVICTMATCHSIZE;
+        bool xmatch = x.size == textureevictmatchsize, ymatch = y.size == textureevictmatchsize;
         return xmatch != ymatch ? ymatch : x.t->used - y.t->used < 0;
     }
 };
@@ -3524,7 +3524,7 @@ int evicttextures(bool &done, size_t extra)
         if(!budgetroom(extra, spare)) return 0;
     }
     evict.sort(evictable::cmp);
-    Uint64 start = SDL_GetPerformanceCounter(), limit = SDL_GetPerformanceFrequency()*EVICTTIME/1000;
+    Uint64 start = SDL_GetPerformanceCounter(), limit = SDL_GetPerformanceFrequency()*textureevicttime/1000;
     loopv(evict)
     {
         if(extra ? budgetroom(extra) : !budgetexcess()) break;
@@ -3561,7 +3561,7 @@ static void sharpentexture(Texture *t, int limit = 0)
     {
         // a shadow, a reflection or the minimap doesn't show the difference, and is often drawn from where the player isn't
         if(shadowmapping || drawtex == DRAWTEX_ENVMAP || drawtex == DRAWTEX_MINIMAP) return;
-        if(sharpenticks*1000 >= SDL_GetPerformanceFrequency()*REQUESTBUDGET) return; // it's asked for again next frame
+        if(sharpenticks*1000 >= SDL_GetPerformanceFrequency()*texturerequesttime) return; // it's asked for again next frame
     }
     Uint64 start = SDL_GetPerformanceCounter();
     loadtimer timer(LOADTIME_IMAGE, t->name);
@@ -3597,16 +3597,16 @@ static void sharpentexture(Texture *t, int limit = 0)
 
 // lowering the detail of what's in view, when all that's out of view being lowered isn't enough
 
-#define DETAILSCENERYSIZE 128 // the least scenery in view is lowered to, and EVICTMATCHSIZE for what the match needs
+VAR(IDF_PERSIST, texturedetailscenerysize, 1, 128, 4096); // the least the textures of scenery in view are lowered to when memory is short; what the match needs uses textureevictmatchsize
 #define DETAILSCENERYSTEPS 6 // halvings that take the largest scenery there
 #define DETAILMATCHSTEPS 4 // and then what the match needs
 #define DETAILSTAGES (1 + DETAILSCENERYSTEPS + DETAILMATCHSTEPS)
-#define DETAILSPARE 2.0f // pixels of a texture kept for each it needs on screen
-#define DETAILMARGIN 1.25f // how much more than that it can have before it's lowered, so it doesn't go back and forth
-#define DETAILNEEDTIME 3000 // milliseconds the most a texture needed counts for
-#define DETAILSEEN 300 // milliseconds since it was drawn in which it's still in view
-#define DETAILWAIT 300 // milliseconds between stages, so what they need and take is known
-#define DETAILHOLD 5000 // milliseconds after one was needed before any is undone, as what's in view keeps changing
+FVAR(IDF_PERSIST, texturedetailspare, 1, 2.0f, 16); // pixels of a texture kept for each it needs on screen when memory is short
+FVAR(IDF_PERSIST, texturedetailmargin, 1, 1.25f, 16); // how many times more than texturedetailspare a texture can have before it's lowered, so it doesn't go back and forth
+VAR(IDF_PERSIST, texturedetailneedtime, 0, 3000, 60000); // how long the most detail a texture needed counts for
+VAR(IDF_PERSIST, texturedetailseen, 0, 300, 60000); // how long after it was last drawn a texture still counts as in view
+VAR(IDF_PERSIST, texturedetailwait, 0, 300, 60000); // time between each stage of lowering textures in view, so what they need and take is known
+VAR(IDF_PERSIST, texturedetailhold, 0, 5000, 3600000); // how long after a stage of lowering textures was needed before any is undone, as what's in view keeps changing
 
 // 0 leaves what's in view alone, 1 takes only the detail the screen can't show, and each after that halves what's left,
 // scenery first and what the match needs only once that's at its least
@@ -3627,15 +3627,15 @@ void needtexels(Texture *t, float pixels)
 {
     if(!t) return;
     int ticks = getclockticks();
-    if(t->needtime && pixels < t->need && ticks - t->needtime < DETAILNEEDTIME) return;
+    if(t->needtime && pixels < t->need && ticks - t->needtime < texturedetailneedtime) return;
     t->need = pixels;
     t->needtime = ticks ? ticks : 1;
 }
 
-static inline bool inview(const Texture &t, int ticks) { return t.seen && ticks - t.seen < DETAILSEEN; }
+static inline bool inview(const Texture &t, int ticks) { return t.seen && ticks - t.seen < texturedetailseen; }
 
 // what isn't measured, like water and decals, counts as needing all of it
-static inline bool needknown(const Texture &t, int ticks) { return t.needtime && ticks - t.needtime < DETAILNEEDTIME + DETAILSEEN; }
+static inline bool needknown(const Texture &t, int ticks) { return t.needtime && ticks - t.needtime < texturedetailneedtime + texturedetailseen; }
 
 static bool canlowerdetail(const Texture &t)
 {
@@ -3649,13 +3649,13 @@ static int detailsize(const Texture &t, int stage, int ticks, float margin = 1)
 {
     int full = max(t.w, t.h);
     if(stage <= 0) return full;
-    bool match = t.asked && ticks - t.asked < EVICTIDLE;
-    int least = match ? EVICTMATCHSIZE : DETAILSCENERYSIZE,
+    bool match = t.asked && ticks - t.asked < textureevictidle;
+    int least = match ? textureevictmatchsize : texturedetailscenerysize,
         steps = match ? max(stage - 1 - DETAILSCENERYSTEPS, 0) : min(stage - 1, DETAILSCENERYSTEPS),
         size = full;
     if(needknown(t, ticks))
     {
-        float wanted = t.need*DETAILSPARE*margin;
+        float wanted = t.need*texturedetailspare*margin;
         while(size/2 >= least && size/2 >= wanted) size /= 2;
     }
     loopi(steps) if(size/2 >= least) size /= 2;
@@ -3685,10 +3685,10 @@ int lowerdetail(bool &done, bool &stuck)
     {
         detailstage = 1;
         detailtime = ticks;
-        detailhold = ticks + DETAILHOLD;
+        detailhold = ticks + texturedetailhold;
         return 0;
     }
-    if(ticks - detailtime < DETAILWAIT) return 0;
+    if(ticks - detailtime < texturedetailwait) return 0;
     static vector<lowerable> lower;
     lower.setsize(0);
     bool loading = false, evictsoon = false;
@@ -3696,10 +3696,10 @@ int lowerdetail(bool &done, bool &stuck)
     {
         if(t.blurry) loading = true;
         if(!canlowerdetail(t)) continue;
-        if(!inview(t, ticks) && ticks - t.used < EVICTIDLE) evictsoon = true;
-        if(inview(t, ticks) && !needknown(t, ticks) && ticks - t.seenstart < DETAILWAIT) continue; // it hasn't been measured yet
+        if(!inview(t, ticks) && ticks - t.used < textureevictidle) evictsoon = true;
+        if(inview(t, ticks) && !needknown(t, ticks) && ticks - t.seenstart < texturedetailwait) continue; // it hasn't been measured yet
         int from = t.detail ? t.detail : max(t.w, t.h);
-        int size = detailsize(t, detailstage, ticks, DETAILMARGIN);
+        int size = detailsize(t, detailstage, ticks, texturedetailmargin);
         if(size >= from) continue;
         lowerable &l = lower.add();
         l.t = &t;
@@ -3707,7 +3707,7 @@ int lowerdetail(bool &done, bool &stuck)
         l.from = from;
     });
     lower.sort(lowerable::cmp);
-    Uint64 start = SDL_GetPerformanceCounter(), limit = SDL_GetPerformanceFrequency()*EVICTTIME/1000;
+    Uint64 start = SDL_GetPerformanceCounter(), limit = SDL_GetPerformanceFrequency()*textureevicttime/1000;
     loopv(lower)
     {
         if(!budgetexcess()) return lowered;
@@ -3723,13 +3723,13 @@ int lowerdetail(bool &done, bool &stuck)
         lowered++;
     }
     if(lowered || loading || !budgetexcess()) return lowered; // those that are loading are counted twice until they're done
-    if(detailstage == 1 && evictsoon && ticks - detailtime < EVICTIDLE + DETAILWAIT) return lowered; // before anything that shows, as after a load when it was all just used
+    if(detailstage == 1 && evictsoon && ticks - detailtime < textureevictidle + texturedetailwait) return lowered; // before anything that shows, as after a load when it was all just used
     if(detailstage >= DETAILSTAGES) stuck = true;
     else
     {
         detailstage++;
         detailtime = ticks;
-        detailhold = ticks + DETAILHOLD;
+        detailhold = ticks + texturedetailhold;
     }
     return lowered;
 }
@@ -3738,12 +3738,12 @@ int lowerdetail(bool &done, bool &stuck)
 int raisedetail(bool &done)
 {
     int ticks = getclockticks();
-    if(!detailstage || ticks - detailtime < DETAILWAIT || ticks - detailhold < 0) return 0;
+    if(!detailstage || ticks - detailtime < texturedetailwait || ticks - detailhold < 0) return 0;
     size_t extra = 0;
     enumerate(textures, Texture, t,
     {
         if(t.blurry) return 0; // wait for what the last one brought back
-        if(!t.detail || !t.seen || ticks - t.seen >= DETAILNEEDTIME) continue;
+        if(!t.detail || !t.seen || ticks - t.seen >= texturedetailneedtime) continue;
         float grow = detailsize(t, detailstage-1, ticks)/float(t.detail);
         if(grow > 1) extra += size_t(texturememory(t.id)*(grow*grow - 1));
     });
@@ -3767,8 +3767,8 @@ void sharpendetail()
     enumerate(textures, Texture, t,
     {
         if(!t.detail || t.loading || !inview(t, ticks)) continue;
-        if(!needknown(t, ticks) && ticks - t.seenstart < DETAILWAIT) continue;
-        if(sharpenticks*1000 >= SDL_GetPerformanceFrequency()*REQUESTBUDGET) return;
+        if(!needknown(t, ticks) && ticks - t.seenstart < texturedetailwait) continue;
+        if(sharpenticks*1000 >= SDL_GetPerformanceFrequency()*texturerequesttime) return;
         int size = detailsize(t, detailstage, ticks);
         if(size > t.detail) sharpentexture(&t, size);
     });
@@ -3796,7 +3796,7 @@ bool settexture(Texture *t)
     if(t->used != ticks) t->used = ticks;
     if(!shadowmapping && drawtex != DRAWTEX_ENVMAP && drawtex != DRAWTEX_MINIMAP && t->seen != ticks)
     {
-        if(!t->seen || ticks - t->seen >= DETAILSEEN) t->seenstart = ticks;
+        if(!t->seen || ticks - t->seen >= texturedetailseen) t->seenstart = ticks;
         t->seen = ticks;
     }
     // while what's in view has to be lowered, how much of it comes back is up to sharpendetail(), except for a picture that has to have everything
@@ -7257,7 +7257,7 @@ void envmapview::draw(const envmap &em, int n)
     glViewport(0, 0, hudw, hudh);
 }
 
-#define MAPVIEWFRAMES 4 // frames of play for each side of an environment map drawn again
+VAR(IDF_PERSIST, envmapviewframes, 1, 4, 60); // frames of play for each side of an environment map drawn again; higher costs less
 
 // what's kept of the map drawn while some of its textures were placeholders, to draw again once it has them all
 static struct mapviews
@@ -7372,7 +7372,7 @@ void updatemapviews()
             cleanenvbufs();
             return;
         }
-        if(playstarted() && ++mapviews.frame%MAPVIEWFRAMES) return;
+        if(playstarted() && ++mapviews.frame%envmapviewframes) return;
     }
 
     matrix4 oldprojmatrix = projmatrix;

@@ -38,8 +38,8 @@ static const char * const phasenames[ASSETPHASE_MAX] = { "Startup", "Map", "Play
 static const char * const timenames[LOADTIME_MAX] = { "none", "image", "upload", "model", "sound", "shader", "screen", "wait" };
 
 #define ASSETMIB(size) (double(size)/(1<<20))
-#define ASSETSLOWFRAME 4 // milliseconds of loading in one frame that count as slow
-#define ASSETSTATINTERVAL 1000 // milliseconds between updates of the readout
+VAR(IDF_PERSIST, assetslowframe, 1, 4, 1000); // time spent loading in one frame past which assetstats counts it as slow
+VAR(IDF_PERSIST, assetstatinterval, 100, 1000, 60000); // how often the assetstats readout is updated
 #define ASSETFRAMETIMES 500 // frame times are counted by the millisecond up to this
 
 // GL memory
@@ -352,17 +352,18 @@ extern bool mesa, intel, nvidia;
 
 VAR(IDF_PERSIST, assetbudget, 0, 0, 1<<16); // MiB, 0 is worked out from the machine
 
-#define BUDGETOWNSHARE 75 // percent of a GPU's own memory that is ours by default
-#define BUDGETSYSTEMSHARE 35 // percent of system memory for the whole game, when the GPU shares it
-#define BUDGETOWNMIN 1536 // MiB a GPU's own memory has to be, as one that shares only has a small part set aside for it
-#define BUDGETUNKNOWN 2048 // MiB of GPU memory at most when nothing says how much there is
-#define BUDGETCOUNTED 87 // percent of what the driver gives us that our own count comes to
-#define BUDGETSHAREDCOUNTED 90 // the same when the GPU shares system memory, on top of what the driver takes for itself
-#define BUDGETSHAREDDRIVER 130 // MiB of that, whatever is loaded
-#define BUDGETROOM 90 // percent of the budget that what's in view has to stay under for its detail to come back
-#define BUDGETTIME 100 // milliseconds between checks
-#define BUDGETSTALL 1000 // milliseconds between frames that count as nothing having been drawn
-#define BUDGETRESUME 2000 // milliseconds of drawing after that before anything is freed, so what's in view is known again
+static void resetbudget();
+VARF(IDF_PERSIST, assetbudgetownshare, 10, 75, 100, resetbudget()); // percent of a GPU's own memory that an automatic assetbudget takes
+VARF(IDF_PERSIST, assetbudgetsystemshare, 5, 35, 90, resetbudget()); // percent of system memory that an automatic assetbudget takes when the GPU shares it
+VARF(IDF_PERSIST, assetbudgetownmin, 0, 1536, 65536, resetbudget()); // a GPU with less memory of its own than this is taken to share system memory, as those that do only have a small part set aside
+VARF(IDF_PERSIST, assetbudgetunknown, 256, 2048, 65536, resetbudget()); // the most GPU memory the game takes when nothing says how much there is
+VAR(IDF_PERSIST, assetbudgetcounted, 10, 87, 100); // percent of the GPU memory the driver gives the game that the game's own count comes to
+VAR(IDF_PERSIST, assetbudgetsharedcounted, 10, 90, 100); // percent of the memory the driver gives the game that its own count comes to when the GPU shares system memory, on top of assetbudgetshareddriver
+VAR(IDF_PERSIST, assetbudgetshareddriver, 0, 130, 4096); // memory the driver takes for itself, whatever is loaded, when the GPU shares system memory
+VAR(IDF_PERSIST, assetbudgetroom, 10, 90, 100); // percent of the assetbudget that what's in view has to stay under for its detail to come back
+VAR(IDF_PERSIST, assetbudgettime, 0, 100, 10000); // how often memory is checked against the assetbudget
+VAR(IDF_PERSIST, assetbudgetstall, 100, 1000, 60000); // a gap between frames longer than this counts as nothing having been drawn
+VAR(IDF_PERSIST, assetbudgetresume, 0, 2000, 60000); // how long the game draws after a stall before any memory is freed, so what's in view is known again
 
 struct memorybudget
 {
@@ -384,9 +385,9 @@ struct memorybudget
         if(dxgi.own) own = dxgi.own>>20;
 #endif
         // Mesa gives system memory as the GPU's own for Intel chips, which share it
-        shared = !own || (!nvidia && own < BUDGETOWNMIN) || (mesa && intel && own >= system/4 && own <= system);
-        automatic = (shared ? system*BUDGETSYSTEMSHARE : own*BUDGETOWNSHARE)/100;
-        gpulimit = own ? 0 : BUDGETUNKNOWN;
+        shared = !own || (!nvidia && own < size_t(assetbudgetownmin)) || (mesa && intel && own >= system/4 && own <= system);
+        automatic = (shared ? system*assetbudgetsystemshare : own*assetbudgetownshare)/100;
+        gpulimit = own ? 0 : assetbudgetunknown;
 #ifdef WIN32
         size_t ownlimit = 0, limit = 0, used = 0;
         if(dxgi.get(ownlimit, limit, used))
@@ -398,6 +399,9 @@ struct memorybudget
     }
 };
 static memorybudget budget;
+
+// works it out again when it's next asked for
+static void resetbudget() { budget.known = false; }
 
 static bool overbudget = false; // when last checked
 static bool budgetstuck = false; // and there was nothing left to free
@@ -452,9 +456,9 @@ static size_t budgetsize() // MiB
 }
 
 // what the driver takes for that much by our own count
-static size_t drivertakes(size_t size) { return size/(budget.shared ? BUDGETSHAREDCOUNTED : BUDGETCOUNTED)*100; }
+static size_t drivertakes(size_t size) { return size/(budget.shared ? assetbudgetsharedcounted : assetbudgetcounted)*100; }
 
-static size_t budgetgpu() { return drivertakes(gltotal.size) + (budget.shared ? size_t(BUDGETSHAREDDRIVER)<<20 : 0); }
+static size_t budgetgpu() { return drivertakes(gltotal.size) + (budget.shared ? size_t(assetbudgetshareddriver)<<20 : 0); }
 static size_t budgetused() { return budgetgpu() + (budget.shared ? budgetram : 0); }
 
 // whether the game takes more than its budget, going by the system memory found by the last checkbudget()
@@ -470,7 +474,7 @@ bool budgetroom(size_t extra, size_t freed)
     size_t size = budgetsize();
     extra = drivertakes(extra);
     freed = drivertakes(freed);
-    return budgetused() + extra <= (size<<20)/100*BUDGETROOM + freed && (assetbudget || !budget.gpulimit || budgetgpu() + extra <= (budget.gpulimit<<20)/100*BUDGETROOM + freed);
+    return budgetused() + extra <= (size<<20)/100*assetbudgetroom + freed && (assetbudget || !budget.gpulimit || budgetgpu() + extra <= (budget.gpulimit<<20)/100*assetbudgetroom + freed);
 }
 
 static void checkbudget()
@@ -486,16 +490,16 @@ static void updatebudget()
     static int lastcheck = 0, lastframe = 0, resumed = 0;
     static bool done = true;
     int ticks = getclockticks();
-    if(hasnoview() || ticks - lastframe > BUDGETSTALL) resumed = ticks;
+    if(hasnoview() || ticks - lastframe > assetbudgetstall) resumed = ticks;
     lastframe = ticks;
     resetsharpening();
     if(recorder::isrecording()) { overbudget = budgetstuck = false; done = true; resetdetail(); return; } // a movie shows everything in full
     measureneeds = false;
-    if(done && ticks - lastcheck < BUDGETTIME) return;
+    if(done && ticks - lastcheck < assetbudgettime) return;
     lastcheck = ticks;
     checkbudget();
     done = true;
-    if(ticks - resumed < BUDGETRESUME) budgetstuck = false; // nothing in view was marked as used meanwhile
+    if(ticks - resumed < assetbudgetresume) budgetstuck = false; // nothing in view was marked as used meanwhile
     else if(overbudget)
     {
         int num = evicttextures(done);
@@ -547,16 +551,16 @@ VARF(IDF_PERSIST, assetsync, 0, 0, 1,
 });
 
 // MiB that running jobs and results waiting to be applied may take: about a 4096x4096 image for each worker, within limits
-#define ASSETJOBBYTES 64
-#define ASSETJOBMINBYTES 128
-#define ASSETJOBMAXBYTES 512
+VARF(IDF_PERSIST, assetjobbytes, 1, 64, 1024, updateassetworkers()); // memory each loading thread allows for work running or waiting to be applied
+VARF(IDF_PERSIST, assetjobminbytes, 1, 128, 4096, updateassetworkers()); // the least memory allowed for loading work, whatever assetjobbytes comes to
+VARF(IDF_PERSIST, assetjobmaxbytes, 1, 512, 4096, updateassetworkers()); // the most memory allowed for loading work, whatever assetjobbytes comes to
 
 void updateassetworkers()
 {
     int play = assetthreads ? assetthreads : max(numcpus - 2, 1), load = assetthreads ? assetthreads : numcpus;
     if(assetsync) play = load = 0;
     assetjobs.setworkers(play, load);
-    assetjobs.setmaxbytes(size_t(clamp(load*ASSETJOBBYTES, ASSETJOBMINBYTES, ASSETJOBMAXBYTES))<<20);
+    assetjobs.setmaxbytes(size_t(clamp(load*assetjobbytes, assetjobminbytes, assetjobmaxbytes))<<20);
 }
 
 // what the last world's load freed, and what turned out to be needed after all
@@ -574,8 +578,8 @@ static struct loadburst
     int start;
 } burst = { false, false, false, 0 };
 
-#define BURSTUPLOADTIME 10 // milliseconds a frame for uploading meanwhile
-#define BURSTTIME 3000 // milliseconds it lasts at least, for what's asked for once the game has begun
+VAR(IDF_PERSIST, assetburstuploadtime, 1, 10, 1000); // time each frame may spend finishing assets while a map is still loading behind the menus, if more than assetuploadtime
+VAR(IDF_PERSIST, assetbursttime, 0, 3000, 60000); // how long the pace of assetburstuploadtime lasts at least, for what's asked for once the game has begun
 
 static void setloadpace() { assetjobs.setloading(assetsloading.scopes > 0 || burst.on); }
 
@@ -593,7 +597,7 @@ bool playstarted() { return burst.played; }
 void updateassetjobs()
 {
     if(game::startedplay()) burst.played = true;
-    if(burst.on && (burst.played || (!assetsloading.remaining() && int(getclockticks()) - burst.start > BURSTTIME)))
+    if(burst.on && (burst.played || (!assetsloading.remaining() && int(getclockticks()) - burst.start > assetbursttime)))
     {
         if(!assetsloading.left[JOB_TEXTURE]) burst.trim = false; // it's been done, or there was nothing to do it for, and it shouldn't come up later in a match
         burst.on = false;
@@ -602,7 +606,7 @@ void updateassetjobs()
     static bool loading = false, sounds = false;
     if(assetsloading.left[JOB_TEXTURE] > 0) loading = true;
     if(assetsloading.left[JOB_SOUND] > 0) sounds = !burst.played;
-    int millis = burst.on ? max(int(assetuploadtime), BURSTUPLOADTIME) : int(assetuploadtime), start = getclockticks();
+    int millis = burst.on ? max(int(assetuploadtime), assetburstuploadtime) : int(assetuploadtime), start = getclockticks();
     assetjobs.update(millis);
     if(loading && !assetsloading.left[JOB_TEXTURE])
     {
@@ -776,7 +780,7 @@ void applyloads(int millis)
     trimloads();
 }
 
-#define LOADWAITTIME 10 // milliseconds between updates of the loading screen, which only draws as often as it needs to
+VAR(IDF_PERSIST, loadwaittime, 1, 10, 1000); // how often the loading screen is updated while waiting for assets
 
 // waits for what's counted, using whatever else finishes meanwhile
 static void waitloads(int &left, const char *name, bool screen)
@@ -785,7 +789,7 @@ static void waitloads(int &left, const char *name, bool screen)
     int start = left;
     loadstep step(name);
     loadtimer timer(LOADTIME_WAIT);
-    while(left > 0 && assetjobs.work(LOADWAITTIME))
+    while(left > 0 && assetjobs.work(loadwaittime))
     {
         trimloads();
         if(screen) progress(clamp((start - left)/float(start), 0.01f, 1.f), "Loading %s", assetsloading.last);
@@ -909,7 +913,7 @@ static void trimloads()
     static int lastcheck = 0;
     if(!curload || curload != &loads[1]) return;
     int ticks = getclockticks();
-    if(ticks - lastcheck < BUDGETTIME) return;
+    if(ticks - lastcheck < assetbudgettime) return;
     lastcheck = ticks;
     checkbudget();
     if(budgetroom(0)) return;
@@ -1144,7 +1148,7 @@ static void reportload(loadrecord &l)
 static void reportplays(const playloads &p, const char *when)
 {
     if(p.frames) conoutf(colourwhite, "Frames %s: median %d ms, 99%% within %d ms, worst %.0f ms", when, p.timewithin(0.5f), p.timewithin(0.99f), ticksms(p.worsttime));
-    conoutf(colourwhite, "Loading %s: %d frames, %d over %d ms, %.1f ms in total, worst %.2f ms (%s)", when, p.frames, p.slow, ASSETSLOWFRAME, ticksms(p.total), ticksms(p.worst), p.worstload.name);
+    conoutf(colourwhite, "Loading %s: %d frames, %d over %d ms, %.1f ms in total, worst %.2f ms (%s)", when, p.frames, p.slow, assetslowframe, ticksms(p.total), ticksms(p.worst), p.worstload.name);
     if(p.worst)
     {
         string kinds = "";
@@ -1160,7 +1164,7 @@ static void reportplays(const playloads &p, const char *when)
         if(c.size) formatstring(size, " of %.2f MiB", ASSETMIB(c.size));
         conoutf(colourwhite, "  Longest call: %.2f ms, %.2f of them on the processor, interrupted %d times, %s%s (%s)", ticksms(c.ticks), c.cpu, c.pushed, c.call, size, c.name);
     }
-    conoutf(colourwhite, "Shaders %s: %d over %d ms, %.1f ms in total, worst %.2f ms (%s)", when, p.slowshader, ASSETSLOWFRAME, ticksms(p.totalshader), ticksms(p.worstshader), p.worstshadername);
+    conoutf(colourwhite, "Shaders %s: %d over %d ms, %.1f ms in total, worst %.2f ms (%s)", when, p.slowshader, assetslowframe, ticksms(p.totalshader), ticksms(p.worstshader), p.worstshadername);
 }
 
 static void assetreport(int *restart)
@@ -1251,7 +1255,7 @@ VAR(0, assetstats, 0, 0, 1);
 static void getassetstats()
 {
     static int lastupdate = 0;
-    if(statlist.empty() || totalmillis - lastupdate >= ASSETSTATINTERVAL)
+    if(statlist.empty() || totalmillis - lastupdate >= assetstatinterval)
     {
         lastupdate = totalmillis;
         statlist.setsize(0);
@@ -1332,8 +1336,8 @@ void assetframe()
         }
         p.total += total;
         p.totalshader += shader;
-        if(ticksms(total) > ASSETSLOWFRAME) p.slow++;
-        if(ticksms(shader) > ASSETSLOWFRAME) p.slowshader++;
+        if(ticksms(total) > assetslowframe) p.slow++;
+        if(ticksms(shader) > assetslowframe) p.slowshader++;
         if(total > p.worst)
         {
             p.worst = total;

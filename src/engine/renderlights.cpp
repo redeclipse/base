@@ -22,8 +22,8 @@ matrix4 eyematrix, worldmatrix, linearworldmatrix, screenmatrix;
 
 extern int amd_pf_bug;
 
-#define LARGEVIEWSIZE 4096 // most pixels along a side, fewer with MSAA as each of its samples takes as much again
-#define LARGEVIEWTIME 5000 // milliseconds without a use before they're freed
+VAR(IDF_PERSIST, largeviewsize, 256, 4096, 16384); // most pixels along a side for views larger than the screen, such as screenshots of the map; halved for each step of MSAA past 2
+VAR(IDF_PERSIST, largeviewtime, 0, 5000, VAR_MAX); // how long the buffers for views larger than the screen are kept without being used
 
 static void freegbuffer();
 static void freeao();
@@ -119,14 +119,14 @@ static struct largeviewbuffers
 
     void check()
     {
-        if(!active && w > 0 && getclockticks() - used >= LARGEVIEWTIME) release();
+        if(!active && w > 0 && int(getclockticks() - used) >= largeviewtime) release();
     }
 } largeview;
 
 // the largest view that can be drawn, whatever the size of the main one
 int maxviewsize()
 {
-    int size = LARGEVIEWSIZE;
+    int size = largeviewsize;
     for(int samples = msaasamples; samples > 1; samples /= 4) size /= 2;
     return min(size, hwtexsize);
 }

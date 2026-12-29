@@ -243,7 +243,7 @@ void visiblecubes(bool cull)
 // how many pixels something one unit wide covers from one unit away
 float screenscale() { return (drawtex == DRAWTEX_MODELPREVIEW ? viewh*modelpreview::tilesy : viewh)/(2*tanf(fovy/2*RAD)); }
 
-#define SLOTPRIORITYTIME 100 // milliseconds between looking at what's on screen
+VAR(IDF_PERSIST, texturepriorityinterval, 0, 100, 10000); // how often a loading map's textures are put in order by what's on screen
 
 static inline void raiseslot(Slot *slot, int priority)
 {
@@ -258,7 +258,7 @@ static inline void raiseslot(Slot *slot, int priority)
 void prioritizeslots()
 {
     static int lasttime = 0;
-    if(assetsloading.map <= 0 || totalmillis - lasttime < SLOTPRIORITYTIME) return;
+    if(assetsloading.map <= 0 || totalmillis - lasttime < texturepriorityinterval) return;
     lasttime = totalmillis;
     loopv(slots) loopvj(slots[i]->sts) if(slots[i]->sts[j].t) slots[i]->sts[j].t->nextpriority = REQUEST_MAP;
     float scale = screenscale();
@@ -2069,7 +2069,7 @@ FVAR(0, lightintensity, 0, 1, 10);
 #define TOUCHTEXSLOTS 4096 // the size of the table of lit tiles, a power of two
 #define TOUCHTEXROW 64 // slots in each row of the table's texture, three texels each
 #define TOUCHTEXPROBE 8 // how far past where a tile hashes to it may be kept
-#define TOUCHTEXRATE 50 // how often actors and things lying about are checked for what they touch, in milliseconds
+VAR(IDF_PERSIST, touchtexrate, 0, 50, 1000); // how often actors and things lying about are checked for the textures they touch
 #define TOUCHTEXPLANE 0.5f // how far apart two surfaces may be and still be the same plane
 #define TOUCHTEXFACING 0.9f // how closely two surfaces must face the same way to be the same plane, loose enough for the shader's guess at its facing
 
@@ -2257,7 +2257,7 @@ void touchtex(const vec &o, const vec &ray, float maxdist, int kind)
 static void updatetouchtex()
 {
     if(!touchtexfaces) return;
-    if(lastmillis < touchtexs.lastcheck || lastmillis - touchtexs.lastcheck >= TOUCHTEXRATE)
+    if(lastmillis < touchtexs.lastcheck || lastmillis - touchtexs.lastcheck >= touchtexrate)
     {
         touchtexs.lastcheck = lastmillis;
         touchtexs.sweep();

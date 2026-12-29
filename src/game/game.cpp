@@ -4204,7 +4204,7 @@ namespace game
         return connected() && (player1->isediting() || (player1->isalive() && gs_playing(gamestate)));
     }
 
-    #define REQUESTTIME 250 // milliseconds between looking at what's likely to be drawn soon
+    VAR(IDF_PERSIST, assetrequesttime, 0, 250, 10000); // how often the game looks at what's likely to be drawn soon, to load it ahead
 
     static void requestplayer(gameent *d, bool *weaps)
     {
@@ -4237,7 +4237,7 @@ namespace game
     static void requestassets(bool now = false)
     {
         static int lasttime = 0;
-        if(!resetrequests() && !now && totalmillis - lasttime < REQUESTTIME) return;
+        if(!resetrequests() && !now && totalmillis - lasttime < assetrequesttime) return;
         lasttime = totalmillis;
         bool weaps[W_ALL] = { false };
         if(player1->state != CS_SPECTATOR) requestplayer(player1, weaps);

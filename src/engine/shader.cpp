@@ -748,7 +748,7 @@ bool Shader::finish()
     return program != 0;
 }
 
-#define SHADERSAHEAD 32 // the most shaders the driver is given at a time during play
+VAR(IDF_PERSIST, shadersahead, 1, 32, 1024); // the most shaders the driver is given to compile at a time during play
 
 // moves on what's been asked for during play, for about this long
 void updateshaders(int millis)
@@ -778,7 +778,7 @@ void updateshaders(int millis)
                 }
                 started++;
             }
-            else if(started < SHADERSAHEAD)
+            else if(started < shadersahead)
             {
                 s->start();
                 started++;

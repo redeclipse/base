@@ -1227,7 +1227,7 @@ FVAR(0, progressamt, -1, 0, 1);
 VAR(IDF_PERSIST, progressfps, -1, 30, VAR_MAX); // -1 is the monitor's refresh rate, 0 is no limit
 int lastprogress = 0;
 
-#define PROGRESSAPPLYTIME 5 // milliseconds given to textures the workers have finished each time, so they don't pile up
+VAR(IDF_PERSIST, progressapplytime, 1, 5, 1000); // time given to finished textures each time the loading screen is drawn, so they don't pile up
 
 void progress(float amt, const char *s, ...)
 {
@@ -1249,7 +1249,7 @@ void progress(float amt, const char *s, ...)
     setfvar("progressamt", amt);
 
     if(progressing || !inbetweenframes || drawtex) goto progresskip;
-    applyloads(PROGRESSAPPLYTIME);
+    applyloads(progressapplytime);
 
     if(progressfps && lastprogress)
     {
