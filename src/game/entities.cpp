@@ -2180,9 +2180,9 @@ namespace entities
 
         if(e.type == TRIGGER)
         {
-            if(cantrigger(n) && (e.attrs[1] == TRIG_TOGGLE || e.attrs[1] == TRIG_LINKED || e.attrs[1] == TRIG_ONCE) && (m >= 2 || e.lastemit <= 0 || e.spawned() != spawned))
+            if(cantrigger(n) && (e.attrs[1] == TRIG_TOGGLE || e.attrs[1] == TRIG_LINKED || e.attrs[1] == TRIG_ONCE) && (m >= 2 || !e.lastemit || e.spawned() != spawned))
             {
-                e.lastemit = m >= 2 ? -1 : lastmillis;
+                e.lastemit = m >= 2 ? -1 : lastmillis; // 2 and 3 are as 0 and 1, but what it switches is there at once
                 execlink(NULL, n, false);
             }
         }
@@ -2696,7 +2696,7 @@ namespace entities
         if(!ents.inrange(index) || !maylink(ents[index]->type)) return;
         gameentity &e = *(gameentity *)ents[index];
         if(e.type == TRIGGER && !cantrigger(index)) return;
-        if(!local) e.lastemit = lastmillis;
+        if(!local && e.type != TRIGGER) e.lastemit = lastmillis; // a trigger's was set as it switched
         bool commit = false;
         int fstent = min(firstent(MAPMODEL), min(firstent(LIGHTFX), min(firstent(PARTICLES), firstent(MAPSOUND)))),
             lstent = max(lastent(MAPMODEL), max(lastent(LIGHTFX), max(lastent(PARTICLES), lastent(MAPSOUND))));
@@ -2727,7 +2727,7 @@ namespace entities
                     f.lastemit = e.lastemit;
                     if(e.type == TRIGGER) f.setspawned(TRIGSTATE(e.spawned(), e.attrs[4]));
                     else if(local) commit = true;
-                    if(e.type == TRIGGER && !e.spawned() && issound(f.schan)) break; // switching off doesn't restart it
+                    if(e.type == TRIGGER && ((!e.spawned() && issound(f.schan)) || e.lastemit < 0)) break; // switching off doesn't restart it, and starting out switched is silent
                     emitmapsound(f, false);
                     break;
                 }
@@ -3359,7 +3359,7 @@ namespace entities
                 lastusetype[enttype[e.type].usetype] = max(lastusetype[enttype[e.type].usetype], i+1);
             }
 
-            if(enttype[e.type].usetype == EU_ITEM || e.type == TRIGGER) setspawn(i, 0);
+            if(enttype[e.type].usetype == EU_ITEM || e.type == TRIGGER) setspawn(i, 2);
 
             if(enttype[e.type].syncs && enttype[e.type].synckin) loopvj(e.links)
             {

@@ -3682,7 +3682,7 @@ namespace client
                 {
                     int n;
                     sendgameinfo = false;
-                    while(p.remaining() && (n = getint(p)) != -1) entities::setspawn(n, getint(p));
+                    while(p.remaining() && (n = getint(p)) != -1) entities::setspawn(n, getint(p) ? 3 : 2);
                     break;
                 }
 

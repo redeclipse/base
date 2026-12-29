@@ -708,7 +708,7 @@ bool mapmodelvisible(extentity &e, int n, int colvis, bool shadowpass)
                 int millis = lastmillis-e.lastemit, delay = entities::triggertime(e, true);
                 if(e.spawned() ? millis > delay : millis < delay) return false;
             }
-            else if((colvis&2 || e.lastemit < 0) && e.spawned()) return false;
+            else if(colvis && e.spawned()) return false;
         }
     }
     mapmodelinfo &mmi = mapmodels[e.attrs[0]];
