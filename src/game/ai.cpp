@@ -2291,7 +2291,7 @@ namespace ai
                 gameentity &f = *(gameentity *)entities::ents[e.links[i]];
                 if(f.type != TRIGGER) continue;
                 hastrigger = true;
-                if(!TRIGSTATE(f.spawned(), f.attrs[4])) continue;
+                if(!entities::isallowed(f) || !TRIGSTATE(f.spawned(), f.attrs[4])) continue;
                 hasspawned = true;
                 break;
             }
