@@ -3458,8 +3458,8 @@ static bool lowertexture(Texture *t, int size)
 
 VAR(IDF_PERSIST, textureevictsize, 1, 64, 4096); // the size textures are lowered to when they haven't been drawn for a while and memory is short
 VAR(IDF_PERSIST, textureevictmatchsize, 1, 256, 4096); // the size textures of bodies, weapons and whatever else the match can show at any moment are lowered to when memory is short
-VAR(IDF_PERSIST, textureevictidle, 0, 2000, 3600000); // how long a texture must go without being drawn before it can be lowered, doubling each time it is
-VAR(IDF_PERSIST, textureevictimageidle, 0, 10000, 3600000); // how long an image of the UI or HUD must go without being drawn before it can be freed, doubling each time it is
+VAR(IDF_PERSIST, textureevictidle, 100, 2000, 3600000); // how long a texture must go without being drawn before it can be lowered, doubling each time it is
+VAR(IDF_PERSIST, textureevictimageidle, 1000, 10000, 3600000); // how long an image of the UI or HUD must go without being drawn before it can be freed, doubling each time it is
 VAR(IDF_PERSIST, textureevicttime, 1, 1, 100); // time each frame may spend lowering textures
 
 // the size a texture could be lowered to now, 0 for freeing it whole, or -1 if it has to stay as it is
