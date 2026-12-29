@@ -4,7 +4,7 @@
 #include "engine.h"
 
 #define VERSION_GAMEID "fps"
-#define VERSION_GAME 300
+#define VERSION_GAME 301
 #define VERSION_DEMOMAGIC "RED_ECLIPSE_DEMO"
 
 #define MAXAI 256
@@ -342,11 +342,16 @@ ENUM_VAR(IM_T_ROLLER, (1<<IM_T_JUMP)|(1<<IM_T_WALLRUN)|(1<<IM_T_VAULT));
 #define SPHY_ENUM(en, um) \
     en(um, Jump, JUMP) en(um, Boost, BOOST) en(um, Dash, DASH) en(um, Slide, SLIDE) en(um, Launch, LAUNCH) en(um, Melee, MELEE) en(um, Kick, KICK) en(um, Grab, GRAB) \
     en(um, Wallrun, WALLRUN) en(um, Vault, VAULT) en(um, Pound, POUND) en(um, Material, MATERIAL) en(um, Prize, PRIZE) en(um, Switch, SWITCH) en(um, Extinguish, EXTINGUISH) \
-    en(um, Buff, BUFF) en(um, Hacked, HACKED) en(um, Arm, ARM) en(um, Evade, EVADE) en(um, Lock, LOCK) en(um, Spot, SPOT) en(um, Full, FULL) en(um, Home, HOME) en(um, Max, MAX)
+    en(um, Buff, BUFF) en(um, Hacked, HACKED) en(um, Arm, ARM) en(um, Evade, EVADE) en(um, Lock, LOCK) en(um, Spot, SPOT) en(um, Full, FULL) en(um, Home, HOME) en(um, Dropkick, DROPKICK) en(um, Max, MAX)
 ENUM_DLN(SPHY);
 ENUM_VAR(SPHY_SERVER, (1<<SPHY_EXTINGUISH)|(1<<SPHY_BUFF)|(1<<SPHY_HACKED)|(1<<SPHY_ARM)|(1<<SPHY_HOME));
 
+#define DROPKICK_ENUM(en, um) \
+    en(um, None, NONE) en(um, Wind Up, WINDUP) en(um, Flight, FLIGHT) en(um, Floored, FLOORED) en(um, Rise, RISE) en(um, Max, MAX)
+ENUM_DLN(DROPKICK);
+
 #define CROUCHLOW 0.7f
+#define FLOOREDLOW 0.3f
 #define CROUCHHIGH 0.9f
 #define GUARDRADIUS 3.f
 #define PHYSMILLIS 250
@@ -385,6 +390,7 @@ enum
     ANIM_EMOTE_HEADBANG, ANIM_EMOTE_JUMP, ANIM_EMOTE_GUITAR, ANIM_EMOTE_CLAP, ANIM_EMOTE_PUNCH, ANIM_EMOTE_STOMP, ANIM_EMOTE_HANDS, ANIM_EMOTE_SPIN,
     ANIM_EMOTE_DRUM, ANIM_EMOTE_MARCH, ANIM_EMOTE_TWIST,
     ANIM_EMOTE_TAP, ANIM_EMOTE_SNAP, ANIM_EMOTE_LIGHTER, ANIM_EMOTE_NOD, ANIM_EMOTE_LOOK,
+    ANIM_DROPKICK, ANIM_GETUP,
     ANIM_MAX
 };
 
@@ -1048,6 +1054,12 @@ struct clientstate
         return false;
     }
 
+    int attackdelay(int weap, int flags)
+    { // the server and every client time attacks for themselves with this, so it only goes by what they all know
+        if(weap == W_MELEE && A(actortype, abilities)&(1<<A_A_DROPKICK)) return 0; // a dropkick can hit several at once
+        return W2(weap, delayattack, WS(flags));
+    }
+
     bool canshoot(int weap, int flags, int sweap, int millis, int skip = 0)
     {
         if(!(A(actortype, abilities)&(WS(flags) ? (1<<A_A_SECONDARY) : (1<<A_A_PRIMARY)))) return false;
@@ -1463,6 +1475,7 @@ static const char * const animnames[] =
     "emote headbang", "emote jump", "emote guitar", "emote clap", "emote punch", "emote stomp", "emote hands", "emote spin",
     "emote drum", "emote march", "emote twist",
     "emote tap", "emote snap", "emote lighter", "emote nod", "emote look",
+    "drop kick", "get up",
     ""
 };
 
@@ -1504,7 +1517,7 @@ struct gameent : dynent, clientstate
     ai::aiinfo *ai;
     int team, clientnum, privilege, seqid[SEQ_MAX], lastnode, cplast, respawned, suicided, lastarmflash, lastevade, lockmillis, locktarget, lastlockfire, lastupdate, lastpredict, plag, ping, lastflag, totaldamage,
         actiontime[AC_MAX], impulse[IM_MAX], impulsetime[IM_T_MAX], smoothmillis, turnside, turnmillis[3], turntime[3], plchan[PLCHAN_MAX], wschan[WS_CHANS], sschan[2],
-        lasthit, lastteamhit, lastkill, lastattacker, lastpoints, quake, wasfiring, lastfoot, lastdir, sprinttime, emote, emotetime, emoteend;
+        lasthit, lastteamhit, lastkill, lastattacker, lastpoints, quake, wasfiring, lastfoot, lastdir, sprinttime, dropkick, dropkickmillis, dropkickstart, lastdropkick, emote, emotetime, emoteend;
     float deltayaw, deltapitch, newyaw, newpitch, stunscale, stungravity, turnangle[3], lastyaw, lastpitch;
     bool action[AC_MAX], conopen, k_up, k_down, k_left, k_right, obliterated, headless, blockedworld; // blockedworld: slid against the world this move, not only against players
     vec tag[TAG_MAX];
@@ -1512,6 +1525,7 @@ struct gameent : dynent, clientstate
     string hostip, name, handle, steamid, info, obit;
     vector<gameent *> dominator;
     vector<stunevent> stuns;
+    vector<int> dropkicked; // those the dropkick under way has hit, each only once
     vector<recoilevent> recoils;
     vector<int> vitems;
     playerlook look;
@@ -1978,6 +1992,9 @@ struct gameent : dynent, clientstate
         emote = -1;
         lastteamhit = lastflag = respawned = suicided = lastnode = lastfoot = wasfiring = lastdir = -1;
         lastarmflash = lastevade = lockmillis = lastlockfire = 0;
+        dropkick = DROPKICK_NONE;
+        dropkickmillis = dropkickstart = lastdropkick = 0;
+        dropkicked.shrink(0);
         locktarget = -1;
         lastyaw = lastpitch = 0;
         rotvel = vec2(0);
@@ -2708,6 +2725,18 @@ struct gameent : dynent, clientstate
         return true;
     }
 
+    void setdropkick(int phase, int millis)
+    {
+        if(phase == DROPKICK_WINDUP || !dropkick) dropkickstart = millis;
+        if(phase == DROPKICK_NONE) lastdropkick = millis;
+        if(phase <= DROPKICK_WINDUP) dropkicked.setsize(0);
+        dropkick = phase;
+        dropkickmillis = millis;
+    }
+
+    bool dropkicking() const { return dropkick == DROPKICK_FLIGHT; }
+    bool floored() const { return dropkick == DROPKICK_FLOORED || dropkick == DROPKICK_RISE; }
+
     int curfoot()
     {
         int foot = -1;
@@ -3159,6 +3188,8 @@ namespace game
     extern void impulseeffect(gameent *d, float gain = 1, int effect = 0);
     extern void suicide(gameent *d, int flags = 0);
     extern void arm(gameent *d);
+    extern void dropkickeffect(gameent *d, int phase);
+    extern void setdropkick(gameent *d, int phase);
     extern void evade(gameent *d, gameent *e);
     extern void evadeeffect(gameent *d);
     extern void collecteffect(gameent *d);

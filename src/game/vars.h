@@ -979,4 +979,5 @@ GSVAR(0, 0, obitsuicide, "suicided");
 GSVAR(0, 0, obitkilled, "killed");
 GSVAR(0, 0, obitsplat, "got splatted");
 GSVAR(0, 0, obitsquish, "was crushed");
+GSVAR(0, 0, obitdropkick, "dropkicked");
 GSVAR(0, 0, obitjanitor, "disposed of their trash");

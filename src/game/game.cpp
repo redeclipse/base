@@ -1850,7 +1850,7 @@ namespace game
                 else sound = curfoot ? S_FOOTSTEP_L : S_FOOTSTEP_R;
 
                 float amt = clamp(mag/n, 0.f, 1.f)*(cuefocus(d) ? footstepsoundfocus : footstepsoundlevel);
-                if(onfloor && !d->sprinting()) amt *= d->running() ? footstepsoundmedium : footstepsoundlight;
+                if(onfloor && !d->sprinting() && !(d->running() && A(d->actortype, abilities)&(1<<A_A_DROPKICK))) amt *= d->running() ? footstepsoundmedium : footstepsoundlight;
                 float gain = clamp(amt*footstepsoundmaxgain, footstepsoundmingain, footstepsoundmaxgain);
                 emitsound(sound, d->gettag(TAG_TOE+curfoot), d, &d->sschan[curfoot], d != focus ? 0 : SND_PRIORITY, gain, 1, footstepsoundrolloff > 0 ? footstepsoundrolloff : -1.f, footstepsoundrefdist > 0 ? footstepsoundrefdist : -1.f);;
             }
@@ -1909,7 +1909,13 @@ namespace game
 
         if(d->isalive())
         {
-            if(!physics::movepitch(d, true))
+            if(d->floored())
+            { // lies low until it gets up
+                float low = d->zradius*FLOOREDLOW;
+                if(d->dropkick == DROPKICK_RISE) d->height = low + (d->zradius - low)*clamp((lastmillis - d->dropkickmillis)/float(A(d->actortype, dropkickrise)), 0.f, 1.f);
+                else d->height = max(d->height - (d->zradius - low)*curtime/float(PHYSMILLIS), low);
+            }
+            else if(!physics::movepitch(d, true))
             {
                 bool sliding = d->impulsetimer(IM_T_SLIDE) != 0, crouching = sliding || (d->action[AC_CROUCH] && A(d->actortype, abilities)&(1<<A_A_CROUCH)),
                     moving = d->move || d->strafe || (d->physstate < PHYS_SLOPE && !physics::laddercheck(d)), ishi = moving && !sliding;
@@ -2686,6 +2692,7 @@ namespace game
 
                         float hit = WF(WK(flags), weap, hitpush, WS(flags));
                         if(d == v) hit *= WF(WK(flags), weap, hitpushself, WS(flags));
+                        else hit *= A(v->actortype, hitpush);
 
                         if(hit != 0)
                         {
@@ -2982,6 +2989,7 @@ namespace game
             else if(bleedfunc) obitctx = obitbleed;
             else if(shockfunc) obitctx = obitshock;
             else if(corrodefunc) obitctx = obitcorrode;
+            else if(weap == W_MELEE && A(v->actortype, abilities)&(1<<A_A_DROPKICK)) obitctx = obitdropkick;
             else if(isweap(weap))
             {
                 if(d->obliterated) obitctx = WF(WK(flags), weap, obitobliterated, WS(flags));
@@ -3634,6 +3642,21 @@ namespace game
         if(!d->ai || !d->isalive() || d->suicided >= 0 || d->lastarm || !(A(d->actortype, abilities)&(1<<A_A_KAMIKAZE))) return;
         client::addmsg(N_SPHY, "ri2", d->clientnum, SPHY_ARM);
         d->lastarm = -1;
+    }
+
+    void dropkickeffect(gameent *d, int phase)
+    { // a cry as it starts, and a thud as it comes down
+        static fx::FxHandle kickfx = fx::getfxhandle("FX_DANCER_DROPKICK");
+        static fx::FxHandle landfx = fx::getfxhandle("FX_DANCER_LAND");
+        if(phase == DROPKICK_WINDUP) fx::createfx(kickfx).setentity(d).setcolor(bvec(getcolour(d)));
+        else if(phase == DROPKICK_FLOORED) fx::createfx(landfx).setentity(d).setcolor(bvec(getcolour(d)));
+    }
+
+    void setdropkick(gameent *d, int phase)
+    {
+        d->setdropkick(phase, lastmillis);
+        client::addmsg(N_SPHY, "ri3", d->clientnum, SPHY_DROPKICK, phase);
+        dropkickeffect(d, phase);
     }
 
     void particletrack(particle *p, uint type, int &ts, bool step)
@@ -4660,7 +4683,12 @@ namespace game
         {
             mdl.anim = ANIM_DYING|ANIM_NOPITCH;
             mdl.basetime = d->lastpain;
-            switch(deathanim)
+            if(deathanim && A(d->actortype, abilities)&(1<<A_A_DROPKICK))
+            { // has no ragdoll, and stays down if it died on the floor
+                int len = modelanimlength(mdlname, ANIM_DYING, d, mdl.basetime);
+                if(d->dropkick == DROPKICK_FLOORED || lastmillis - mdl.basetime >= (len > 0 ? len : 1000)) mdl.anim = ANIM_DEAD|ANIM_LOOP|ANIM_NOPITCH;
+            }
+            else switch(deathanim)
             {
                 case 0:
                     if(d->ragdoll) cleanragdoll(d);
@@ -4914,6 +4942,14 @@ namespace game
             mdl.basetime = mdl.basetime2 = previewanimtime >= 0 ? previewanimtime : previewanimoffset;
             mdl.speed = previewanimspeed;
             mdl.blendtime = previewanimblend;
+        }
+        else if(d->isalive() && d->dropkick)
+        { // the kick plays from the wind-up on and holds its last frame, lying on the floor
+            bool rise = d->dropkick == DROPKICK_RISE;
+            int anim = (rise ? ANIM_GETUP : ANIM_DROPKICK)|ANIM_CLAMP|ANIM_NOPITCH;
+            mdl.anim = anim|((anim&((1<<ANIM_SECONDARY)-1))<<ANIM_SECONDARY);
+            mdl.basetime = mdl.basetime2 = rise ? d->dropkickmillis : d->dropkickstart;
+            mdl.speed = 1;
         }
         else if((third || firstpersoncamera) && d->emoting(lastmillis))
         {

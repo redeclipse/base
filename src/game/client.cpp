@@ -3593,6 +3593,14 @@ namespace client
                             if(e) ai::spotted(t, e);
                             break;
                         }
+                        case SPHY_DROPKICK:
+                        {
+                            int phase = getint(p);
+                            if(!proceed || !t->isalive() || phase < 0 || phase >= DROPKICK_MAX) break;
+                            t->setdropkick(phase, lastmillis);
+                            game::dropkickeffect(t, phase);
+                            break;
+                        }
                         case SPHY_EVADE:
                         {
                             if(!proceed || !t->isalive()) break;

@@ -173,6 +173,7 @@ namespace physics
     bool isghost(gameent *d, gameent *e, bool proj, bool team)
     { // d is target, e is from, with team leaving out the team rules
         if(!e || (!proj && d == e)) return false;
+        if(!proj && (d->dropkicking() || e->dropkicking())) return true; // carries on through those it hits
         if(!(A(d->actortype, abilities)&(1<<A_A_DAMAGE))) return true;
         if(d->actortype < A_ENEMY && e->actortype < A_ENEMY && m_ghost(game::gamemode, game::mutators)) return true;
 
@@ -431,6 +432,7 @@ namespace physics
 
             if(e->move >= 0) vel *= e->strafe ? movestrafe : movestraight;
             if(e->running()) vel *= e->sprinting(false) ? movesprint : moverun;
+            else if(e->action[AC_WALK] && !e->crouching()) vel *= A(e->actortype, walkscale);
 
             switch(e->physstate)
             {

@@ -30,6 +30,12 @@ namespace ai
     #define AISTICKYSAFE 1.25f // how far past its blast, or the shot's, a stuck explosive must be from the bot's side before the bot sets it off
     #define AIWATERTRIES 3 // how many of the nearest deep enough waypoints a burning bot weighs by their routes
     #define AIKICKTIME 750 // how long after hopping up an actor keeps trying to land the kick
+    #define DROPKICKAIR 100 // least time a dropkick is in the air before it can come down
+    #define DROPKICKANGLE 20.f // how far off its aim an enemy can be for an actor to dropkick, or for a dropkick to be coming their way
+    #define DROPKICKCHECK 50 // how often an actor in reach thinks about dropkicking
+    #define DROPKICKMAX 3000 // a dropkick still in the air after this long is over
+    #define DROPKICKSTUCK 10000 // an actor with no room to get up for this long is lost
+    #define DROPKICKTURN 360.f // degrees a second an actor turns while it winds up a dropkick
     #define AIKICKPRESS 150 // how long an actor holds jump for the hop if it doesn't leave the floor sooner
     #define AICLIMBUP 60.f // how far up an actor looks to climb a ladder
     #define AICLIMBHOLD 15.f // how far up an actor looks to hold on to a ladder while climbing down or getting off, clear of level so an overshoot doesn't let go
@@ -830,6 +836,7 @@ namespace ai
         if(d->lastattacker == e->clientnum && lastmillis-d->lastpain <= A(d->actortype, aitargethurttime)) weight *= A(d->actortype, aitargethurt);
         if(physics::hasaffinity(e)) weight *= A(d->actortype, aitargetcarrier);
         if(e->health <= e->gethealth(game::gamemode, game::mutators)/2) weight *= A(d->actortype, aitargetweak);
+        if(e->floored()) weight *= A(d->actortype, aitargetfloored);
         return d->o.dist(e->o)*weight;
     }
 
@@ -2096,7 +2103,8 @@ namespace ai
              wallrun = d->impulsetimer(IM_T_WALLRUN) != 0 && d->turnside, // not climbing
              impulse = (wallrun ? d->canimpulse(IM_T_KICK) : !d->hasparkour() && d->canimpulse(IM_T_BOOST) && d->vel.z + d->falling.z <= 0) &&
                 airtime > (b.acttype >= AI_A_LOCKON ? 100 : 250) && (b.acttype >= AI_A_LOCKON || (off.z >= JUMPMIN && vec(off.x, off.y, 0).magnitude() <= CLOSEDIST)),
-             jumper = d->canimpulse(IM_T_JUMP) && !offground && (b.acttype == AI_A_LOCKON || sequenced || off.z >= JUMPMIN),
+             jumper = d->canimpulse(IM_T_JUMP) && !offground && ((b.acttype == AI_A_LOCKON && !(A(d->actortype, abilities)&(1<<A_A_DROPKICK))) || // one that dropkicks keeps to the floor to do it
+                 sequenced || off.z >= JUMPMIN),
              jump = (impulse || jumper) && lastmillis >= d->ai->jumpseed, allowspecial = !sequenced && !physics::laddercheck(d) && airtime;
         if(jump && jumper && !impulse && off.z < JUMPMIN && !safecarry(d)) jump = false; // a jump of its own rather than one up the route lands where it's safe
 
@@ -2815,6 +2823,14 @@ namespace ai
         game::getyawpitch(d->o, pos, yaw, pitch);
     }
 
+    static bool dropkickat(gameent *d, gameent *e)
+    { // whether this enemy is starting a dropkick or in the air with one, coming this way
+        if((e->dropkick != DROPKICK_WINDUP && !e->dropkicking()) || d->o.dist(e->o) > A(e->actortype, dropkickrange)*2 || !cansee(d, d->o, e->o)) return false;
+        float yaw, pitch;
+        game::getyawpitch(e->o, d->center(), yaw, pitch);
+        return fabs(yawdiff(yaw, e->yaw)) <= DROPKICKANGLE;
+    }
+
     static bool shotat(gameent *d)
     { // hurt by an enemy just now, or an enemy in sight is firing with its aim on the actor
         if(d->lastpain && lastmillis - d->lastpain <= 500)
@@ -2826,6 +2842,7 @@ namespace ai
         int numdyns = game::numdynents();
         loopi(numdyns) if((e = (gameent *)game::iterdynents(i)))
         {
+            if(e != d && e->isalive() && !isfriendly(d, e) && dropkickat(d, e)) return true;
             if(e == d || !e->isalive() || isfriendly(d, e) || !e->lastshoot || lastmillis - e->lastshoot > 200 || !cansee(d, d->o, e->o)) continue;
             float yaw, pitch;
             game::getyawpitch(e->o, d->center(), yaw, pitch);
@@ -3614,6 +3631,8 @@ namespace ai
         return false;
     }
 
+    static void dropkick(gameent *d, gameent *e);
+
     void process(gameent *d, aistate &b, bool &occupied, bool &firing, bool &wantitem)
     {
         if(d->actortype == A_HAZARD)
@@ -3767,7 +3786,7 @@ namespace ai
                     violence(d, b, e, 1);
                 }
                 bool reacting = d->ai->reactto == e->clientnum && lastmillis < d->ai->reactmillis, overreach = false;
-                if(insight && !fleeing && !reacting && A(d->actortype, abilities)&(1<<A_A_MOVE) && !(A(d->actortype, abilities)&(1<<A_A_KAMIKAZE)) && isweap(d->weapselect) && d->weapselect != d->ai->throwweap && fightreach(d, e, d->weapselect) < 0)
+                if(insight && !fleeing && !reacting && A(d->actortype, abilities)&(1<<A_A_MOVE) && !(A(d->actortype, abilities)&((1<<A_A_KAMIKAZE)|(1<<A_A_DROPKICK))) && isweap(d->weapselect) && d->weapselect != d->ai->throwweap && fightreach(d, e, d->weapselect) < 0)
                 { // the weapon in hand doesn't reach: fires it anyway until it realises, then draws one that does, else closes in, or where it has to stay fires while the shot might still get there
                     outsight = true;
                     if(!d->ai->outmillis || d->ai->outenemy != e->clientnum)
@@ -3791,20 +3810,20 @@ namespace ai
 
                 if(insight || hasseen || !(A(d->actortype, abilities)&(1<<A_A_MOVE)))
                 {
-                    bool kamikaze = A(d->actortype, abilities)&(1<<A_A_KAMIKAZE);
-                    ranged = insight && !fleeing && !kamikaze && d->o.dist(e->o) >= CLOSEDIST;
-                    if(insight && !fleeing && !kamikaze)
+                    bool dropkicker = A(d->actortype, abilities)&(1<<A_A_DROPKICK), kamikaze = !dropkicker && A(d->actortype, abilities)&(1<<A_A_KAMIKAZE), charger = kamikaze || dropkicker; // runs straight at them
+                    ranged = insight && !fleeing && !charger && d->o.dist(e->o) >= CLOSEDIST;
+                    if(insight && !fleeing && !charger)
                     {
                         foe = e;
                         foealt = alt;
                     }
 
-                    if(kamikaze || d->o.dist(e->o) < CLOSEDIST)
+                    if(charger || d->o.dist(e->o) < CLOSEDIST)
                     {
-                        if(kamikaze) frame *= 2.f;
+                        if(charger) frame *= 2.f;
                         d->ai->dontmove = false;
 
-                        if(!fleeing && (kamikaze || weapswing(d->weapselect, alt)) && lockon(d, e, CLOSEDIST))
+                        if(!fleeing && (charger || weapswing(d->weapselect, alt)) && lockon(d, e, CLOSEDIST))
                         {
                             b.acttype = AI_A_LOCKON;
                             d->ai->targyaw = yaw;
@@ -3819,7 +3838,7 @@ namespace ai
                         lookpitch = pitch;
                         looked = true;
                         tracking = e->clientnum;
-                        if(kamikaze) d->ai->aimmiss[0] = d->ai->aimmiss[1] = 0; // it hits by running into them
+                        if(charger) d->ai->aimmiss[0] = d->ai->aimmiss[1] = 0; // it hits by running into them
                         else if(insight) correct(d, e, yaw, pitch);
                     }
 
@@ -3831,6 +3850,11 @@ namespace ai
                             if(d->suicided < 0 && !d->lastarm && d->feetpos().dist(e->feetpos()) <= d->radius + e->radius + W2(W_GRENADE, radial, false) * 0.25f)
                                 game::arm(d);
                             occupied = true; // kamikaze actors never shoot
+                        }
+                        else if(dropkicker)
+                        {
+                            if(insight && !fleeing) dropkick(d, e);
+                            occupied = true; // nor do those that dropkick
                         }
                         else
                         { // shooting an armed kamikaze from inside its blast would set it off
@@ -3862,6 +3886,7 @@ namespace ai
         else occupied = false;
 
         if(!outsight) d->ai->outmillis = 0;
+        if(A(d->actortype, abilities)&(1<<A_A_DROPKICK)) d->action[AC_WALK] = !fleeing && tracking < 0 && b.type != AI_S_PURSUE; // walks about until it's after someone
 
         if(throwing(d, lookyaw, lookpitch, firing) || tooling(d, b, lookyaw, lookpitch, firing))
         {
@@ -3954,6 +3979,105 @@ namespace ai
         safefindorientation(d->o, d->yaw, d->pitch, d->ai->target);
     }
 
+    static void dropkick(gameent *d, gameent *e)
+    { // starts one when the enemy is close, ahead and about level, with a clear and solid way to them
+        if(d->dropkick || lastmillis < d->ai->kickcheck || lastmillis - d->lastdropkick < A(d->actortype, dropkickdelay)) return;
+        if(d->physstate < PHYS_SLOPE || physics::onladder(d) || physics::liquidcheck(d)) return;
+        vec from = d->feetpos(), dir = vec(e->feetpos()).sub(from);
+        float rise = fabs(dir.z);
+        dir.z = 0;
+        float dist = dir.magnitude();
+        if(dist > A(d->actortype, dropkickrange) || rise > d->zradius*0.75f) return;
+        float yaw, pitch;
+        game::getyawpitch(d->o, e->o, yaw, pitch);
+        if(fabs(yawdiff(yaw, d->yaw)) > DROPKICKANGLE) return;
+        d->ai->kickcheck = lastmillis + DROPKICKCHECK;
+        if(rnd(100) >= int(skillrange(d, 10, 60))) return; // the less skilled take longer to commit
+        if(dist > 0)
+        {
+            dir.div(dist);
+            from.z += JUMPMIN; // from knee height, so a step up ahead counts as floor
+            if(raycube(from, dir, dist, RAY_CLIPMAT) < dist || !safealong(from, dir, dist)) return;
+        }
+        d->ai->kickenemy = e->clientnum;
+        game::setdropkick(d, DROPKICK_WINDUP);
+    }
+
+    static void dropkickhits(gameent *d)
+    { // everyone in the way is kicked once
+        vec feet = vec(d->yaw * RAD, 0.f).mul(d->radius).add(d->feetpos());
+        gameent *e = NULL;
+        int numdyns = game::numdynents();
+        loopi(numdyns) if((e = (gameent *)game::iterdynents(i)) && e != d && e->isalive())
+        {
+            float r = d->radius + e->radius;
+            vec o = e->feetpos();
+            if(o.z > feet.z + d->height || o.z + e->height + e->aboveeye < feet.z || vec(o.x - feet.x, o.y - feet.y, 0).squaredlen() > r*r) continue;
+            if(d->dropkicked.find(e->clientnum) >= 0 || !targetable(d, e) || physics::isghost(e, d, true)) continue;
+            vec pos = e->headpos();
+            if(weapons::doshot(d, pos, W_MELEE, true, false, 0, e)) d->dropkicked.add(e->clientnum);
+        }
+    }
+
+    static bool rundropkick(gameent *d)
+    { // carries out a dropkick from the wind-up until it is back on its feet, during which it does nothing else
+        if(!d->dropkick) return false;
+        int millis = lastmillis - d->dropkickmillis;
+        bool grounded = d->physstate >= PHYS_SLOPE;
+        loopi(AC_MAX) d->action[i] = false;
+        d->move = d->strafe = 0;
+        d->ai->dontmove = true;
+        switch(d->dropkick)
+        {
+            case DROPKICK_WINDUP:
+            { // runs on, turning to where the enemy is until it leaves the ground
+                gameent *e = game::getclient(d->ai->kickenemy);
+                d->move = 1;
+                if(e && e->isalive())
+                {
+                    float yaw, pitch, turn = DROPKICKTURN*curtime/1000.f;
+                    game::getyawpitch(d->o, e->o, yaw, pitch);
+                    d->yaw += clamp(yawdiff(yaw, d->yaw), -turn, turn);
+                    d->yaw -= 360*floorf(d->yaw/360);
+                }
+                d->pitch = 0;
+                if(millis < A(d->actortype, dropkickwindup)) break;
+                if(!grounded || physics::liquidcheck(d))
+                { // ran off the floor before it could kick
+                    game::setdropkick(d, DROPKICK_NONE);
+                    break;
+                }
+                d->move = 0;
+                d->vel = vec(d->yaw * RAD, 0.f).mul(A(d->actortype, dropkickspeed)).addz(A(d->actortype, dropkicklift));
+                d->falling = vec(0, 0, 0);
+                game::setdropkick(d, DROPKICK_FLIGHT);
+                break;
+            }
+            case DROPKICK_FLIGHT:
+                dropkickhits(d);
+                if((grounded && millis >= DROPKICKAIR) || physics::liquidcheck(d) || millis >= DROPKICKMAX) game::setdropkick(d, DROPKICK_FLOORED);
+                break;
+            case DROPKICK_FLOORED:
+            {
+                if(millis < A(d->actortype, dropkickfloor)) break;
+                vec old = d->o;
+                float height = d->height;
+                d->o.z += d->zradius - d->height;
+                d->height = d->zradius;
+                bool room = !collide(d, vec(0, 0, 1), 0, false) && !collideinside, blocked = collideplayer != NULL; // somebody on top of it will move
+                d->o = old;
+                d->height = height;
+                if(room) game::setdropkick(d, DROPKICK_RISE);
+                else if(millis >= DROPKICKSTUCK && !blocked) game::suicide(d, HIT_LOST);
+                break;
+            }
+            case DROPKICK_RISE: default:
+                if(millis >= A(d->actortype, dropkickrise)) game::setdropkick(d, DROPKICK_NONE);
+                break;
+        }
+        return true;
+    }
+
     static int superweap(gameent *d, gameent *e)
     { // the super weapon with ammo the bot carries that suits the enemy's distance best, the shortest reach that still gets there, or any of them with no enemy
         int sweap = m_weapon(d->actortype, game::gamemode, game::mutators), best = -1;
@@ -3992,6 +4116,11 @@ namespace ai
         }
 
         process(d, b, occupied, firing, wantitem);
+        if(A(d->actortype, abilities)&(1<<A_A_DROPKICK))
+        { // always unarmed, with no kicks or dashes of the usual sort
+            d->action[AC_SPECIAL] = false;
+            return occupied;
+        }
 
         if(haswaited && !firing && !d->action[AC_USE] && wantitem)
         {
@@ -4203,8 +4332,11 @@ namespace ai
         if(d->state != CS_ALIVE || !game::allowmove(d)) d->stopmoving(true);
         else
         {
-            if(!request(d, b)) target(d, b, weapswing(d->weapselect, false) ? 1 : 0);
-            weapons::shoot(d, d->ai->target);
+            if(!rundropkick(d))
+            {
+                if(!request(d, b)) target(d, b, weapswing(d->weapselect, false) ? 1 : 0);
+                weapons::shoot(d, d->ai->target);
+            }
         }
 
         if(d->actortype == A_HAZARD) return;

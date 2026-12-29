@@ -260,6 +260,7 @@ namespace projs
         float dmag = dir.magnitude();
         if(dmag > 1e-3f) dir.div(dmag);
         else dir = vec(0, 0, 1);
+        if(proj.weap == W_MELEE && proj.owner && proj.owner->dropkick) dir = vec(proj.owner->yaw * RAD, 0.f).addz(0.5f).normalize(); // carried along with the kick and off their feet
         if(isweap(proj.weap) && !(WF(WK(proj.flags), proj.weap, collide, WS(proj.flags))&COLLIDE_LENGTH) && flags&HIT_PROJ && proj.weight != 0 && d->weight != 0)
             vel = vec(proj.vel).add(proj.falling).mul(proj.weight).div(d->weight);
         if(proj.owner && proj.local)
@@ -429,6 +430,7 @@ namespace projs
                     if(proj.collidezones&CLZ_TORSO) flags |= HIT_TORSO;
                     if(proj.collidezones&CLZ_HEAD) flags |= HIT_HEAD;
                     if(proj.collidezones&CLZ_FULL) flags |= HIT_FULL;
+                    if(flags && proj.weap == W_MELEE && proj.owner && proj.owner->dropkick) flags = HIT_FULL; // lands with the whole body, wherever it first touches
                     if(flags) hitpush((gameent *)d, proj, flags|HIT_PROJ, 0, proj.lifesize, proj.curscale);
                 }
                 else if(d->type == ENT_PROJ) projpush((projent *)d);
@@ -1469,7 +1471,7 @@ namespace projs
     void shootv(int weap, int flags, int sub, int offset, float scale, vec &from, vec &dest, vector<shotmsg> &shots, gameent *d, bool local, gameent *v)
     {
         int delay = W2(weap, timedelay, WS(flags)), iter = W2(weap, timeiter, WS(flags)),
-            delayattack = W2(weap, delayattack, WS(flags)),
+            delayattack = d->attackdelay(weap, flags),
             cook = W2(weap, cooktime, WS(flags)), cooked = W2(weap, cooked, WS(flags)),
             life = W2(weap, time, WS(flags)), speed = W2(weap, speed, WS(flags)),
             speedlimit = W2(weap, speedlimit, WS(flags));

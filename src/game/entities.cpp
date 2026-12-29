@@ -3194,6 +3194,8 @@ namespace entities
             e.attrs[5] = 0;
         }
 
+        if(gver <= 300 && e.type == ACTOR && e.attrs[0] >= A_DANCER - A_ENEMY) e.attrs[0]++; // insert dancer before hazard
+
         // palettes are fixed last, as earlier steps may move their attributes
         if(e.type == PARTICLES)
         {
