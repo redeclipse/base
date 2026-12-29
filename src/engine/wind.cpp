@@ -1,9 +1,9 @@
 #include "engine.h"
 
-#define WIND_IMPULSE_DECAY_MUL 4.0f
-#define WIND_DYNENT_MOVE_SCALE 0.01f
-#define WIND_ATTEN_SCALE 0.01f
-#define WIND_MAX_SPEED 2.0f
+MPVDECL(FVAR, IDF_MAP, windimpulsedecay, 1, 4.0f, 100); // how many times its length an impulse of wind, such as an explosion's, takes to die away
+MPVDECL(FVAR, IDF_MAP, winddynentscale, 0, 0.01f, 1); // how much moving players and objects stir the wind
+MPVDECL(FVAR, IDF_MAP, windattenscale, 0, 0.01f, 1); // how quickly a wind emitter's wind weakens with distance
+MPVDECL(FVAR, IDF_MAP, windspeedmax, 0.1f, 2.0f, 10); // the fastest a wind emitter or moving object can blow
 
 static vector<windemitter> windemitters;
 static int numwindemitters;
@@ -109,7 +109,7 @@ windemitter::windemitter(extentity *e, int idx) : ent(e), entindex(idx), hook(NU
 void windemitter::updateimpulse()
 {
     // check if the impulse has completed interpolating
-    if(lastmillis >= lastimpulse + (attrs.length * WIND_IMPULSE_DECAY_MUL))
+    if(lastmillis >= lastimpulse + (attrs.length * MPV(windimpulsedecay)))
     {
         if(!attrs.interval) // was a one-time impulse (e.g. proj explosion)
         {
@@ -176,10 +176,10 @@ static vec getentwindvec(const dynent *d)
 
     if(d)
     {
-        v = vec(d->vel).add(d->falling).mul(-WIND_DYNENT_MOVE_SCALE);
+        v = vec(d->vel).add(d->falling).mul(-MPV(winddynentscale));
 
-        // limit the magnitude to WIND_MAX_SPEED
-        if(!v.iszero()) v.mul(min(1.0f, WIND_MAX_SPEED / v.magnitude()));
+        // limit the magnitude to windspeedmax
+        if(!v.iszero()) v.mul(min(1.0f, MPV(windspeedmax) / v.magnitude()));
     }
 
     return v;
@@ -212,7 +212,7 @@ vec getwind(const vec &o, const dynent *d)
 
         // attenuate the strength depending on the distance
         float atten = we->attrs.atten;
-        float div = max(1.0f, distsq * atten * WIND_ATTEN_SCALE);
+        float div = max(1.0f, distsq * atten * MPV(windattenscale));
         float speed = (we->curspeed * we->attrs.speed) / div;
 
         // vectored mode, so we're getting the direction from the yaw parameter
@@ -260,7 +260,7 @@ void addwind(const vec &o, int mode, float speed, windemitter **hook, int yaw, i
         we->attrs.o = o;
         we->attrs.mode = mode;
         we->attrs.yaw = yaw;
-        we->attrs.speed = min(1.0f, speed) * WIND_MAX_SPEED;
+        we->attrs.speed = min(1.0f, speed) * MPV(windspeedmax);
         we->attrs.radius = radius;
         we->attrs.atten = atten;
         we->attrs.interval = interval;
@@ -286,7 +286,7 @@ void addwind(extentity *e)
         we->attrs.o = e->o;
         we->attrs.mode = e->attrs[0];
         we->attrs.yaw = e->attrs[1];
-        we->attrs.speed = min(1.0f, e->attrs[2] / 255.0f) * WIND_MAX_SPEED;
+        we->attrs.speed = min(1.0f, e->attrs[2] / 255.0f) * MPV(windspeedmax);
         we->attrs.radius = e->attrs[3];
         we->attrs.atten = e->attrs[4] / 100.0f;
         we->attrs.interval = e->attrs[5];
