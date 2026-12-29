@@ -4761,6 +4761,14 @@ namespace server
                     putint(p, SPHY_FULL);
                 }
                 
+                if(oi->dropkick && oi->state == CS_ALIVE)
+                {
+                    putint(p, N_SPHY);
+                    putint(p, oi->clientnum);
+                    putint(p, SPHY_DROPKICK);
+                    putint(p, oi->dropkick);
+                }
+
                 if(oi->lasthacker >= 0)
                 {
                     putint(p, N_SPHY);
@@ -7376,6 +7384,7 @@ namespace server
                         {
                             int phase = getint(p);
                             if(!proceed || cp->state != CS_ALIVE || !(A(cp->actortype, abilities)&(1<<A_A_DROPKICK)) || phase < 0 || phase >= DROPKICK_MAX) break;
+                            cp->dropkick = phase;
                             qmsg = true;
                             break;
                         }

@@ -836,6 +836,7 @@ struct clientstate
     float shockstunscale, shockstunfall;
     int actortype, spawnpoint, ownernum, skill, points, frags, deaths, totalpoints, totalfrags, totaldeaths, spree, lasttimeplayed, timeplayed, cpmillis, cptime, queuepos, hasprize;
     bool isfull; // a janitor that has collected all it can carry
+    int dropkick; // how far along a dropkick is, DROPKICK_NONE when on its feet
     vec homepos; // where a janitor goes to empty itself, x below 0 until it is known
     bool quarantine;
     string vanity, mixer;
@@ -844,7 +845,7 @@ struct clientstate
 
     clientstate() : model(-1), checkpointspawn(1), weapselect(W_CLAW), lastdeath(0), lastspawn(0), lastpain(0), lastregen(0), lastregenamt(0), lastbuff(0), lastshoot(0), lastcook(0), lastaffinity(0), lastarm(0), lasthacker(-1),
         actortype(A_PLAYER), spawnpoint(-1), ownernum(-1), skill(0), points(0), frags(0), deaths(0), totalpoints(0), totalfrags(0), totaldeaths(0), spree(0), lasttimeplayed(0), timeplayed(0),
-        cpmillis(0), cptime(0), queuepos(-1), hasprize(0), isfull(false), homepos(-1, -1, -1), quarantine(false)
+        cpmillis(0), cptime(0), queuepos(-1), hasprize(0), isfull(false), dropkick(DROPKICK_NONE), homepos(-1, -1, -1), quarantine(false)
     {
         loopi(2) colours[i] = -1;
         vanity[0] = mixer[0] = '\0';
@@ -1164,6 +1165,7 @@ struct clientstate
         if(model < 0) model = rnd(PLAYERTYPES);
         spree = lastdeath = lastpain = lastregen = lastregenamt = lastbuff = lastshoot = lastcook = lastaffinity = lastarm = hasprize = 0;
         isfull = false;
+        dropkick = DROPKICK_NONE;
         homepos = vec(-1, -1, -1);
         queuepos = lasthacker = -1;
         resetresidual();
@@ -1517,7 +1519,7 @@ struct gameent : dynent, clientstate
     ai::aiinfo *ai;
     int team, clientnum, privilege, seqid[SEQ_MAX], lastnode, cplast, respawned, suicided, lastarmflash, lastevade, lockmillis, locktarget, lastlockfire, lastupdate, lastpredict, plag, ping, lastflag, totaldamage,
         actiontime[AC_MAX], impulse[IM_MAX], impulsetime[IM_T_MAX], smoothmillis, turnside, turnmillis[3], turntime[3], plchan[PLCHAN_MAX], wschan[WS_CHANS], sschan[2],
-        lasthit, lastteamhit, lastkill, lastattacker, lastpoints, quake, wasfiring, lastfoot, lastdir, sprinttime, dropkick, dropkickmillis, dropkickstart, lastdropkick, emote, emotetime, emoteend;
+        lasthit, lastteamhit, lastkill, lastattacker, lastpoints, quake, wasfiring, lastfoot, lastdir, sprinttime, dropkickmillis, dropkickstart, lastdropkick, emote, emotetime, emoteend;
     float deltayaw, deltapitch, newyaw, newpitch, stunscale, stungravity, turnangle[3], lastyaw, lastpitch;
     bool action[AC_MAX], conopen, k_up, k_down, k_left, k_right, obliterated, headless, blockedworld; // blockedworld: slid against the world this move, not only against players
     vec tag[TAG_MAX];
@@ -2747,7 +2749,8 @@ struct gameent : dynent, clientstate
 
     void setdropkick(int phase, int millis)
     {
-        if(phase == DROPKICK_WINDUP || !dropkick) dropkickstart = millis;
+        if(phase == DROPKICK_WINDUP) dropkickstart = millis;
+        else if(!dropkick) dropkickstart = phase == DROPKICK_FLIGHT ? millis : 1; // first seen part way through, already lying there if it's down
         if(phase == DROPKICK_NONE) lastdropkick = millis;
         if(phase <= DROPKICK_WINDUP) dropkicked.setsize(0);
         dropkick = phase;
