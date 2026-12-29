@@ -3655,7 +3655,7 @@ namespace entities
                     // Mute non-selected mapsounds
                     soundsources[e.schan].mute = mutesounds && !picked(i, PICK_SELECTED);
 
-                    if(triggered && soundsources[e.schan].flags&SND_LOOP && !e.spawned() && (e.lastemit < 0 || lastmillis-e.lastemit > triggertime(e, true)))
+                    if(triggered && soundsources[e.schan].flags&SND_LOOP && !e.spawned() && (e.lastemit < 0 || lastmillis-e.lastemit > triggertime(e)))
                     {
                         soundsources[e.schan].clear();
                         e.schan = -1;
@@ -4117,7 +4117,7 @@ namespace entities
         {
             int n = f.links[i];
             if(!ents.inrange(n)) continue;
-            if(f.spawned() || (f.lastemit > 0 && lastmillis-f.lastemit <= triggertime(e, true))) return true;
+            if(f.spawned() || (f.lastemit > 0 && lastmillis-f.lastemit <= triggertime(e))) return true;
             ret = false; // if there's a trigger and one isn't spawned, default to false
         }
         return ret;
