@@ -1,7 +1,7 @@
 // server-side ai manager
 namespace aiman
 {
-    int curbalance = 0, lastcheck = 0;
+    int lastcheck = 0;
     bool oldcancheck = false, hostsmarked = false;
 
     void intermission()
@@ -434,14 +434,13 @@ namespace aiman
                     if(ci->team != teamb) setteam(ci, teamb, TT_RESETX);
                 }
             }
-            curbalance = balance;
         }
         else clearai(1);
     }
 
     void checkjanitors()
     {
-        int numjanitors = 0, maxjanitors = min(G(janitorlimit), int(ceilf(curbalance * G(janitorbalance))));
+        int numjanitors = 0, maxjanitors = min(G(janitorlimit), int(ceilf(numclients(-1, true, A_BOT) * G(janitorbalance))));
         loopvrev(clients) if(clients[i]->actortype == A_JANITOR) numjanitors++;
 
         if(numjanitors == maxjanitors) return;
@@ -558,7 +557,7 @@ namespace aiman
 
     void clearai(int type)
     { // clear and remove all ai immediately
-        curbalance = lastcheck = 0;
+        lastcheck = 0;
         oldcancheck = false;
 
         loopvrev(clients)

@@ -676,7 +676,7 @@ GFVAR(IDF_GAMEMOD, 0, janitorprizescale, FVAR_NONZERO, 1.15f, FVAR_MAX); // size
 GFVAR(IDF_GAMEMOD, 0, janitorfullscale, FVAR_NONZERO, 1.3f, FVAR_MAX); // size multiplier when full
 GFVAR(IDF_GAMEMOD, 0, janitorprizefloat, 0, 0.75f, FVAR_MAX); // flying height multiplier with a prize
 GFVAR(IDF_GAMEMOD, 0, janitorfullfloat, 0, 0.5f, FVAR_MAX); // flying height multiplier when full
-GFVAR(IDF_GAMEMOD, 0, janitorbalance, 0, 0.33f, FVAR_MAX); // this * current balance = number of janitors
+GFVAR(IDF_GAMEMOD, 0, janitorbalance, 0, 0.33f, FVAR_MAX); // this * players and bots in the match = number of janitors
 GFVAR(IDF_GAMEMOD, 0, janitorjunktime, 0, 0.25f, 1); // when shell casings and vanities/parts become "junk"
 GFVAR(IDF_GAMEMOD, 0, janitorjunkitems, 0, 0.75f, 1); // when items become "junk"
 GFVAR(IDF_GAMEMOD, 0, janitorjunkdebris, 0, 0.125f, 1); // when gibs and debris become "junk"
