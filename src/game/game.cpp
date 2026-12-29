@@ -4684,9 +4684,9 @@ namespace game
             mdl.anim = ANIM_DYING|ANIM_NOPITCH;
             mdl.basetime = d->lastpain;
             if(deathanim && A(d->actortype, abilities)&(1<<A_A_DROPKICK))
-            { // has no ragdoll, and stays down if it died on the floor
+            { // has no ragdoll, and stays down if it died on the floor or barely up from it
                 int len = modelanimlength(mdlname, ANIM_DYING, d, mdl.basetime);
-                if(d->dropkick == DROPKICK_FLOORED || lastmillis - mdl.basetime >= (len > 0 ? len : 1000)) mdl.anim = ANIM_DEAD|ANIM_LOOP|ANIM_NOPITCH;
+                if((d->floored() && d->height < d->zradius*0.5f) || lastmillis - mdl.basetime >= (len > 0 ? len : 1000)) mdl.anim = ANIM_DEAD|ANIM_LOOP|ANIM_NOPITCH;
             }
             else switch(deathanim)
             {
