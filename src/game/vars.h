@@ -91,10 +91,10 @@ GVAR(IDF_GAMEMOD, 0, entityspawntime, 1, 250, 5000); // how long an item takes t
 GVAR(IDF_GAMEMOD, 0, entityspawnheight, 0, 32, 256); // how far above its place an item starts when it spawns
 GVAR(IDF_GAMEMOD, 0, entityfadetime, 1, 500, 5000); // how long an item takes to shrink away once it's taken
 GVAR(IDF_GAMEMOD, 0, playerpaintime, 0, 300, 5000); // how long an idle player shows the pain animation after being hurt
-GVAR(IDF_MAP, 0, triggerduration, 1, 1000, 3600000); // how long a trigger, and whatever it sets off, takes to run on this map
-GVAR(IDF_MAP, 0, triggerwait, 0, 500, 3600000); // how long before a trigger, teleport or pusher can be used again on this map
-GVAR(IDF_MAP, 0, triggerresetscale, 1, 5, 100); // how many times triggerduration before a trigger resets itself on this map
-GVAR(IDF_MAP, 0, pusherduration, 1, 1000, 3600000); // how long a push lasts on this map, during which the next pusher in a chain takes over and bots don't jump
+GVAR(IDF_MAP, 0, triggerduration, 1, 1000, TRIGTIMEMAX); // how long a trigger, and whatever it sets off, takes to run on this map
+GVAR(IDF_MAP, 0, triggerwait, 0, 500, TRIGTIMEMAX); // how long before a trigger, teleport or pusher can be used again on this map
+GVAR(IDF_MAP, 0, triggerresetscale, 1, 5, TRIGRESETMAX); // how many times triggerduration before a trigger resets itself on this map
+GVAR(IDF_MAP, 0, pusherduration, 1, 1000, TRIGTIMEMAX); // how long a push lasts on this map, during which the next pusher in a chain takes over and bots don't jump
 GFVAR(IDF_GAMEMOD, 0, crouchheight, 0.1f, 0.7f, 1); // height of players crouching and still or sliding, as a share of their standing height
 GFVAR(IDF_GAMEMOD, 0, crouchheightmoving, 0.1f, 0.9f, 1); // height of players crouching on the move, as a share of their standing height
 GFVAR(IDF_GAMEMOD, 0, flooredheight, 0.1f, 0.3f, 1); // height of an actor lying on the floor after a dropkick, as a share of its standing height

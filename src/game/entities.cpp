@@ -998,19 +998,20 @@ namespace entities
         }
     });
 
+    // an entity's own time, the duration of the trigger that set it off, or the map's; 0 is unset and negative is none
     int triggertime(extentity &e, bool delay)
     {
-        switch(e.type)
+        int attr = delay ? enttype[e.type].waitattr : enttype[e.type].durattr;
+        if(attr < 0) return 0;
+        int millis = e.attrs[attr];
+        if(!millis && !delay && enttype[e.type].canlink&(1<<TRIGGER))
         {
-            case TRIGGER: case MAPMODEL: case PARTICLES: case MAPSOUND: case TELEPORT:
-                return delay ? triggerwait : triggerduration;
-                break;
-            case PUSHER:
-                return delay ? triggerwait : pusherduration;
-                break;
-            default: break;
+            int n = ((gameentity &)e).emitent;
+            if(ents.inrange(n) && ents[n]->type == TRIGGER && e.links.find(n) >= 0) millis = ents[n]->attrs[enttype[TRIGGER].durattr];
         }
-        return 0;
+        if(millis) return max(millis, 0);
+        if(delay) return triggerwait;
+        return e.type == PUSHER ? pusherduration : triggerduration;
     }
 
     int triggertime(int n, bool delay)
@@ -2289,6 +2290,7 @@ namespace entities
                 gameentity &f = *(gameentity *)ents[e.links[i]]; \
                 if(f.type != TRIGGER || !cantrigger(e.links[i])) continue; \
                 e.lastemit = f.lastemit; \
+                e.emitent = e.links[i]; \
                 e.setspawned(TRIGSTATE(f.spawned(), f.attrs[4])); \
                 break; \
             }
@@ -2469,9 +2471,11 @@ namespace entities
                 if(e.attrs[3] < 0) e.attrs[3] = 1; // radius, clamp
                 while(e.attrs[4] < 0) e.attrs[4] += TRIG_S_ALL+1; // state
                 while(e.attrs[4] >= TRIG_S_ALL+1) e.attrs[4] -= TRIG_S_ALL+1; // wrap both ways
+                e.attrs[10] = clamp(e.attrs[10], 0, TRIGRESETMAX); // reset scale, 0 is the map's
                 if(cantrigger(n)) loopv(e.links) if(ents.inrange(e.links[i]) && (ents[e.links[i]]->type == MAPMODEL || ents[e.links[i]]->type == PARTICLES || (ents[e.links[i]]->type == MAPSOUND && ents[e.links[i]]->attrs[0] >= 0) || ents[e.links[i]]->type == LIGHTFX))
                 {
                     ents[e.links[i]]->lastemit = e.lastemit;
+                    ((gameentity *)ents[e.links[i]])->emitent = n;
                     ents[e.links[i]]->setspawned(TRIGSTATE(e.spawned(), e.attrs[4]));
                 }
                 break;
@@ -2590,6 +2594,9 @@ namespace entities
             while(e.attrs[enttype[e.type].fxattr] >= 4) e.attrs[enttype[e.type].fxattr] -= 11;
         }
 
+        if(enttype[e.type].durattr >= 0) e.attrs[enttype[e.type].durattr] = clamp(e.attrs[enttype[e.type].durattr], -1, TRIGTIMEMAX);
+        if(enttype[e.type].waitattr >= 0) e.attrs[enttype[e.type].waitattr] = clamp(e.attrs[enttype[e.type].waitattr], -1, TRIGTIMEMAX);
+
         fixrails(n);
 
         if(e.type == ET_PHYSICS)
@@ -2692,6 +2699,7 @@ namespace entities
             gameentity &f = *(gameentity *)ents[i];
             if(ents.inrange(ignore) && ents[ignore]->links.find(index) >= 0) continue;
             if(!isallowed(f)) continue;
+            f.emitent = index;
             switch(f.type)
             {
                 case MAPMODEL:

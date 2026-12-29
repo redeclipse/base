@@ -5940,9 +5940,18 @@ namespace server
         if(doteam && !allowteam(ci, ci->team, T_FIRST, false)) setteam(ci, chooseteam(ci), TT_INFO);
     }
 
-    int triggertime(bool delay = false)
+    // a trigger's own duration or the map's, 0 is unset and negative is none
+    int triggertime(int n)
     {
-        return delay ? G(triggerwait) : G(triggerduration);
+        int millis = min(sents[n].attrs[enttype[TRIGGER].durattr], TRIGTIMEMAX);
+        return millis ? max(millis, 0) : G(triggerduration);
+    }
+
+    // how long until a trigger resets itself, from the map's duration for one that has none so it doesn't reset at once
+    int triggerresettime(int n)
+    {
+        int millis = triggertime(n), scale = min(sents[n].attrs[10], TRIGRESETMAX);
+        return (millis ? millis : G(triggerduration)) * (scale > 0 ? scale : G(triggerresetscale));
     }
 
     void checkents()
@@ -5960,7 +5969,7 @@ namespace server
                 if(spawn == sents[i].spawned) continue;
 
                 sents[i].spawned = spawn;
-                sents[i].millis = gamemillis + triggertime();
+                sents[i].millis = gamemillis + triggertime(i);
 
                 sendf(-1, 1, "ri3", N_TRIGGER, i, 0);
 
@@ -7831,7 +7840,7 @@ namespace server
                             case TRIG_TOGGLE:
                             {
                                 if(sents[ent].attrs[4]&(1<<TRIG_S_ONEWAY) && sents[ent].spawned != spawn) break;
-                                sents[ent].millis = gamemillis + (triggertime() * G(triggerresetscale));
+                                sents[ent].millis = gamemillis + triggerresettime(ent);
                                 sents[ent].spawned = !sents[ent].spawned;
                                 commit = kin = true;
                                 break;
@@ -7839,7 +7848,7 @@ namespace server
                             case TRIG_ONCE: if(sents[ent].spawned != spawn) break;
                             case TRIG_LINKED:
                             {
-                                sents[ent].millis = gamemillis + (triggertime() * G(triggerresetscale));
+                                sents[ent].millis = gamemillis + triggerresettime(ent);
                                 kin = true;
                                 if(sents[ent].spawned == spawn)
                                 {

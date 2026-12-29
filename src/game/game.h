@@ -56,6 +56,8 @@ enum { CAMERA_NORMAL = 0, CAMERA_MAPSHOT, CAMERA_MAX };
 enum { CAMERA_F_STATIC = 0, CAMERA_F_MAX, CAMERA_F_ALL = (1<<CAMERA_F_STATIC)};
 
 #define TRIGGERIDS      16
+#define TRIGTIMEMAX     3600000 // the longest an entity's duration and wait attributes can be, as triggerduration and triggerwait
+#define TRIGRESETMAX    100 // the most its resetscale can be, as triggerresetscale
 #define TRIGSTATE(a,b)  (b%2 ? !a : a)
 
 enum { CP_RESPAWN = 0, CP_START, CP_FINISH, CP_LAST, CP_MAX, CP_ALL = (1<<CP_RESPAWN)|(1<<CP_START)|(1<<CP_FINISH)|(1<<CP_LAST) };
@@ -65,7 +67,7 @@ enum { MDLF_HIDE = 0, MDLF_NOCLIP, MDLF_NOSHADOW, MDLF_NOTRIGCOL, MDLF_FULLBRIGH
 
 struct enttypes
 {
-    int type,           priority, links,    radius, usetype,    numattrs,       palattr,    modesattr,  idattr, mvattr, fxattr,     yawattr,    pitchattr,
+    int type,           priority, links,    radius, usetype,    numattrs,       palattr,    modesattr,  idattr, mvattr, fxattr,     yawattr,    pitchattr,  durattr,    waitattr,
             canlink, reclink, canuse;
     bool    noisy,  syncs,  resyncs,    syncpos,    synckin;
     const char *name,           *displayname,       *attrs[MAXENTATTRS];
@@ -73,25 +75,25 @@ struct enttypes
 #ifdef CPP_GAME_SERVER
 extern const enttypes enttype[] = {
     {
-        NOTUSED,        -1,         0,      0,      EU_NONE,    0,              -1,         -1,         -1,     -1,     -1,         -1,         -1,
+        NOTUSED,        -1,         0,      0,      EU_NONE,    0,              -1,         -1,         -1,     -1,     -1,         -1,         -1,         -1,         -1,
             0, 0, 0,
             true,   false,  false,      false,      false,
                 "none",         "NONE",             { "" }
     },
     {
-        LIGHT,          1,          59,     0,      EU_NONE,    13,             7,          9,          -1,     11,      12,        -1,         -1,
+        LIGHT,          1,          59,     0,      EU_NONE,    13,             7,          9,          -1,     11,      12,        -1,         -1,         -1,         -1,
             (1<<LIGHTFX), (1<<LIGHTFX), 0,
             false,  false,  false,      false,      false,
                 "light",        "Light",            { "radius", "red", "green", "blue", "flare", "fscale", "flags", "palette", "palindex", "modes", "muts", "variant", "fxlevel"  }
     },
     {
-        MAPMODEL,       1,          58,     0,      EU_NONE,    23,             8,          13,         -1,     15,     16,         1,          2,
+        MAPMODEL,       1,          58,     0,      EU_NONE,    25,             8,          13,         -1,     15,     16,         1,          2,         23,         24,
             (1<<TRIGGER)|(1<<RAIL), (1<<TRIGGER), 0,
             false,  false,  false,      false,      false,
-                "mapmodel",     "Map Model",        { "type", "yaw", "pitch", "roll", "blend", "scale", "flags", "colour", "palette", "palindex", "spinyaw", "spinpitch", "spinroll", "modes", "muts", "variant", "fxlevel", "lodscale", "anim", "aspeed", "aoffset", "shadowdist", "windscale" }
+                "mapmodel",     "Map Model",        { "type", "yaw", "pitch", "roll", "blend", "scale", "flags", "colour", "palette", "palindex", "spinyaw", "spinpitch", "spinroll", "modes", "muts", "variant", "fxlevel", "lodscale", "anim", "aspeed", "aoffset", "shadowdist", "windscale", "duration", "wait" }
     },
     {
-        PLAYERSTART,    1,          59,     0,      EU_NONE,    7,              -1,         3,          5,      6,      -1,         1,          2,
+        PLAYERSTART,    1,          59,     0,      EU_NONE,    7,              -1,         3,          5,      6,      -1,         1,          2,         -1,         -1,
             (1<<MAPSOUND)|(1<<PARTICLES)|(1<<LIGHTFX),
             (1<<MAPSOUND)|(1<<PARTICLES)|(1<<LIGHTFX),
             0,
@@ -99,29 +101,29 @@ extern const enttypes enttype[] = {
                 "playerstart",  "Player Start",     { "team", "yaw", "pitch", "modes", "muts", "id", "variant" }
     },
     {
-        ENVMAP,         1,          260,    0,      EU_NONE,    3,              -1,         -1,         -1,     -1,     -1,         -1,         -1,
+        ENVMAP,         1,          260,    0,      EU_NONE,    3,              -1,         -1,         -1,     -1,     -1,         -1,         -1,         -1,         -1,
             (1<<TELEPORT), (1<<TELEPORT), 0,
             false,  false,  false,      false,      false,
                 "envmap",       "Envrionment Map",  { "radius", "size", "blur" }
     },
     {
-        PARTICLES,      1,          59,     0,      EU_NONE,    23,             -1,         13,         -1,     15,     16,         -1,         -1,
+        PARTICLES,      1,          59,     0,      EU_NONE,    24,             -1,         13,         -1,     15,     16,         -1,         -1,         23,         -1,
             (1<<TELEPORT)|(1<<TRIGGER)|(1<<PUSHER)|(1<<PLAYERSTART)|(1<<CHECKPOINT)|(1<<RAIL),
             (1<<TRIGGER)|(1<<PUSHER)|(1<<PLAYERSTART)|(1<<CHECKPOINT),
             0,
             false,  false,  false,      false,      false,
-                "particles",    "Particles",        { "type", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "millis", "modes", "muts", "variant", "fxlevel", "hintcolour", "hintblend", "hazerefract", "hazescale", "hazescrollx", "hazescrolly" }
+                "particles",    "Particles",        { "type", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "millis", "modes", "muts", "variant", "fxlevel", "hintcolour", "hintblend", "hazerefract", "hazescale", "hazescrollx", "hazescrolly", "duration" }
     },
     {
-        MAPSOUND,       1,          58,     0,      EU_NONE,    12,             -1,         7,          -1,     9,      -1,         -1,         -1,
+        MAPSOUND,       1,          58,     0,      EU_NONE,    13,             -1,         7,          -1,     9,      -1,         -1,         -1,         12,         -1,
             (1<<TELEPORT)|(1<<TRIGGER)|(1<<PUSHER)|(1<<PLAYERSTART)|(1<<CHECKPOINT)|(1<<WIND)|(1<<RAIL),
             (1<<TRIGGER)|(1<<PUSHER)|(1<<PLAYERSTART)|(1<<CHECKPOINT)|(1<<WIND),
             0,
             false,  false,  false,      false,      false,
-                "sound",        "Sound",            { "type", "gain", "pitch", "rolloff", "refdist", "maxdist", "flags", "modes", "muts", "variant", "offset", "groupid" }
+                "sound",        "Sound",            { "type", "gain", "pitch", "rolloff", "refdist", "maxdist", "flags", "modes", "muts", "variant", "offset", "groupid", "duration" }
     },
     {
-        LIGHTFX,        1,          1,      0,      EU_NONE,    9,              -1,         5,          -1,     7,      8,          -1,         -1,
+        LIGHTFX,        1,          1,      0,      EU_NONE,    9,              -1,         5,          -1,     7,      8,          -1,         -1,         -1,         -1,
             (1<<LIGHT)|(1<<TELEPORT)|(1<<TRIGGER)|(1<<PUSHER)|(1<<PLAYERSTART)|(1<<CHECKPOINT)|(1<<RAIL),
             (1<<LIGHT)|(1<<TRIGGER)|(1<<PUSHER)|(1<<PLAYERSTART)|(1<<CHECKPOINT),
             0,
@@ -129,13 +131,13 @@ extern const enttypes enttype[] = {
                 "lightfx",      "Light FX",         { "type", "mod", "min", "max", "flags", "modes", "muts", "variant", "fxlevel" }
     },
     {
-        DECAL,          1,          0,      0,      EU_NONE,    13,             7,          9,          -1,     11,      12,            1,          2,
+        DECAL,          1,          0,      0,      EU_NONE,    13,             7,          9,          -1,     11,      12,            1,          2,         -1,         -1,
             0, 0, 0,
             false,  false,  false,      false,      false,
                 "decal",        "Decal",            { "type", "yaw", "pitch", "roll", "scale", "blend", "colour", "palette", "palindex", "modes", "muts", "variant", "fxlevel" }
     },
     {
-        WIND,           1,          239,    0,      EU_NONE,    11,             -1,         7,         -1,     9,      10,              1,          -1,
+        WIND,           1,          239,    0,      EU_NONE,    11,             -1,         7,         -1,     9,      10,              1,          -1,         -1,         -1,
             (1<<MAPSOUND),
             (1<<MAPSOUND),
             0,
@@ -143,47 +145,47 @@ extern const enttypes enttype[] = {
                 "wind",        "Wind",              { "mode", "yaw", "speed", "radius", "atten", "interval", "implen", "modes", "muts", "variant", "fxlevel" }
     },
     {
-        MAPUI,          1,          241,    0,      EU_NONE,    14,             -1,         10,         -1,     12,     13,             2,          3,
+        MAPUI,          1,          241,    0,      EU_NONE,    14,             -1,         10,         -1,     12,     13,             2,          3,         -1,         -1,
             0, 0,
             0,
             false,  false,  false,      false,      false,
                 "mapui",       "Map UI",            { "type", "flags", "yaw", "pitch", "radius", "scale", "yawdet", "pitchdet", "param", "blend", "modes", "muts", "variant", "fxlevel" }
     },
     {
-        SOUNDENV,        1,          0,     0,      EU_NONE,    8,              -1,         -1,        -1,     -1,      -1,             -1,         -1,
+        SOUNDENV,        1,          0,     0,      EU_NONE,    8,              -1,         -1,        -1,     -1,      -1,             -1,         -1,         -1,         -1,
             0, 0, 0,
             false,  false,  false,      false,      false,
                 "soundenv",     "Sound Env",        { "type", "width", "length", "height", "fadevals1", "fadevals2", "fadevals3", "fadevals4" }
     },
     {
-        PHYSICS,         1,          0,     16,     EU_NONE,    9,              -1,          6,         -1,     8,      -1,             -1,         -1,
+        PHYSICS,         1,          0,     16,     EU_NONE,    9,              -1,          6,         -1,     8,      -1,             -1,         -1,         -1,         -1,
             0, 0, 0,
             false,  false,  false,      false,      false,
                 "physics",      "Physics",          { "type", "value", "width", "length", "height", "falloff", "modes", "muts", "variant" }
     },
     {
-        WORLDCOL,       1,          282,    0,      EU_NONE,    7,              -1,          4,         -1,     6,      -1,             -1,         -1,
+        WORLDCOL,       1,          282,    0,      EU_NONE,    7,              -1,          4,         -1,     6,      -1,             -1,         -1,         -1,         -1,
             (1<<LIGHT), 0, 0,
             false,  false,  false,      false,      false,
                 "worldcol",    "World Colour",      { "type", "flags", "value", "select", "modes", "muts", "variant" }
     },
     {
-        WEAPON,         2,          59,     16,     EU_ITEM,    6,              -1,         2,          4,      5,      -1,             -1,         -1,
+        WEAPON,         2,          59,     16,     EU_ITEM,    6,              -1,         2,          4,      5,      -1,             -1,         -1,         -1,         -1,
             0, 0,
             (1<<ENT_PLAYER)|(1<<ENT_AI),
             false,  true,   true,      false,      false,
                 "weapon",       "Weapon",           { "type", "flags", "modes", "muts", "id", "variant" }
     },
     {
-        TELEPORT,       1,          50,     16,     EU_AUTO,    17,             6,          9,          -1,     11,      -1,            0,          1,
+        TELEPORT,       1,          50,     16,     EU_AUTO,    18,             6,          9,          -1,     11,      -1,            0,          1,         -1,         17,
             (1<<ENVMAP)|(1<<MAPSOUND)|(1<<PARTICLES)|(1<<LIGHTFX)|(1<<TELEPORT),
             (1<<ENVMAP)|(1<<MAPSOUND)|(1<<PARTICLES)|(1<<LIGHTFX),
             (1<<ENT_PLAYER)|(1<<ENT_AI)|(1<<ENT_PROJ),
             false,  false,  false,      false,      false,
-                "teleport",     "Teleport",         { "yaw", "pitch", "push", "radius", "colour", "type", "palette", "palindex", "flags", "modes", "muts", "variant", "blend", "size", "envblend", "hintcolour", "hintblend" }
+                "teleport",     "Teleport",         { "yaw", "pitch", "push", "radius", "colour", "type", "palette", "palindex", "flags", "modes", "muts", "variant", "blend", "size", "envblend", "hintcolour", "hintblend", "wait" }
     },
     {
-        ACTOR,          1,          59,     0,      EU_NONE,    11,             -1,         3,          5,      10,     -1,             1,          2,
+        ACTOR,          1,          59,     0,      EU_NONE,    11,             -1,         3,          5,      10,     -1,             1,          2,         -1,         -1,
             (1<<TRIGGER),
             0,
             0,
@@ -191,29 +193,29 @@ extern const enttypes enttype[] = {
                 "actor",        "Actor",            { "type", "yaw", "pitch", "modes", "muts", "id", "weap", "health", "speed", "scale", "variant" }
     },
     {
-        TRIGGER,        1,          58,     16,     EU_AUTO,    8,              -1,         5,          -1,     7,      -1,             -1,         -1,
+        TRIGGER,        1,          58,     16,     EU_AUTO,    11,             -1,         5,          -1,     7,      -1,             -1,         -1,         8,          9,
             (1<<MAPMODEL)|(1<<MAPSOUND)|(1<<PARTICLES)|(1<<LIGHTFX),
             (1<<MAPMODEL)|(1<<MAPSOUND)|(1<<PARTICLES)|(1<<LIGHTFX),
             (1<<ENT_PLAYER)|(1<<ENT_AI),
             false,  true,   true,       false,      true,
-                "trigger",      "Trigger",          { "id", "type", "action", "radius", "state", "modes", "muts", "variant" }
+                "trigger",      "Trigger",          { "id", "type", "action", "radius", "state", "modes", "muts", "variant", "duration", "wait", "resetscale" }
     },
     {
-        PUSHER,         1,          58,     16,     EU_AUTO,    11,             -1,         6,          -1,     9,      -1,             0,          1,
+        PUSHER,         1,          58,     16,     EU_AUTO,    13,             -1,         6,          -1,     9,      -1,             0,          1,         12,         11,
             (1<<MAPSOUND)|(1<<PARTICLES)|(1<<LIGHTFX)|(1<<PUSHER),
             (1<<MAPSOUND)|(1<<PARTICLES)|(1<<LIGHTFX),
             (1<<ENT_PLAYER)|(1<<ENT_AI)|(1<<ENT_PROJ),
             false,  false,  false,      false,      false,
-                "pusher",       "Pusher",           { "yaw", "pitch", "force", "maxrad", "minrad", "type", "modes", "muts", "id", "variant", "sdelay" }
+                "pusher",       "Pusher",           { "yaw", "pitch", "force", "maxrad", "minrad", "type", "modes", "muts", "id", "variant", "sdelay", "wait", "duration" }
     },
     {
-        AFFINITY,       1,          48,     32,     EU_NONE,    8,              -1,         3,          5,      6,      -1,             1,          2,
+        AFFINITY,       1,          48,     32,     EU_NONE,    8,              -1,         3,          5,      6,      -1,             1,          2,         -1,         -1,
             0, 0, 0,
             false,  true,   false,      true,       false,
                 "affinity",     "Affinity",         { "team", "yaw", "pitch", "modes", "muts", "id", "variant", "name" }
     },
     {
-        CHECKPOINT,     1,          48,     16,     EU_AUTO,    8,              -1,         3,          5,      7,      -1,             1,          2,
+        CHECKPOINT,     1,          48,     16,     EU_AUTO,    8,              -1,         3,          5,      7,      -1,             1,          2,         -1,         -1,
             (1<<MAPSOUND)|(1<<PARTICLES)|(1<<LIGHTFX)|(1<<CHECKPOINT),
             (1<<MAPSOUND)|(1<<PARTICLES)|(1<<LIGHTFX),
             (1<<ENT_PLAYER)|(1<<ENT_AI),
@@ -221,19 +223,19 @@ extern const enttypes enttype[] = {
                 "checkpoint",   "Check Point",      { "radius", "yaw", "pitch", "modes", "muts", "id", "type", "variant" }
     },
     {
-        ROUTE,          1,          224,    16,     EU_NONE,    6,              -1,         -1,         -1,     -1,     -1,              1,         2,
+        ROUTE,          1,          224,    16,     EU_NONE,    6,              -1,         -1,         -1,     -1,     -1,              1,         2,         -1,         -1,
             (1<<ROUTE), 0, 0,
             false,   false,  false,      false,      false,
                 "route",         "Route",           { "num", "yaw", "pitch", "move", "strafe", "action" }
     },
     {
-        RAIL,           -1,         228,    0,      EU_NONE,    13,             -1,         10,         -1,     12,     -1,              2,         3,
+        RAIL,           -1,         228,    0,      EU_NONE,    13,             -1,         10,         -1,     12,     -1,              2,         3,         -1,         -1,
             (1<<LIGHT)|(1<<MAPMODEL)|(1<<PLAYERSTART)|(1<<PARTICLES)|(1<<MAPSOUND)|(1<<PHYSICS)|(1<<MAPUI)|(1<<LIGHTFX)|(1<<WEAPON)|(1<<TELEPORT)|(1<<ACTOR)|(1<<TRIGGER)|(1<<PUSHER)|(1<<RAIL)|(1<<CAMERA), 0, 0,
             false,   false,  false,      false,      false,
                 "rail",         "Rail",             { "time", "flags", "yaw", "pitch", "rotlen", "rotwait", "collide", "anim", "aspeed", "aoffset", "modes", "muts", "variant" }
     },
     {
-        CAMERA,         -1,         252,    0,      EU_NONE,    12,             -1,         7,          9,      10,      -1,            2,          3,
+        CAMERA,         -1,         252,    0,      EU_NONE,    12,             -1,         7,          9,      10,      -1,            2,          3,         -1,         -1,
             0, 0, 0,
             false,   false,  false,      false,      false,
                 "camera",       "Camera",           { "type", "flags", "yaw", "pitch", "maxdist", "mindist", "delay", "modes", "muts", "id", "variant", "fov" }
@@ -1404,12 +1406,12 @@ AFFINITYPOS(defend);
 AFFINITYPOS(bomber);
 struct gameentity : extentity
 {
-    int schan, affinity, lastspawn, nextemit, lastthirdpos, spawndelay;
+    int schan, affinity, lastspawn, nextemit, lastthirdpos, spawndelay, emitent; // emitent is the entity that last set it off
     linkvector kin;
     vec offset, thirdpos, curpos;
     float yaw, pitch;
 
-    gameentity() : schan(-1), affinity(-1), lastspawn(0), nextemit(0), lastthirdpos(0), spawndelay(0), offset(0, 0, 0), yaw(0), pitch(0) {}
+    gameentity() : schan(-1), affinity(-1), lastspawn(0), nextemit(0), lastthirdpos(0), spawndelay(0), emitent(-1), offset(0, 0, 0), yaw(0), pitch(0) {}
     ~gameentity()
     {
         if(issound(schan)) soundsources[schan].clear();
