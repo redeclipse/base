@@ -137,6 +137,7 @@ namespace physics
     extern void interppos(physent *d);
     extern void updateragdoll(dynent *d, int index, int count, const vec &pos, const vec &oldpos, float radius, bool collided, vec &dpos, int millis);
     extern void updatematerial(physent *d, const vec &center, const vec &bottom, bool local = false);
+    extern float shotreach(physent *d, physent *e = NULL); // how far out from its middle a shot, or this one, can hit something lying flat, 0 = only within its radius
     extern bool checkcollide(physent *d, const vec &dir, physent *o);
     extern bool checktracecollide(physent *d, const vec &from, const vec &to, float &dist, physent *o, float x1, float x2, float y1, float y2);
     extern void collided(physent *d, const vec &dir, physent *o, bool inside = false);

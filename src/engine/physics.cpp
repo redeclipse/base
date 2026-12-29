@@ -555,9 +555,10 @@ const vector<physent *> &checkdynentcache(int x, int y)
     loopi(numdyns)
     {
         dynent *d = game::iterdynents(i, 1);
-        if(!d || d->state != CS_ALIVE ||
-           d->o.x+d->radius <= dx || d->o.x-d->radius >= dx+dsize ||
-           d->o.y+d->radius <= dy || d->o.y-d->radius >= dy+dsize)
+        if(!d || d->state != CS_ALIVE) continue;
+        float radius = max(d->radius, physics::shotreach(d));
+        if(d->o.x+radius <= dx || d->o.x-radius >= dx+dsize ||
+           d->o.y+radius <= dy || d->o.y-radius >= dy+dsize)
             continue;
         dec.dynents.add(d);
     }
@@ -573,7 +574,7 @@ const vector<physent *> &checkdynentcache(int x, int y)
 
 void updatedynentcache(physent *d)
 {
-    loopdynentcache(x, y, d->o, d->radius)
+    loopdynentcache(x, y, d->o, max(d->radius, physics::shotreach(d)))
     {
         dynentcacheentry &dec = dynentcache[DYNENTHASH(x, y)];
         if(dec.x != x || dec.y != y || dec.frame != dynentframe || dec.dynents.find(d) >= 0) continue;
@@ -637,7 +638,9 @@ bool plcollide(physent *d, const vec &dir, bool insideplayercol, float guard)   
         loopv(dynents)
         {
             physent *o = dynents[i];
-            if(o==d || !physics::issolid(o, d) || d->o.reject(o->o, d->radius+o->radius+guard) || !plcollide(d, dir, o, guard)) continue;
+            if(o==d || !physics::issolid(o, d)) continue;
+            float reach = physics::shotreach(o, d); // shots at something lying flat go by where its body is alone
+            if(d->o.reject(o->o, d->radius+max(o->radius, reach)+guard) || (reach <= 0 && !plcollide(d, dir, o, guard))) continue;
             if(physics::checkcollide(d, dir, o))
             {
                 collideplayer = o;
@@ -1188,7 +1191,9 @@ float pltracecollide(physent *d, const vec &from, const vec &ray, float maxdist,
         {
             physent *o = dynents[i];
             float dist = 1e16f;
-            if(!physics::issolid(o, d) || o->o.x+o->radius+guard < x1 || o->o.y+o->radius+guard < y1 || o->o.x-o->radius-guard > x2 || o->o.y-o->radius-guard > y2 || !intersect(o, from, to, dist, guard)) continue;
+            if(!physics::issolid(o, d)) continue;
+            float reach = physics::shotreach(o, d), radius = max(o->radius, reach)+guard;
+            if(o->o.x+radius < x1 || o->o.y+radius < y1 || o->o.x-radius > x2 || o->o.y-radius > y2 || (reach <= 0 && !intersect(o, from, to, dist, guard))) continue;
             if(physics::checktracecollide(d, from, to, dist, o, x1, x2, y1, y2) && dist <= maxdist && dist < bestdist)
             {
                 collideplayer = o;

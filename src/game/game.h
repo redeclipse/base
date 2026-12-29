@@ -2098,8 +2098,26 @@ struct gameent : dynent, clientstate
         return tag[TAG_TORSO];
     }
 
+    bool lyingflat()
+    { // in the air with a dropkick or on the floor after it, when the body runs along from head to feet rather than up and down
+        return (dropkicking() || floored()) && tag[TAG_CROWN] != vec(-1) && tag[TAG_TORSO] != vec(-1) && tag[TAG_TOE_LEFT] != vec(-1) && tag[TAG_TOE_RIGHT] != vec(-1);
+    }
+
+    void flatboxes()
+    { // the torso and limbs measured along the body, so the same as standing up when it is upright
+        vec dir = vec(tag[TAG_TOE_LEFT]).add(tag[TAG_TOE_RIGHT]).mul(0.5f).sub(tag[TAG_TORSO]);
+        float len = dir.magnitude(), head = headsize(), torso = max(tag[TAG_TORSO].dist(tag[TAG_CROWN]) - head, head), limbs = max((len - torso)*0.5f, head);
+        if(len > 0) dir.div(len);
+        #define FLATBOX(size) vec(size, size, clamp(size*fabs(dir.z), min(size, radius), size))
+        tag[TAG_R_TORSO] = FLATBOX(torso);
+        tag[TAG_R_LIMBS] = FLATBOX(limbs);
+        #undef FLATBOX
+        tag[TAG_LIMBS] = vec(dir).mul(torso + limbs).add(tag[TAG_TORSO]);
+    }
+
     vec &torsobox()
     {
+        if(tag[TAG_R_TORSO] == vec(-1) && lyingflat()) flatboxes();
         if(tag[TAG_R_TORSO] == vec(-1)) tag[TAG_R_TORSO] = vec(torsosize());
         return tag[TAG_R_TORSO];
     }
@@ -2112,6 +2130,7 @@ struct gameent : dynent, clientstate
 
     vec &limbstag()
     {
+        if(tag[TAG_LIMBS] == vec(-1) && lyingflat()) flatboxes();
         if(tag[TAG_LIMBS] == vec(-1))
         {
             tag[TAG_LIMBS] = torsotag();
@@ -2122,6 +2141,7 @@ struct gameent : dynent, clientstate
 
     vec &limbsbox()
     {
+        if(tag[TAG_R_LIMBS] == vec(-1) && lyingflat()) flatboxes();
         if(tag[TAG_R_LIMBS] == vec(-1)) tag[TAG_R_LIMBS] = vec(limbsize());
         return tag[TAG_R_LIMBS];
     }

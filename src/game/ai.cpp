@@ -507,7 +507,7 @@ namespace ai
         vec base = insight ? e->o : holdpos(d);
         float speed = weapflight(weap, alt, weaprelease(weap, alt)), head = clamp(clamp(d->skill, 0, 100)/100.f + trait(d, AI_P_HEAD, A(d->actortype, aiheadmin), A(d->actortype, aiheadmax)), 0.f, 1.f);
         if(insight && e->physstate >= PHYS_SLOPE && WX(false, weap, radial, alt, game::gamemode, game::mutators, 1.f) > e->height) base = e->feetpos(); // a blast wider than the target is aimed at its feet
-        else base.add(vec(e->center()).sub(e->o).mul(1 - head)); // from the middle of the body at low skill up to the head at high skill
+        else base.add(vec(e->center()).sub(e->o).mul(e->floored() ? 1 : 1 - head)); // from the middle of the body at low skill up to the head at high skill, which isn't above it on the floor
         if(insight) base.add(seenoffset(d, e));
         d->ai->aimpos = base;
         if(!(A(d->actortype, abilities)&(1<<A_A_KAMIKAZE)) && d->skill < 100)

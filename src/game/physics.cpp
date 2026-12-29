@@ -1680,6 +1680,13 @@ namespace physics
         return true;
     }
 
+    float shotreach(physent *d, physent *e)
+    { // the head and feet lie well outside the space the body takes up
+        if(!gameent::is(d) || (e && !projent::shot(e))) return 0;
+        gameent *f = (gameent *)d;
+        return f->lyingflat() ? f->radius*4 : 0;
+    }
+
     bool checkcollide(physent *d, const vec &dir, physent *o)
     {
         collidezones = CLZ_HEAD;
