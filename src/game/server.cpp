@@ -5942,7 +5942,7 @@ namespace server
 
     int triggertime(bool delay = false)
     {
-        return delay ? TRIGGERDELAY : TRIGGERTIME;
+        return delay ? G(triggerwait) : G(triggerduration);
     }
 
     void checkents()
@@ -7831,7 +7831,7 @@ namespace server
                             case TRIG_TOGGLE:
                             {
                                 if(sents[ent].attrs[4]&(1<<TRIG_S_ONEWAY) && sents[ent].spawned != spawn) break;
-                                sents[ent].millis = gamemillis + (triggertime() * TRIGGERMULTI);
+                                sents[ent].millis = gamemillis + (triggertime() * G(triggerresetscale));
                                 sents[ent].spawned = !sents[ent].spawned;
                                 commit = kin = true;
                                 break;
@@ -7839,7 +7839,7 @@ namespace server
                             case TRIG_ONCE: if(sents[ent].spawned != spawn) break;
                             case TRIG_LINKED:
                             {
-                                sents[ent].millis = gamemillis + (triggertime() * TRIGGERMULTI);
+                                sents[ent].millis = gamemillis + (triggertime() * G(triggerresetscale));
                                 kin = true;
                                 if(sents[ent].spawned == spawn)
                                 {

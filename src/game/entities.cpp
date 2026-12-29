@@ -1003,7 +1003,7 @@ namespace entities
         switch(e.type)
         {
             case TRIGGER: case MAPMODEL: case PARTICLES: case MAPSOUND: case LIGHTFX: case TELEPORT: case PUSHER:
-                return delay ? TRIGGERDELAY : TRIGGERTIME;
+                return delay ? triggerwait : triggerduration;
                 break;
             default: break;
         }

@@ -84,6 +84,9 @@ GFVAR(IDF_MAP, 0, aircoast, FVAR_NONZERO, 25.f, 1000);
 GFVAR(IDF_GAMEMOD, 0, aircoastscale, FVAR_NONZERO, 1, FVAR_MAX);
 GFVAR(IDF_MAP, 0, slidecoast, FVAR_NONZERO, 50.f, 1000);
 GFVAR(IDF_GAMEMOD, 0, slidecoastscale, FVAR_NONZERO, 1, FVAR_MAX);
+GVAR(IDF_MAP, 0, triggerduration, 1, 1000, 3600000); // how long a trigger, and whatever it sets off, takes to run on this map
+GVAR(IDF_MAP, 0, triggerwait, 0, 500, 3600000); // how long before a trigger can be used again on this map
+GVAR(IDF_MAP, 0, triggerresetscale, 1, 5, 100); // how many times triggerduration before a trigger resets itself on this map
 GFVAR(IDF_GAMEMOD, 0, crouchheight, 0.1f, 0.7f, 1); // height of players crouching and still or sliding, as a share of their standing height
 GFVAR(IDF_GAMEMOD, 0, crouchheightmoving, 0.1f, 0.9f, 1); // height of players crouching on the move, as a share of their standing height
 GFVAR(IDF_GAMEMOD, 0, flooredheight, 0.1f, 0.3f, 1); // height of an actor lying on the floor after a dropkick, as a share of its standing height
