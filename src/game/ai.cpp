@@ -4423,7 +4423,7 @@ namespace ai
                     vec aimdir(f->yaw * RAD, f->pitch * RAD), pos = f->feetpos();
                     static vector<int> candidates;
                     candidates.setsize(0);
-                    findwaypointswithin(pos, 0.0f, aisightfloor, candidates);
+                    findwaypointswithin(pos, 0.0f, aiavoidteamdist, candidates);
 
                     loopvk(candidates) if(iswaypoint(candidates[k]))
                     {

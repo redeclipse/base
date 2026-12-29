@@ -555,6 +555,7 @@ GVAR(IDF_GAMEMOD, 0, dropkickmax, 1, 3000, VAR_MAX); // a dropkick still in the 
 GVAR(IDF_GAMEMOD, 0, dropkickstuck, 0, 10000, VAR_MAX); // an actor with no room to get up after a dropkick for this long is lost
 GFVAR(IDF_GAMEMOD, 0, dropkickturn, 1, 360.f, FVAR_MAX); // degrees a second an actor turns while it winds up a dropkick
 GFVAR(IDF_GAMEMOD, 0, aisightfloor, 1, 128.f, FVAR_MAX); // least distance fog can cut a bot's sight to
+GFVAR(IDF_GAMEMOD, 0, aiavoidteamdist, 0, 128.f, 1024); // how far in front of team mates aiavoidteam looks for waypoints to steer clear of
 GFVAR(IDF_GAMEMOD, 0, aisweepmax, 0, 180.f, FVAR_MAX); // most degrees a second a target crossing the view adds to how far off a correction of a bot's aim lands
 GFVAR(IDF_GAMEMOD, 0, aisweepsettle, 0, 0.6f, 1); // the share of aisweepmax gone once the target has kept its course for aisweeptime
 GVAR(IDF_GAMEMOD, 0, aisweeptime, 1, 1500, VAR_MAX); // how long a target must keep its course for a bot to settle on it, see aisweepsettle
