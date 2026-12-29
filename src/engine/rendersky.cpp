@@ -181,6 +181,7 @@ GETMPV(fogdomecap, int);
 GETMPV(fogdomeclip, float);
 GETMPV(fogdomecolour, const bvec &);
 GETMPV(fogdomeclouds, int);
+GETMPV(fogdomesquare, int);
 GETMPV(skytexture, int);
 GETMPV(skyshadow, int);
 
@@ -559,7 +560,7 @@ namespace fogdome
 
 static void drawfogdome()
 {
-    SETVARIANT(skyfog, fogdomesquare ? 0 : -1, 0);
+    SETVARIANT(skyfog, getfogdomesquare() ? 0 : -1, 0);
 
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
