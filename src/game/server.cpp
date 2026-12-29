@@ -6958,7 +6958,7 @@ namespace server
         }
     }
 
-    bool buildworldstate()
+    bool buildworldstate(bool elapsed)
     {
         int wsmax = 0;
         // each update gives a client overflowsize more messages, and what it leaves unused is saved up to overflowburst's worth
@@ -6966,7 +6966,7 @@ namespace server
         loopv(clients)
         {
             clientinfo &ci = *clients[i];
-            ci.overflow = int(max(int64_t(ci.overflow) - G(overflowsize), -saved));
+            if(elapsed) ci.overflow = int(max(int64_t(ci.overflow) - G(overflowsize), -saved));
             ci.wsdata = NULL;
             ci.wskept.setsize(0);
             wsmax += ci.position.length();
@@ -7005,7 +7005,7 @@ namespace server
         if(clients.empty() || (!hasnonlocalclients() && !demorecord)) return false;
         enet_uint32 millis = enet_time_get()-lastsend;
         if(millis < WORLDSTATEMILLIS && !force) return false;
-        bool flush = buildworldstate();
+        bool flush = buildworldstate(millis >= WORLDSTATEMILLIS); // one forced early doesn't give clients more messages
         if(!force) reliablemessages = false; // one that is forced may come part way through a packet, the rest of which has to arrive too
         lastsend += millis - (millis%WORLDSTATEMILLIS);
         return flush;
