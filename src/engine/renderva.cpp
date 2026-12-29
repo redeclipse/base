@@ -776,13 +776,22 @@ void getmapmodelstate(extentity &e, entmodelstate &mdl)
     if(e.lastemit)
     {
         mdl.anim = e.spawned() ? ANIM_TRIGGER_ON : ANIM_TRIGGER_OFF;
-        if(e.lastemit > 0 && lastmillis-e.lastemit < entities::triggertime(e)) mdl.basetime = e.lastemit;
+        int duration = entities::triggertime(e);
+        if(e.lastemit > 0 && lastmillis-e.lastemit < duration)
+        {
+            mdl.basetime = e.lastemit;
+            // play it at the speed that has it finish just as the time runs out
+            model *m = mapmodels.inrange(e.attrs[0]) ? mapmodels[e.attrs[0]].m : NULL;
+            int len = m ? m->animlength(mdl.anim, NULL, mdl.basetime, true) : 0;
+            if(len > 0) mdl.speed = len/float(duration);
+        }
         else mdl.anim |= ANIM_END;
     }
     if(mmanimoverride)
     {
         mdl.anim = (mmanimoverride<0 ? ANIM_ALL : mmanimoverride)|ANIM_LOOP;
         mdl.basetime = 0;
+        mdl.speed = 1;
     }
 
     mdl.yaw = e.attrs[1];

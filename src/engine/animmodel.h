@@ -1498,7 +1498,7 @@ struct animmodel : model
             return false;
         }
 
-        int animlength(int anim, dynent *d, int basetime) const
+        int animlength(int anim, dynent *d, int basetime, bool motion) const
         {
             int len = 0;
             loopi(numanimparts) if(anims[i])
@@ -1506,7 +1506,7 @@ struct animmodel : model
                 vector<animspec> &specs = anims[i][anim&ANIM_INDEX];
                 if(specs.empty()) continue;
                 const animspec &spec = specs[uint(uint((size_t)d) + basetime)%specs.length()]; // same variant calcanim picks
-                len = max(len, int(spec.range*(spec.speed > 0 ? 1000.0f/spec.speed : 100.f)));
+                len = max(len, int((motion ? spec.range-1 : spec.range)*(spec.speed > 0 ? 1000.0f/spec.speed : 100.f)));
             }
             return len;
         }
@@ -1959,10 +1959,10 @@ struct animmodel : model
         return true;
     }
 
-    int animlength(int anim, dynent *d, int basetime) const
+    int animlength(int anim, dynent *d, int basetime, bool motion) const
     {
         int len = 0;
-        loopv(parts) len = max(len, parts[i]->animlength(anim, d, basetime));
+        loopv(parts) len = max(len, parts[i]->animlength(anim, d, basetime, motion));
         return len;
     }
 

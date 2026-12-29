@@ -62,7 +62,7 @@ struct model
     virtual bool windonly() const { return wind && !spinyaw && !spinpitch && !spinroll; } // the wind is all that moves it
     bool spins() const { return spinyaw || spinpitch || spinroll; } // it turns with the time by itself
     virtual uint animkey() { return key; } // what a dynent's animation blending belongs to, shared by detail levels with one skeleton
-    virtual int animlength(int anim, dynent *d = NULL, int basetime = 0) const { return 0; }
+    virtual int animlength(int anim, dynent *d = NULL, int basetime = 0, bool motion = false) const { return 0; } // motion stops at the last frame, without the time it's held for
     virtual bool pitched() const { return true; }
     virtual bool alphatested() const { return false; }
     virtual bool alphablended() const { return false; }

@@ -3933,7 +3933,11 @@ namespace entities
                 mdl.o = e.pos();
                 mdl.flags = MDL_CULL_VFC|MDL_CULL_DIST|MDL_CULL_OCCLUDED;
                 getmapmodelstate(e, mdl);
-                if(r.animtype > 0) mdl.anim = r.animtype|ANIM_LOOP;
+                if(r.animtype > 0)
+                {
+                    mdl.anim = r.animtype|ANIM_LOOP;
+                    mdl.speed = 1; // not the speed its trigger's animation would play at
+                }
                 if(r.animtime > 0) mdl.basetime = r.animtime;
                 if(r.animoffset > 0) mdl.basetime += r.animoffset;
                 if(r.animspeed > 0) mdl.speed = r.animspeed;
