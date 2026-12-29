@@ -22,7 +22,7 @@ SDL_mutex *resolvermutex;
 SDL_cond *querycond, *resultcond;
 
 #define RESOLVERTHREADS 2
-#define RESOLVERLIMIT 3500
+VAR(IDF_PERSIST, serverresolvelimit, 100, 3500, 60000); // how long looking up a server's address can take
 
 int resolverloop(void * data)
 {
@@ -132,7 +132,7 @@ bool resolvercheck(const char **name, ENetAddress *address)
     else loopv(resolverthreads)
     {
         resolverthread &rt = resolverthreads[i];
-        if(rt.query && totalmillis - rt.starttime > RESOLVERLIMIT)
+        if(rt.query && totalmillis - rt.starttime > serverresolvelimit)
         {
             *name = rt.query; // before stopping clears it, so a lookup that took too long fails rather than waiting forever
             resolverstop(rt);
@@ -169,11 +169,11 @@ bool resolverwait(const char *name, ENetAddress *address)
         if(resolved) break;
 
         timeout = getclockticks() - starttime;
-        progress(min(float(timeout)/RESOLVERLIMIT, 1.0f), "%s", text);
-        if(interceptkey(SDLK_ESCAPE)) timeout = RESOLVERLIMIT + 1;
-        if(timeout > RESOLVERLIMIT) break;
+        progress(min(float(timeout)/serverresolvelimit, 1.0f), "%s", text);
+        if(interceptkey(SDLK_ESCAPE)) timeout = serverresolvelimit + 1;
+        if(timeout > serverresolvelimit) break;
     }
-    if(!resolved && timeout > RESOLVERLIMIT)
+    if(!resolved && timeout > serverresolvelimit)
     {
         resolverqueries.removeobj(name); // one not started yet would otherwise be read after the caller has let go of it
         loopv(resolverthreads)
@@ -186,7 +186,7 @@ bool resolverwait(const char *name, ENetAddress *address)
     return resolved && address->host != ENET_HOST_ANY;
 }
 
-#define CONNLIMIT 20000
+VAR(IDF_PERSIST, serverconnectlimit, 1000, 20000, 120000); // how long connecting to a server or the master can take
 
 int connectwithtimeout(ENetSocket sock, const char *hostname, const ENetAddress &address)
 {
@@ -194,7 +194,7 @@ int connectwithtimeout(ENetSocket sock, const char *hostname, const ENetAddress 
     progress(0, "%s", text);
 
     ENetSocketSet readset, writeset;
-    if(!enet_socket_connect(sock, &address)) for(int starttime = getclockticks(), timeout = 0; timeout <= CONNLIMIT;)
+    if(!enet_socket_connect(sock, &address)) for(int starttime = getclockticks(), timeout = 0; timeout <= serverconnectlimit;)
     {
         ENET_SOCKETSET_EMPTY(readset);
         ENET_SOCKETSET_EMPTY(writeset);
@@ -212,7 +212,7 @@ int connectwithtimeout(ENetSocket sock, const char *hostname, const ENetAddress 
             }
         }
         timeout = getclockticks() - starttime;
-        progress(min(float(timeout)/CONNLIMIT, 1.0f), "%s", text);
+        progress(min(float(timeout)/serverconnectlimit, 1.0f), "%s", text);
         if(interceptkey(SDLK_ESCAPE)) break;
     }
 
@@ -352,9 +352,9 @@ static void purgeservers()
     }
 }
 
-#define PRESENCELISTAGE 600000 // a Server list older than this can't say a server is still listed
-#define PRESENCELISTREFRESH 300000 // how old a list gets while in a match before fetching another
-#define PRESENCELISTRETRY 60000
+VAR(IDF_PERSIST, presencelistage, 60000, 600000, VAR_MAX); // a Server list older than this can't say a server is still listed, so presence shows no Join button
+VAR(IDF_PERSIST, presencelistrefresh, 60000, 300000, VAR_MAX); // how old the Server list gets while in a match before presence fetches another
+VAR(IDF_PERSIST, presencelistretry, 10000, 60000, VAR_MAX); // how long before presence asks again for a Server list that could not be fetched
 static int listapplied = 0; // when a fetched list last replaced the master's servers, as the ones kept in servers.cfg may be gone
 
 static void endmasterlist()
@@ -1581,7 +1581,7 @@ serverinfo *presenceserver(bool &listed)
     listed = false;
     if(!curpeer || !*connectname) return NULL;
     int age = listapplied ? totalmillis - listapplied : INT_MAX;
-    if(age >= PRESENCELISTREFRESH && !serverlistfetching && (!serverlist.lastfetch || totalmillis - serverlist.lastfetch >= PRESENCELISTRETRY)) startlist();
+    if(age >= presencelistrefresh && !serverlistfetching && (!serverlist.lastfetch || totalmillis - serverlist.lastfetch >= presencelistretry)) startlist();
     serverinfo *found = NULL;
     loopv(servers)
     {
@@ -1594,7 +1594,7 @@ serverinfo *presenceserver(bool &listed)
             match = enet_address_set_host_ip(&addr, si->name) >= 0 && addr.host == curpeer->address.host;
         }
         if(!match) continue;
-        if(si->inlist && age < PRESENCELISTAGE)
+        if(si->inlist && age < presencelistage)
         {
             listed = true;
             return si;
@@ -1632,12 +1632,12 @@ COMMAND(IDF_NOECHO, updateservers, "");
 // details of one server's players and teams from its own Web API, directly or through the master's Relay, for the browser's details panel
 enum { DETAIL_UNAVAILABLE = -1, DETAIL_NONE = 0, DETAIL_FETCHING, DETAIL_READY };
 enum { DETAIL_DIRECT = 0, DETAIL_RELAY, DETAIL_ROUTES };
-#define DETAILREFRESH 5000 // how often they're fetched while the server's feed isn't open to keep them current, and retried after failing
+VAR(IDF_PERSIST, serverdetailrefresh, 2000, 5000, VAR_MAX); // how often the Server details panel fetches a server's details while its feed isn't open, and tries again after failing
 #define DETAILMAPWAIT 2500 // how long after a new match they're fetched, past the relay's 2 second cache
 #define DETAILPARTS 3
 #define DETAILNEEDED 2 // the parts every server has; the objectives are newer, and a server without them still shows who is playing
 #define DETAILBUSYWAIT 1000 // how long a part the relay was too busy for waits to be asked again, its Retry-After
-#define DETAILBUSYTRIES 5 // how many times running it's asked again before the details count as unavailable
+VAR(IDF_PERSIST, serverdetailbusytries, 1, 5, 20); // how many times running a busy master is asked again before a server's details count as unavailable
 
 struct serverdetail
 {
@@ -1659,8 +1659,8 @@ static serverinfo *detailserver()
 }
 
 // the server's Event feed while its details are shown, as lines of text, oldest first
-#define FEEDLINES 100
-#define FEEDRETRY 5000
+VAR(IDF_PERSIST, serverfeedlines, 10, 100, 1000); // lines of a server's feed kept in the Server details panel
+VAR(IDF_PERSIST, serverfeedretry, 1000, 5000, VAR_MAX); // how long before a server's feed that dropped is opened again
 #define FEEDEVENTS "default,ping" // everything, and the pings the details show
 
 VAR(IDF_PERSIST, serverdetailsignin, 0, 1, 1); // sign in on a server's Event feed with your account while its details are open, to see your standing there and chat
@@ -1691,7 +1691,7 @@ static void feedline(const char *text)
     struct tm *lt = localtime(&t);
     defformatstring(line, "\fa%02d:%02d:%02d\fw %s", lt ? lt->tm_hour : 0, lt ? lt->tm_min : 0, lt ? lt->tm_sec : 0, text);
     feed.lines.add(newstring(line));
-    while(feed.lines.length() > FEEDLINES) delete[] feed.lines.remove(0);
+    while(feed.lines.length() > serverfeedlines) delete[] feed.lines.remove(0);
 }
 
 static jsonvalue *detailcopy(jsonvalue *v)
@@ -2007,7 +2007,7 @@ static void feedevent(httpwsevent &e, void *ctx)
 
 static void checkfeed(serverinfo *si)
 {
-    if(feed.ws >= 0 || (feed.lastopen && totalmillis - feed.lastopen < FEEDRETRY)) return;
+    if(feed.ws >= 0 || (feed.lastopen && totalmillis - feed.lastopen < serverfeedretry)) return;
     feed.lastopen = totalmillis ? totalmillis : 1;
     // a server without a certificate is only encrypted through the master's relay, so one to sign in on starts there
     if(!feed.tries++ && serverdetailsignin && client::feedaccount() && !si->fingerprint[0] && !hostlocal(si->name) && si->relay >= 2 && servermaster[0] && servermasterlinktls)
@@ -2086,7 +2086,7 @@ static void detailfetched(httpfetch &f)
 {
     if(f.id != detail.fetch && detail.fetch != LISTPENDING) return;
     detail.fetch = -1;
-    if(f.status == 503 && detail.route == DETAIL_RELAY && ++detail.busytries <= DETAILBUSYTRIES)
+    if(f.status == 503 && detail.route == DETAIL_RELAY && ++detail.busytries <= serverdetailbusytries)
     {
         detail.busy = (totalmillis ? totalmillis : 1) + DETAILBUSYWAIT; // the same part again shortly, keeping what's in
         return;
@@ -2153,7 +2153,7 @@ static void serverdetails(int *n)
     }
     // as the website does, a relay that refused it or doesn't have it isn't asked again until the details are opened again
     else if(detail.fetch < 0 &&
-            (detail.state == DETAIL_UNAVAILABLE || !feed.opened ? totalmillis - detail.last >= DETAILREFRESH : detail.refetch && totalmillis - detail.refetch >= 0) &&
+            (detail.state == DETAIL_UNAVAILABLE || !feed.opened ? totalmillis - detail.last >= serverdetailrefresh : detail.refetch && totalmillis - detail.refetch >= 0) &&
             (detail.state != DETAIL_UNAVAILABLE || (detail.failed != 403 && detail.failed != 404 && detail.failed != 414)))
     {
         detail.part = 0;
@@ -2261,7 +2261,7 @@ COMMAND(0, getserverdetailname, "sis");
 
 
 // a map's preview for the browser: our own copy when we have the map, otherwise the server's, fetched once into cache/mapshots
-#define MAPSHOT_RETRY 60000 // how long a preview that couldn't be fetched waits before it's tried again
+VAR(IDF_PERSIST, mapshotretry, 10000, 60000, VAR_MAX); // how long before a map preview that couldn't be fetched is tried again
 #define MAPSHOT_MAXSIZE (4<<20)
 
 struct mapshotfetch
@@ -2341,7 +2341,7 @@ static void getservermapshot(int *n)
     result("");
     mapshotfetch *m = NULL;
     loopv(mapshotfetches) if(mapshotfetches[i].crc == si->mapcrc && !strcmp(mapshotfetches[i].name, si->map)) { m = &mapshotfetches[i]; break; }
-    if(m && (m->fetch >= 0 || (m->failed && totalmillis - m->failed < MAPSHOT_RETRY))) return;
+    if(m && (m->fetch >= 0 || (m->failed && totalmillis - m->failed < mapshotretry))) return;
     // through the relay when it allows one, as the master keeps it for everyone, otherwise straight from the server
     string url;
     const char *pin = NULL;
@@ -2367,8 +2367,8 @@ COMMAND(0, getservermapshot, "i");
 
 // when people usually play, from the master's history: the peak players averaged for each weekday and hour in our own time,
 // for one server or, as -1, the whole game
-#define HISTORY_DAYS 56 // eight of each weekday
-#define HISTORY_REFRESH (15*60*1000) // the master's peaks cover 15 minutes
+VAR(IDF_PERSIST, serverhistorydays, 7, 56, 3650); // days of player history the server browser asks the master for, 56 being eight of each weekday
+VAR(IDF_PERSIST, serverhistoryrefresh, 60000, 15*60*1000, VAR_MAX); // how often the player history on show is fetched again, as the master's peaks cover 15 minutes
 
 struct serverhistory
 {
@@ -2412,7 +2412,7 @@ static void historyfetched(httpfetch &f)
     h->state = DETAIL_READY;
 }
 
-// asked every frame while it's shown, so it fetches once and again every HISTORY_REFRESH
+// asked every frame while it's shown, so it fetches once and again every serverhistoryrefresh
 static void serverhistorystate(int *n)
 {
     bool game = *n < 0;
@@ -2421,7 +2421,7 @@ static void serverhistorystate(int *n)
     const char *name = game ? "" : servers[*n]->name;
     int port = game ? 0 : servers[*n]->port;
     bool other = h.port != port || strcmp(h.name, name);
-    if(other || (h.fetch < 0 && totalmillis - h.last >= HISTORY_REFRESH))
+    if(other || (h.fetch < 0 && totalmillis - h.last >= serverhistoryrefresh))
     {
         if(other)
         {
@@ -2432,8 +2432,8 @@ static void serverhistorystate(int *n)
             h.state = DETAIL_FETCHING;
         }
         string url;
-        if(game) formatstring(url, "%s://%s:%d" HTTP_API "/history?days=%d", servermasterlinktls ? "https" : "http", servermaster, servermasterlinkport, HISTORY_DAYS);
-        else formatstring(url, "%s://%s:%d" HTTP_API "/servers/%s/%d/history?days=%d", servermasterlinktls ? "https" : "http", servermaster, servermasterlinkport, name, port, HISTORY_DAYS);
+        if(game) formatstring(url, "%s://%s:%d" HTTP_API "/history?days=%d", servermasterlinktls ? "https" : "http", servermaster, servermasterlinkport, serverhistorydays);
+        else formatstring(url, "%s://%s:%d" HTTP_API "/servers/%s/%d/history?days=%d", servermasterlinktls ? "https" : "http", servermaster, servermasterlinkport, name, port, serverhistorydays);
         h.last = totalmillis ? totalmillis : 1;
         h.fetch = LISTPENDING;
         int id = http::submit(http::newfetch(HTTP_GET, url, historyfetched));
