@@ -1546,7 +1546,7 @@ ICOMMAND(IDF_SAFE, get, "s", (char *name),
     result("");
 });
 
-// the Sandbox: Map script may only call Safe commands and set World variables or Safe ones, unless the engine lifted it
+// the Sandbox: Map script may only call Safe commands and set Map variables or Safe ones, unless the engine lifted it
 #define SANDBOXED(id, safe) ((identflags&(IDF_MAP|IDF_LIFTED)) == IDF_MAP && !((id)->flags&(safe)))
 
 static vector<char *> sandboxdenials;
@@ -1612,7 +1612,7 @@ static void sandboxspend()
         } \
     }
 #else
-// a server has no World variables or editing, but anything it runs in the Sandbox is held to it all the same
+// a server has no Map variables or editing, but anything it runs in the Sandbox is held to it all the same
 #define CHECKVAR(argstr) \
     if(SANDBOXED(id, IDF_MAP|IDF_SAFE)) \
     { \
