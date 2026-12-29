@@ -1469,7 +1469,7 @@ static void limitmovie(int due, int step)
 #endif
 
 #define FRAMESTEPMAX 200 // most game time a frame plays offline, or online after a stall
-VAR(0, serverframestall, 200, 1000, 60000); // a frame of an online game longer than this is a stall, which is played as a much shorter one
+#define FRAMESTALL 1000 // an online frame longer than this is a stall, played as FRAMESTEPMAX
 
 int updatetimer(bool limit)
 {
@@ -1504,7 +1504,7 @@ int updatetimer(bool limit)
 
 #ifndef STANDALONE
     // a long frame plays as one capped step; online only a stall does, as replaying it would flood the server with everything that happened meanwhile
-    if(limit && curtime > FRAMESTEPMAX && (curtime > serverframestall || (!connected(false, false) && !hasnonlocalclients()))) curtime = FRAMESTEPMAX;
+    if(limit && curtime > FRAMESTEPMAX && (curtime > FRAMESTALL || (!connected(false, false) && !hasnonlocalclients()))) curtime = FRAMESTEPMAX;
 #endif
 
     lastmillis += curtime;
