@@ -4376,8 +4376,9 @@ namespace client
                         if(attrs.inrange(k)) attrs[k] = val;
                     }
                     if(!isent(type)) break;
+                    int oldtype = entities::ents.inrange(i) ? entities::ents[i]->type : NOTUSED;
                     mpeditent(i, vec(x, y, z), type, attrs, false);
-                    entities::setspawn(i, 0);
+                    if(type != oldtype || enttype[type].usetype != EU_ITEM) entities::setspawn(i, 0); // an item stays as the server last said
                     break;
                 }
 

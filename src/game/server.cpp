@@ -8583,6 +8583,7 @@ namespace server
                     if(newtype != oldtype && inrange)
                     {
                         sents[n].type = newtype;
+                        sents[n].spawned = false;
                         tweaked = true;
                     }
                     int numattrs = getint(p), realattrs = min(max(max(5, numattrs), inrange ? enttype[sents[n].type].numattrs : 0), MAXENTATTRS);
@@ -8608,11 +8609,11 @@ namespace server
                             putint(ci->messages, sents[n].attrs.length());
                             loopvk(sents[n].attrs) putint(ci->messages, sents[n].attrs[k]);
                         });
-                        if(sents[n].type == TRIGGER && sents[n].spawned)
+                        if(sents[n].type == TRIGGER && (sents[n].spawned || tweaked))
                         { // the edit resets it for everyone but the editor, who has to be told
                             sents[n].spawned = false;
                             sents[n].millis = gamemillis;
-                            sendf(ci->clientnum, 1, "ri3", N_TRIGGER, n, 0);
+                            sendf(ci->clientnum, 1, "ri3", N_TRIGGER, n, tweaked ? 2 : 0); // 2 has what it switches there at once
                         }
                         if(tweaked)
                         {
