@@ -1960,7 +1960,7 @@ namespace game
                 }
                 if(crouching || d->crouching(true))
                 {
-                    float zamt = (d->zradius - zrad)*curtime/float(PHYSMILLIS);
+                    float zamt = max(d->zradius - zrad, d->zradius*0.1f)*curtime/float(PHYSMILLIS); // at least some, to get up from lower when moving takes little or no crouching
                     if(crouching)
                     {
                         if(d->actiontime[AC_CROUCH] <= 0) d->actiontime[AC_CROUCH] = lastmillis;
