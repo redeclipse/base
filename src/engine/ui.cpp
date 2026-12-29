@@ -6302,7 +6302,7 @@ namespace UI
     }
 
     #define TEXTFIELD_FLAGS (TEXT_NO_INDENT|TEXT_NO_PARSE)
-    #define TEXTFIELD_DOUBLECLICK 400 // most milliseconds between the clicks of a double or triple click
+    VAR(IDF_PERSIST, textdoubleclick, 50, 400, 5000); // the longest time between the clicks of a double or triple click in a text field
 
     VAR(IDF_PERSIST, uitextcaretblink, 0, 500, VAR_MAX); // how long the text caret stays on and off, 0 = solid
 
@@ -6713,7 +6713,7 @@ namespace UI
             textfieldpressed = true;
             if(textfocus && textfocus != this && textfocus->holdsfocus()) return;
             int pos = hit(cx, cy);
-            if(uitotalmillis - lastclick <= TEXTFIELD_DOUBLECLICK && abs(pos - lastclickpos) <= 1) clicks = clicks%3 + 1;
+            if(uitotalmillis - lastclick <= textdoubleclick && abs(pos - lastclickpos) <= 1) clicks = clicks%3 + 1;
             else clicks = 1;
             lastclick = uitotalmillis;
             lastclickpos = pos;

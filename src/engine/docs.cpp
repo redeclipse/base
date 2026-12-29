@@ -2125,8 +2125,8 @@ namespace docs
     }
     COMMAND(0, docsheading, "ss");
 
-    #define DOCS_SEARCHMAX 50
-    #define DOCS_SNIPPET 40
+    VAR(IDF_PERSIST, docsearchmax, 1, 50, 1000); // the most results a search of the Docs shows
+    VAR(IDF_PERSIST, docsearchsnippet, 0, 40, 500); // characters shown either side of each result in a search of the Docs
 
     // finds text in every page: a list of the page, the anchor of the heading above, that heading and a snippet, four to a result
     static void docssearch(char *query)
@@ -2151,7 +2151,7 @@ namespace docs
                     vector<char> text;
                     blocktext(p, b, text);
                     const char *hit = cubecasefind(text.getbuf(), query);
-                    if(!hit || heading == lastadded || found >= DOCS_SEARCHMAX) continue;
+                    if(!hit || heading == lastadded || found >= docsearchmax) continue;
                     lastadded = heading; // one result per section
                     string anchorname = "", headtext = "", snippet;
                     if(heading >= 0)
@@ -2184,7 +2184,7 @@ namespace docs
                             pos = qlen = 0;
                         }
                     }
-                    int from = max(pos - DOCS_SNIPPET, 0), to = min(pos + qlen + DOCS_SNIPPET*(qlen ? 1 : 2), text.length()-1);
+                    int from = max(pos - docsearchsnippet, 0), to = min(pos + qlen + docsearchsnippet*(qlen ? 1 : 2), text.length()-1);
                     while(from > 0 && text[from-1] != ' ') from--;
                     formatstring(snippet, "%s%.*s%s", from > 0 ? "..." : "", to - from, &text[from], to < text.length()-1 ? "..." : "");
                     const char *parts[4] = { paths[i], anchorname, headtext, snippet };

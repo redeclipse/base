@@ -2,6 +2,12 @@
 #include "cube.h"
 #include "textbuffer.h"
 
+#define TEXTINDENTMAX 16
+VAR(IDF_PERSIST, textundosteps, 0, 100, 10000); // undo steps a text field keeps
+VAR(IDF_PERSIST, textundobytes, 0, 256*1024, VAR_MAX); // the most memory the undo steps of a text field take
+VAR(IDF_PERSIST, textundogroup, 0, 1000, 60000); // typing this soon after the last keystroke joins its undo step
+VAR(IDF_PERSIST, textindent, 1, 4, TEXTINDENTMAX); // spaces a tab is worth in a text field
+
 static inline bool iswordchar(uchar c) { return iscubealnum(c) || c == '_'; }
 
 TextBuffer::TextBuffer() : caret(0), anchor(0), limit(0), multiline(false), filter(NULL), undobytes(0), grouping(false)
@@ -144,7 +150,7 @@ void TextBuffer::clean(const char *str, int len, vector<char> &buf) const
     loopi(len)
     {
         uchar c = str[i];
-        if(c == '\t') { loopj(multiline ? TEXTBUFFER_INDENT : 1) if(accepts(' ')) buf.add(' '); continue; }
+        if(c == '\t') { loopj(multiline ? textindent : 1) if(accepts(' ')) buf.add(' '); continue; }
         if(c == '\n' && !multiline) c = ' ';
         if(accepts(c)) buf.add(c);
     }
@@ -202,17 +208,17 @@ bool TextBuffer::indent(int millis)
     int start = selstart(), end = selend();
     if(!hasselection() || !memchr(&text[start], '\n', end - start))
     {
-        static const char spaces[TEXTBUFFER_INDENT+1] = "    ";
-        return insert(spaces, TEXTBUFFER_INDENT, EDIT_OTHER, millis) > 0;
+        static const char spaces[TEXTINDENTMAX+1] = "                ";
+        return insert(spaces, textindent, EDIT_OTHER, millis) > 0;
     }
     if(text[end-1] == '\n') end--;
     int ls = linestart(start), le = lineend(end), lines = 1;
     for(int i = ls; i < le; i++) if(text[i] == '\n') lines++;
-    if(length() + lines*TEXTBUFFER_INDENT > limit) return false;
+    if(length() + lines*textindent > limit) return false;
     vector<char> buf;
     for(int i = ls; i <= le; i++)
     {
-        if(i == ls || text[i-1] == '\n') loopj(TEXTBUFFER_INDENT) buf.add(' ');
+        if(i == ls || text[i-1] == '\n') loopj(textindent) buf.add(' ');
         if(i < le) buf.add(text[i]);
     }
     replace(ls, le - ls, buf.getbuf(), buf.length(), EDIT_OTHER, millis);
@@ -230,7 +236,7 @@ bool TextBuffer::unindent(int millis)
     for(int i = ls; i <= le;)
     {
         int n = 0;
-        while(n < TEXTBUFFER_INDENT && i + n < le && text[i+n] == ' ') n++;
+        while(n < textindent && i + n < le && text[i+n] == ' ') n++;
         if(!sel && i == linestart(caret)) caretremoved = min(n, caret - i);
         removed += n;
         i += n;
@@ -268,7 +274,7 @@ void TextBuffer::record(int pos, const char *removed, int removedlen, const char
 {
     clearredos();
     Edit *last = grouping && !undos.empty() ? undos.last() : NULL;
-    if(last && last->kind == kind && (kind == EDIT_CYCLE || millis - last->millis < TEXTBUFFER_UNDOGROUP) && last->after == before && last->afteranchor == beforeanchor)
+    if(last && last->kind == kind && (kind == EDIT_CYCLE || millis - last->millis < textundogroup) && last->after == before && last->afteranchor == beforeanchor)
     {
         bool join = false;
         switch(kind)
@@ -320,7 +326,7 @@ void TextBuffer::record(int pos, const char *removed, int removedlen, const char
 
 void TextBuffer::trimhistory()
 {
-    while(undos.length() > 1 && (undos.length() > TEXTBUFFER_UNDOSTEPS || undobytes > TEXTBUFFER_UNDOBYTES))
+    while(undos.length() > 1 && (undos.length() > textundosteps || undobytes > textundobytes))
     {
         Edit *e = undos.remove(0);
         undobytes -= e->removed.length() + e->inserted.length();

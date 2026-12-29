@@ -1,10 +1,6 @@
 // the text, caret, selection and undo history of a text field, without any drawing or input handling
 #define TEXTBUFFER_LINELIMIT 4096 // most characters a single line field holds
 #define TEXTBUFFER_AREALIMIT 65536 // most characters a text area holds
-#define TEXTBUFFER_UNDOSTEPS 100
-#define TEXTBUFFER_UNDOBYTES (256*1024)
-#define TEXTBUFFER_UNDOGROUP 1000 // typing within this many milliseconds of the last keystroke joins its undo step
-#define TEXTBUFFER_INDENT 4
 
 struct TextBuffer
 {

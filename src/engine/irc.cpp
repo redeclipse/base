@@ -8,6 +8,9 @@ VAR(0, ircpingpong, 5, 120, VAR_MAX);
 VAR(0, irctimeout, 5, 60, VAR_MAX);
 VAR(0, ircautoaway, 0, 15, VAR_MAX); // time in seconds after closing the gui the user is marked as away
 VAR(0, ircnickhighlight, 0, 1, 1);
+#ifndef STANDALONE
+VAR(IDF_PERSIST, irclines, 10, 100, 10000); // lines kept for each IRC channel and network
+#endif
 
 vector<ircnet *> ircnets;
 
@@ -31,7 +34,7 @@ void ircprintf(ircnet *n, int relay, const char *target, const char *msg, ...)
         {
             formatstring(s, "\fs\fa[%s:%s]\fS", n->name, c->name);
             #ifndef STANDALONE
-            c->buffer.addline(str, MAXIRCLINES);
+            c->buffer.addline(str, irclines);
             c->updated |= IRCUP_MSG;
             #endif
             if(n->type == IRCT_RELAY && c->relay >= relay)
@@ -41,7 +44,7 @@ void ircprintf(ircnet *n, int relay, const char *target, const char *msg, ...)
         {
             formatstring(s, "\fs\fa[%s:%s]\fS", n->name, target);
             #ifndef STANDALONE
-            n->buffer.addline(str, MAXIRCLINES);
+            n->buffer.addline(str, irclines);
             n->updated |= IRCUP_MSG;
             #endif
         }
@@ -50,7 +53,7 @@ void ircprintf(ircnet *n, int relay, const char *target, const char *msg, ...)
     {
         formatstring(s, "\fs\fa[%s]\fS", n->name);
         #ifndef STANDALONE
-        n->buffer.addline(str, MAXIRCLINES);
+        n->buffer.addline(str, irclines);
         n->updated |= IRCUP_MSG;
         #endif
     }

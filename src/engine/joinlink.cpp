@@ -23,9 +23,9 @@ extern char *workingdir;
 #define JOINLINK_MSGLEN 300 // longest message over the endpoint, a host and port with room to spare
 #define JOINLINK_HOSTLEN 255 // longest host name DNS allows
 #define JOINLINK_SENDWAIT 10000 // ms a link-started process waits for a running client, which may be loading a map
-#define JOINLINK_TAKEWAIT 2000 // ms a starting client waits for the current owner to give up the endpoint
-#define JOINLINK_RECLAIM 1000 // ms between a waiting client's tries to take the endpoint back
-#define JOINLINK_TIMEOUT 2000 // ms the owner gives a connection to say what it wants
+VAR(IDF_PERSIST, joinlinktakewait, 0, 2000, 60000); // how long a starting game waits for one already running to hand over join links
+VAR(IDF_PERSIST, joinlinkreclaim, 100, 1000, 60000); // how often a game that isn't taking join links tries to, in case the one that was has quit
+VAR(IDF_PERSIST, joinlinktimeout, 100, 2000, 60000); // how long the game gives a program that opened a join link to say what it wants
 
 namespace joinlink
 {
@@ -213,7 +213,7 @@ namespace joinlink
         // identification only, so whoever holds the pipe can't act as us
         DWORD flags = SECURITY_SQOS_PRESENT|SECURITY_IDENTIFICATION;
         HANDLE h = CreateFileA(name, GENERIC_READ|GENERIC_WRITE, 0, NULL, OPEN_EXISTING, flags, NULL);
-        if(h == INVALID_HANDLE_VALUE && GetLastError() == ERROR_PIPE_BUSY && WaitNamedPipeA(name, JOINLINK_TIMEOUT))
+        if(h == INVALID_HANDLE_VALUE && GetLastError() == ERROR_PIPE_BUSY && WaitNamedPipeA(name, joinlinktimeout))
             h = CreateFileA(name, GENERIC_READ|GENERIC_WRITE, 0, NULL, OPEN_EXISTING, flags, NULL);
         if(h == INVALID_HANDLE_VALUE) return false;
         if(!sameuserpipe(h))
@@ -295,7 +295,7 @@ namespace joinlink
         {
             // the reply stays readable until the other end closes, so the pipe is only let go of then
             DWORD avail = 0;
-            if(!PeekNamedPipe(st.pipe, NULL, 0, NULL, &avail, NULL) || totalmillis - st.since > JOINLINK_TIMEOUT) reset();
+            if(!PeekNamedPipe(st.pipe, NULL, 0, NULL, &avail, NULL) || totalmillis - st.since > joinlinktimeout) reset();
             return;
         }
         DWORD got = 0;
@@ -319,7 +319,7 @@ namespace joinlink
                 if(!ok) reset();
             }
         }
-        else if(GetLastError() == ERROR_BROKEN_PIPE || totalmillis - st.since > JOINLINK_TIMEOUT) reset();
+        else if(GetLastError() == ERROR_BROKEN_PIPE || totalmillis - st.since > joinlinktimeout) reset();
     }
 
     static bool writekey(HKEY root, const char *path, const char *name, const char *value)
@@ -563,7 +563,7 @@ namespace joinlink
                 char msg[JOINLINK_MSGLEN];
                 int len = 0;
                 pollfd p = { fd, POLLIN, 0 };
-                while(len < int(sizeof(msg)) - 1 && ::poll(&p, 1, JOINLINK_TIMEOUT / 10) > 0)
+                while(len < int(sizeof(msg)) - 1 && ::poll(&p, 1, joinlinktimeout / 10) > 0)
                 {
                     ssize_t got = read(fd, msg + len, sizeof(msg) - 1 - len);
                     if(got <= 0) break;
@@ -735,7 +735,7 @@ namespace joinlink
             return;
         }
         // the owner lets go once it has replied, so the endpoint frees up shortly after
-        if(send("takeover", JOINLINK_TAKEWAIT)) for(int start = SDL_GetTicks(); int(SDL_GetTicks() - start) < JOINLINK_TAKEWAIT; )
+        if(send("takeover", joinlinktakewait)) for(int start = SDL_GetTicks(); int(SDL_GetTicks() - start) < joinlinktakewait; )
         {
             if(bind())
             {
@@ -781,7 +781,7 @@ namespace joinlink
         }
         if(!joinlinks) return;
         if(st.owner) poll();
-        else if(st.waiting && totalmillis - st.lastclaim >= JOINLINK_RECLAIM) claim();
+        else if(st.waiting && totalmillis - st.lastclaim >= joinlinkreclaim) claim();
     }
 
     // A Steam build started outside Steam would be started again by Steam without its arguments, so the link goes

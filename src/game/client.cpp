@@ -7,6 +7,7 @@ namespace client
     string connectpass = "";
     hashtable<int, const char *>demonames;
 
+    VAR(IDF_PERSIST, getmapretry, 5000, 30000, VAR_MAX); // how long a player missing the map waits before asking the server for it again
     VAR(0, debugmessages, 0, 0, 1);
     ICOMMANDV(0, getready, isready ? 1 : 0);
     ICOMMANDV(0, getmapstate, mapsaving ? 2 : (maploading || loadedmap ? 1 : 0));
@@ -790,7 +791,7 @@ namespace client
         }
         return n;
     }
-    #define HELDVARS_MILLIS 1000 // how often other players' changes to map variables with a change hook are applied
+    VAR(IDF_PERSIST, mapvarapplytime, 0, 1000, 10000); // how often other players' changes to map variables that take work to apply are applied while editing
 
     // another player's change to a map variable whose change hook does work, such as rebuilding the world, waits to be
     // applied with the others at most once a second, the latest value of each, so a flood of them can't freeze the game
@@ -821,7 +822,7 @@ namespace client
     // force applies them now, such as before taking a snapshot of the map, which must hold every change received
     void applyheldvars(bool force = false)
     {
-        if(heldvars.empty() || (!force && heldvarlast && totalmillis - heldvarlast < HELDVARS_MILLIS)) return;
+        if(heldvars.empty() || (!force && heldvarlast && totalmillis - heldvarlast < mapvarapplytime)) return;
         heldvarlast = totalmillis ? totalmillis : 1;
         deferallchanged(true); // rebuilt once for them all
         loopv(heldvars)
@@ -3190,7 +3191,7 @@ namespace client
                 if(m_defend(game::gamemode)) defend::sendnames(p);
                 sendgameinfo = false;
             }
-            if(gs_playing(game::gamestate) && needsmap && !gettingmap && totalmillis-needsmap >= 30000)
+            if(gs_playing(game::gamestate) && needsmap && !gettingmap && totalmillis-needsmap >= getmapretry)
             {
                 p.reliable();
                 putint(p, N_GETMAP);

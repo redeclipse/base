@@ -2,7 +2,6 @@ enum { IRCC_NONE = 0, IRCC_JOINING, IRCC_JOINED, IRCC_KICKED, IRCC_BANNED };
 enum { IRCCT_NONE = 0, IRCCT_AUTO };
 #ifndef STANDALONE
 enum { IRCUP_NEW = 1<<0, IRCUP_MSG = 1<<1, IRCUP_LEAVE = 1<<2 };
-#define MAXIRCLINES 100
 struct ircbuf
 {
     int newlines;
