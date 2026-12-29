@@ -84,6 +84,10 @@ GFVAR(IDF_MAP, 0, aircoast, FVAR_NONZERO, 25.f, 1000);
 GFVAR(IDF_GAMEMOD, 0, aircoastscale, FVAR_NONZERO, 1, FVAR_MAX);
 GFVAR(IDF_MAP, 0, slidecoast, FVAR_NONZERO, 50.f, 1000);
 GFVAR(IDF_GAMEMOD, 0, slidecoastscale, FVAR_NONZERO, 1, FVAR_MAX);
+GFVAR(IDF_GAMEMOD, 0, crouchheight, 0.1f, 0.7f, 1); // height of players crouching and still or sliding, as a share of their standing height
+GFVAR(IDF_GAMEMOD, 0, crouchheightmoving, 0.1f, 0.9f, 1); // height of players crouching on the move, as a share of their standing height
+GFVAR(IDF_GAMEMOD, 0, flooredheight, 0.1f, 0.3f, 1); // height of an actor lying on the floor after a dropkick, as a share of its standing height
+GFVAR(IDF_GAMEMOD, 0, guardradius, 0, 3.f, 16); // how much bigger players count as when projectiles and the crosshair are checked against them
 
 GVARF(IDF_GAMEMOD, 0, forcemapvariant, 0, 0, MPV_MAX-1, if(sv_forcemapvariant) server::changemapvariant(sv_forcemapvariant), if(forcemapvariant) changemapvariant(forcemapvariant));
 GVARF(IDF_GAMEMOD, 0, forcetriggerid, -1, -1, TRIGGERIDS, server::changelayout(), );
@@ -324,6 +328,7 @@ GVAR(IDF_GAMEMOD, 0, duelclear, 0, 1, 1); // clear items in duel
 GVAR(IDF_GAMEMOD, 0, duelregen, 0, 0, 1); // allow regen in duel
 GVAR(IDF_GAMEMOD, 0, dueldelay, 500, 1000, VAR_MAX); // round continues for this length after winning
 GVAR(IDF_GAMEMOD, 0, duelcooloff, 0, 3000, VAR_MAX); // cool off period before duel goes to next round
+GVAR(IDF_GAMEMOD, 0, duelcheckdelay, 0, 5000, VAR_MAX); // how long after a round starts before players who still have not spawned lose their place in it
 GVAR(IDF_GAMEMOD, 0, duelcycle, 0, 2, 3); // determines if players are force-cycled after a certain number of wins (bit: 0 = off, 1 = non-team games, 2 = team games)
 GVAR(IDF_GAMEMOD, 0, duelcycles, 0, 2, VAR_MAX); // maximum wins in a row before force-cycling (0 = num team/total players)
 GVAR(IDF_GAMEMOD, 0, duelaffinity, 0, 1, 2); // 0 = off, 1 = on enter can respawn next iter, 2 = on enter can respawn immediately

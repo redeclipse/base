@@ -1911,7 +1911,7 @@ namespace game
         {
             if(d->floored())
             { // lies low until it gets up
-                float low = d->zradius*FLOOREDLOW;
+                float low = d->zradius*flooredheight;
                 if(d->dropkick == DROPKICK_RISE) d->height = low + (d->zradius - low)*clamp((lastmillis - d->dropkickmillis)/float(A(d->actortype, dropkickrise)), 0.f, 1.f);
                 else d->height = max(d->height - (d->zradius - low)*curtime/float(PHYSMILLIS), low);
             }
@@ -1919,7 +1919,7 @@ namespace game
             {
                 bool sliding = d->impulsetimer(IM_T_SLIDE) != 0, crouching = sliding || (d->action[AC_CROUCH] && A(d->actortype, abilities)&(1<<A_A_CROUCH)),
                     moving = d->move || d->strafe || (d->physstate < PHYS_SLOPE && !physics::laddercheck(d)), ishi = moving && !sliding;
-                float zradlo = d->zradius*CROUCHLOW, zradhi = d->zradius*CROUCHHIGH, zrad = ishi ? zradhi : zradlo;
+                float zradlo = d->zradius*crouchheight, zradhi = d->zradius*crouchheightmoving, zrad = ishi ? zradhi : zradlo;
                 vec old = d->o;
 
                 if(A(d->actortype, abilities)&(1<<A_A_CROUCH) && (!crouching || ishi))
@@ -3333,7 +3333,7 @@ namespace game
         {
             if(!o || o == at || !o->isalive() || !physics::issolid(o, at)) continue;
             float dist;
-            if(intersect(o, from, to, dist, GUARDRADIUS) && dist < bestdist)
+            if(intersect(o, from, to, dist, guardradius) && dist < bestdist)
             {
                 best = o;
                 bestdist = dist;
@@ -4383,7 +4383,7 @@ namespace game
         {
             if(!o || o == focus || !o->isalive() || !physics::issolid(o, focus)) continue;
             float dist = 1e16f;
-            if(intersect(o, camera1->o, pos, dist, GUARDRADIUS) && dist < bestdist)
+            if(intersect(o, camera1->o, pos, dist, guardradius) && dist < bestdist)
             {
                 best = o;
                 bestdist = dist;

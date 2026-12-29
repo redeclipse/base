@@ -371,7 +371,7 @@ struct duelservmode : servmode
                     log.push();
 
                     dueltime = dueldeath = -1;
-                    duelcheck = gamemillis+5000;
+                    duelcheck = gamemillis+G(duelcheckdelay);
                 }
                 else shrink();
                 position();

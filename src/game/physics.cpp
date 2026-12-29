@@ -1779,7 +1779,7 @@ namespace physics
     void renderboundboxes(physent *d, const vec &rad, const vec &o)
     {
         if(!gameent::is(d)) return;
-        vec pos = vec(o).sub(GUARDRADIUS), radius = vec(rad).add(GUARDRADIUS*2);
+        vec pos = vec(o).sub(guardradius), radius = vec(rad).add(guardradius*2);
         loopj(6) boxs(j, pos, radius);
         gameent *e = (gameent *)d;
         if(!actors[e->actortype].collidezones || (e == game::focus && !game::thirdpersonview())) return;

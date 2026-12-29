@@ -1820,13 +1820,13 @@ namespace ai
                 if(!dir.iszero())
                 {
                     bool reroute = false, found = false;
-                    vec pos = vec(dir).mul(d->radius + GUARDRADIUS * 2).add(d->o);
+                    vec pos = vec(dir).mul(d->radius + guardradius * 2).add(d->o);
                     loopk(3)
                     {
                         if(clipped(pos))
                         {
                             if(k == 2) pos = d->o;
-                            pos.z -= GUARDRADIUS * (k + 1);
+                            pos.z -= guardradius * (k + 1);
                             reroute = true;
                         }
                         else

@@ -625,7 +625,7 @@ namespace projs
             if(!fwd.iszero()) loopi(20)
             {
                 proj.o.sub(fwd);
-                if(!collide(&proj, vec(0, 0, 0), 0.f, proj.projcollide&COLLIDE_DYNENT, true, GUARDRADIUS) && (proj.stick ? collideplayer != proj.stick : !collideplayer))
+                if(!collide(&proj, vec(0, 0, 0), 0.f, proj.projcollide&COLLIDE_DYNENT, true, guardradius) && (proj.stick ? collideplayer != proj.stick : !collideplayer))
                     break;
             }
             #endif
@@ -1300,7 +1300,7 @@ namespace projs
             if(eyedist > 0)
             {
                 eyedir.safenormalize();
-                float blocked = tracecollide(&proj, proj.owner->o, eyedir, eyedist, RAY_CLIPMAT|RAY_ALPHAPOLY, false, GUARDRADIUS);
+                float blocked = tracecollide(&proj, proj.owner->o, eyedir, eyedist, RAY_CLIPMAT|RAY_ALPHAPOLY, false, guardradius);
                 if(blocked >= 0)
                 {
                     proj.o = vec(eyedir).mul(blocked-max(proj.radius, 1e-3f)).add(proj.owner->o);
@@ -1872,7 +1872,7 @@ namespace projs
                 for(int iters = inside + 8; iters > 0; iters--)
                 {
                     proj.o.sub(rev);
-                    if(collide(&proj, dir, 0.f, collidemod&COLLIDE_DYNENT, true, GUARDRADIUS))
+                    if(collide(&proj, dir, 0.f, collidemod&COLLIDE_DYNENT, true, guardradius))
                         if(!collideinside && (!collideplayer || collidemod&(collideplayer->type == ENT_PROJ ? COLLIDE_SHOTS : COLLIDE_PLAYER)))
                         {
                             if(collideplayer) d = collideplayer;
@@ -1947,7 +1947,7 @@ namespace projs
                     loopi(WF(WK(proj.flags), proj.weap, drill, WS(proj.flags)))
                     {
                         proj.o.add(vec(dir).safenormalize());
-                        if(!collide(&proj, dir, 0.f, collidemod&COLLIDE_DYNENT, false, GUARDRADIUS) && !collideinside && !collideplayer) return 1;
+                        if(!collide(&proj, dir, 0.f, collidemod&COLLIDE_DYNENT, false, guardradius) && !collideinside && !collideplayer) return 1;
                     }
                     proj.o = orig; // continues below
                 }
@@ -2016,7 +2016,7 @@ namespace projs
         if(!ret) return 0;
         if(!skip && proj.interacts && checkitems(proj, pos, dir, proj.o.dist(pos))) return -1;
         if(proj.projtype == PROJ_SHOT) updatetaper(proj, proj.distance+proj.o.dist(pos));
-        if(ret == 1 && (collide(&proj, dir, 0.f, proj.projcollide&COLLIDE_DYNENT, true, GUARDRADIUS) || collideinside))
+        if(ret == 1 && (collide(&proj, dir, 0.f, proj.projcollide&COLLIDE_DYNENT, true, guardradius) || collideinside))
             ret = impact(proj, dir, collideplayer, collidezones, collidewall, collideinside);
         return ret;
     }
@@ -2035,7 +2035,7 @@ namespace projs
                 if(scandist > 0)
                 {
                     scan.mul(1/scandist);
-                    dist = tracecollide(&proj, proj.from, scan, scandist, RAY_CLIPMAT|RAY_ALPHAPOLY, proj.projcollide&COLLIDE_DYNENT, GUARDRADIUS);
+                    dist = tracecollide(&proj, proj.from, scan, scandist, RAY_CLIPMAT|RAY_ALPHAPOLY, proj.projcollide&COLLIDE_DYNENT, guardradius);
                     if(dist >= 0)
                     {
                         proj.o = vec(proj.from).add(vec(scan).mul(dist));
@@ -2052,7 +2052,7 @@ namespace projs
             if(maxdist <= 0) return ret;
             ray.mul(1/maxdist);
             if(!skip && proj.interacts && checkitems(proj, pos, ray, maxdist)) return -1;
-            dist = tracecollide(&proj, pos, ray, maxdist, RAY_CLIPMAT|RAY_ALPHAPOLY, proj.projcollide&COLLIDE_DYNENT, GUARDRADIUS);
+            dist = tracecollide(&proj, pos, ray, maxdist, RAY_CLIPMAT|RAY_ALPHAPOLY, proj.projcollide&COLLIDE_DYNENT, guardradius);
             total = dist >= 0 ? dist : maxdist;
             if(total > 0) proj.o.add(vec(ray).mul(total));
         }
@@ -2073,9 +2073,9 @@ namespace projs
                 if(proj.spawntime && lastmillis-proj.spawntime >= delay*2) proj.escaped = true;
                 else if(proj.projcollide&COLLIDE_FROMTO)
                 {
-                    if(!pltracecollide(&proj, pos, ray, dir.magnitude(), GUARDRADIUS) || collideplayer != proj.owner) proj.escaped = true;
+                    if(!pltracecollide(&proj, pos, ray, dir.magnitude(), guardradius) || collideplayer != proj.owner) proj.escaped = true;
                 }
-                else if(!plcollide(&proj, ray, true, GUARDRADIUS) || collideplayer != proj.owner) proj.escaped = true;
+                else if(!plcollide(&proj, ray, true, guardradius) || collideplayer != proj.owner) proj.escaped = true;
             }
         }
     }
@@ -2429,7 +2429,7 @@ namespace projs
         float maxdist = ray.magnitude();
         if(maxdist <= 0) return 1; // not moving anywhere, so assume still alive since it was already alive
         ray.mul(1/maxdist);
-        float dist = tracecollide(&proj, proj.from, ray, maxdist, RAY_CLIPMAT|RAY_ALPHAPOLY, proj.projcollide&COLLIDE_DYNENT, GUARDRADIUS);
+        float dist = tracecollide(&proj, proj.from, ray, maxdist, RAY_CLIPMAT|RAY_ALPHAPOLY, proj.projcollide&COLLIDE_DYNENT, guardradius);
         if(dist >= 0)
         {
             vec dir = vec(proj.dest).sub(proj.from).safenormalize();
@@ -2602,7 +2602,7 @@ namespace projs
 
                         if(proxim == 2 && !proj.beenused)
                         {
-                            float blocked = tracecollide(&proj, proj.o, proj.norm, dist, RAY_CLIPMAT|RAY_ALPHAPOLY, true, GUARDRADIUS);
+                            float blocked = tracecollide(&proj, proj.o, proj.norm, dist, RAY_CLIPMAT|RAY_ALPHAPOLY, true, guardradius);
                             if(blocked >= 0 && collideplayer && collideplayer->state == CS_ALIVE && physics::issolid(collideplayer, &proj, true, false))
                             {
                                 proj.beenused = 1;

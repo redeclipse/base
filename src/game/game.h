@@ -350,10 +350,6 @@ ENUM_VAR(SPHY_SERVER, (1<<SPHY_EXTINGUISH)|(1<<SPHY_BUFF)|(1<<SPHY_HACKED)|(1<<S
     en(um, None, NONE) en(um, Wind Up, WINDUP) en(um, Flight, FLIGHT) en(um, Floored, FLOORED) en(um, Rise, RISE) en(um, Max, MAX)
 ENUM_DLN(DROPKICK);
 
-#define CROUCHLOW 0.7f
-#define FLOOREDLOW 0.3f
-#define CROUCHHIGH 0.9f
-#define GUARDRADIUS 3.f
 #define PHYSMILLIS 250
 #define DEATHMILLIS 300
 
