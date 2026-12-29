@@ -8,7 +8,7 @@ namespace spectv
 
     VAR(IDF_PERSIST, spectvinterestmultitime, 0, 4000, 60000); // how soon after the last a kill counts towards spectvinterestmultikill
     FVAR(IDF_PERSIST, spectvinterestengagedist, 0, 600.f, 4096); // how near an enemy counts for spectvinterestengaged
-    FVAR(IDF_PERSIST, spectvinteresttopspeed, 1, 150.f, 1000); // the speed that earns spectvinterestspeed in full
+    FVAR(IDF_PERSIST, spectvinteresttopspeed, 1, 150.f, 1000); // the speed that earns spectvinterestspeed in full, half of which counts an Objective as moving
     VAR(IDF_PERSIST, spectvinterestconvergemax, 0, 4, 64); // the most players counted for spectvinterestconverge
     FVAR(IDF_PERSIST, spectvinterestconvergedist, 0, 400.f, 4096); // how near a loose Objective players must be to count for spectvinterestconverge
 

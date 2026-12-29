@@ -1101,7 +1101,7 @@ namespace webapi
         if(changed || count) publish(buf);
     }
 
-    // pings shift a little with every pong and matter little, so they go every 30 seconds to the viewers who asked
+    // pings shift a little with every pong and matter little, so they go every httppingcheck to the viewers who asked
     VAR(0, httppingcheck, 1000, 30000, VAR_MAX); // how often players' pings are sent to viewers of the Event feed who asked for them
     struct pingseen
     {
@@ -1495,7 +1495,7 @@ namespace webapi
         copystring(s.token, privilege > HTTP_PUBLIC ? token : "");
         lastscores.shrink(0);
         memset(lastteamscores, -1, sizeof(lastteamscores));
-        // its first ping lists everyone, sent to it alone so the others keep to every 30 seconds
+        // its first ping lists everyone, sent to it alone so the others keep to every httppingcheck
         if(http::feedwants(s.events, "ping"))
         {
             vector<char> buf;

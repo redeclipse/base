@@ -338,7 +338,7 @@ GVAR(IDF_GAMEMOD, 0, duelclear, 0, 1, 1); // clear items in duel
 GVAR(IDF_GAMEMOD, 0, duelregen, 0, 0, 1); // allow regen in duel
 GVAR(IDF_GAMEMOD, 0, dueldelay, 500, 1000, VAR_MAX); // round continues for this length after winning
 GVAR(IDF_GAMEMOD, 0, duelcooloff, 0, 3000, VAR_MAX); // cool off period before duel goes to next round
-GVAR(IDF_GAMEMOD, 0, duelcheckdelay, 0, 5000, VAR_MAX); // how long after a round starts before players who still have not spawned lose their place in it
+GVAR(IDF_GAMEMOD, 0, duelcheckdelay, 0, 5000, 3600000); // how long after a round starts before players who still have not spawned lose their place in it
 GVAR(IDF_GAMEMOD, 0, duelcycle, 0, 2, 3); // determines if players are force-cycled after a certain number of wins (bit: 0 = off, 1 = non-team games, 2 = team games)
 GVAR(IDF_GAMEMOD, 0, duelcycles, 0, 2, VAR_MAX); // maximum wins in a row before force-cycling (0 = num team/total players)
 GVAR(IDF_GAMEMOD, 0, duelaffinity, 0, 1, 2); // 0 = off, 1 = on enter can respawn next iter, 2 = on enter can respawn immediately
@@ -503,7 +503,7 @@ GVAR(IDF_GAMEMOD, 0, aienemymemory, 0, 1000, 3600000); // how long a bot sticks 
 GVAR(IDF_GAMEMOD, 0, aienemymemoryskill, 0, 10, 1000000); // how much longer than aienemymemory for each point of a bot's skill
 GVAR(IDF_GAMEMOD, 0, aipursuememory, 0, 1000, 3600000); // how long a bot pursuing an enemy keeps after them once they're out of sight, before aipursuememoryskill
 GVAR(IDF_GAMEMOD, 0, aipursuememoryskill, 0, 30, 1000000); // how much longer than aipursuememory for each point of a bot's skill
-GVAR(IDF_GAMEMOD, 0, aienemyswitch, 0, 50, 1000000); // how long a bot takes to consider a new enemy, for each point of skill short of 111
+GVAR(IDF_GAMEMOD, 0, aienemyswitch, 0, 50, 1000000); // how long after choosing an enemy a bot still looks for a better one, for each point of skill short of 111
 GVAR(IDF_GAMEMOD, 0, aiitemgoalslow, 0, 2000, 3600000); // wait between a bot's goals to fetch an item at skill 0
 GVAR(IDF_GAMEMOD, 0, aiitemgoalfast, 0, 500, 3600000); // wait between a bot's goals to fetch an item at skill 100
 GVAR(IDF_GAMEMOD, 0, ailookpaintime, 0, 500, VAR_MAX); // how recently a bot must be hit to look round for who did it

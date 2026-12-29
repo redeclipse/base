@@ -940,7 +940,7 @@ namespace master
         }
     }
 
-    // PATCH /signin/account with a displayname, at most once an hour; "" clears it, so it's filled in again from the game or Discord
+    // PATCH /signin/account with a displayname, at most once every accountdisplaywait; "" clears it, so it's filled in again from the game or Discord
     static void routeownerset(httprequest &req, httpresponse &res)
     {
         authuser *u = NULL;

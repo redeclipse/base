@@ -1,5 +1,5 @@
 #define MAXLIGHTNINGSTEPS 64
-VAR(IDF_PERSIST, lightningstep, 1, 8, 64); // length of each segment of a lightning bolt
+VAR(IDF_PERSIST, lightningstep, 1, 8, 64); // length of each segment of a lightning bolt, which has at most 64
 int lnjitterx[2][MAXLIGHTNINGSTEPS], lnjittery[2][MAXLIGHTNINGSTEPS];
 int lnjitterframe = 0, lastlnjitter = 0;
 

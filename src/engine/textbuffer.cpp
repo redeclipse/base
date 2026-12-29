@@ -3,7 +3,7 @@
 #include "textbuffer.h"
 
 #define TEXTINDENTMAX 16
-VAR(IDF_PERSIST, textundosteps, 0, 100, 10000); // undo steps a text field keeps
+VAR(IDF_PERSIST, textundosteps, 1, 100, 10000); // undo steps a text field keeps
 VAR(IDF_PERSIST, textundobytes, 0, 256*1024, VAR_MAX); // the most memory the undo steps of a text field take
 VAR(IDF_PERSIST, textundogroup, 0, 1000, 60000); // typing this soon after the last keystroke joins its undo step
 VAR(IDF_PERSIST, textindent, 1, 4, TEXTINDENTMAX); // spaces a tab is worth in a text field
