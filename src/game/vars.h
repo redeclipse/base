@@ -85,7 +85,7 @@ GFVAR(IDF_GAMEMOD, 0, aircoastscale, FVAR_NONZERO, 1, FVAR_MAX);
 GFVAR(IDF_MAP, 0, slidecoast, FVAR_NONZERO, 50.f, 1000);
 GFVAR(IDF_GAMEMOD, 0, slidecoastscale, FVAR_NONZERO, 1, FVAR_MAX);
 GFVAR(IDF_GAMEMOD, 0, footstepsounddist, 0.1f, 1.5f, 16); // how near the ground a player's foot must be to make a sound
-GVAR(IDF_GAMEMOD, 0, affinityfadetime, 1, 1000, 10000); // how long a bomb or its goal takes to fade in once it's shown
+GVAR(IDF_GAMEMOD, 0, affinityfadetime, 1, 1000, 10000); // how long a bomb or its goal, and the marker of a flag or bomb, takes to fade in once it's shown
 GVAR(IDF_GAMEMOD, 0, affinityinterptime, 0, 500, 5000); // how long a flag or bomb takes to glide to where it was reset
 GVAR(IDF_GAMEMOD, 0, entityspawntime, 1, 250, 5000); // how long an item takes to drop in when it spawns
 GVAR(IDF_GAMEMOD, 0, entityspawnheight, 0, 32, 256); // how far above its place an item starts when it spawns
