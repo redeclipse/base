@@ -4019,6 +4019,20 @@ namespace ai
         }
     }
 
+    static bool standingon(gameent *d)
+    { // whether anyone is on top of an actor on the floor, rather than beside it or lying in the same place
+        vec feet = d->feetpos();
+        gameent *e = NULL;
+        int numdyns = game::numdynents();
+        loopi(numdyns) if((e = (gameent *)game::iterdynents(i)) && e != d && e->isalive())
+        {
+            float r = d->radius + e->radius;
+            vec o = vec(e->feetpos()).sub(feet);
+            if(o.z >= d->height*0.75f && o.z <= d->zradius + d->aboveeye && vec(o.x, o.y, 0).squaredlen() < r*r && physics::issolid(e, d)) return true;
+        }
+        return false;
+    }
+
     static bool rundropkick(gameent *d)
     { // carries out a dropkick from the wind-up until it is back on its feet, during which it does nothing else
         if(!d->dropkick) return false;
@@ -4059,16 +4073,16 @@ namespace ai
                 break;
             case DROPKICK_FLOORED:
             {
-                if(millis < A(d->actortype, dropkickfloor)) break;
+                if(millis < A(d->actortype, dropkickfloor) || standingon(d)) break; // whoever is on top of it will move
                 vec old = d->o;
                 float height = d->height;
                 d->o.z += d->zradius - d->height;
                 d->height = d->zradius;
-                bool room = !collide(d, vec(0, 0, 1), 0, false) && !collideinside, blocked = collideplayer != NULL; // somebody on top of it will move
+                bool room = !collide(d, vec(0, 0, 1), 0, false) && !collideinside;
                 d->o = old;
                 d->height = height;
                 if(room) game::setdropkick(d, DROPKICK_RISE);
-                else if(millis >= DROPKICKSTUCK && !blocked) game::suicide(d, HIT_LOST);
+                else if(millis >= DROPKICKSTUCK) game::suicide(d, HIT_LOST);
                 break;
             }
             case DROPKICK_RISE: default:
