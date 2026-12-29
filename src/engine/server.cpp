@@ -922,6 +922,8 @@ static int masteroutpos = 0, masterinpos = 0, masterscanpos = 0; // masterscanpo
 VAR(0, servermasterlink, 0, 1, 1);
 VAR(0, servermasterlinkport, 1, HTTP_LISTEN, 65535);
 VAR(0, servermasterlinktls, 0, 1, 1);
+VAR(0, servermasterlinkretry, 10000, 600000, VAR_MAX); // how long after the web link to the master fails before it is tried again, the plain connection being used meanwhile
+VAR(0, servermastertimeout, 1000, 60000, VAR_MAX); // how long connecting to the master can take
 static int masterlink = -1, linkfailed = 0;
 // with a link over checked TLS the plain text protocol is never used instead, as anyone in the way could force that and answer for the master
 static bool masterlinkonly() { return servermasterlink && servermasterlinktls; }
@@ -1024,7 +1026,7 @@ ENetSocket connectmaster(bool reuse)
     if(reuse && mastersock != ENET_SOCKET_NULL) return mastersock;
     if(!servermaster[0]) return ENET_SOCKET_NULL;
     if(reuse && masterlink >= 0) return ENET_SOCKET_NULL;
-    if(reuse && servermasterlink && (masterlinkonly() || !linkfailed || totalmillis - linkfailed >= 10*60*1000))
+    if(reuse && servermasterlink && (masterlinkonly() || !linkfailed || totalmillis - linkfailed >= servermasterlinkretry))
     {
         defformatstring(url, "%s://%s:%d" HTTP_API "/link", servermasterlinktls ? "wss" : "ws", servermaster, servermasterlinkport);
         masterlink = http::wsopen(url, masterlinkevent);
@@ -1142,7 +1144,7 @@ void processmasterinput()
 
 void flushmasteroutput()
 {
-    if(masterconnecting && totalmillis - masterconnecting >= 60000)
+    if(masterconnecting && totalmillis - masterconnecting >= servermastertimeout)
     {
         conoutf(colourred, "Could not connect to master server");
         disconnectmaster();
@@ -1210,6 +1212,7 @@ void sendqueryreply(ucharbuf &p)
 VAR(0, serverqueryrate, 0, 4, VAR_MAX); // info query replies per second to one address, 0 = no limit
 VAR(0, serverqueryburst, 1, 16, VAR_MAX); // info query replies one address can use at once
 VAR(0, serverquerytotal, 0, 500, VAR_MAX); // info query replies per second to all addresses, 0 = no limit
+VAR(0, serverstatusinterval, 1000, 60000, VAR_MAX); // how often a server prints its status, whose averages are worked out over the same time
 
 struct querylimiter
 {
@@ -1357,11 +1360,11 @@ void serverslice(uint timeout)  // main server update, called from main loop in 
         return;
     }
 
-    if(servertype >= 2 && totalmillis-laststatus >= 60000)  // display bandwidth stats, useful for server ops
+    if(servertype >= 2 && totalmillis-laststatus >= serverstatusinterval)  // display bandwidth stats, useful for server ops
     {
         laststatus = totalmillis;
         if(serverhost->totalSentData || serverhost->totalReceivedData || server::numclients())
-            conoutf(colourwhite, "Status: %d clients, %.1f send, %.1f rec (K/sec)\n", server::numclients(), serverhost->totalSentData/60.0f/1024, serverhost->totalReceivedData/60.0f/1024);
+            conoutf(colourwhite, "Status: %d clients, %.1f send, %.1f rec (K/sec)\n", server::numclients(), serverhost->totalSentData/(serverstatusinterval/1000.0f)/1024, serverhost->totalReceivedData/(serverstatusinterval/1000.0f)/1024);
         serverhost->totalSentData = serverhost->totalReceivedData = 0;
     }
 
@@ -1466,7 +1469,7 @@ static void limitmovie(int due, int step)
 #endif
 
 #define FRAMESTEPMAX 200 // most game time a frame plays offline, or online after a stall
-#define FRAMESTALL 1000 // an online frame longer than this is a stall, played as FRAMESTEPMAX
+VAR(0, serverframestall, 200, 1000, 60000); // a frame of an online game longer than this is a stall, which is played as a much shorter one
 
 int updatetimer(bool limit)
 {
@@ -1501,7 +1504,7 @@ int updatetimer(bool limit)
 
 #ifndef STANDALONE
     // a long frame plays as one capped step; online only a stall does, as replaying it would flood the server with everything that happened meanwhile
-    if(limit && curtime > FRAMESTEPMAX && (curtime > FRAMESTALL || (!connected(false, false) && !hasnonlocalclients()))) curtime = FRAMESTEPMAX;
+    if(limit && curtime > FRAMESTEPMAX && (curtime > serverframestall || (!connected(false, false) && !hasnonlocalclients()))) curtime = FRAMESTEPMAX;
 #endif
 
     lastmillis += curtime;

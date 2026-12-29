@@ -1,7 +1,7 @@
 // the game's side of the Web API: who a request is, its routes and the Event feed
 
 VAR(0, httpsessiontime, 60000, 1800000, VAR_MAX); // how long a session token lasts unused
-#define SESSION_REPORT 300000 // how often refusing sessions past httpsessionmax is reported
+VAR(0, httpsessionreport, 1000, 300000, VAR_MAX); // how often a server says in its log that it is refusing sessions past httpsessionmax
 VAR(0, httpsessionmax, 1, 4096, VAR_MAX); // sessions held at once, past which only moderators and above get one, in place of the least recently used ordinary one
 VAR(0, httpfeedchat, 0, 1, 1); // public chat goes to the Event feed
 VAR(0, httprelay, 0, 2, 2); // what the master may relay: 0 nothing, 1 public routes and the Event feed, 2 everything
@@ -319,7 +319,7 @@ namespace webapi
             int oldest = -1;
             if((privilege&PRIV_TYPE) >= PRIV_MODERATOR) loopv(sessions)
                 if((sessions[i]->privilege&PRIV_TYPE) < PRIV_MODERATOR && (oldest < 0 || sessions[i]->lastused < sessions[oldest]->lastused)) oldest = i;
-            bool report = !fullreported || totalmillis - fullreported >= SESSION_REPORT;
+            bool report = !fullreported || totalmillis - fullreported >= httpsessionreport;
             if(report) fullreported = max(totalmillis, 1);
             if(oldest < 0) return report ? SESSION_FULLREPORT : SESSION_FULL;
             endsession(sessions.removeunordered(oldest));
@@ -1102,7 +1102,7 @@ namespace webapi
     }
 
     // pings shift a little with every pong and matter little, so they go every 30 seconds to the viewers who asked
-    #define PINGCHECK 30000
+    VAR(0, httppingcheck, 1000, 30000, VAR_MAX); // how often players' pings are sent to viewers of the Event feed who asked for them
     struct pingseen
     {
         int cn, ping;
@@ -1142,7 +1142,7 @@ namespace webapi
 
     void checkpings()
     {
-        if(totalmillis - lastpingcheck < PINGCHECK) return;
+        if(totalmillis - lastpingcheck < httppingcheck) return;
         lastpingcheck = totalmillis;
         if(!wanted("ping")) { lastpings.shrink(0); return; }
         vector<char> buf;

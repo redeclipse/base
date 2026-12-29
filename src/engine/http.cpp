@@ -231,6 +231,7 @@ namespace http
     VARF(0, httprefusedreport, 0, 3600, 604800, sync()); // seconds between log lines counting connections refused for a ban or block, 0 never
     VAR(0, httpdefertime, 1000, 30000, VAR_MAX); // what a deferred answer may take unless its route asks for longer
     VAR(0, httpstreamping, 1000, 15000, VAR_MAX); // how long a streamed text/event-stream answer goes quiet before a comment keeps it open
+    VAR(0, httpcertcheck, 1000, 60000, VAR_MAX); // how often the HTTPS certificate's files are checked for a renewed one
     VAR(0, httpallowinsecure, 0, 0, 1); // allow routes above Player over plain HTTP from anywhere
     SVAR(0, httpalloworigin, ""); // origins browsers may use the Web API from, empty allows any
 
@@ -1182,7 +1183,7 @@ namespace http
         if(!started) return;
         syncbars();
         if(certpending) loadcert();
-        else if(httpserver && boundport && *httpcertfile && totalmillis - lastcertcheck >= 60000)
+        else if(httpserver && boundport && *httpcertfile && totalmillis - lastcertcheck >= httpcertcheck)
         {
             lastcertcheck = totalmillis;
             struct stat cs, ks;

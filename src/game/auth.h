@@ -106,6 +106,8 @@ ICOMMAND(0, serverauthkey, "ss", (char *name, char *key),
 
 namespace auth
 {
+    VAR(0, servermasterretry, 10000, 60000, VAR_MAX); // how long between tries to connect to the master
+
     int lastconnect = 0, lastregister = 0, quickcheck = 0;
     uint nextauthreq = 1;
     bool hasauth = false, serverauthpending = false, serverauthwarned = false;
@@ -507,7 +509,7 @@ namespace auth
         {
             if(!quickcheck && totalmillis-lastregister >= G(masterinterval)) regserver();
         }
-        else if(!lastconnect || totalmillis-lastconnect >= 60*1000)
+        else if(!lastconnect || totalmillis-lastconnect >= servermasterretry)
         {
             lastconnect = totalmillis ? totalmillis : 1;
             if(connectmaster() == ENET_SOCKET_NULL) return;

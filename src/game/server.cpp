@@ -3651,7 +3651,7 @@ namespace server
 
     // in edit mode the map is streamed as a snapshot from another player; what would go to the joiner after the sender's marker,
     // edits included, is held until the snapshot has loaded, so each edit arrives exactly once
-    #define SNAPSHOT_STALLS 2 // times a player may stop sending the map before they're no longer asked to
+    VAR(0, snapshotstalls, 1, 2, 100); // times a player may stop sending the map before they're no longer asked to, when others join an edited map
 
     void abortsnapshot(clientinfo *ci, bool retry)
     {
@@ -3711,7 +3711,7 @@ namespace server
 
     bool snapshotsource(clientinfo *cs)
     {
-        return cs && cs->actortype == A_PLAYER && cs->name[0] && cs->online && cs->ready && !cs->wantsmap && !cs->mapsnap && cs->mapstalls < SNAPSHOT_STALLS;
+        return cs && cs->actortype == A_PLAYER && cs->name[0] && cs->online && cs->ready && !cs->wantsmap && !cs->mapsnap && cs->mapstalls < snapshotstalls;
     }
 
     bool snapshotwaiting(clientinfo *cs)
