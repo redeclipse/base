@@ -7862,7 +7862,7 @@ namespace server
                             }
                         }
 
-                        if(commit) sendf(-1, 1, "ri3x", N_TRIGGER, ent, sents[ent].spawned ? 1 : 0, cp->clientnum);
+                        if(commit) sendf(-1, 1, "ri3", N_TRIGGER, ent, sents[ent].spawned ? 1 : 0); // the user too, as someone else may have used it first
                         else if(!kin) sendf(cp->clientnum, 1, "ri3", N_TRIGGER, ent, sents[ent].spawned ? 1 : 0);
 
                         if(kin) loopvj(sents[ent].kin) if(sents.inrange(sents[ent].kin[j]))
