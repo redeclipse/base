@@ -777,9 +777,9 @@ void getmapmodelstate(extentity &e, entmodelstate &mdl)
     {
         mdl.anim = e.spawned() ? ANIM_TRIGGER_ON : ANIM_TRIGGER_OFF;
         int duration = entities::triggertime(e);
-        if(e.lastemit > 0 && lastmillis-e.lastemit < duration)
+        if(e.animemit > 0 && lastmillis-e.animemit < duration)
         {
-            mdl.basetime = e.lastemit;
+            mdl.basetime = e.animemit;
             // play it at the speed that has it finish just as the time runs out
             model *m = mapmodels.inrange(e.attrs[0]) ? mapmodels[e.attrs[0]].m : NULL;
             int len = m ? m->animlength(mdl.anim, NULL, mdl.basetime, true) : 0;

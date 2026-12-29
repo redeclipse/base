@@ -2182,15 +2182,7 @@ namespace entities
         {
             if(cantrigger(n) && (e.attrs[1] == TRIG_TOGGLE || e.attrs[1] == TRIG_LINKED || e.attrs[1] == TRIG_ONCE) && (m >= 2 || e.lastemit <= 0 || e.spawned() != spawned))
             {
-                if(m >= 2) e.lastemit = -1;
-                else if(e.lastemit > 0)
-                {
-                    int last = lastmillis - e.lastemit, trig = triggertime(e, true);
-                    if(last > 0 && last < trig) e.lastemit = lastmillis - (trig - last);
-                    else e.lastemit = lastmillis;
-                }
-                else e.lastemit = lastmillis;
-
+                e.lastemit = m >= 2 ? -1 : lastmillis;
                 execlink(NULL, n, false);
             }
         }
@@ -2474,7 +2466,7 @@ namespace entities
                 e.attrs[10] = clamp(e.attrs[10], 0, TRIGRESETMAX); // reset scale, 0 is the map's
                 if(cantrigger(n)) loopv(e.links) if(ents.inrange(e.links[i]) && (ents[e.links[i]]->type == MAPMODEL || ents[e.links[i]]->type == PARTICLES || (ents[e.links[i]]->type == MAPSOUND && ents[e.links[i]]->attrs[0] >= 0) || ents[e.links[i]]->type == LIGHTFX))
                 {
-                    ents[e.links[i]]->lastemit = e.lastemit;
+                    ents[e.links[i]]->lastemit = ents[e.links[i]]->animemit = e.lastemit;
                     ((gameentity *)ents[e.links[i]])->emitent = n;
                     ents[e.links[i]]->setspawned(TRIGSTATE(e.spawned(), e.attrs[4]));
                 }
@@ -2685,6 +2677,20 @@ namespace entities
         return emitsound(e.attrs[0], e.getpos(), NULL, &e.schan, flags, gain, pitch, rolloff, refdist, maxdist, 0, offset, e.attrs[11]);
     }
 
+    // sets a map model opening or closing, and one that was still doing the opposite turns back from where it is
+    void triggermapmodel(gameentity &e, gameentity &trigger, int index)
+    {
+        bool wasspawned = e.spawned();
+        int swing = triggertime(e), wait = triggertime(e, true), last = lastmillis-e.animemit, collide = lastmillis-e.lastemit;
+        bool swinging = e.animemit > 0 && last < swing, waiting = e.lastemit > 0 && (wasspawned ? collide <= wait : collide < wait);
+        e.emitent = index;
+        e.lastemit = e.animemit = trigger.lastemit;
+        e.setspawned(TRIGSTATE(trigger.spawned(), trigger.attrs[4]));
+        if(e.lastemit <= 0 || e.spawned() == wasspawned) return;
+        if(swinging) e.animemit = max(lastmillis - int(triggertime(e)*(1 - last/float(swing))), 1); // its new trigger may give it another duration
+        if(waiting) e.lastemit = max(lastmillis - wait - 1, 1); // its collision hadn't changed yet, so it stays as it was
+    }
+
     void execlink(dynent *d, int index, bool local, int ignore)
     {
         if(!ents.inrange(index) || !maylink(ents[index]->type)) return;
@@ -2699,13 +2705,12 @@ namespace entities
             gameentity &f = *(gameentity *)ents[i];
             if(ents.inrange(ignore) && ents[ignore]->links.find(index) >= 0) continue;
             if(!isallowed(f)) continue;
-            f.emitent = index;
+            if(f.type != MAPMODEL) f.emitent = index;
             switch(f.type)
             {
                 case MAPMODEL:
                 {
-                    f.lastemit = e.lastemit;
-                    if(e.type == TRIGGER) f.setspawned(TRIGSTATE(e.spawned(), e.attrs[4]));
+                    if(e.type == TRIGGER) triggermapmodel(f, e, index);
                     break;
                 }
                 case LIGHTFX:

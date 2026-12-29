@@ -257,9 +257,9 @@ struct modelstate : entmodelstate
 struct extentity : entity                       // part of the entity that doesn't get saved to disk
 {
     int flags;        // the only dynamic state of a map entity
-    int lastemit, emit[3];
+    int lastemit, animemit, emit[3]; // animemit is when a triggered model's animation started, earlier than lastemit if it turned back partway
 
-    extentity() : flags(0), lastemit(0) { emit[0] = emit[1] = emit[2] = 0; }
+    extentity() : flags(0), lastemit(0), animemit(0) { emit[0] = emit[1] = emit[2] = 0; }
 
     bool spawned() const { return (flags&EF_SPAWNED) != 0 && (flags&EF_VIRTUAL) == 0; }
     void setspawned(bool val) { if(val) flags |= EF_SPAWNED; else flags &= ~EF_SPAWNED; }
