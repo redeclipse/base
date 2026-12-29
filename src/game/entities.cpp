@@ -1002,8 +1002,11 @@ namespace entities
     {
         switch(e.type)
         {
-            case TRIGGER: case MAPMODEL: case PARTICLES: case MAPSOUND: case LIGHTFX: case TELEPORT: case PUSHER:
+            case TRIGGER: case MAPMODEL: case PARTICLES: case MAPSOUND: case TELEPORT:
                 return delay ? triggerwait : triggerduration;
+                break;
+            case PUSHER:
+                return delay ? triggerwait : pusherduration;
                 break;
             default: break;
         }
@@ -1850,7 +1853,7 @@ namespace entities
                     }
 
                     int millis = d->lastused(n);
-                    if(millis && lastmillis-millis < triggertime(e)) break;
+                    if(millis && lastmillis-millis < triggertime(e, true)) break;
                     e.lastemit = lastmillis;
 
                     static vector<int> teleports;
@@ -1974,7 +1977,7 @@ namespace entities
                     if(!isallowed(e)) break;
 
                     int millis = d->lastused(n);
-                    if(e.attrs[5] != 3 && millis && lastmillis-millis < triggertime(e)) break;
+                    if(e.attrs[5] != 3 && millis && lastmillis-millis < triggertime(e, true)) break;
 
                     bool inhibit = false;
                     loopenti(PUSHER) if(ents[i]->type == PUSHER)
@@ -1988,7 +1991,7 @@ namespace entities
                                 else
                                 {
                                     int fmillis = d->lastused(i);
-                                    if(fmillis && lastmillis-fmillis >= triggertime(e)) inhibit = true;
+                                    if(fmillis && lastmillis-fmillis >= triggertime(f)) inhibit = true;
                                 }
                                 break;
                             }
@@ -2027,7 +2030,7 @@ namespace entities
                         if(gameent::is(d))
                         {
                             gameent *g = (gameent *)d;
-                            if(e.attrs[5] != 3 || !millis || lastmillis - millis >= triggertime(e)) execlink(g, n, true);
+                            if(e.attrs[5] != 3 || !millis || lastmillis - millis >= triggertime(e, true)) execlink(g, n, true);
                             g->doimpulse(IM_T_PUSHER, lastmillis, e.attrs[10] > 0 ? e.attrs[10] : PHYSMILLIS, 3);
                         }
                         else if(projent::is(d))
