@@ -3001,7 +3001,7 @@ namespace UI
 
     struct Grid : Object
     {
-        int columns;
+        int columns, alignx, aligny; // where the row that isn't full goes, when there is one
         float spacew, spaceh, subw, subh;
         vector<float> widths, heights;
 
@@ -3014,26 +3014,45 @@ namespace UI
             columns = columns_;
             spacew = spacew_;
             spaceh = spaceh_;
+            alignx = aligny = -1;
         }
 
         uchar childalign() const { return 0; }
+
+        int usedcolumns() const { return clamp(columns, 1, max(children.length(), 1)); }
+
+        // the cell the child at an index goes in, and whether its row is the one that isn't full
+        bool getcell(int index, int &column, int &row) const
+        {
+            int cols = usedcolumns(), part = children.length() % cols, skip = part && aligny > 0 ? cols - part : 0;
+            bool partrow = part && (skip ? index < part : index >= children.length() - part);
+            if(skip && !partrow) index += skip;
+            column = index % cols;
+            row = index / cols;
+            if(partrow && alignx > 0) column += cols - part;
+            return partrow;
+        }
 
         void layout()
         {
             widths.setsize(0);
             heights.setsize(0);
 
-            int column = 0, row = 0;
-            loopchildren(o,
+            int cols = usedcolumns();
+            if(!children.empty())
             {
+                loopi(cols) widths.add(0);
+                loopi((children.length() + cols - 1) / cols) heights.add(0);
+            }
+            loopv(children)
+            {
+                Object *o = children[i];
+                int column = 0, row = 0;
+                getcell(i, column, row);
                 o->layout();
-                if(column >= widths.length()) widths.add(o->w);
-                else if(o->w > widths[column]) widths[column] = o->w;
-                if(row >= heights.length()) heights.add(o->h);
-                else if(o->h > heights[row]) heights[row] = o->h;
-                column = (column + 1) % columns;
-                if(!column) row++;
-            });
+                widths[column] = max(widths[column], o->w);
+                heights[row] = max(heights[row], o->h);
+            }
 
             subw = subh = 0;
             loopv(widths) subw += widths[i];
@@ -3046,28 +3065,23 @@ namespace UI
         {
             if(children.empty()) return;
 
-            int row = 0, column = 0;
-            float offsety = 0, sy = 0, offsetx = 0, sx = 0,
-                  cspace = (w - subw) / max(widths.length() - 1, 1),
+            float cspace = (w - subw) / max(widths.length() - 1, 1),
                   cstep = (w - subw) / widths.length(),
                   rspace = (h - subh) / max(heights.length() - 1, 1),
-                  rstep = (h - subh) / heights.length();
-            loopchildren(o,
+                  rstep = (h - subh) / heights.length(), partw = 0, basey = 0;
+            int part = children.length() % widths.length(), lastrow = 0;
+            loopi(part) partw += widths[i] + (i ? cspace : 0);
+            loopv(children)
             {
-                o->x = offsetx;
-                o->y = offsety;
-                o->adjustlayout(sx, sy, widths[column] + cstep, heights[row] + rstep);
-                offsetx += widths[column] + cspace;
-                sx += widths[column] + cstep;
-                column = (column + 1) % columns;
-                if(!column)
-                {
-                    offsetx = sx = 0;
-                    offsety += heights[row] + rspace;
-                    sy += heights[row] + rstep;
-                    row++;
-                }
-            });
+                Object *o = children[i];
+                int column = 0, row = 0;
+                float shift = getcell(i, column, row) && !alignx ? (w - partw)*0.5f : 0, basex = 0;
+                loopj(column) basex += widths[j];
+                while(lastrow < row) basey += heights[lastrow++];
+                o->x = basex + cspace*column + shift;
+                o->y = basey + rspace*row;
+                o->adjustlayout(basex + cstep*column + shift, basey + rstep*row, widths[column] + cstep, heights[row] + rstep);
+            }
         }
     };
 
@@ -3077,6 +3091,8 @@ namespace UI
     UIARGSCALED(Grid, grid, spacew, "f", float, 0.f, FVAR_MAX);
     UIARGSCALED(Grid, grid, spaceh, "f", float, 0.f, FVAR_MAX);
     UIARG(Grid, grid, columns, "i", int, 0, VAR_MAX);
+    // where a row that isn't full goes, with uialign's values, 1:left, centre or right 2:1 = first, with the full rows at the bottom, otherwise last
+    UICMD(Grid, grid, align, "ii", (int *x, int *y), { o->alignx = clamp(*x, -1, 1); o->aligny = clamp(*y, -1, 1); });
 
     struct TableHeader : Object
     {
