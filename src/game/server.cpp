@@ -7372,7 +7372,14 @@ namespace server
                             sendf(-1, 1, "ri3", N_SPHY, cp->clientnum, SPHY_ARM);
                             break;
                         }
-                        case SPHY_WALLRUN: case SPHY_LOCK: case SPHY_SPOT: case SPHY_DROPKICK: getint(p); // eat the data
+                        case SPHY_DROPKICK:
+                        {
+                            int phase = getint(p);
+                            if(!proceed || cp->state != CS_ALIVE || !(A(cp->actortype, abilities)&(1<<A_A_DROPKICK)) || phase < 0 || phase >= DROPKICK_MAX) break;
+                            qmsg = true;
+                            break;
+                        }
+                        case SPHY_WALLRUN: case SPHY_LOCK: case SPHY_SPOT: getint(p); // eat the data
                         default:
                         {
                             if(!proceed || cp->state != CS_ALIVE || idx < 0 || idx >= SPHY_MAX || (SPHY_SERVER&(1<<idx))) break;
