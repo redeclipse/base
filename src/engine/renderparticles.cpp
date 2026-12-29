@@ -1942,8 +1942,6 @@ MPVDECL(FVAR, IDF_MAP, weatherdropenvblend, 0, 0.5f, 1);
 MPVDECL(FVAR, IDF_MAP, weatherdropsize, FVAR_NONZERO, 0.15f, FVAR_MAX);
 MPVDECL(FVAR, IDF_MAP, weatherdroplen, FVAR_NONZERO, 1, FVAR_MAX);
 MPVDECL(FVAR, IDF_MAP, weatherdropvariance, 0, 0.05f, 1);
-MPVDECL(VAR, IDF_MAP, weatherdropmindist, 0, 0, VAR_MAX);
-MPVDECL(VAR, IDF_MAP, weatherdropmaxdist, 0, 0, VAR_MAX);
 
 #define GETMPVDARK(name, type) \
     type get##name() \
