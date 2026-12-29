@@ -3122,6 +3122,8 @@ namespace UI
         void draw(float sx, float sy)
         {
             drawn = true;
+            lastsx = sx;
+            lastsy = sy;
 
             loopchildrange(columns, children.length(), o,
             {
