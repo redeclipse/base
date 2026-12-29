@@ -1860,7 +1860,7 @@ bool soundready(int n, float gain, int flags)
     return true;
 }
 
-int emitsound(int n, vec *pos, physent *d, int *hook, int flags, float gain, float pitch, float rolloff, float refdist, float maxdist, int ends, float offset, int groupid)
+int emitsound(int n, vec *pos, physent *d, int *hook, int flags, float gain, float pitch, float rolloff, float refdist, float maxdist, int ends, float offset, int groupid, int since)
 {
     if(!soundready(n, gain, flags) || !pos) return -1;
 
@@ -1919,6 +1919,7 @@ int emitsound(int n, vec *pos, physent *d, int *hook, int flags, float gain, flo
         s.ends = ends;
         s.offset = clamp(offset, 0.0f, FLT_MAX);
         s.groupid = clamp(groupid, 0, 16);
+        s.since = since;
 
         if(hook) *hook = s.index;
         s.hook = hook;
@@ -2727,7 +2728,7 @@ ALenum soundsource::setup(soundsample *s)
 float soundsource::startoffset()
 {
     if(length <= 0) return 0;
-    return fmodf((mapsoundclock() / 1000.0f) + offset, length);
+    return fmodf(((since > 0 ? max(lastmillis - since, 0) : mapsoundclock()) / 1000.0f) + offset, length);
 }
 
 void soundsource::resync()
@@ -2792,7 +2793,7 @@ void soundsource::reset(bool dohook)
 {
     source = dirfilter = efxfilter = AL_INVALID;
     waiting = NULL;
-    asked = 0;
+    asked = since = 0;
     pos = curpos = vel = vec(0, 0, 0);
     vpos = NULL;
     slot = NULL;

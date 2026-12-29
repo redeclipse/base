@@ -296,6 +296,7 @@ struct soundsource
     soundstream *stream;
     soundsample *waiting; // what it will play once that has loaded
     int asked; // when it should have started
+    int since; // when a looping map sound began, or 0 to follow the match clock
 
     soundsource() : vpos(NULL), index(-1), hook(NULL), cshook(NULL), stream(NULL) { reset(); }
     ~soundsource() { clear(); }
@@ -380,7 +381,7 @@ extern void smartmusic(int type = 0, bool init = false);
 extern void stopmusic();
 extern void updatesounds();
 extern void clearsound();
-extern int emitsound(int n, vec *pos, physent *d = NULL, int *hook = NULL, int flags = 0, float gain = 1, float pitch = 1, float rolloff = -1, float refdist = -1, float maxdist = -1, int ends = 0, float offset = 0, int groupid = 0);
+extern int emitsound(int n, vec *pos, physent *d = NULL, int *hook = NULL, int flags = 0, float gain = 1, float pitch = 1, float rolloff = -1, float refdist = -1, float maxdist = -1, int ends = 0, float offset = 0, int groupid = 0, int since = 0);
 extern int emitsoundpos(int n, const vec &pos, int *hook = NULL, int flags = 0, float gain = 1, float pitch = 1, float rolloff = -1, float refdist = -1, float maxdist = -1, int ends = 0, float offset = 0, int groupid = 0);
 extern int playsound(int n, const vec &pos, physent *d = NULL, int flags = 0, int vol = -1, int maxrad = -1, int minrad = -1, int *hook = NULL, int ends = 0, float offset = 0, int groupid = 0);
 extern void removetrackedsounds(physent *d);

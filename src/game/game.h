@@ -1406,12 +1406,12 @@ AFFINITYPOS(defend);
 AFFINITYPOS(bomber);
 struct gameentity : extentity
 {
-    int schan, affinity, lastspawn, nextemit, lastthirdpos, spawndelay, emitent; // emitent is the entity that last set it off
+    int schan, affinity, lastspawn, nextemit, lastthirdpos, spawndelay, emitent, looped; // emitent is the entity that last set it off, looped when a linked sound began looping
     linkvector kin;
     vec offset, thirdpos, curpos;
     float yaw, pitch;
 
-    gameentity() : schan(-1), affinity(-1), lastspawn(0), nextemit(0), lastthirdpos(0), spawndelay(0), emitent(-1), offset(0, 0, 0), yaw(0), pitch(0) {}
+    gameentity() : schan(-1), affinity(-1), lastspawn(0), nextemit(0), lastthirdpos(0), spawndelay(0), emitent(-1), looped(0), offset(0, 0, 0), yaw(0), pitch(0) {}
     ~gameentity()
     {
         if(issound(schan)) soundsources[schan].clear();

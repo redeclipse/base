@@ -1004,12 +1004,12 @@ namespace entities
         int attr = delay ? enttype[e.type].waitattr : enttype[e.type].durattr;
         if(attr < 0) return 0;
         int millis = e.attrs[attr];
-        if(!millis && !delay && enttype[e.type].canlink&(1<<TRIGGER))
+        if(!millis && !delay && e.type != MAPSOUND && enttype[e.type].canlink&(1<<TRIGGER))
         {
             int n = ((gameentity &)e).emitent;
             if(ents.inrange(n) && ents[n]->type == TRIGGER && e.links.find(n) >= 0) millis = ents[n]->attrs[enttype[TRIGGER].durattr];
         }
-        if(millis) return max(millis, 0);
+        if(millis || e.type == MAPSOUND) return max(millis, 0); // a sound without its own plays once
         if(delay) return triggerwait;
         return e.type == PUSHER ? pusherduration : triggerduration;
     }
@@ -2177,6 +2177,7 @@ namespace entities
         bool on = m%2, spawned = e.spawned();
 
         e.setspawned(on);
+        if(m >= 2) e.looped = 0;
 
         if(e.type == TRIGGER)
         {
@@ -2381,6 +2382,7 @@ namespace entities
                 if(e.attrs[4] < 0) e.attrs[4] = 0; // refdist, clamp
                 if(e.attrs[5] < 0) e.attrs[5] = 0; // maxdist, clamp
                 if(e.attrs[6] < 0) e.attrs[6] = 0; // flags, clamp
+                if(e.attrs[12] < 0) e.attrs[12] = 0; // duration, 0 plays it once
                 FIXEMIT;
                 break;
             }
@@ -2657,7 +2659,13 @@ namespace entities
         intret(announce(*sound, *oncamera ? game::focus : NULL, -1, *flags, *gain));
     });
 
-    int emitmapsound(gameentity &e, bool looping)
+    // whether a linked sound is still looping for its duration
+    bool loopingsound(gameentity &e)
+    {
+        return e.looped > 0 && lastmillis-e.looped < triggertime(e);
+    }
+
+    int emitmapsound(gameentity &e, bool looping, int since = 0)
     {
         if(looping && issound(e.schan))
         {
@@ -2674,7 +2682,7 @@ namespace entities
               rolloff = e.attrs[3] > 0 ? e.attrs[3] / 100.f : -1.f, refdist = e.attrs[4] > 0 ? e.attrs[4] / 100.f : -1.f, maxdist = e.attrs[5] > 0 ? e.attrs[5] / 100.f : -1.f,
               offset = e.attrs[10] / 1000.0f;
 
-        return emitsound(e.attrs[0], e.getpos(), NULL, &e.schan, flags, gain, pitch, rolloff, refdist, maxdist, 0, offset, e.attrs[11]);
+        return emitsound(e.attrs[0], e.getpos(), NULL, &e.schan, flags, gain, pitch, rolloff, refdist, maxdist, 0, offset, e.attrs[11], since);
     }
 
     // sets a map model opening or closing, and one that was still doing the opposite turns back from where it is
@@ -2724,11 +2732,19 @@ namespace entities
                 case MAPSOUND:
                 {
                     if(f.attrs[0] < 0) break;
-                    f.lastemit = e.lastemit;
+                    bool playing = issound(f.schan) || loopingsound(f);
                     if(e.type == TRIGGER) f.setspawned(TRIGSTATE(e.spawned(), e.attrs[4]));
                     else if(local) commit = true;
-                    if(e.type == TRIGGER && ((!e.spawned() && issound(f.schan)) || e.lastemit < 0)) break; // switching off doesn't restart it, and starting out switched is silent
-                    emitmapsound(f, false);
+                    if(e.type == TRIGGER && !e.spawned() && playing && e.lastemit >= 0) break; // switching off doesn't restart it
+                    f.lastemit = e.lastemit;
+                    f.looped = 0;
+                    if(e.lastemit < 0) break; // starting out switched is silent
+                    if(triggertime(f) > 0)
+                    {
+                        f.looped = lastmillis;
+                        emitmapsound(f, true, f.looped);
+                    }
+                    else emitmapsound(f, false);
                     break;
                 }
                 default: break;
@@ -3663,20 +3679,20 @@ namespace entities
                     triggered = true;
                     break;
                 }
+                bool looping = !triggered || loopingsound(e);
                 if(issound(e.schan))
                 {
                     // Mute non-selected mapsounds
                     soundsources[e.schan].mute = mutesounds && !picked(i, PICK_SELECTED);
 
-                    if(triggered && soundsources[e.schan].flags&SND_LOOP && !e.spawned() && (e.lastemit < 0 || lastmillis-e.lastemit > triggertime(e)))
+                    if(!looping && soundsources[e.schan].flags&SND_LOOP)
                     {
                         soundsources[e.schan].clear();
                         e.schan = -1;
                     }
                     continue;
                 }
-                if(triggered) continue;
-                emitmapsound(e, true);
+                if(looping) emitmapsound(e, true, triggered ? e.looped : 0);
             }
         }
         
