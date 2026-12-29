@@ -1033,7 +1033,7 @@ void ircslice()
                             ircsend(n, "PING %d", clocktime);
                             n->lastping = clocktime;
                         }
-                        else if(clocktime-n->lastping >= 120) ircdiscon(n, "connection timed out");
+                        else if(clocktime-n->lastping >= ircpingpong) ircdiscon(n, "connection timed out");
                     }
                     break;
                 }
@@ -1041,7 +1041,7 @@ void ircslice()
                 default: ircdiscon(n, "encountered unknown connection state"); break;
             }
         }
-        else if(!n->lastattempt || clocktime-n->lastattempt >= 60) ircestablish(n);
+        else if(!n->lastattempt || clocktime-n->lastattempt >= irctimeout) ircestablish(n);
     }
 }
 #ifndef STANDALONE
