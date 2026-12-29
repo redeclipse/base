@@ -16,7 +16,7 @@ ENUM_VAR(A_CLAMP, A_ENVIRONMENT - A_ENEMY);
     en(um, Veteran, VETERAN) en(um, Elite, ELITE) en(um, Aimbot, AIMBOT) en(um, Maximum, MAX)
 ENUM_DLN(SKILL);
 ENUM_VAR(AI_BOTSOFF, SKILL_MAX); // the bit of ailockfilter for turning bots off, after those of the tiers
-ENUM_VAR(AI_ALL, (1<<(AI_BOTSOFF+1))-1);
+ENUM_VAR(AI_LOCK_ALL, (1<<(AI_BOTSOFF+1))-1);
 
 #define TIMELIMITMAX 1440 // the longest time limit a match can be given by itself, in minutes
 

@@ -244,7 +244,7 @@ GVAR(0, PRIV_MODERATOR, rotatecycle, 0, 10, VAR_MAX); // 0 = off, else = minutes
 
 GVAR(0, PRIV_MODERATOR, ailock, 0, PRIV_MODERATOR, PRIV_MAX);
 GVAR(0, PRIV_MODERATOR, ailocktype, 0, 2, 2); // 0 = off, 1 = only lock level can change the AI skill or turn bots on or off, 2 = lock level can choose what ailockfilter leaves out
-GVAR(0, PRIV_MODERATOR, ailockfilter, 0, AI_ALL, AI_ALL); // what anyone may choose, bitwise: 1<<tier for the AI skill, 1<<AI_BOTSOFF to turn bots off
+GVAR(0, PRIV_MODERATOR, ailockfilter, 0, AI_LOCK_ALL, AI_LOCK_ALL); // what anyone may choose, bitwise: 1<<tier for the AI skill, 1<<AI_BOTSOFF to turn bots off
 
 GVAR(0, PRIV_MODERATOR, timelimitlock, 0, 0, PRIV_MAX); // who can vote for a time limit, 0 = anyone
 GSVAR(0, PRIV_MODERATOR, timelimitvotes, "5 10 15 20"); // the time limits to vote for in minutes, any other or none at all takes someone vetolock allows to suggest
