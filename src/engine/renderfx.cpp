@@ -899,6 +899,7 @@ static void drawbackgroundscene(float aspect, float time, float level, int layer
     LOCALPARAMF(layer, layer);
     LOCALPARAMF(eclipse, backgroundx, ey, backgroundeclipsesize, backgroundeclipseoffset);
     LOCALPARAMF(sunsize, backgroundeclipsesun);
+    LOCALPARAMF(lettering, backgroundlogogap + backgroundlogowidth*0.5f + 0.3f, backgroundlogomiddle);
     LOCALPARAMF(horizon, backgroundhorizonx, backgroundhorizony, backgroundhorizoncurve, backgroundhorizonglow);
     LOCALPARAMF(beat, backgroundbeat);
     LOCALPARAMF(zoom, backgroundzoom);
