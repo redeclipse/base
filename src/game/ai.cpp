@@ -8,39 +8,8 @@ namespace ai
     VAR(0, aidebug, 0, 0, 7);
     VAR(0, aidebugfocus, 0, 1, 2);
 
-    #define AIGOALROUTES 3 // how many of a bot's best goals it weighs by their routes
-    #define AIGOALFAILS 6 // how many goals it can't find a way to a bot tries before it settles for what it has, so a pile of them can't stall a frame
-    #define AILOSTLOOKS 16 // how many of the closest waypoints a bot off the waypoints looks for
-    #define AITHROWWAIT 3000 // how long a bot keeps trying to get a planned grenade or mine into its hand and thrown before giving up
-    #define AICOVERRETRY 1000 // how long a bot that found no cover waits before looking again
-    #define AISTEERTIME 100 // how long a bot keeps the point it steers for before checking the way again, while heading for the same waypoint
     #define AISTATESPARE 8 // room kept in a bot's state list so pushing states mid-run never moves the one being run
-    #define AISETTLETIME 1500 // how long an actor waits beside someone standing where it was headed before taking itself to have arrived
-    #define AIITEMSTART 15000 // how long after play starts bots take every weapon to be waiting, as players know they all spawn then
-    #define AIDASHREACH 64.f // about how far a dash or a running jump carries an actor before it's running again, as far ahead as it checks the floor before one
-    #define AILANDSTEP 16.f // how far apart the spots are along a dash, step or shortcut that an actor checks the floor under
-    #define AILANDDROP 64.f // the furthest drop onto safe floor an actor will dash, jump or step off
     #define AISTEERDROP (JUMPMIN*3) // the furthest drop a shortcut an actor steers along may cross, so it never cuts through a pit
-    #define AITOOLCHECK 100 // how often a bot looks for a purpose to use a weapon as a tool for
-    #define AITOOLWAIT 1500 // how long a bot keeps trying to bring a weapon as a tool to bear before giving up
-    #define AISHOVEREACH 96.f // about how far a tool's push carries someone, as far as a bot checks the floor behind them
-    #define AIDOUSEWALL 32.f // how close a wall must be for a bot in the air to bounce a tool off it back at itself
-    #define AICLOSECHECK 500 // how often a bot holding a weapon as a tool tries again to close in on an enemy past its reach
-    #define AICLEARAHEAD 1.5f // how many seconds of flight away a bot watches an incoming projectile it could clear
-    #define AISTICKYSAFE 1.25f // how far past its blast, or the shot's, a stuck explosive must be from the bot's side before the bot sets it off
-    #define AIWATERTRIES 3 // how many of the nearest deep enough waypoints a burning bot weighs by their routes
-    #define AIKICKTIME 750 // how long after hopping up an actor keeps trying to land the kick
-    #define DROPKICKAIR 100 // least time a dropkick is in the air before it can come down
-    #define DROPKICKANGLE 20.f // how far off its aim an enemy can be for an actor to dropkick, or for a dropkick to be coming their way
-    #define DROPKICKCHECK 50 // how often an actor in reach thinks about dropkicking
-    #define DROPKICKMAX 3000 // a dropkick still in the air after this long is over
-    #define DROPKICKSTUCK 10000 // an actor with no room to get up for this long is lost
-    #define DROPKICKTURN 360.f // degrees a second an actor turns while it winds up a dropkick
-    #define AIKICKPRESS 150 // how long an actor holds jump for the hop if it doesn't leave the floor sooner
-    #define AICLIMBUP 60.f // how far up an actor looks to climb a ladder
-    #define AICLIMBHOLD 15.f // how far up an actor looks to hold on to a ladder while climbing down or getting off, clear of level so an overshoot doesn't let go
-    #define AICLIMBAIM 5.f // how far up an enemy must be for an actor on a ladder to aim at them
-    #define AIDRIFTANGLE 5.f // how far its keys may move an actor off its way before it checks the floor along where they take it
 
     static int playstart = 0;
 
@@ -129,13 +98,13 @@ namespace ai
     static float stress(gameent *d)
     { // how much being hurt, and shot at in the last second, shakes an actor that lacks composure, from 1 = unshaken
         int hp = max(d->gethealth(game::gamemode, game::mutators), 1);
-        float hurt = clamp(1 - d->health/float(hp), 0.f, 1.f) + (d->lastpain && lastmillis - d->lastpain <= 1000 ? 0.5f : 0.f);
+        float hurt = clamp(1 - d->health/float(hp), 0.f, 1.f) + (d->lastpain && lastmillis - d->lastpain <= aistresspaintime ? aistresspain : 0.f);
         return 1 + (1 - composure(d))*hurt;
     }
 
     void setviews(gameent *d)
     { // how wide and how far an actor sees, by skill, and never beyond the fog
-        float skill = clamp(d->skill, 0, 100)/100.f, fog = max(float(getfog()), SIGHTMIN);
+        float skill = clamp(d->skill, 0, 100)/100.f, fog = max(float(getfog()), aisightfloor);
         if(d->skill > 100) skill = 1;
         d->ai->views[0] = A(d->actortype, aiviewmin) + (A(d->actortype, aiviewmax) - A(d->actortype, aiviewmin))*skill;
         d->ai->views[1] = d->ai->views[0]*3.f/4.f;
@@ -445,7 +414,7 @@ namespace ai
             d->ai->correctmillis = 0;
             d->ai->leaddir = d->ai->seenvel = vec(0, 0, 0);
         }
-        else if(d->ai->seencount && lastmillis - d->ai->seenmillis > SEENGAP)
+        else if(d->ai->seencount && lastmillis - d->ai->seenmillis > aiseengap)
         { // back in sight, so what it saw before they left it no longer says where they are
             d->ai->seencount = d->ai->seennext = 0;
             d->ai->coursemillis = lastmillis;
@@ -463,7 +432,7 @@ namespace ai
         vec pos, vel(0, 0, 0);
         seenat(d, seelag(d), pos, vel);
         vec dir = vel;
-        if(dir.magnitude() < LEADMOVE) dir = vec(0, 0, 0);
+        if(dir.magnitude() < aileadmove) dir = vec(0, 0, 0);
         else dir.normalize();
         if(!dir.iszero() && (d->ai->leaddir.iszero() || dir.dot(d->ai->leaddir) < cosf(A(d->actortype, aileadturn)*RAD)))
         { // measured from the course it was last judged on, so a gradual turn counts too
@@ -495,8 +464,8 @@ namespace ai
         vec dir = vec(e->o).sub(d->o);
         float dist = max(dir.magnitude(), 1.f);
         dir.div(dist);
-        float sweep = min(vec(d->ai->seenvel).sub(vec(dir).mul(d->ai->seenvel.dot(dir))).magnitude()/dist/RAD, SWEEPMAX),
-              lost = sweep*skillrange(d, A(d->actortype, aisweepslow), A(d->actortype, aisweepfast))*shaken*(1 - SWEEPSETTLE*clamp((lastmillis - d->ai->coursemillis)/float(SWEEPTIME), 0.f, 1.f));
+        float sweep = min(vec(d->ai->seenvel).sub(vec(dir).mul(d->ai->seenvel.dot(dir))).magnitude()/dist/RAD, aisweepmax),
+              lost = sweep*skillrange(d, A(d->actortype, aisweepslow), A(d->actortype, aisweepfast))*shaken*(1 - aisweepsettle*clamp((lastmillis - d->ai->coursemillis)/float(aisweeptime), 0.f, 1.f));
         d->ai->aimmiss[0] = offy*along - offp*across + missroll()*lost;
         d->ai->aimmiss[1] = offp*along + offy*across + missroll()*0.5f*lost;
     }
@@ -526,7 +495,7 @@ namespace ai
             vec vel = vec(d->ai->seenvel).mul(W2(weap, aileadscale, alt)*leadbias(d)).sub(vec(d->vel).add(d->falling).mul(W2(weap, relativity, alt))),
                 off = vec(d->ai->aimpos).sub(d->o);
             float secs = 0;
-            loopi(LEADSOLVE) secs = min(vec(vel).mul(secs).add(off).magnitude()/speed, LEADMAX);
+            loopi(aileadsolve) secs = min(vec(vel).mul(secs).add(off).magnitude()/speed, aileadmax);
             d->ai->aimpos.add(vel.mul(secs));
         }
 
@@ -675,7 +644,7 @@ namespace ai
         }
         else // fixed rate logic done out-of-sequence at 1 frame per second for each ai
         {
-            if(totalmillis-avoidmillis >= AVOIDDELAY)
+            if(totalmillis-avoidmillis >= aiavoiddelay)
             {
                 avoid();
                 avoidmillis = totalmillis;
@@ -842,7 +811,7 @@ namespace ai
 
     bool enemy(gameent *d, aistate &b, const vec &pos, float guard, int pursue, bool force, bool retry = false)
     {
-        if(d->ai->enemy >= 0 && lastmillis - d->ai->enemymillis >= (111 - d->skill) * 50) return false;
+        if(d->ai->enemy >= 0 && lastmillis - d->ai->enemymillis >= (111 - d->skill) * aienemyswitch) return false;
 
         gameent *t = NULL, *e = NULL;
         float mindist = guard * guard, bestscore = 0;
@@ -922,7 +891,7 @@ namespace ai
             else if(!up && i >= 0) d->ai->items.remove(i);
             return up;
         }
-        if(playstart && lastmillis - playstart <= AIITEMSTART && e.spawned())
+        if(playstart && lastmillis - playstart <= aiitemstart && e.spawned())
         { // everything is up when a match begins, and players know where it spawns
             if(d->ai->items.find(ent) < 0) d->ai->items.add(ent);
             return true;
@@ -975,7 +944,7 @@ namespace ai
         if(d->ai->enemy != e->clientnum)
         {
             gameent *f = game::getclient(d->ai->enemy);
-            if(f && targetable(d, f) && (targetscore(d, f, false) <= targetscore(d, e, false) || (d->ai->enemyseen && lastmillis - d->ai->enemyseen <= (d->skill * 10) + 1000))) return false;
+            if(f && targetable(d, f) && (targetscore(d, f, false) <= targetscore(d, e, false) || (d->ai->enemyseen && lastmillis - d->ai->enemyseen <= (d->skill * aienemymemoryskill) + aienemymemory))) return false;
         }
 
         if(pursue && d->actortype < A_ENVIRONMENT)
@@ -1312,7 +1281,7 @@ namespace ai
                 float dist = routedist(d, n.node, path);
                 if(dist < 0)
                 {
-                    if(++failed >= AIGOALFAILS) break;
+                    if(++failed >= aigoalfails) break;
                     continue;
                 }
                 float score = dist*n.weight;
@@ -1321,7 +1290,7 @@ namespace ai
                     best = i;
                     bestscore = score;
                 }
-                if(++routed >= AIGOALROUTES) break;
+                if(++routed >= aigoalroutes) break;
             }
             if(best >= 0 && (!canmove || makeroute(d, b, interests[best].node)))
             {
@@ -1492,7 +1461,7 @@ namespace ai
         {
             gameent *d = best[i];
             d->ai->itemgoal = ent;
-            d->ai->itemgoalat = lastmillis + reactdelay(d) + int(skillrange(d, 2000, 500));
+            d->ai->itemgoalat = lastmillis + reactdelay(d) + int(skillrange(d, aiitemgoalslow, aiitemgoalfast));
         }
     }
 
@@ -1696,14 +1665,14 @@ namespace ai
                         bool alt = fightalt(d->weapselect, altfire(d, e));
                         if(!(A(d->actortype, abilities)&(1<<A_A_MOVE)))
                         {
-                            if(cansee(d, d->o, e->o, d->actortype >= A_ENEMY) || (e->clientnum == d->ai->enemy && d->ai->enemyseen && lastmillis - d->ai->enemyseen <= (d->skill * 30) + 1000))
+                            if(cansee(d, d->o, e->o, d->actortype >= A_ENEMY) || (e->clientnum == d->ai->enemy && d->ai->enemyseen && lastmillis - d->ai->enemyseen <= (d->skill * aipursuememoryskill) + aipursuememory))
                                 return true;
                             return false;
                         }
                         vec pos; // chase where it knows them to be, searching there for a while once it loses track
                         int age = 0;
                         if(!knows(d, e, pos, &age)) return false;
-                        if(age <= SEENGAP) age = 0; // seen a frame ago is still in sight
+                        if(age <= aiseengap) age = 0; // seen a frame ago is still in sight
                         if(!age) d->ai->chaseenemy = -1; // in sight or on the radar, so the next time they slip away is a fresh decision
                         else if(d->ai->chaseenemy != e->clientnum)
                         { // a hurt enemy breaking away gets chased straight down by the bold, as does one dominating it however hurt
@@ -2038,9 +2007,9 @@ namespace ai
         return !clipped(vec(pos).subz(max(floor - 1, 0.f)), false); // just above the floor, inside any lava or death covering it
     }
 
-    static bool safealong(const vec &from, const vec &dir, float dist, float drop = AILANDDROP)
+    static bool safealong(const vec &from, const vec &dir, float dist, float drop = ailanddrop)
     { // whether the floor holds at every spot along this far from a point at knee height
-        int probes = max(int(ceilf(dist/AILANDSTEP)), 1);
+        int probes = max(int(ceilf(dist/ailandstep)), 1);
         loopi(probes) if(!safespot(vec(dir).mul(dist*(i + 1)/probes).add(from), drop)) return false;
         return true;
     }
@@ -2057,14 +2026,14 @@ namespace ai
     { // whether a dash with these keys lands somewhere safe, along the way physics sends it
         vec dir;
         vecfromyawpitch(d->yaw, 0, move || strafe ? move : 1, strafe, dir);
-        return safeway(d, dir.normalize(), AIDASHREACH, false);
+        return safeway(d, dir.normalize(), aidashreach, false);
     }
 
     static bool safecarry(gameent *d)
     { // whether a running jump lands somewhere safe, along the way the actor is already moving
         vec dir(d->vel.x, d->vel.y, 0);
         if(dir.magnitude() < 1) return true; // up and down on the spot
-        return safeway(d, dir.normalize(), AIDASHREACH, false);
+        return safeway(d, dir.normalize(), aidashreach, false);
     }
 
     static bool safekeys(gameent *d, int move, int strafe)
@@ -2195,7 +2164,7 @@ namespace ai
 
     static void climb(gameent *d, float rise)
     { // up by walking into the ladder while looking up it, or straight up when facing elsewhere, and down by crouching, as players do
-        bool up = rise >= JUMPMIN, down = rise <= -JUMPMIN, facing = climbreach(d) > 1 && fabs(yawdiff(d->ai->targyaw, d->yaw)) <= 45, press[2] = { up && (!facing || d->pitch < AICLIMBUP/2), down };
+        bool up = rise >= JUMPMIN, down = rise <= -JUMPMIN, facing = climbreach(d) > 1 && fabs(yawdiff(d->ai->targyaw, d->yaw)) <= 45, press[2] = { up && (!facing || d->pitch < aiclimbup/2), down };
         loopk(2)
         {
             int act = k ? AC_CROUCH : AC_JUMP;
@@ -2293,7 +2262,7 @@ namespace ai
             int dir = clamp(((int)floor((yaw + 22.5f) / 45.0f))&7, 0, 7);
             float drift = yaw - aimdirs[dir].offset;
             if(drift > 180) drift -= 360;
-            if(fabs(drift) > AIDRIFTANGLE && d->physstate >= PHYS_SLOPE)
+            if(fabs(drift) > aidriftangle && d->physstate >= PHYS_SLOPE)
             { // keys that walk it off its way, as when it aims elsewhere, take the other keys either side of the way if those keep to the floor, or none
                 int other = (dir + (drift > 0 ? 1 : 7))&7;
                 if(!safekeys(d, aimdirs[dir].move, aimdirs[dir].strafe)) dir = safekeys(d, aimdirs[other].move, aimdirs[other].strafe) ? other : -1;
@@ -2509,7 +2478,7 @@ namespace ai
         { // dash for it only where the floor holds, unless too shaken to look
             vec dir = vec(d->ai->spot).sub(bottom);
             dir.z = 0;
-            if(d->ai->fleeblunder || (!dir.iszero() && safeway(d, dir.normalize(), AIDASHREACH, false))) d->action[AC_SPECIAL] = true;
+            if(d->ai->fleeblunder || (!dir.iszero() && safeway(d, dir.normalize(), aidashreach, false))) d->action[AC_SPECIAL] = true;
         }
         return true;
     }
@@ -2520,7 +2489,7 @@ namespace ai
         candidates.setsize(0);
         vec pos = getbottom(d);
         findwaypointswithin(pos, 0, SIGHTMAX, candidates);
-        loopk(AILOSTLOOKS)
+        loopk(ailostlooks)
         {
             int q = -1;
             float qdist = 0;
@@ -2755,7 +2724,7 @@ namespace ai
         if(climbing(d, rise))
         { // looking down lets go of a ladder, so look up it to climb, and just above level to climb down or step off
             yaw = climbreach(d) > 1 ? d->ai->targyaw : d->yaw;
-            pitch = rise >= JUMPMIN ? AICLIMBUP : AICLIMBHOLD;
+            pitch = rise >= JUMPMIN ? aiclimbup : aiclimbhold;
             return;
         }
         vec pos;
@@ -2828,12 +2797,12 @@ namespace ai
         if((e->dropkick != DROPKICK_WINDUP && !e->dropkicking()) || d->o.dist(e->o) > A(e->actortype, dropkickrange)*2 || !cansee(d, d->o, e->o)) return false;
         float yaw, pitch;
         game::getyawpitch(e->o, d->center(), yaw, pitch);
-        return fabs(yawdiff(yaw, e->yaw)) <= DROPKICKANGLE;
+        return fabs(yawdiff(yaw, e->yaw)) <= dropkickangle;
     }
 
     static bool shotat(gameent *d)
     { // hurt by an enemy just now, or an enemy in sight is firing with its aim on the actor
-        if(d->lastpain && lastmillis - d->lastpain <= 500)
+        if(d->lastpain && lastmillis - d->lastpain <= ailookpaintime)
         {
             gameent *e = game::getclient(d->lastattacker);
             if(e && e != d && !isfriendly(d, e)) return true;
@@ -2843,7 +2812,7 @@ namespace ai
         loopi(numdyns) if((e = (gameent *)game::iterdynents(i)))
         {
             if(e != d && e->isalive() && !isfriendly(d, e) && dropkickat(d, e)) return true;
-            if(e == d || !e->isalive() || isfriendly(d, e) || !e->lastshoot || lastmillis - e->lastshoot > 200 || !cansee(d, d->o, e->o)) continue;
+            if(e == d || !e->isalive() || isfriendly(d, e) || !e->lastshoot || lastmillis - e->lastshoot > ailookshottime || !cansee(d, d->o, e->o)) continue;
             float yaw, pitch;
             game::getyawpitch(e->o, d->center(), yaw, pitch);
             float offyaw = yaw - e->yaw;
@@ -2905,7 +2874,7 @@ namespace ai
         if(reach <= 0 || physics::movepitch(d) || physics::onladder(d) || d->blocked) return;
         int k = d->ai->route.find(d->ai->targnode);
         if(k <= 0) return; // at the end, or avoiding someone in the way
-        if(d->ai->steernode == d->ai->targnode && d->ai->steerlen == d->ai->route.length() && d->ai->steerdest == d->ai->route[0] && lastmillis - d->ai->steermillis < AISTEERTIME)
+        if(d->ai->steernode == d->ai->targnode && d->ai->steerlen == d->ai->route.length() && d->ai->steerdest == d->ai->route[0] && lastmillis - d->ai->steermillis < aisteertime)
         { // the rays are costly, so keep the last answer for a moment while the route stays the same
             if(d->ai->steered) d->ai->spot = d->ai->steerpos;
             return;
@@ -2961,7 +2930,7 @@ namespace ai
         {
             bool grounded = d->physstate >= PHYS_SLOPE;
             int since = lastmillis - d->ai->kickmillis;
-            if(!e || e->clientnum != d->ai->kickenemy || since > (grounded ? AIKICKPRESS : AIKICKTIME))
+            if(!e || e->clientnum != d->ai->kickenemy || since > (grounded ? aikickpress : aikicktime))
             {
                 d->ai->kickmillis = 0;
                 d->ai->kickcheck = lastmillis + int(skillrange(d, A(d->actortype, aikickslow), A(d->actortype, aikickfast))); // missed, so it doesn't keep hopping at them
@@ -2990,11 +2959,11 @@ namespace ai
 
         int weap = d->weapselect;
         bool useless = !isweap(weap) || d->weapammo[weap][W_A_CLIP] <= 0 || d->weapstate[weap] == W_S_RELOAD || !hasrange(d, e, weap); // empty, reloading or too close for its own blast
-        float chance = A(d->actortype, aikick)*skillrange(d, 0.25f, 1)*(0.5f + (useless ? 1.f : 0.f) + boldness(d, e));
+        float chance = A(d->actortype, aikick)*skillrange(d, aikickunskilled, 1)*(0.5f + (useless ? 1.f : 0.f) + boldness(d, e));
         if(rnd(1000) >= int(chance*1000)) return;
 
         vec dir(d->yaw*RAD, 0.f);
-        if(!safeway(d, dir, AIDASHREACH, false)) return; // it may carry on past them
+        if(!safeway(d, dir, aidashreach, false)) return; // it may carry on past them
         d->ai->kickmillis = max(lastmillis, 1);
         d->ai->kickenemy = e->clientnum;
         d->move = 1;
@@ -3032,7 +3001,7 @@ namespace ai
         if(m_insta(game::gamemode, game::mutators) || A(d->actortype, aicoverrange) <= 0 || !(A(d->actortype, abilities)&(1<<A_A_MOVE)) || A(d->actortype, abilities)&(1<<A_A_KAMIKAZE)) return;
         if(b.targtype == AI_T_AFFINITY || b.targtype == AI_T_COVER || b.targtype == AI_T_WATER || b.type == AI_S_OVERRIDE || physics::hasaffinity(d)) return; // objectives, orders and water come first
         if(d->ai->covernode >= 0 || (d->ai->coverlast && lastmillis - d->ai->coverlast < A(d->actortype, aicovertime)*patience(d))) return;
-        if(d->ai->covertry && lastmillis - d->ai->covertry < AICOVERRETRY) return; // the search is costly, so not every frame
+        if(d->ai->covertry && lastmillis - d->ai->covertry < aicoverretry) return; // the search is costly, so not every frame
         int hp = d->gethealth(game::gamemode, game::mutators);
         bool losing = d->health <= hp*A(d->actortype, airetreathealth)*clamp(d->skill, 0, 100)/100.f && e->health > d->health;
         if(!losing && (!outranged || b.owner >= 0 || (d->health > hp/2 && boldness(d, e) >= 0.25f))) return;
@@ -3062,13 +3031,13 @@ namespace ai
     { // where a tool action meets someone, at their feet when its blast is wider than they are tall, where they will be when it gets there
         vec pos = WX(false, weap, radial, alt, game::gamemode, game::mutators, 1.f) > e->height && e->physstate >= PHYS_SLOPE ? e->feetpos() : e->center();
         float speed = weapflight(weap, alt, weaprelease(weap, alt));
-        if(speed > 0) pos.add(vec(e->vel).mul(min(d->o.dist(pos)/speed, LEADMAX)));
+        if(speed > 0) pos.add(vec(e->vel).mul(min(d->o.dist(pos)/speed, aileadmax)));
         return pos;
     }
 
     static bool toolsafe(gameent *e, const vec &dir)
     { // whether someone shoved this way keeps to the floor
-        return safealong(getbottom(e).addz(JUMPMIN), dir, AISHOVEREACH);
+        return safealong(getbottom(e).addz(JUMPMIN), dir, aishovereach);
     }
 
     static float projblast(projent *p)
@@ -3082,8 +3051,8 @@ namespace ai
         secs = 0;
         if(speed <= 0) return p->o;
         vec off = vec(p->o).sub(d->o);
-        secs = min(off.magnitude()/speed, LEADMAX);
-        loopi(LEADSOLVE) secs = min(vec(p->vel).mul(secs).add(off).magnitude()/speed, LEADMAX);
+        secs = min(off.magnitude()/speed, aileadmax);
+        loopi(aileadsolve) secs = min(vec(p->vel).mul(secs).add(off).magnitude()/speed, aileadmax);
         return vec(p->vel).mul(secs).add(p->o);
     }
 
@@ -3106,14 +3075,14 @@ namespace ai
                     projent *p = (projent *)n;
                     if(p->projtype != PROJ_SHOT || p->state == CS_DEAD || p->stuck || !(p->projcollide&COLLIDE_PROJ) || !p->owner || isfriendly(d, p->owner) || !isweap(p->weap)) continue;
                     float pspeed = p->vel.magnitude(), r = projblast(p), soonest = -1;
-                    if(pspeed < 1 || d->o.dist(p->o) > maxdist + pspeed*AICLEARAHEAD) continue; // not here soon enough to matter
+                    if(pspeed < 1 || d->o.dist(p->o) > maxdist + pspeed*aiclearahead) continue; // not here soon enough to matter
                     loopj(numcheck)
                     {
                         gameent *t = (gameent *)game::iterdynents(j);
                         if(!t || !t->isalive() || (t != d && (!isfriendly(d, t) || physics::isghost(t, p->owner, true) || t->o.dist(d->o) > blast + t->radius))) continue;
                         vec rel = vec(t->center()).sub(p->o);
                         float secs = rel.dot(p->vel)/(pspeed*pspeed);
-                        if(secs <= 0 || secs > AICLEARAHEAD || (soonest >= 0 && secs >= soonest)) continue;
+                        if(secs <= 0 || secs > aiclearahead || (soonest >= 0 && secs >= soonest)) continue;
                         if(vec(p->vel).mul(secs).add(p->o).dist(t->center()) > r + t->radius + t->height*0.5f) continue; // passing by
                         soonest = secs;
                     }
@@ -3134,7 +3103,7 @@ namespace ai
                 if(!(collide&IMPACT_SHOTS) || weap >= W_ITEM || W2(weap, cooked, alt)&W_C_ZOOM || weapholds(weap, alt)) return false; // a plain shot, not a thrown or super weapon or one that must zoom or charge
                 float own = WX(false, weap, radial, alt, game::gamemode, game::mutators, 1.f);
                 gameent *foe = d->ai->enemy >= 0 ? game::getclient(d->ai->enemy) : NULL;
-                bool fighting = foe && foe->isalive() && d->ai->enemyseen && lastmillis - d->ai->enemyseen < AITOOLWAIT;
+                bool fighting = foe && foe->isalive() && d->ai->enemyseen && lastmillis - d->ai->enemyseen < aitoolwait;
                 float bestdist = -1;
                 int numdyns = game::numdynents(1), numcheck = game::numdynents();
                 loopi(numdyns)
@@ -3145,7 +3114,7 @@ namespace ai
                     if(p->projtype != PROJ_SHOT || p->state == CS_DEAD || !p->stuck || p->stick || !(p->projcollide&COLLIDE_PROJ) || !p->owner || isfriendly(d, p->owner) || !isweap(p->weap)) continue;
                     float dist = d->o.dist(p->o);
                     if((bestdist >= 0 && dist >= bestdist) || !toolreach(d, weap, alt, p->o)) continue;
-                    float r = projblast(p), safe = max(r, own)*AISTICKYSAFE;
+                    float r = projblast(p), safe = max(r, own)*aistickysafe;
                     bool unsafe = false, catches = false;
                     loopj(numcheck)
                     {
@@ -3176,14 +3145,14 @@ namespace ai
                     return true;
                 }
                 vec center = d->center();
-                float bestdist = AIDOUSEWALL;
+                float bestdist = aidousewall;
                 bool found = false;
                 loopi(8)
                 {
                     vec dir;
                     vecfromyawpitch(d->yaw + i*45, 0, 1, 0, dir);
-                    float dist = raycube(center, dir, AIDOUSEWALL, RAY_CLIPMAT);
-                    if(dist >= bestdist || !safealong(getbottom(d).addz(JUMPMIN), vec(dir).neg(), AISHOVEREACH)) continue; // pushed off the wall, it lands safely
+                    float dist = raycube(center, dir, aidousewall, RAY_CLIPMAT);
+                    if(dist >= bestdist || !safealong(getbottom(d).addz(JUMPMIN), vec(dir).neg(), aishovereach)) continue; // pushed off the wall, it lands safely
                     bestdist = dist;
                     at = dir.mul(dist).add(center);
                     found = true;
@@ -3260,7 +3229,7 @@ namespace ai
     static void plantool(gameent *d, aistate &b)
     { // a purpose for a weapon as a tool, the first that comes up, noticed after a moment and taken by the skilled more often
         if(d->ai->toolkind >= 0 || isweap(d->ai->throwweap) || lastmillis < d->ai->toolcheck || !(A(d->actortype, abilities)&(1<<A_A_MOVE))) return;
-        d->ai->toolcheck = lastmillis + AITOOLCHECK;
+        d->ai->toolcheck = lastmillis + aitoolcheck;
         int sweap = m_weapon(d->actortype, game::gamemode, game::mutators), kind = -1, weap = -1, key = -1;
         bool alt = false;
         vec at(0, 0, 0);
@@ -3348,12 +3317,12 @@ namespace ai
         { // the full check, with its sight and floor traces, only now and then
             if(lastmillis >= d->ai->toolcheck)
             {
-                d->ai->toolcheck = lastmillis + AITOOLCHECK;
+                d->ai->toolcheck = lastmillis + aitoolcheck;
                 gone = !toolfind(d, b, kind, weap, alt, at, key) || key*AI_U_MAX + kind != d->ai->toolkey;
             }
             else gone = !toolfollow(d, at);
         }
-        if(gone || (d->ai->toolpress && (d->lastshoot >= d->ai->toolpress || lastmillis - d->ai->toolpress > 500)) || lastmillis - d->ai->toolstart > AITOOLWAIT)
+        if(gone || (d->ai->toolpress && (d->lastshoot >= d->ai->toolpress || lastmillis - d->ai->toolpress > aitoolpress)) || lastmillis - d->ai->toolstart > aitoolwait)
         { // used, given up on, or the purpose is gone
             d->ai->toolkind = d->ai->toolweap = -1;
             d->ai->toolpress = 0;
@@ -3402,7 +3371,7 @@ namespace ai
         if(d->ai->waternode >= 0 || b.targtype == AI_T_WATER || b.targtype == AI_T_AFFINITY || b.type == AI_S_OVERRIDE || physics::hasaffinity(d) || ontask(d, b)) return;
         if(!(A(d->actortype, abilities)&(1<<A_A_MOVE)) || isliquid(d->inmaterial&MATF_VOLUME)) return;
         if(lastmillis < d->ai->watercheck) return;
-        d->ai->watercheck = lastmillis + 1000; // the search is costly, so not every frame
+        d->ai->watercheck = lastmillis + aiwatercheck; // the search is costly, so not every frame
         if(d->ai->toolkind == AI_U_DOUSESELF) return;
         int sweap = m_weapon(d->actortype, game::gamemode, game::mutators), key;
         vec at;
@@ -3415,7 +3384,7 @@ namespace ai
         findwaypointswithin(bottom, 0, reach, candidates);
         int best = -1, tries = 0;
         float bestdist = reach;
-        while(candidates.length() && tries < AIWATERTRIES)
+        while(candidates.length() && tries < aiwatertries)
         { // the nearest few deep enough, by how far the way there is
             int n = -1;
             float close = 1e16f;
@@ -3451,13 +3420,13 @@ namespace ai
             return;
         }
         if(lastmillis < d->ai->throwmillis) return;
-        bool fighting = e && d->ai->enemyseen && lastmillis - d->ai->enemyseen <= 2000;
+        bool fighting = e && d->ai->enemyseen && lastmillis - d->ai->enemyseen <= aithrowfighting;
         if(e && d->hasweap(W_GRENADE, sweap, 2))
         {
             bool insight = d->ai->enemyseen == lastmillis;
             vec at = insight ? e->o : holdpos(d);
             float dist = d->o.dist(at);
-            if((insight || (d->ai->seenenemy == e->clientnum && lastmillis - d->ai->seenmillis <= 1500)) && dist >= weapmindist(W_GRENADE, false)*2 && weaprange(d, W_GRENADE, false, dist*dist))
+            if((insight || (d->ai->seenenemy == e->clientnum && lastmillis - d->ai->seenmillis <= aithrowmemory)) && dist >= weapmindist(W_GRENADE, false)*2 && weaprange(d, W_GRENADE, false, dist*dist))
             {
                 d->ai->throwweap = W_GRENADE;
                 d->ai->throwat = at;
@@ -3483,8 +3452,8 @@ namespace ai
     { // with the grenade or mine in hand, turn to where it goes, allowing for its drop, and throw it once the aim is there
         if(!isweap(d->ai->throwweap)) return false;
         int weap = d->ai->throwweap;
-        if((d->ai->throwpress && (d->lastshoot >= d->ai->throwpress || lastmillis - d->ai->throwpress > 1500)) ||
-           (!d->ai->throwpress && (!d->hasweap(weap, m_weapon(d->actortype, game::gamemode, game::mutators), 2) || lastmillis - d->ai->throwstart > AITHROWWAIT)))
+        if((d->ai->throwpress && (d->lastshoot >= d->ai->throwpress || lastmillis - d->ai->throwpress > aithrowpress)) ||
+           (!d->ai->throwpress && (!d->hasweap(weap, m_weapon(d->actortype, game::gamemode, game::mutators), 2) || lastmillis - d->ai->throwstart > aithrowwait)))
         { // thrown, or given up on when it's gone from the bot or never came to hand
             d->ai->throwweap = -1;
             d->ai->throwpress = 0;
@@ -3517,8 +3486,8 @@ namespace ai
     static void backup(gameent *d, aistate &b)
     { // a team-minded actor not already fighting joins a team mate's fight against an enemy it can see too
         if(lastmillis < d->ai->backupmillis) return;
-        d->ai->backupmillis = lastmillis + 500 + rnd(501);
-        if((d->ai->enemyseen && lastmillis - d->ai->enemyseen < 1000) || rnd(1000) >= int(teamwork(d)*1000)) return;
+        d->ai->backupmillis = lastmillis + aibackupcheck + rnd(aibackupcheck + 1);
+        if((d->ai->enemyseen && lastmillis - d->ai->enemyseen < aibackupbusy) || rnd(1000) >= int(teamwork(d)*1000)) return;
         gameent *f = NULL;
         int numdyns = game::numdynents();
         loopi(numdyns) if((f = (gameent *)game::iterdynents(i)) && f != d && f->isalive() && isfriendly(d, f))
@@ -3526,9 +3495,9 @@ namespace ai
             gameent *e = NULL;
             if(f->ai)
             {
-                if(f->ai->enemyseen && lastmillis - f->ai->enemyseen < 500) e = game::getclient(f->ai->enemy);
+                if(f->ai->enemyseen && lastmillis - f->ai->enemyseen < aibackupmemory) e = game::getclient(f->ai->enemy);
             }
-            else if(f->lastshoot && lastmillis - f->lastshoot < 500)
+            else if(f->lastshoot && lastmillis - f->lastshoot < aibackupmemory)
             { // a player firing: the enemy nearest the line of their aim
                 vec dir;
                 vecfromyawpitch(f->yaw, f->pitch, 1, 0, dir);
@@ -3678,7 +3647,7 @@ namespace ai
             { // waits beside whoever stands there, and after a moment takes itself to have arrived, unless it was ordered there
                 d->ai->dontmove = true;
                 if(!d->ai->settlemillis) d->ai->settlemillis = lastmillis;
-                else if(b.owner < 0 && lastmillis - d->ai->settlemillis >= AISETTLETIME) d->ai->tryreset = true;
+                else if(b.owner < 0 && lastmillis - d->ai->settlemillis >= aisettletime) d->ai->tryreset = true;
                 settling = true;
             }
         }
@@ -3711,7 +3680,7 @@ namespace ai
 
         if(dancing)
         {
-            if(!d->ai->lastturn || lastmillis-d->ai->lastturn >= 1000)
+            if(!d->ai->lastturn || lastmillis-d->ai->lastturn >= aiidleturn)
             {
                 d->ai->targyaw = rnd(360);
                 d->ai->targpitch = rnd(91) - 45;
@@ -3756,7 +3725,7 @@ namespace ai
 
             if(e)
             {
-                bool alt = altfire(d, e), insight = cansee(d, d->o, e->o), hasseen = d->ai->enemyseen && lastmillis - d->ai->enemyseen <= (d->skill * 10) + 1000;
+                bool alt = altfire(d, e), insight = cansee(d, d->o, e->o), hasseen = d->ai->enemyseen && lastmillis - d->ai->enemyseen <= (d->skill * aienemymemoryskill) + aienemymemory;
                 if(insight)
                 { // a new enemy, or one out of sight for a while, takes a moment to react to
                     bool fresh = d->ai->reactto != e->clientnum || !d->ai->enemyseen || lastmillis - d->ai->enemyseen > A(d->actortype, aireactforget);
@@ -3782,7 +3751,7 @@ namespace ai
                 if(insight && !d->ai->dontmove && lastmillis >= d->ai->closemillis && b.owner < 0 && b.type != AI_S_OVERRIDE && b.targtype != AI_T_AFFINITY && b.targtype != AI_T_COVER && b.targtype != AI_T_WATER &&
                    (b.type != AI_S_PURSUE || b.targtype != AI_T_ACTOR || b.target != e->clientnum) && pastfight(d, e))
                 { // closes in on an enemy past the reach of what it fights with, when the weapon's other action is a tool
-                    d->ai->closemillis = lastmillis + AICLOSECHECK;
+                    d->ai->closemillis = lastmillis + aiclosecheck;
                     violence(d, b, e, 1);
                 }
                 bool reacting = d->ai->reactto == e->clientnum && lastmillis < d->ai->reactmillis, overreach = false;
@@ -3798,11 +3767,11 @@ namespace ai
                     bool other = outranged && canreach(d, e), pursuing = b.type == AI_S_PURSUE && b.targtype == AI_T_ACTOR && b.target == e->clientnum;
                     if(outranged && !other && !pursuing && lastmillis >= d->ai->closemillis && b.owner < 0 && b.type != AI_S_OVERRIDE && b.targtype != AI_T_AFFINITY && b.targtype != AI_T_WATER && d->ai->dontmove)
                     {
-                        d->ai->closemillis = lastmillis + AICLOSECHECK;
+                        d->ai->closemillis = lastmillis + aiclosecheck;
                         violence(d, b, e, 1);
                         pursuing = b.type == AI_S_PURSUE && b.targtype == AI_T_ACTOR && b.target == e->clientnum;
                     }
-                    overreach = (!outranged || (!other && (pursuing ? lastmillis - b.started > AICLOSECHECK && d->ai->dontmove : d->ai->dontmove || b.owner >= 0 || b.targtype == AI_T_AFFINITY))) && shotcarries(d, d->weapselect, alt, d->o.dist(e->o));
+                    overreach = (!outranged || (!other && (pursuing ? lastmillis - b.started > aiclosecheck && d->ai->dontmove : d->ai->dontmove || b.owner >= 0 || b.targtype == AI_T_AFFINITY))) && shotcarries(d, d->weapselect, alt, d->o.dist(e->o));
                 }
                 bool aimable = insight || d->ai->seenenemy == e->clientnum; // never aim at an enemy the bot hasn't seen
                 float yaw = d->yaw, pitch = d->pitch;
@@ -3968,7 +3937,7 @@ namespace ai
         }
 
         float rise = 0;
-        if(looked && climbing(d, rise) && (lookpitch < AICLIMBAIM || fabs(rise) < MINWPDIST))
+        if(looked && climbing(d, rise) && (lookpitch < aiclimbaim || fabs(rise) < MINWPDIST))
         { // finish the climb first, aiming only where it can without letting go, and not while getting off
             looked = false;
             tracking = -1;
@@ -3990,9 +3959,9 @@ namespace ai
         if(dist > A(d->actortype, dropkickrange) || rise > d->zradius*0.75f) return;
         float yaw, pitch;
         game::getyawpitch(d->o, e->o, yaw, pitch);
-        if(fabs(yawdiff(yaw, d->yaw)) > DROPKICKANGLE) return;
-        d->ai->kickcheck = lastmillis + DROPKICKCHECK;
-        if(rnd(100) >= int(skillrange(d, 10, 60))) return; // the less skilled take longer to commit
+        if(fabs(yawdiff(yaw, d->yaw)) > dropkickangle) return;
+        d->ai->kickcheck = lastmillis + dropkickcheck;
+        if(rnd(100) >= int(skillrange(d, dropkickchancemin, dropkickchancemax))) return; // the less skilled take longer to commit
         if(dist > 0)
         {
             dir.div(dist);
@@ -4067,7 +4036,7 @@ namespace ai
                 d->move = 1;
                 if(e && e->isalive())
                 {
-                    float yaw, pitch, turn = DROPKICKTURN*curtime/1000.f;
+                    float yaw, pitch, turn = dropkickturn*curtime/1000.f;
                     game::getyawpitch(d->o, e->o, yaw, pitch);
                     d->yaw += clamp(yawdiff(yaw, d->yaw), -turn, turn);
                     d->yaw -= 360*floorf(d->yaw/360);
@@ -4088,14 +4057,14 @@ namespace ai
             case DROPKICK_FLIGHT:
                 dropkickhits(d);
                 if(physics::liquidcheck(d)) game::setdropkick(d, DROPKICK_NONE); // swims on
-                else if((grounded && millis >= DROPKICKAIR) || millis >= DROPKICKMAX) game::setdropkick(d, DROPKICK_FLOORED);
+                else if((grounded && millis >= dropkickair) || millis >= dropkickmax) game::setdropkick(d, DROPKICK_FLOORED);
                 break;
             case DROPKICK_FLOORED:
             {
                 if(millis < A(d->actortype, dropkickfloor) || standingon(d)) break; // whoever is on top of it will move
                 bool room = headroom(d);
                 if(room) game::setdropkick(d, DROPKICK_RISE);
-                else if(millis >= DROPKICKSTUCK) game::suicide(d, HIT_LOST);
+                else if(millis >= dropkickstuck) game::suicide(d, HIT_LOST);
                 break;
             }
             case DROPKICK_RISE: default:
@@ -4157,10 +4126,10 @@ namespace ai
 
         gameent *f = game::getclient(d->ai->enemy), *out = d->ai->outmillis ? game::getclient(d->ai->outenemy) : NULL; // the one in sight out of reach, who needn't be its chosen enemy
         bool unreached = out && !firing && d->weapstate[d->weapselect] == W_S_IDLE && judgedout(d, out) && canreach(d, out), // draws a weapon that reaches at once
-             timepassed = unreached || (d->weapstate[d->weapselect] == W_S_IDLE && (d->weapammo[d->weapselect][W_A_CLIP] <= 0 || lastmillis-d->weaptime[d->weapselect] >= max(6000-(d->skill*50), W(d->weapselect, delayswitch))));
+             timepassed = unreached || (d->weapstate[d->weapselect] == W_S_IDLE && (d->weapammo[d->weapselect][W_A_CLIP] <= 0 || lastmillis-d->weaptime[d->weapselect] >= max(aiswitchdelay-(d->skill*aiswitchdelayskill), W(d->weapselect, delayswitch))));
 
         bool empty = d->weapammo[d->weapselect][W_A_CLIP] <= 0,
-             topup = !occupied && (empty || airoll(d, AI_R_TOPUP) < 50 + d->skill/2); // the less skilled now and then forget to top up after a fight
+             topup = !occupied && (empty || airoll(d, AI_R_TOPUP) < aitopupchance + d->skill/2); // the less skilled now and then forget to top up after a fight
         int swap = -1;
         if(occupied && empty && airoll(d, AI_R_SWAP) < d->skill)
         { // out of rounds in a fight, the skilled draw another loaded weapon rather than reload
@@ -4454,7 +4423,7 @@ namespace ai
                     vec aimdir(f->yaw * RAD, f->pitch * RAD), pos = f->feetpos();
                     static vector<int> candidates;
                     candidates.setsize(0);
-                    findwaypointswithin(pos, 0.0f, SIGHTMIN, candidates);
+                    findwaypointswithin(pos, 0.0f, aisightfloor, candidates);
 
                     loopvk(candidates) if(iswaypoint(candidates[k]))
                     {

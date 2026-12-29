@@ -497,6 +497,72 @@ GFVAR(IDF_GAMEMOD, 0, aiweaprangespread, FVAR_NONZERO, 2, FVAR_MAX); // bodies w
 GFVAR(IDF_GAMEMOD, 0, aifleeradius, 0, 32, FVAR_MAX); // live explosives with a smaller blast than this are not worth bots running from
 GVAR(IDF_GAMEMOD, 0, aitimeout, 1000, 1000, VAR_MAX); // how long a stuck bot waits before each harder step to get unstuck, each step this much longer than the last
 GVAR(IDF_GAMEMOD, 0, aihunttime, 0, 5000, VAR_MAX); // how long bots chase or escort in objective modes before re-evaluating
+GVAR(IDF_GAMEMOD, 0, aistresspaintime, 0, 1000, VAR_MAX); // how long being hit adds to a bot's stress
+GFVAR(IDF_GAMEMOD, 0, aistresspain, 0, 0.5f, FVAR_MAX); // how much stress being hit adds to a bot
+GVAR(IDF_GAMEMOD, 0, aienemymemory, 0, 1000, 3600000); // how long a bot sticks with an enemy that has gone out of sight, before aienemymemoryskill
+GVAR(IDF_GAMEMOD, 0, aienemymemoryskill, 0, 10, 1000000); // how much longer than aienemymemory for each point of a bot's skill
+GVAR(IDF_GAMEMOD, 0, aipursuememory, 0, 1000, 3600000); // how long a bot pursuing an enemy keeps after them once they're out of sight, before aipursuememoryskill
+GVAR(IDF_GAMEMOD, 0, aipursuememoryskill, 0, 30, 1000000); // how much longer than aipursuememory for each point of a bot's skill
+GVAR(IDF_GAMEMOD, 0, aienemyswitch, 0, 50, 1000000); // how long a bot takes to consider a new enemy, for each point of skill short of 111
+GVAR(IDF_GAMEMOD, 0, aiitemgoalslow, 0, 2000, 3600000); // wait between a bot's goals to fetch an item at skill 0
+GVAR(IDF_GAMEMOD, 0, aiitemgoalfast, 0, 500, 3600000); // wait between a bot's goals to fetch an item at skill 100
+GVAR(IDF_GAMEMOD, 0, ailookpaintime, 0, 500, VAR_MAX); // how recently a bot must be hit to look round for who did it
+GVAR(IDF_GAMEMOD, 0, ailookshottime, 0, 200, VAR_MAX); // how recent an enemy's shot must be for a bot to turn towards it
+GFVAR(IDF_GAMEMOD, 0, aikickunskilled, 0, 0.25f, 1); // the share of the usual chance to kick an actor has at skill 0
+GVAR(IDF_GAMEMOD, 0, aithrowfighting, 0, 2000, VAR_MAX); // how recently an enemy must be seen for a bot to count as fighting when it thinks of throwing a grenade or mine
+GVAR(IDF_GAMEMOD, 0, aithrowmemory, 0, 1500, VAR_MAX); // how long after losing sight of an enemy a bot still throws a grenade to where they were
+GVAR(IDF_GAMEMOD, 0, aithrowpress, 0, 1500, VAR_MAX); // how long a bot holds a throw before giving up
+GVAR(IDF_GAMEMOD, 0, aitoolpress, 0, 500, VAR_MAX); // how long a bot holds the attack of a weapon used as a tool before giving up
+GVAR(IDF_GAMEMOD, 0, aiwatercheck, 0, 1000, 3600000); // how often a burning bot looks for water
+GVAR(IDF_GAMEMOD, 0, aibackupcheck, 0, 500, 3600000); // how often a bot looks for team mates to back up, plus up to as long again
+GVAR(IDF_GAMEMOD, 0, aibackupbusy, 0, 1000, VAR_MAX); // how recently seeing an enemy keeps a bot from backing up others
+GVAR(IDF_GAMEMOD, 0, aibackupmemory, 0, 500, VAR_MAX); // how recently a team mate must have fought to be backed up
+GVAR(IDF_GAMEMOD, 0, aiidleturn, 0, 1000, VAR_MAX); // how often a bot with nowhere to go turns
+GVAR(IDF_GAMEMOD, 0, aiswitchdelay, 0, 6000, VAR_MAX); // how long a bot waits to change to a better weapon at skill 0
+GVAR(IDF_GAMEMOD, 0, aiswitchdelayskill, 0, 50, 1000000); // how much sooner than aiswitchdelay for each point of a bot's skill
+GVAR(IDF_GAMEMOD, 0, aitopupchance, 0, 50, 100); // percent chance a bot at skill 0 reloads after a fight, rising by half a percent for each point of skill
+GVAR(IDF_GAMEMOD, 0, dropkickchancemin, 0, 10, 100); // percent chance of dropkicking at each check at skill 0
+GVAR(IDF_GAMEMOD, 0, dropkickchancemax, 0, 60, 100); // percent chance of dropkicking at each check at skill 100
+GVAR(IDF_GAMEMOD, 0, aigoalroutes, 1, 3, 100); // how many of a bot's best goals it weighs by their routes
+GVAR(IDF_GAMEMOD, 0, aigoalfails, 1, 6, 100); // how many goals it can't find a way to a bot tries before it settles for what it has, so a pile of them can't stall a frame
+GVAR(IDF_GAMEMOD, 0, ailostlooks, 1, 16, 1000); // how many of the closest waypoints a bot off the waypoints looks for
+GVAR(IDF_GAMEMOD, 0, aithrowwait, 0, 3000, VAR_MAX); // how long a bot keeps trying to get a planned grenade or mine into its hand and thrown before giving up
+GVAR(IDF_GAMEMOD, 0, aicoverretry, 0, 1000, VAR_MAX); // how long a bot that found no cover waits before looking again
+GVAR(IDF_GAMEMOD, 0, aisteertime, 0, 100, VAR_MAX); // how long a bot keeps the point it steers for before checking the way again, while heading for the same waypoint
+GVAR(IDF_GAMEMOD, 0, aisettletime, 0, 1500, VAR_MAX); // how long an actor waits beside someone standing where it was headed before taking itself to have arrived
+GVAR(IDF_GAMEMOD, 0, aiitemstart, 0, 15000, VAR_MAX); // how long after play starts bots take every weapon to be waiting, as players know they all spawn then
+GFVAR(IDF_GAMEMOD, 0, aidashreach, 0, 64.f, 4096); // about how far a dash or a running jump carries an actor before it's running again, which is how far ahead it checks the floor before one
+GFVAR(IDF_GAMEMOD, 0, ailandstep, 1, 16.f, FVAR_MAX); // how far apart the spots are along a dash, step or shortcut that an actor checks the floor under
+GFVAR(IDF_GAMEMOD, 0, ailanddrop, 0, 64.f, FVAR_MAX); // the furthest drop onto safe floor an actor will dash, jump or step off
+GVAR(IDF_GAMEMOD, 0, aitoolcheck, 0, 100, 3600000); // how often a bot looks for a purpose to use a weapon as a tool for
+GVAR(IDF_GAMEMOD, 0, aitoolwait, 0, 1500, VAR_MAX); // how long a bot keeps trying to bring a weapon as a tool to bear before giving up
+GFVAR(IDF_GAMEMOD, 0, aishovereach, 0, 96.f, 4096); // about how far a tool's push carries someone, which is how far a bot checks the floor behind them
+GFVAR(IDF_GAMEMOD, 0, aidousewall, 0, 32.f, 4096); // how close a wall must be for a bot in the air to bounce a tool off it back at itself
+GVAR(IDF_GAMEMOD, 0, aiclosecheck, 0, 500, 3600000); // how often a bot holding a weapon as a tool tries again to close in on an enemy past its reach
+GFVAR(IDF_GAMEMOD, 0, aiclearahead, 0, 1.5f, FVAR_MAX); // how many seconds of flight away a bot watches an incoming projectile it could clear
+GFVAR(IDF_GAMEMOD, 0, aistickysafe, 0, 1.25f, FVAR_MAX); // how many times the radius of its blast, or the shot's, a stuck explosive must be from the bot's side before the bot sets it off
+GVAR(IDF_GAMEMOD, 0, aiwatertries, 1, 3, 100); // how many of the nearest deep enough waypoints a burning bot weighs by their routes
+GVAR(IDF_GAMEMOD, 0, aikicktime, 0, 750, VAR_MAX); // how long after hopping up an actor keeps trying to land the kick
+GVAR(IDF_GAMEMOD, 0, aikickpress, 0, 150, VAR_MAX); // how long an actor holds jump for the hop before a kick if it doesn't leave the floor sooner
+GFVAR(IDF_GAMEMOD, 0, aiclimbup, 0, 60.f, 89); // how far up an actor looks to climb a ladder
+GFVAR(IDF_GAMEMOD, 0, aiclimbhold, 0, 15.f, 89); // how far up an actor looks to hold on to a ladder while climbing down or getting off, clear of level so an overshoot doesn't let go
+GFVAR(IDF_GAMEMOD, 0, aiclimbaim, 0, 5.f, 89); // how far up an enemy must be for an actor on a ladder to aim at them
+GFVAR(IDF_GAMEMOD, 0, aidriftangle, 0, 5.f, 180); // how far its keys may move an actor off its way before it checks the floor along where they take it
+GVAR(IDF_GAMEMOD, 0, dropkickair, 0, 100, VAR_MAX); // least time a dropkick is in the air before it can come down
+GFVAR(IDF_GAMEMOD, 0, dropkickangle, 0, 20.f, 180); // how far off its aim an enemy can be for an actor to dropkick, or for a dropkick to be coming their way
+GVAR(IDF_GAMEMOD, 0, dropkickcheck, 0, 50, 3600000); // how often an actor in reach thinks about dropkicking
+GVAR(IDF_GAMEMOD, 0, dropkickmax, 1, 3000, VAR_MAX); // a dropkick still in the air after this long is over
+GVAR(IDF_GAMEMOD, 0, dropkickstuck, 0, 10000, VAR_MAX); // an actor with no room to get up after a dropkick for this long is lost
+GFVAR(IDF_GAMEMOD, 0, dropkickturn, 1, 360.f, FVAR_MAX); // degrees a second an actor turns while it winds up a dropkick
+GFVAR(IDF_GAMEMOD, 0, aisightfloor, 1, 128.f, FVAR_MAX); // least distance fog can cut a bot's sight to
+GFVAR(IDF_GAMEMOD, 0, aisweepmax, 0, 180.f, FVAR_MAX); // most degrees a second a target crossing the view adds to how far off a correction of a bot's aim lands
+GFVAR(IDF_GAMEMOD, 0, aisweepsettle, 0, 0.6f, 1); // the share of aisweepmax gone once the target has kept its course for aisweeptime
+GVAR(IDF_GAMEMOD, 0, aisweeptime, 1, 1500, VAR_MAX); // how long a target must keep its course for a bot to settle on it, see aisweepsettle
+GVAR(IDF_GAMEMOD, 0, aiseengap, 0, 250, VAR_MAX); // how long out of sight before what a bot saw of an enemy no longer counts
+GVAR(IDF_GAMEMOD, 0, aiavoiddelay, 0, 100, VAR_MAX); // how often the list of things bots steer clear of is rebuilt
+GFVAR(IDF_GAMEMOD, 0, aileadmax, 0, 1.f, FVAR_MAX); // most seconds of flight a bot leads a target by, so a slow shot doesn't send its aim far off
+GVAR(IDF_GAMEMOD, 0, aileadsolve, 1, 3, 20); // passes a bot makes at solving where a moving target and its shot meet
+GFVAR(IDF_GAMEMOD, 0, aileadmove, 0, 10.f, FVAR_MAX); // speed below which a target counts as standing still when a bot judges its lead
 GFVAR(IDF_GAMEMOD, 0, aigoalweapon, 0, 0.25f, FVAR_MAX); // how far away bots without a loadout weapon with ammo treat one they want, against its distance
 GFVAR(IDF_GAMEMOD, 0, aigoalrestock, 0, 1.5f, FVAR_MAX); // how far away armed bots treat a loadout weapon they want back, against its distance
 GFVAR(IDF_GAMEMOD, 0, aigoaltrident, 0, 0.75f, FVAR_MAX); // multiplies how far away bots treat the trident they threw, against other weapons they want
