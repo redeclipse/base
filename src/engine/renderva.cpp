@@ -2330,7 +2330,7 @@ static void changeslottmus(renderstate &cur, int pass, Slot &slot, VSlot &vslot)
 
     if(pass==RENDERPASS_GBUFFER || pass==RENDERPASS_RSM || pass==RENDERPASS_SMALPHA)
     {
-        if(blankgeom) bindslotcolour(cur, TEX_DIFFUSE, diffuse);
+        if(blankgeom && !drawtex) bindslotcolour(cur, TEX_DIFFUSE, diffuse);
         else bindslottex(cur, TEX_DIFFUSE, diffuse);
 
         if(pass == RENDERPASS_GBUFFER)
