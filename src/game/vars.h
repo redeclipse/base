@@ -84,6 +84,13 @@ GFVAR(IDF_MAP, 0, aircoast, FVAR_NONZERO, 25.f, 1000);
 GFVAR(IDF_GAMEMOD, 0, aircoastscale, FVAR_NONZERO, 1, FVAR_MAX);
 GFVAR(IDF_MAP, 0, slidecoast, FVAR_NONZERO, 50.f, 1000);
 GFVAR(IDF_GAMEMOD, 0, slidecoastscale, FVAR_NONZERO, 1, FVAR_MAX);
+GFVAR(IDF_GAMEMOD, 0, footstepsounddist, 0.1f, 1.5f, 16); // how near the ground a player's foot must be to make a sound
+GVAR(IDF_GAMEMOD, 0, affinityfadetime, 1, 1000, 10000); // how long a bomb or its goal takes to fade in once it's shown
+GVAR(IDF_GAMEMOD, 0, affinityinterptime, 0, 500, 5000); // how long a flag or bomb takes to glide to where it was reset
+GVAR(IDF_GAMEMOD, 0, entityspawntime, 1, 250, 5000); // how long an item takes to drop in when it spawns
+GVAR(IDF_GAMEMOD, 0, entityspawnheight, 0, 32, 256); // how far above its place an item starts when it spawns
+GVAR(IDF_GAMEMOD, 0, entityfadetime, 1, 500, 5000); // how long an item takes to shrink away once it's taken
+GVAR(IDF_GAMEMOD, 0, playerpaintime, 0, 300, 5000); // how long an idle player shows the pain animation after being hurt
 GVAR(IDF_MAP, 0, triggerduration, 1, 1000, 3600000); // how long a trigger, and whatever it sets off, takes to run on this map
 GVAR(IDF_MAP, 0, triggerwait, 0, 500, 3600000); // how long before a trigger can be used again on this map
 GVAR(IDF_MAP, 0, triggerresetscale, 1, 5, 100); // how many times triggerduration before a trigger resets itself on this map

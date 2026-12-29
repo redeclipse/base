@@ -3951,7 +3951,7 @@ namespace entities
         {
             gameentity &e = *(gameentity *)ents[i];
             if(e.type <= NOTUSED || e.type >= MAXENTTYPES || e.flags&EF_VIRTUAL) continue;
-            if(!cansee && (enttype[e.type].usetype != EU_ITEM || (!e.spawned() && (e.lastemit && lastmillis - e.lastemit > 500)))) continue;
+            if(!cansee && (enttype[e.type].usetype != EU_ITEM || (!e.spawned() && (e.lastemit && lastmillis - e.lastemit > entityfadetime)))) continue;
             if(shouldshow) renderfocus(i, renderentshow(e, i, showlevel(i), j != 0));
 
             const char *mdlname = entmdlname(e.type, e.attrs);
@@ -3999,9 +3999,9 @@ namespace entities
             else if(e.spawned())
             {
                 int millis = lastmillis - e.lastspawn;
-                float span = millis / 250.f;
+                float span = millis / float(entityspawntime);
 
-                if(span < 1.0f) mdl.o.z += 32 * (1.0f - span);
+                if(span < 1.0f) mdl.o.z += entityspawnheight * (1.0f - span);
                 else if(enttype[e.type].usetype == EU_ITEM && !e.dynamic()) mdl.flags |= MDL_STATICSHADOW; // settled in place, unlike anything on a rail
 
                 if(entitystreak && enttype[e.type].usetype == EU_ITEM) streakmillis = millis;
@@ -4010,7 +4010,7 @@ namespace entities
             else if(e.lastemit)
             {
                 int millis = lastmillis - e.lastemit;
-                if(millis < 500) mdl.size = mdl.color.a = 1.f - (millis / 500.0f);
+                if(millis < entityfadetime) mdl.size = mdl.color.a = 1.f - (millis / float(entityfadetime));
             }
 
             if(e.type == WEAPON)

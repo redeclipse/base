@@ -85,11 +85,11 @@ struct bomberstate
         {
             if(team == T_NEUTRAL && view)
             {
-                if(interptime && lastmillis-interptime < 500)
+                if(interptime && lastmillis-interptime < affinityinterptime)
                 {
                     if(totalmillis != viewtime)
                     {
-                        float amt = (lastmillis-interptime)/500.f;
+                        float amt = (lastmillis-interptime)/float(affinityinterptime);
                         viewpos = vec(interppos).add(vec(position(rend)).sub(interppos).mul(amt));
                         viewtime = totalmillis;
                     }
@@ -147,7 +147,7 @@ struct bomberstate
     void interp(int i, int t)
     {
         flag &f = flags[i];
-        f.displaytime = f.displaytime ? t - max(1000 - (t - f.displaytime), 0) : t;
+        f.displaytime = f.displaytime ? t - max(affinityfadetime - (t - f.displaytime), 0) : t;
         f.interptime = t;
         f.interppos = f.position(true);
     }

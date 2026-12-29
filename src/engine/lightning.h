@@ -1,5 +1,5 @@
 #define MAXLIGHTNINGSTEPS 64
-#define LIGHTNINGSTEP 8
+VAR(IDF_PERSIST, lightningstep, 1, 8, 64); // length of each segment of a lightning bolt
 int lnjitterx[2][MAXLIGHTNINGSTEPS], lnjittery[2][MAXLIGHTNINGSTEPS];
 int lnjitterframe = 0, lastlnjitter = 0;
 
@@ -34,7 +34,7 @@ static void renderlightning(Texture *tex, const vec &o, const vec &d, float sz, 
     vec step(d);
     step.sub(o);
     float len = step.magnitude();
-    int numsteps = clamp(int(ceil(len/LIGHTNINGSTEP)), 2, MAXLIGHTNINGSTEPS);
+    int numsteps = clamp(int(ceil(len/lightningstep)), 2, MAXLIGHTNINGSTEPS);
     step.div(numsteps+1);
     int jitteroffset = detrnd(int(d.x+d.y+d.z), MAXLIGHTNINGSTEPS);
     vec cur(o), up, right;
@@ -48,7 +48,7 @@ static void renderlightning(Texture *tex, const vec &o, const vec &d, float sz, 
           jitter0 = (1-blend)*lnjitterscale*sz/lnjitterradius, jitter1 = blend*lnjitterscale*sz/lnjitterradius,
           fadescale = sz/step.magnitude();
 
-    scrollscale *= lnscrollscale*(LIGHTNINGSTEP*tex->ys)/(sz*tex->xs);
+    scrollscale *= lnscrollscale*(lightningstep*tex->ys)/(sz*tex->xs);
     jitter0 *= jitterscale; jitter1 *= jitterscale;
 
     gle::begin(GL_TRIANGLE_STRIP);

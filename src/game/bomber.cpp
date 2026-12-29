@@ -290,7 +290,7 @@ namespace bomber
             vec basecolour(1, 1, 1);
             float trans = 1.0f;
             int millis = lastmillis - f.displaytime;
-            if(millis <= 1000) trans *= float(millis) / 1000.f;
+            if(millis <= affinityfadetime) trans *= float(millis) / affinityfadetime;
 
             if(!f.enabled)
             {
@@ -378,7 +378,7 @@ namespace bomber
             if(!f.enabled) continue;
             float trans = 1.f;
             int millis = lastmillis - f.displaytime;
-            if(millis <= 1000) trans = float(millis)/1000.f;
+            if(millis <= affinityfadetime) trans = float(millis)/affinityfadetime;
             vec colour = isbomberaffinity(f) ? pulsecolour(PULSE_DISCO, 100) : vec::fromcolor(TEAM(f.team, colour));
             adddynlight(f.pos(true, true), enttype[AFFINITY].radius*trans, colour, 0, 0, L_NOSHADOW|L_NODYNSHADOW);
         }

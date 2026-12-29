@@ -16,8 +16,6 @@
 #define DNF 1000.0f // for normalized vectors
 #define DVELF 1.0f // for playerspeed based velocity vectors
 
-#define FOOTSTEP_DIST 1.5f // Threshold, below which a footstep will be registered
-
 enum
 {
     S_JUMP = S_GAMESPECIFIC, S_IMPULSE, S_IMPULSE_ACTION, S_IMPULSE_SLIDE, S_LAND, S_FOOTSTEP_L, S_FOOTSTEP_R, S_SWIMSTEP, S_PAIN, S_DEATH,
@@ -2761,8 +2759,8 @@ struct gameent : dynent, clientstate
         float d0 = fabs(foottag(0).z - fp.z),
               d1 = fabs(foottag(1).z - fp.z);
 
-        if(d0 < FOOTSTEP_DIST) foot = 0;
-        if(d1 < d0 && d1 < FOOTSTEP_DIST) foot = 1;
+        if(d0 < footstepsounddist) foot = 0;
+        if(d1 < d0 && d1 < footstepsounddist) foot = 1;
 
         return foot;
     }

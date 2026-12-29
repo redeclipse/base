@@ -3025,8 +3025,8 @@ ALenum soundsource::stop()
     return AL_NO_ERROR;
 }
 
-#define SOUNDLATE 100 // milliseconds after which a sound that hadn't loaded is no longer worth playing
-#define SOUNDLATEANNOUNCE 1000 // likewise for an announcement
+VAR(IDF_PERSIST, soundlate, 0, 100, 10000); // how late a sound that hadn't loaded can be and still be played
+VAR(IDF_PERSIST, soundlateannounce, 0, 1000, 10000); // how late an announcement that hadn't loaded can be and still be played
 
 // plays a sample, or waits for it with nothing to hear if it's still loading
 ALenum soundsource::start(soundsample *s)
@@ -3043,7 +3043,7 @@ ALenum soundsource::wait()
 {
     int late = totalmillis - asked;
     bool resumes = (flags&(SND_LOOP|SND_MAP)) != 0; // goes on from where it would have got to, however late it is
-    if(!resumes && !(flags&SND_PREVIEW) && late > (flags&SND_DUCKING ? SOUNDLATEANNOUNCE : SOUNDLATE))
+    if(!resumes && !(flags&SND_PREVIEW) && late > (flags&SND_DUCKING ? soundlateannounce : soundlate))
     {
         waiting = NULL;
         return AL_NO_ERROR;

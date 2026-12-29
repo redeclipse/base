@@ -999,7 +999,7 @@ namespace game
     FVAR(IDF_PERSIST, playerjoltpush, 0, 1, 1);
     FVAR(IDF_PERSIST, playerjoltpushmax, 1, 150, FVAR_MAX); // push speed of a full jolt, added to the jolt of any damage
 
-    #define JOLTVEL 1.8f // launch speed that peaks at a full jolt, in units of the spring's angular frequency
+    FVAR(IDF_PERSIST, playerjoltvel, 0.1f, 1.8f, 10); // launch speed that peaks at a full jolt, in units of the spring's angular frequency
     #define JOLTSTEPS 100 // longest frame simulated, in one millisecond steps
 
     // jolts are short shoves of the viewed player's head, a damped spring in screen directions from -1 to 1 that gives the Visor jolt and Gun jolt
@@ -1023,7 +1023,7 @@ namespace game
         {
             vec right(-cosf(last->yaw*RAD), -sinf(last->yaw*RAD), 0), forward(-sinf(last->yaw*RAD), cosf(last->yaw*RAD), 0);
             vec2 push(-dir.dot(right), dir.z + fabs(dir.dot(forward)) * 0.3f);
-            float w = 2 * M_PI * playerjolthz, top = w * JOLTVEL;
+            float w = 2 * M_PI * playerjolthz, top = w * playerjoltvel;
             vel.add(push.mul(amount * top));
             vel.clamp(-top, top);
         }
@@ -4812,7 +4812,7 @@ namespace game
                     }
                 }
             }
-            if(third && (mdl.anim&ANIM_IDLE) && lastmillis - d->lastpain <= 300)
+            if(third && (mdl.anim&ANIM_IDLE) && lastmillis - d->lastpain <= playerpaintime)
             {
                 mdl.basetime = d->lastpain;
                 mdl.anim = ANIM_PAIN;
