@@ -645,22 +645,23 @@ VAR(IDF_PERSIST, showloadinglogos, 0, 1, 1);
 CVAR(IDF_PERSIST, backgroundcolour, 0x200000);
 TVAR(IDF_PERSIST, backgroundtex, "<nocompress>textures/menubg", 3); // static fallback, baked by backgroundsnapshot
 
-// scene layout in screen heights from the centre of the screen, y down, fixed as the baked still is made from it
-#define BACKGROUNDECLIPSEY      (-0.26f)
-#define BACKGROUNDECLIPSESIZE   0.085f // planet radius
-#define BACKGROUNDECLIPSEOFFSET 0.37f // how far the sun peeks over the planet, in planet radii
-#define BACKGROUNDECLIPSESUN    0.9f // sun size relative to the planet
-#define BACKGROUNDHORIZONGLOW   0.09f
-#define BACKGROUNDLIFT          0.05f // raises the scene to leave room for the lyrics under the figures
-#define BACKGROUNDECLIPSEAWAY   0.35f // how far above the top of the screen the eclipse is kept when it's left out, still lighting the scene
+// scene layout in screen heights from the centre of the screen, y down; the baked still is made from it, so it needs backgroundsnapshot
+// again after a change or the scene jumps as it fades in
+FVAR(IDF_PERSIST, backgroundeclipsey, -1, -0.26f, 1); // height of the eclipse in the menu background, in screen heights down from the middle
+FVAR(IDF_PERSIST, backgroundeclipsesize, 0.01f, 0.085f, 1); // radius of the eclipsing planet in the menu background, in screen heights
+FVAR(IDF_PERSIST, backgroundeclipseoffset, 0, 0.37f, 2); // how far the sun peeks over the planet in the menu background, in planet radii
+FVAR(IDF_PERSIST, backgroundeclipsesun, 0.1f, 0.9f, 2); // size of the sun in the menu background, relative to the planet
+FVAR(IDF_PERSIST, backgroundhorizonglow, 0, 0.09f, 1); // brightness of the glow along the horizon in the menu background
+FVAR(IDF_PERSIST, backgroundlift, -1, 0.05f, 1); // how far the menu background is raised to leave room for the lyrics under the figures, in screen heights
+FVAR(IDF_PERSIST, backgroundeclipseaway, 0, 0.35f, 2); // how far above the top of the screen the eclipse is kept when it's left out, still lighting the menu background, in screen heights
 
 // the lettering beside the eclipse, in planet radii, two radii tall and centred on the eclipse as a whole
-#define BACKGROUNDLOGOGAP       1.2f
-#define BACKGROUNDLOGOWIDTH     5.3f
-#define BACKGROUNDLOGOMIDDLE    (-0.135f)
-#define BACKGROUNDLOGORIGHT     (BACKGROUNDECLIPSESIZE*(BACKGROUNDLOGOGAP + BACKGROUNDLOGOWIDTH)) // eclipse to the lettering's right edge
-#define BACKGROUNDLOGOCENTRE    (BACKGROUNDECLIPSESIZE*(BACKGROUNDLOGOGAP + BACKGROUNDLOGOWIDTH*0.5f)) // eclipse to the lettering's middle
-#define BACKGROUNDLOGOWHOLE     ((BACKGROUNDLOGORIGHT - BACKGROUNDECLIPSESIZE)*0.5f) // eclipse to the middle of it and the lettering together
+FVAR(IDF_PERSIST, backgroundlogogap, 0, 1.2f, 10); // gap between the eclipse and the lettering in the menu background, in planet radii
+FVAR(IDF_PERSIST, backgroundlogowidth, 1, 5.3f, 20); // width of the lettering in the menu background, in planet radii
+FVAR(IDF_PERSIST, backgroundlogomiddle, -2, -0.135f, 2); // height of the lettering against the eclipse in the menu background, in planet radii down from its middle
+#define BACKGROUNDLOGORIGHT     (backgroundeclipsesize*(backgroundlogogap + backgroundlogowidth)) // eclipse to the lettering's right edge
+#define BACKGROUNDLOGOCENTRE    (backgroundeclipsesize*(backgroundlogogap + backgroundlogowidth*0.5f)) // eclipse to the lettering's middle
+#define BACKGROUNDLOGOWHOLE     ((BACKGROUNDLOGORIGHT - backgroundeclipsesize)*0.5f) // eclipse to the middle of it and the lettering together
 
 // where the lettering is within the 1292x560 logotext image
 #define BACKGROUNDLOGOIMGASPECT (1292/560.0f)
@@ -670,14 +671,14 @@ TVAR(IDF_PERSIST, backgroundtex, "<nocompress>textures/menubg", 3); // static fa
 
 // the figures either side of the eclipse, see menubg_figures
 #define MAXBACKGROUNDFIGURES    6
-#define BACKGROUNDFIGUREREACH   0.47f // how far out the outermost stand
-#define BACKGROUNDFIGUREARMS    0.2f // how far their arms reach past that
-#define BACKGROUNDFIGURESPREAD  0.6f // squeezed no tighter than this before the scene is zoomed out instead
-#define BACKGROUNDEDGEMARGIN    0.02f // kept this far inside the left edge
-#define BACKGROUNDMENUGAP       0.08f // figures and lettering kept this far clear of the menu
-#define BACKGROUNDMENULEFT      0.65f // the menu starts at most this far across, as a fraction of the screen width
-#define BACKGROUNDMENUSHIFT     0.1f // plus this, in screen heights
-#define BACKGROUNDMENUWIDTH     0.4f // in screen heights
+FVAR(IDF_PERSIST, backgroundfigurereach, 0.1f, 0.47f, 2); // how far out the outermost figures stand in the menu background, in screen heights
+FVAR(IDF_PERSIST, backgroundfigurearms, 0, 0.2f, 1); // how far the arms of the outermost figures reach past where they stand in the menu background, in screen heights
+FVAR(IDF_PERSIST, backgroundfigurespread, 0.1f, 0.6f, 1); // figures in the menu background are squeezed no tighter than this share of their spread before the scene is zoomed out instead
+FVAR(IDF_PERSIST, backgroundedgemargin, 0, 0.02f, 0.5f); // how far inside the left edge the menu background's figures are kept, in screen heights
+FVAR(IDF_PERSIST, backgroundmenugap, 0, 0.08f, 0.5f); // how far clear of the menu the background's figures and lettering are kept, in screen heights
+FVAR(IDF_PERSIST, backgroundmenuleft, 0, 0.65f, 1); // how far across the menu is taken to start until it says where it is, as a share of the screen's width
+FVAR(IDF_PERSIST, backgroundmenushift, -1, 0.1f, 1); // how much further across than backgroundmenuleft the menu is taken to start, in screen heights
+FVAR(IDF_PERSIST, backgroundmenuwidth, 0, 0.4f, 2); // how wide the menu is taken to be until it says so, in screen heights
 #define BACKGROUNDMISTREACH     2.45f // in figure heights, where the mist fades out in layer 2 of hudbackground
 
 // the baked still holds this much of the scene in screen heights, centred on the middle of the screen: wide enough to slide the
@@ -687,8 +688,8 @@ TVAR(IDF_PERSIST, backgroundtex, "<nocompress>textures/menubg", 3); // static fa
 #define BACKGROUNDSTILLASPECT   (BACKGROUNDSTILLWIDTH/BACKGROUNDSTILLSPAN)
 #define BACKGROUNDSTILLECLIPSE  (BACKGROUNDSTILLWIDTH*0.5f - BACKGROUNDLOGOCENTRE) // eclipse from the still's left edge
 
-#define BACKGROUNDFADEIN        250 // millis to fade from the baked still into the live scene
-#define BACKGROUNDFADESTEP      33 // the most the fade moves in a frame, so slow first frames can't skip it
+VAR(IDF_PERSIST, backgroundfadein, 1, 250, 10000); // how long the live menu background takes to fade in over the still shown while loading
+VAR(IDF_PERSIST, backgroundfadestep, 1, 33, 1000); // the most the menu background's fade moves in a frame, so slow first frames can't skip it
 
 // noise the scene samples, precomputed in composites; the sky and veil drift slowly so update at fixed rates compositemindelay can't step
 #define BACKGROUNDNOISE         "<comp:0,-256,2>noiselut"
@@ -714,7 +715,8 @@ FVAR(0, backgroundfiguredrop, 0, 0, 1);
 // the live scene, fed by the menu UI each frame
 static struct BackgroundScene
 {
-    float menuleft, menushift, menuwidth; // where the main menu sits, from backgroundlayout
+    bool placed; // backgroundlayout has said where the main menu sits
+    float menuleft, menushift, menuwidth; // where that is
     float centre, centrezoom, centrelift; // how far the scene is centred on the screen, the most it's zoomed then and how far it's raised
     int centreframe; // the frame the centring was last given in, as the menu stops giving it when it's hidden
     vec4 figures[MAXBACKGROUNDFIGURES]; // x, y, height, fade
@@ -722,7 +724,7 @@ static struct BackgroundScene
     int fadelast;
     float fade; // how far the live scene has faded in
 
-    BackgroundScene() : menuleft(BACKGROUNDMENULEFT), menushift(BACKGROUNDMENUSHIFT), menuwidth(BACKGROUNDMENUWIDTH), centre(0), centrezoom(1), centrelift(0), centreframe(-1), drawn(false), live(false), fadelast(0), fade(0)
+    BackgroundScene() : placed(false), menuleft(0), menushift(0), menuwidth(0), centre(0), centrezoom(1), centrelift(0), centreframe(-1), drawn(false), live(false), fadelast(0), fade(0)
     {
         clearfigures();
     }
@@ -740,7 +742,7 @@ static struct BackgroundScene
             live = true;
             fade = 0;
         }
-        else fade = min(fade + clamp(totalmillis - fadelast, 0, BACKGROUNDFADESTEP)/float(BACKGROUNDFADEIN), 1.0f);
+        else fade = min(fade + clamp(totalmillis - fadelast, 0, backgroundfadestep)/float(backgroundfadein), 1.0f);
         fadelast = totalmillis;
     }
 } backgroundscene;
@@ -748,40 +750,46 @@ static struct BackgroundScene
 // the eclipse on a screen of the given aspect as x, y, radius, in screen heights from the top left
 static vec calcbackgroundeclipse(float aspect)
 {
-    return vec(aspect*0.5f + backgroundx, backgroundmiddle + BACKGROUNDECLIPSEY*backgroundzoom, BACKGROUNDECLIPSESIZE*backgroundzoom);
+    return vec(aspect*0.5f + backgroundx, backgroundmiddle + backgroundeclipsey*backgroundzoom, backgroundeclipsesize*backgroundzoom);
 }
 
 // the logotext image beside an eclipse as x, y, w, h
 static vec4 calcbackgroundlogo(const vec &e)
 {
     float h = e.z*2/BACKGROUNDLOGOIMGTALL, w = h*BACKGROUNDLOGOIMGASPECT;
-    return vec4(e.x + e.z*BACKGROUNDLOGOGAP - w*BACKGROUNDLOGOIMGLEFT, e.y + e.z*BACKGROUNDLOGOMIDDLE - h*BACKGROUNDLOGOIMGMIDDLE, w, h);
+    return vec4(e.x + e.z*backgroundlogogap - w*BACKGROUNDLOGOIMGLEFT, e.y + e.z*backgroundlogomiddle - h*BACKGROUNDLOGOIMGMIDDLE, w, h);
 }
 
-static float backgroundfigureside(float spread) { return BACKGROUNDFIGUREREACH*spread + BACKGROUNDFIGUREARMS; }
+static float backgroundfigureside(float spread) { return backgroundfigurereach*spread + backgroundfigurearms; }
 static float backgroundscenewidth(float spread) { return backgroundfigureside(spread) + max(backgroundfigureside(spread), BACKGROUNDLOGORIGHT); }
 
 // fits the figures and lettering left of the menu, squeezing the figures first and zooming out only once they can't squeeze further,
 // then moves the eclipse so the lettering is centred on the screen, squeezing the figures again to make room
 static void calcbackgroundlayout(float aspect)
 {
-    float right = min(backgroundscene.menuleft*aspect + backgroundscene.menushift, aspect - backgroundscene.menuwidth) - BACKGROUNDMENUGAP,
-          room = right - BACKGROUNDEDGEMARGIN;
-    backgroundzoom = backgroundspread = 1;
-    if(room < backgroundscenewidth(BACKGROUNDFIGURESPREAD))
+    if(!backgroundscene.placed)
     {
-        backgroundspread = BACKGROUNDFIGURESPREAD;
-        backgroundzoom = clamp(room/backgroundscenewidth(BACKGROUNDFIGURESPREAD), 0.1f, 1.0f);
+        backgroundscene.menuleft = backgroundmenuleft;
+        backgroundscene.menushift = backgroundmenushift;
+        backgroundscene.menuwidth = backgroundmenuwidth;
+    }
+    float right = min(backgroundscene.menuleft*aspect + backgroundscene.menushift, aspect - backgroundscene.menuwidth) - backgroundmenugap,
+          room = right - backgroundedgemargin;
+    backgroundzoom = backgroundspread = 1;
+    if(room < backgroundscenewidth(backgroundfigurespread))
+    {
+        backgroundspread = backgroundfigurespread;
+        backgroundzoom = clamp(room/backgroundscenewidth(backgroundfigurespread), 0.1f, 1.0f);
     }
     else if(room < backgroundscenewidth(1))
     {
         float side = room >= BACKGROUNDLOGORIGHT*2 ? room*0.5f : room - BACKGROUNDLOGORIGHT; // widest side where side + max(side, logo) fits
-        backgroundspread = clamp((side - BACKGROUNDFIGUREARMS)/BACKGROUNDFIGUREREACH, BACKGROUNDFIGURESPREAD, 1.0f);
+        backgroundspread = clamp((side - backgroundfigurearms)/backgroundfigurereach, backgroundfigurespread, 1.0f);
     }
     float middle = min(aspect*0.5f - backgroundzoom*BACKGROUNDLOGOCENTRE, right - backgroundzoom*max(backgroundfigureside(backgroundspread), BACKGROUNDLOGORIGHT)),
-          squeeze = ((middle - BACKGROUNDEDGEMARGIN)/backgroundzoom - BACKGROUNDFIGUREARMS)/BACKGROUNDFIGUREREACH;
-    backgroundspread = clamp(squeeze, BACKGROUNDFIGURESPREAD, backgroundspread);
-    backgroundx = max(middle, BACKGROUNDEDGEMARGIN + backgroundzoom*backgroundfigureside(backgroundspread)) - aspect*0.5f;
+          squeeze = ((middle - backgroundedgemargin)/backgroundzoom - backgroundfigurearms)/backgroundfigurereach;
+    backgroundspread = clamp(squeeze, backgroundfigurespread, backgroundspread);
+    backgroundx = max(middle, backgroundedgemargin + backgroundzoom*backgroundfigureside(backgroundspread)) - aspect*0.5f;
     backgroundhorizonx = backgroundx;
     backgroundfiguredrop = 0;
     if(backgroundscene.centre > 0)
@@ -792,14 +800,15 @@ static void calcbackgroundlayout(float aspect)
         backgroundhorizonx = lerp(backgroundx, 0.0f, b);
         backgroundx = lerp(backgroundx, -BACKGROUNDLOGOWHOLE*backgroundzoom, b);
         backgroundfiguredrop = backgroundscene.centrelift*b;
-        float side = (aspect*0.5f - BACKGROUNDEDGEMARGIN)/backgroundzoom;
-        backgroundspread = lerp(backgroundspread, clamp((side - BACKGROUNDFIGUREARMS)/BACKGROUNDFIGUREREACH, BACKGROUNDFIGURESPREAD, 1.0f), b);
+        float side = (aspect*0.5f - backgroundedgemargin)/backgroundzoom;
+        backgroundspread = lerp(backgroundspread, clamp((side - backgroundfigurearms)/backgroundfigurereach, backgroundfigurespread, 1.0f), b);
     }
-    backgroundmiddle = 0.5f - BACKGROUNDLIFT*backgroundzoom - backgroundfiguredrop;
+    backgroundmiddle = 0.5f - backgroundlift*backgroundzoom - backgroundfiguredrop;
 }
 
 ICOMMAND(0, backgroundlayout, "ffffff", (float *left, float *width, float *shift, float *centre, float *centrezoom, float *centrelift),
 {
+    backgroundscene.placed = true;
     backgroundscene.menuleft = clamp(*left, 0.0f, 1.0f);
     backgroundscene.menuwidth = clamp(*width, 0.0f, 10.0f);
     backgroundscene.menushift = clamp(*shift, -10.0f, 10.0f);
@@ -879,8 +888,8 @@ static bool bindbackgroundnoise(bool precomputed)
 static void drawbackgroundscene(float aspect, float time, float level, int layer = 0, bool precomputed = true, int figure = 0, const vec4 &area = vec4(0, 0, 1, 1), bool eclipse = true)
 {
     bool usecomp = bindbackgroundnoise(precomputed);
-    float ey = eclipse ? BACKGROUNDECLIPSEY : -backgroundmiddle/backgroundzoom - BACKGROUNDECLIPSEAWAY;
-    vec4 letters = calcbackgroundlogo(vec(backgroundx, ey, BACKGROUNDECLIPSESIZE)); // for the corona's flames to wisp off
+    float ey = eclipse ? backgroundeclipsey : -backgroundmiddle/backgroundzoom - backgroundeclipseaway;
+    vec4 letters = calcbackgroundlogo(vec(backgroundx, ey, backgroundeclipsesize)); // for the corona's flames to wisp off
     hudbackgroundshader->set();
     LOCALPARAMF(scenefade, 1.0f - backgroundscene.intro());
     LOCALPARAMF(usecomp, usecomp ? 1 : 0);
@@ -888,9 +897,9 @@ static void drawbackgroundscene(float aspect, float time, float level, int layer
     LOCALPARAMF(aspect, aspect);
     LOCALPARAMF(level, level);
     LOCALPARAMF(layer, layer);
-    LOCALPARAMF(eclipse, backgroundx, ey, BACKGROUNDECLIPSESIZE, BACKGROUNDECLIPSEOFFSET);
-    LOCALPARAMF(sunsize, BACKGROUNDECLIPSESUN);
-    LOCALPARAMF(horizon, backgroundhorizonx, backgroundhorizony, backgroundhorizoncurve, BACKGROUNDHORIZONGLOW);
+    LOCALPARAMF(eclipse, backgroundx, ey, backgroundeclipsesize, backgroundeclipseoffset);
+    LOCALPARAMF(sunsize, backgroundeclipsesun);
+    LOCALPARAMF(horizon, backgroundhorizonx, backgroundhorizony, backgroundhorizoncurve, backgroundhorizonglow);
     LOCALPARAMF(beat, backgroundbeat);
     LOCALPARAMF(zoom, backgroundzoom);
     LOCALPARAMF(middle, backgroundmiddle);
