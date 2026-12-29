@@ -6,7 +6,6 @@
 #include <enet/time.h>
 #include "master.h"
 
-#define POLL_MISSES 3 // polls in a row a server can leave unanswered before its polled status is dropped
 #define POLL_DRIFT 2 // seconds the end of a match can move between polls without being a change
 #define POLL_PLAYING 5 // the playing and overtime game states, numbered the same in every version
 #define POLL_OVERTIME 6
@@ -32,6 +31,10 @@ namespace master
     VAR(0, masterpingdelay, 1000, 3000, VAR_MAX);
     VAR(0, masterpingtries, 1, 5, VAR_MAX);
     VAR(0, masterpollinterval, 0, 30, VAR_MAX); // seconds between queries to listed servers that report no status, 0 = never
+    VAR(0, masterpollmisses, 1, 3, 100); // polls in a row a server can leave unanswered before its polled status is dropped
+    VAR(0, masterclienttime, 1000, 60*1000, VAR_MAX); // how long a connection to the master that isn't a server's can stay idle
+    VAR(0, masterservertime, 60000, 35*60*1000, VAR_MAX); // how long a server stays listed without registering again; servers register every masterinterval, 5 minutes by default
+    VAR(0, masterauthtime, 1000, 30*1000, VAR_MAX); // how long an authentication challenge lasts
 
     vector<masterclient *> masterclients;
     mastersecretstate mastersecrets;
@@ -362,7 +365,7 @@ namespace master
         int expired = 0;
         loopv(c.authreqs)
         {
-            if(purged || ENET_TIME_DIFFERENCE(totalmillis, c.authreqs[i].reqtime) >= AUTH_TIME)
+            if(purged || int(ENET_TIME_DIFFERENCE(totalmillis, c.authreqs[i].reqtime)) >= masterauthtime)
             {
                 if(!purged) masteroutf(c, "failauth %u\n", c.authreqs[i].id);
                 if(c.authreqs[i].answer) freechallenge(c.authreqs[i].answer);
@@ -372,7 +375,7 @@ namespace master
         }
         if(expired > 0) c.authreqs.remove(0, expired);
 
-        if(c.serverauthreq.reqtime && (purged || ENET_TIME_DIFFERENCE(totalmillis, c.serverauthreq.reqtime) >= AUTH_TIME))
+        if(c.serverauthreq.reqtime && (purged || int(ENET_TIME_DIFFERENCE(totalmillis, c.serverauthreq.reqtime)) >= masterauthtime))
         {
             if(!purged) masteroutf(c, "failserverauth\n");
             if(c.serverauthreq.answer) freechallenge(c.serverauthreq.answer);
@@ -1551,7 +1554,7 @@ namespace master
                 {
                     c.pollmisses++;
                     c.changed = true;
-                    if(c.pollmisses >= POLL_MISSES)
+                    if(c.pollmisses >= masterpollmisses)
                     {
                         DELETEA(c.polled);
                         c.numplayers = -1;
@@ -1669,7 +1672,7 @@ namespace master
                 else { purgemasterclient(i--); continue; }
             }
 
-            if(ENET_TIME_DIFFERENCE(totalmillis, c.lastactivity) >= (c.isserver ? SERVER_TIME : CLIENT_TIME))
+            if(int(ENET_TIME_DIFFERENCE(totalmillis, c.lastactivity)) >= (c.isserver ? masterservertime : masterclienttime))
             {
                 purgemasterclient(i--);
                 continue;

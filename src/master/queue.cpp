@@ -5,7 +5,6 @@
 #define QUEUE_MINTHRESHOLD 2
 #define QUEUE_MAXTHRESHOLD 8
 #define QUEUE_DISCORDLEN 24
-#define QUEUE_TIME 3600 // seconds an entry lasts from joining, wherever from
 #define QUEUE_RENEW 1800 // what a renewal adds, up to QUEUE_MAXTIME from now
 #define QUEUE_MAXTIME 5400
 #define QUEUE_MSGRATE 250 // milliseconds between a viewer's queue messages
@@ -16,6 +15,7 @@ namespace master
     VAR(0, masterqueue, 0, 1, 1);
     VAR(0, masterqueuelock, 0, PRIV_MODERATOR, PRIV_DEVELOPER+1); // Privilege that sees each entry rather than only the counts
     VAR(0, masterqueuetravel, 30, 300, 3600); // seconds a popped entry counts towards its server while it makes its way there, and its slot there is kept
+    VAR(0, masterqueuetime, 60, 3600, QUEUE_MAXTIME); // how long an entry in the Matchmaking queue lasts from joining
     VAR(0, masterqueuediscordlock, 0, PRIV_DEVELOPER, PRIV_DEVELOPER+1); // Privilege that may queue Discord members, the bot's
     SVAR(0, masterqueuefile, "masterqueue.dat");
     SVAR(0, masterverdevel, ""); // the version, such as 2.0.9, whose servers and players make up the devel queue, "" for none
@@ -591,7 +591,7 @@ namespace master
         e->threshold = threshold;
         e->channel = channel;
         e->protocol = protocol;
-        e->expires = max(e->expires, now + QUEUE_TIME);
+        e->expires = max(e->expires, now + masterqueuetime);
         queuechanged = queuedirty = true;
         return e;
     }

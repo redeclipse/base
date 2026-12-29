@@ -4,9 +4,6 @@
 // Master server internal header, shared by the units in src/master/
 
 #define MASTER_LIMIT 4096
-#define CLIENT_TIME (60*1000)
-#define SERVER_TIME (35*60*1000)
-#define AUTH_TIME (30*1000)
 #define AUTHRATE_TIME (60*1000) // the window challenges and wrong answers are counted over
 #define AUTHRATE_MAX 4096 // addresses counted at once, the oldest going first
 #define STATUS_LIMIT 65536
@@ -14,7 +11,6 @@
 #define OUTPUT_LIMIT (1024*1024) // the most a peer may have queued to it before it is dropped
 #define MASTER_VERIFIED 256 // handles a server is believed about
 #define MASTER_VOUCHED 64 // Sessions a server made from the master's vouches, kept by hash so the relay passes them back to it
-#define DISPLAY_HOURLY 3600 // seconds between an owner's display name changes
 #define LISTPORT_MAX 65534 // the highest port a server may list on, as it is pinged on the next one
 #define CONTROL_RESEND (60*1000) // a server clears the global controls each time it registers, so they go again, but no more often than this
 
@@ -22,11 +18,9 @@
 #define SHIELD_BODYLEN 16384
 #define SHIELD_MODULATORS 64
 #define SHIELD_DECOYS 64
-#define MASTERFILE_SAVEDELAY 1000
 #define SHIELD_DECOYLEN 120
 #define CONTROL_MINDURATION 60 // seconds, as entries that expire are only looked for once a minute
 #define CONTROL_MAXDURATION (3650*86400) // seconds, ten years
-#define SHIELD_EVENTKEEP 2048 // Peer events kept for administrators to look back over
 #define SHIELD_PEERS 16384 // addresses Master shield keeps Peer event buckets for
 #define SHIELD_RECORDS 16384 // addresses Master shield keeps offences for
 #define SHIELD_STEPS 800000 // how many instructions one modulator may run on one server before it is stopped and turned off
@@ -295,6 +289,7 @@ namespace master
 
     // master.cpp
     extern int masterserver, masterport, mastermainver, mastergamever;
+    extern int masterclienttime, masterservertime, masterauthtime, mastershieldeventkeep;
     extern char *masterip, *masterscriptclient;
     extern vector<masterclient *> masterclients;
     extern hashnameset<authuser> authusers, serverauthusers;

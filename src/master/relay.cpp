@@ -8,7 +8,6 @@
 #define HISTORY_VERSION 1
 #define HISTORY_MAXDAYS 3650
 #define HISTORY_GLOBAL "*" // the whole game's, kept as a server of its own with a name no server can have
-#define HISTORY_DEFAULTDAYS 7
 #define HISTORY_MAXSERVERS 65536 // histories kept and loaded, the least recently heard from going first past it
 
 namespace master
@@ -190,6 +189,7 @@ namespace master
     // how busy each server has been: its peak player count in each HISTORY_BUCKET, kept for masterhistorydays and saved to masterhistoryfile
 
     VAR(0, masterhistorydays, 0, 365, HISTORY_MAXDAYS); // days of history kept for each server, 0 keeps none
+    VAR(0, masterhistorydefaultdays, 1, 7, 3650); // days of player history sent when a request doesn't say how many
     SVAR(0, masterhistoryfile, "masterhistory.dat");
 
     struct serverhistory
@@ -494,7 +494,7 @@ namespace master
     static void writehistory(httprequest &req, httpresponse &res, serverhistory *h, masterclient *own)
     {
         const char *daysvar = req.var("days");
-        int days = clamp(daysvar && *daysvar ? atoi(daysvar) : HISTORY_DEFAULTDAYS, 1, max(masterhistorydays, 1));
+        int days = clamp(daysvar && *daysvar ? atoi(daysvar) : masterhistorydefaultdays, 1, max(masterhistorydays, 1));
         int now = historybucket(), from = now - days * (86400 / HISTORY_BUCKET) + 1;
         vector<char> buf;
         jsonwriter w(buf);
@@ -1221,7 +1221,7 @@ namespace master
                 c.outputpos = 0;
                 if(c.shouldpurge) { purgemasterclient(i--); continue; }
             }
-            if(ENET_TIME_DIFFERENCE(totalmillis, c.lastactivity) >= (c.isserver ? SERVER_TIME : CLIENT_TIME) ||
+            if(int(ENET_TIME_DIFFERENCE(totalmillis, c.lastactivity)) >= (c.isserver ? masterservertime : masterclienttime) ||
                (recheck && barred(c.address.host) && c.priority() <= 0 && !checkipinfo(control, ipinfo::EXCEPT, c.address.host) && !checkipinfo(control, ipinfo::TRUST, c.address.host)))
             {
                 purgemasterclient(i--);

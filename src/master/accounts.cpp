@@ -17,6 +17,7 @@ namespace master
     VAR(0, masterregisterdaily, 0, 3, VAR_MAX); // registrations an address may make in a day, 0 for no limit
     VAR(0, masterresethours, 1, 24, 168); // hours a key reset's link lasts
     VAR(0, masterresetdaily, 0, 5, VAR_MAX); // key resets an address may ask for in a day, 0 for no limit
+    VAR(0, accountdisplaywait, 0, 3600, VAR_MAX); // how long before the owner of an account can change its display name again
     SVAR(0, masterreservedhandles, ""); // space-separated handles nobody may register
     SVAR(0, masteraccounturl, ""); // the page the mailed links open, such as https://redeclipse.net/account
     SVAR(0, masterticketfile, "masteraccount.dat");
@@ -951,7 +952,17 @@ namespace master
         if(display) displayfromutf8(shown, display);
         if(!display) res.error(400, "send a displayname");
         else if(*display && !shown[0]) res.error(400, "that display name has nothing left once it's filtered");
-        else if(u->displayed && now - u->displayed < DISPLAY_HOURLY) { res.error(429, "you can change your display name once an hour"); res.headers.set("Retry-After", "3600"); }
+        else if(u->displayed && now - u->displayed < accountdisplaywait)
+        {
+            int unit = accountdisplaywait%3600 ? (accountdisplaywait%60 ? 1 : 60) : 3600, count = accountdisplaywait/unit;
+            const char *name = unit == 3600 ? "hour" : (unit == 60 ? "minute" : "second");
+            string msg, wait;
+            if(count == 1) formatstring(msg, "you can change your display name once %s %s", unit == 3600 ? "an" : "a", name);
+            else formatstring(msg, "you can change your display name once every %d %ss", count, name);
+            formatstring(wait, "%d", accountdisplaywait);
+            res.error(429, msg);
+            res.headers.set("Retry-After", wait);
+        }
         else
         {
             u->displayed = now;

@@ -1,7 +1,6 @@
 #include "engine.h"
 #include "master.h"
 
-#define NOTICE_KEEP 100
 #define NOTICE_TEXTLEN 1500 // leaves room in a Discord post for the bot's own words
 #define NOTICE_MAXFOLDS 1024
 #define NOTICE_KINDFOLDS 512 // the most one kind may hold, so a flood of one can't crowd out the others
@@ -16,6 +15,7 @@ namespace master
     // failed sign-ins, is folded: the first is sent at once, and the rest within masternoticefold seconds go as one line after
     VAR(0, masternoticelock, 0, PRIV_ADMINISTRATOR, PRIV_DEVELOPER+1);
     VAR(0, masternoticefold, 0, 3600, VAR_MAX); // seconds repeats of a notice are folded into one line, in the log too except sign-ins, 0 sends and logs every one
+    VAR(0, masternoticekeep, 1, 100, 10000); // Admin notices kept for administrators who were away
 
 
     static const char * const noticelevels[NOTICE_LEVELS] = { "info", "warning", "error" };
@@ -188,7 +188,7 @@ namespace master
         }
         else n->text = newstring(text);
         notices.kept.add(n);
-        while(notices.kept.length() > NOTICE_KEEP) delete notices.kept.remove(0);
+        while(notices.kept.length() > masternoticekeep) delete notices.kept.remove(0);
         vector<char> buf;
         writenotice(buf, *n);
         broadcastnotice(masternoticelock, buf.getbuf(), buf.length());

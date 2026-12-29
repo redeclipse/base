@@ -622,7 +622,7 @@ namespace master
         if(ipname && *ipname && (!parsecontroladdr(ipname, ip, mask) || mask != 0xFFFFFFFF)) { res.error(400, "the address is four numbers with dots, such as 1.2.3.4"); return; }
         const char *since = req.var("since"), *limit = req.var("limit");
         vector<char> buf;
-        writepeerevents(buf, since ? max(atoi(since), 0) : 0, kind, ip, limit && *limit ? clamp(atoi(limit), 1, SHIELD_EVENTKEEP) : 100);
+        writepeerevents(buf, since ? max(atoi(since), 0) : 0, kind, ip, limit && *limit ? clamp(atoi(limit), 1, mastershieldeventkeep) : 100);
         res.json(buf.getbuf(), buf.length());
     }
 

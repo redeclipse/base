@@ -1,8 +1,6 @@
 #include "engine.h"
 #include "master.h"
 
-#define MAIL_MAXQUEUE 1000
-#define MAIL_RETRYMAX 3600
 
 namespace master
 {
@@ -15,6 +13,8 @@ namespace master
     SVAR(0, mastermailname, "");
     VAR(0, mastermailtries, 1, 6, 50); // attempts at each message before it's given up on
     VAR(0, mastermailretry, 1, 60, 3600); // seconds before the first retry, doubling each time after
+    VAR(0, mailmaxqueue, 1, 1000, 100000); // the most mail waiting to be sent, past which more is refused
+    VAR(0, mailretrymax, 60, 3600, 86400); // the longest wait between tries to send mail
 
 
     struct mailitem
@@ -94,7 +94,7 @@ namespace master
     static bool queuemail(const char *to, const char *subject, const char *text, const char *html = NULL)
     {
         if(!validemail(to)) return false;
-        if(mails.queue.length() >= MAIL_MAXQUEUE)
+        if(mails.queue.length() >= mailmaxqueue)
         {
             // the notices never have the address it was for
             conoutf(colourred, "Mail queue is full, not sending '%s' to %s", subject, to);
@@ -193,7 +193,7 @@ namespace master
             delete m;
             return;
         }
-        int delay = min(mastermailretry << min(m->tries - 1, 10), MAIL_RETRYMAX);
+        int delay = min(mastermailretry << min(m->tries - 1, 10), mailretrymax);
         m->next = time(NULL) + delay;
         conoutf(colourorange, "Couldn't mail '%s' to %s, trying again in %d seconds: %s", m->subject, m->to, delay, f.error ? f.error : "no answer");
         foldnotice("master", NOTICE_WARNING, "mail retry", tempformatstring("Couldn't mail '%s', trying again in %d seconds: %s", m->subject, delay, f.error ? f.error : "no answer"));

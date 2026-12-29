@@ -2,7 +2,6 @@
 #include "master.h"
 
 #define MFILE_MAXARGS 16
-#define MFILE_PRUNEDAYS 60 // how far back past the kept days old dated copies are looked for
 
 // what keeps each of the master's files safe: loaded, it was read, so a save can't put an empty state over one never read;
 
@@ -14,6 +13,8 @@ namespace master
     SVAR(0, masterservctrlfile, "servctrl.cfg");
     SVAR(0, mastershieldfile, "shield.cfg"); // Master shield's modulators and settings, which administrators change on the website
     VAR(0, masterfilebackups, 0, 14, 365); // days of dated copies kept of each, 0 keeps only the .bak
+    VAR(0, masterfileprunedays, 0, 60, 3650); // how far back past masterfilebackups old dated copies are looked for to remove
+    VAR(0, masterfilesavedelay, 0, 1000, 60000); // the least time between saves of the master's files as they change
 
 
 
@@ -346,7 +347,7 @@ namespace master
         defformatstring(dated, "%s.%s.bak", name, stamp);
         if(fileexists(findfile(dated, "w"), "r")) return;
         if(!copymasterfile(name, dated)) { foldnoticef("master", NOTICE_ERROR, tempformatstring("file %s dated", name), "Failed to keep a dated copy of %s", name); return; }
-        for(int d = masterfilebackups; d < masterfilebackups + MFILE_PRUNEDAYS; d++)
+        for(int d = masterfilebackups; d < masterfilebackups + masterfileprunedays; d++)
         {
             time_t then = now - time_t(d)*24*60*60;
             strftime(stamp, sizeof(stamp), "%Y%m%d", gmtime(&then));
@@ -403,7 +404,7 @@ namespace master
     void savemasterfiles(bool now)
     {
         if(mfiles.loading || !masterserver) return;
-        if(!now && mfiles.lastsave && totalmillis - mfiles.lastsave < MASTERFILE_SAVEDELAY) return;
+        if(!now && mfiles.lastsave && totalmillis - mfiles.lastsave < masterfilesavedelay) return;
         mfiles.lastsave = totalmillis ? totalmillis : 1;
         int version = getcontrolchanges();
         if(version != mfiles.controlsaved) { mfiles.controlsaved = version; mfiles.dirty[MFILE_CTRL] = true; }

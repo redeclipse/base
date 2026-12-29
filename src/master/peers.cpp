@@ -6,9 +6,10 @@ extern char *serverip;
 namespace master
 {
     // Peer events: fixed points in the master note what a peer did there, such as asking the relay for a server that isn't listed, and
-    // Master shield keeps the last SHIELD_EVENTKEEP for its administrators. They say what happened, never how bad it is
+    // Master shield keeps the last mastershieldeventkeep for its administrators. They say what happened, never how bad it is
     VAR(0, shieldevents, 0, 1, 1); // whether Peer events are noted at all
     VAR(0, shieldeventrate, 1, 20, 1000); // Peer events from one address in a second that run modulators, past which they only fill its flood bucket
+    VAR(0, mastershieldeventkeep, 1, 2048, 65536); // Peer events kept for administrators to look back over
     VAR(0, shieldlocalhold, 0, 1, 1); // hold what modulators say about loopback, which test harnesses lift as they run there
     VAR(0, shieldrangeauto, 0, 0, 1); // 1 for a modulator's /24 actions to be carried out, 0 for those to be only suggested; /16 ones always are
     VAR(0, shieldrangelimit, 0, 1, VAR_MAX); // range actions in any day by all modulators together, 0 for no limit
@@ -626,6 +627,18 @@ namespace master
         peeract(m, e, said);
     }
 
+    // puts the ring back in order, oldest first, when mastershieldeventkeep has changed since it filled up, dropping the oldest that no longer fit
+    static void peertrim()
+    {
+        int n = peers.ring.length(), keep = mastershieldeventkeep;
+        if(n <= keep && (n == keep || !peers.next)) return;
+        vector<peerevent> kept;
+        for(int i = max(n - keep, 0); i < n; i++) kept.add(peers.ring[(peers.next + i)%n]);
+        peers.ring.setsize(0);
+        loopv(kept) peers.ring.add(kept[i]);
+        peers.next = 0;
+    }
+
     // keeps an event and runs the modulators on it; false when it wasn't kept, as one address can't push every other's out of the ring
     bool notepeer(peerevent &e)
     {
@@ -639,11 +652,12 @@ namespace master
         }
         e.id = ++peers.lastid;
         loopv(masterclients) if(masterclients[i]->listserver && masterclients[i]->address.host == e.ip) { e.listed = true; break; }
-        if(peers.ring.length() < SHIELD_EVENTKEEP) peers.ring.add(e);
+        peertrim();
+        if(peers.ring.length() < mastershieldeventkeep) peers.ring.add(e);
         else
         {
             peers.ring[peers.next] = e;
-            peers.next = (peers.next + 1)%SHIELD_EVENTKEEP;
+            peers.next = (peers.next + 1)%mastershieldeventkeep;
         }
         if(!r) return true;
         static vector<shieldmodulator *> mods;
@@ -712,7 +726,7 @@ namespace master
         vector<shieldmodulator *> mods;
         mods.add(&m);
         peerreplay r = { &w, spent };
-        int n = peers.ring.length(), start = n < SHIELD_EVENTKEEP ? 0 : peers.next;
+        int n = peers.ring.length(), start = peers.next; // 0 until the ring is full
         loopi(n)
         {
             peerevent e = peers.ring[(start + i)%n];
@@ -871,7 +885,7 @@ namespace master
         loopi(n)
         {
             if(count >= limit) break;
-            peerevent &e = peers.ring[((n < SHIELD_EVENTKEEP ? n : peers.next) - 1 - i + n)%n];
+            peerevent &e = peers.ring[(peers.next - 1 - i + n)%n];
             if(e.id <= since) break;
             if((kind >= 0 && e.kind != kind) || (ip && e.ip != ip)) continue;
             w.beginobject();

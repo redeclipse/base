@@ -1,7 +1,6 @@
 #include "engine.h"
 #include "master.h"
 
-#define LINK_STATETIME 600 // seconds a link in progress lasts
 #define LINK_MAXPENDING 1024
 #define OPENID_NS "http://specs.openid.net/auth/2.0"
 #define OPENID_SELECT "http://specs.openid.net/auth/2.0/identifier_select"
@@ -15,6 +14,7 @@ namespace master
     // linking an account to Steam and Discord, which its owner proves through each one's own sign-in
 
     SVAR(0, mastersteamopenid, STEAM_ENDPOINT);
+    VAR(0, accountlinktime, 60, 600, 86400); // how long linking an account to Steam or Discord can take
 
 
     enum { LINK_STEAM = 0, LINK_DISCORD };
@@ -32,7 +32,7 @@ namespace master
     static linkpending *newlinkpending(int kind, const authuser &u)
     {
         time_t now = time(NULL);
-        loopvrev(linkpendings) if(linkpendings[i]->fetch < 0 && (now - linkpendings[i]->started > LINK_STATETIME || (linkpendings[i]->kind == kind && !strcmp(linkpendings[i]->handle, u.name))))
+        loopvrev(linkpendings) if(linkpendings[i]->fetch < 0 && (now - linkpendings[i]->started > accountlinktime || (linkpendings[i]->kind == kind && !strcmp(linkpendings[i]->handle, u.name))))
             delete linkpendings.remove(i);
         if(linkpendings.length() >= LINK_MAXPENDING) return NULL;
         linkpending *l = new linkpending;
@@ -55,7 +55,7 @@ namespace master
         loopv(linkpendings)
         {
             linkpending *l = linkpendings[i];
-            if(l->kind == kind && l->fetch < 0 && !strcmp(l->handle, u.name) && (!l->pubkey[0] || (u.key && !strcmp(l->pubkey, u.key))) && !strcmp(l->state, state) && time(NULL) - l->started <= LINK_STATETIME) return l;
+            if(l->kind == kind && l->fetch < 0 && !strcmp(l->handle, u.name) && (!l->pubkey[0] || (u.key && !strcmp(l->pubkey, u.key))) && !strcmp(l->state, state) && time(NULL) - l->started <= accountlinktime) return l;
         }
         return NULL;
     }

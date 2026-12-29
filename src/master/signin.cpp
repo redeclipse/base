@@ -6,9 +6,7 @@
 #define SIGNIN_COOKIE "re_signin"
 #define SIGNIN_LABEL 64
 #define SIGNIN_CHALLENGES 4 // in progress for each address
-#define SIGNIN_CHALTIME 60000
 #define SIGNIN_EXCHANGES 8 // waiting on servers for each sign-in
-#define SIGNIN_EXCHANGETIME 10000
 
 namespace master
 {
@@ -20,6 +18,8 @@ namespace master
     VAR(0, mastersigninmax, 1, 10, 100); // each account's, the least recently used goes first
     VAR(0, mastersigninfails, 1, 10, VAR_MAX); // failed sign-ins and unknown tokens an address may try in a minute
     VAR(0, mastersigninsessions, 1, 60, VAR_MAX); // Sessions each sign-in may ask for in a minute, on the master and on servers
+    VAR(0, mastersigninchaltime, 1000, 60000, 600000); // how long a sign-in's challenge lasts
+    VAR(0, mastersigninexchangetime, 1000, 10000, 600000); // how long a server has to answer the master about a sign-in
     SVAR(0, mastersigninorigin, ""); // origins whose pages may keep a sign-in as a cookie, such as https://redeclipse.net
     SVAR(0, mastersigninfile, "mastersignin.dat");
 
@@ -276,11 +276,11 @@ namespace master
             else if(signinlapsed(s, now)) signindrop(i, "expired");
         }
         signincheck = false;
-        loopvrev(signinchallenges) if(totalmillis - signinchallenges[i].started >= SIGNIN_CHALTIME)
+        loopvrev(signinchallenges) if(totalmillis - signinchallenges[i].started >= mastersigninchaltime)
         {
             signinchallenges.remove(i);
         }
-        loopvrev(signinexchanges) if(totalmillis - signinexchanges[i].started >= SIGNIN_EXCHANGETIME)
+        loopvrev(signinexchanges) if(totalmillis - signinexchanges[i].started >= mastersigninexchangetime)
         {
             httpresponse res;
             res.error(504, "that server didn't answer");
