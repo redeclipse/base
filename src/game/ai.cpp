@@ -4074,13 +4074,16 @@ namespace ai
             case DROPKICK_FLOORED:
             {
                 if(millis < A(d->actortype, dropkickfloor) || standingon(d)) break; // whoever is on top of it will move
-                vec old = d->o;
-                float height = d->height;
-                d->o.z += d->zradius - d->height;
-                d->height = d->zradius;
-                bool room = !collide(d, vec(0, 0, 1), 0, false) && !collideinside;
-                d->o = old;
-                d->height = height;
+                bool room = true; // only what is overhead matters, as it fitted between the walls on the way down
+                float low = d->height*0.5f, high = d->zradius + d->aboveeye - low;
+                loopi(5)
+                {
+                    vec o = d->feetpos(low);
+                    if(i) o.add(vec((i*90 + 45)*RAD, 0.f).mul(d->radius*0.75f));
+                    if(raycube(o, vec(0, 0, 1), high, RAY_CLIPMAT|RAY_POLY) >= high) continue;
+                    room = false;
+                    break;
+                }
                 if(room) game::setdropkick(d, DROPKICK_RISE);
                 else if(millis >= DROPKICKSTUCK) game::suicide(d, HIT_LOST);
                 break;
