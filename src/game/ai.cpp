@@ -4033,6 +4033,24 @@ namespace ai
         return false;
     }
 
+    static bool headroom(gameent *d)
+    { // whether an actor on the floor can stand up, going only by what is above it as it may well touch a step or slope beside it
+        vec o = d->o;
+        float height = d->height, radius = d->radius, xradius = d->xradius, yradius = d->yradius, low = height*0.5f;
+        d->o.z += d->zradius - height;
+        d->height = d->zradius - low;
+        d->radius *= 0.75f;
+        d->xradius *= 0.75f;
+        d->yradius *= 0.75f;
+        bool room = !collide(d, vec(0, 0, 1), 0, false) && !collideinside;
+        d->o = o;
+        d->height = height;
+        d->radius = radius;
+        d->xradius = xradius;
+        d->yradius = yradius;
+        return room;
+    }
+
     static bool rundropkick(gameent *d)
     { // carries out a dropkick from the wind-up until it is back on its feet, during which it does nothing else
         if(!d->dropkick) return false;
@@ -4074,16 +4092,7 @@ namespace ai
             case DROPKICK_FLOORED:
             {
                 if(millis < A(d->actortype, dropkickfloor) || standingon(d)) break; // whoever is on top of it will move
-                bool room = true; // only what is overhead matters, as it fitted between the walls on the way down
-                float low = d->height*0.5f, high = d->zradius + d->aboveeye - low;
-                loopi(5)
-                {
-                    vec o = d->feetpos(low);
-                    if(i) o.add(vec((i*90 + 45)*RAD, 0.f).mul(d->radius*0.75f));
-                    if(raycube(o, vec(0, 0, 1), high, RAY_CLIPMAT|RAY_POLY) >= high) continue;
-                    room = false;
-                    break;
-                }
+                bool room = headroom(d);
                 if(room) game::setdropkick(d, DROPKICK_RISE);
                 else if(millis >= DROPKICKSTUCK) game::suicide(d, HIT_LOST);
                 break;
