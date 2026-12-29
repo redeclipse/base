@@ -7832,6 +7832,8 @@ namespace server
                         if(!servermapvariant(sents[ent].attrs[enttype[sents[ent].type].mvattr])) break;
                         if(!m_check(sents[ent].attrs[5], sents[ent].attrs[6], gamemode, mutators)) break;
 
+                        if(m_edit(gamemode)) flushserver(true); // an edit of it from before this resets it, so has to arrive first
+
                         bool commit = false, kin = false;
                         switch(sents[ent].attrs[1])
                         {
@@ -8606,6 +8608,12 @@ namespace server
                             putint(ci->messages, sents[n].attrs.length());
                             loopvk(sents[n].attrs) putint(ci->messages, sents[n].attrs[k]);
                         });
+                        if(sents[n].type == TRIGGER && sents[n].spawned)
+                        { // the edit resets it for everyone but the editor, who has to be told
+                            sents[n].spawned = false;
+                            sents[n].millis = gamemillis;
+                            sendf(ci->clientnum, 1, "ri3", N_TRIGGER, n, 0);
+                        }
                         if(tweaked)
                         {
                             bool item = enttype[sents[n].type].usetype == EU_ITEM, start = oldtype == PLAYERSTART || sents[n].type == PLAYERSTART,
