@@ -213,7 +213,7 @@ vec getwind(const vec &o, const dynent *d)
         // attenuate the strength depending on the distance
         float atten = we->attrs.atten;
         float div = max(1.0f, distsq * atten * MPV(windattenscale));
-        float speed = (we->curspeed * we->attrs.speed) / div;
+        float speed = (we->curspeed * we->attrs.speed * MPV(windspeedmax)) / div;
 
         // vectored mode, so we're getting the direction from the yaw parameter
         if(we->attrs.mode & WIND_EMIT_VECTORED)
@@ -260,7 +260,7 @@ void addwind(const vec &o, int mode, float speed, windemitter **hook, int yaw, i
         we->attrs.o = o;
         we->attrs.mode = mode;
         we->attrs.yaw = yaw;
-        we->attrs.speed = min(1.0f, speed) * MPV(windspeedmax);
+        we->attrs.speed = min(1.0f, speed);
         we->attrs.radius = radius;
         we->attrs.atten = atten;
         we->attrs.interval = interval;
@@ -286,7 +286,7 @@ void addwind(extentity *e)
         we->attrs.o = e->o;
         we->attrs.mode = e->attrs[0];
         we->attrs.yaw = e->attrs[1];
-        we->attrs.speed = min(1.0f, e->attrs[2] / 255.0f) * MPV(windspeedmax);
+        we->attrs.speed = min(1.0f, e->attrs[2] / 255.0f);
         we->attrs.radius = e->attrs[3];
         we->attrs.atten = e->attrs[4] / 100.0f;
         we->attrs.interval = e->attrs[5];
