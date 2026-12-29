@@ -114,7 +114,7 @@ namespace client
     {
         vector<gameent *> players;
         string map;
-        int millis, mode, muts;
+        int millis, mode, muts, variant;
 
         mapvote() {}
         ~mapvote() { players.shrink(0); }
@@ -137,10 +137,62 @@ namespace client
         if(cleanvotes && !mapvotes.empty()) loopvrev(mapvotes) if(mapvotes[i].players.empty()) mapvotes.remove(i);
     });
 
-    void clearvotes(gameent *d, bool msg)
+    struct setvoter
+    {
+        gameent *player;
+        int value;
+    };
+    vector<setvoter> setvotes[MSET_MAX]; // who voted for what on the settings of the match
+
+    bool removesetvote(gameent *d, int setting)
+    {
+        loopv(setvotes[setting]) if(setvotes[setting][i].player == d)
+        {
+            setvotes[setting].remove(i);
+            return true;
+        }
+        return false;
+    }
+
+    void clearallvotes()
+    {
+        mapvotes.shrink(0);
+        loopi(MSET_MAX) setvotes[i].setsize(0);
+    }
+
+    void setvote(gameent *d, int setting, int value)
+    {
+        if(!msetvalid(setting, value)) { removesetvote(d, setting); return; } // settled
+        loopv(setvotes[setting]) if(setvotes[setting][i].player == d && setvotes[setting][i].value == value) return;
+        removesetvote(d, setting);
+        setvoter &v = setvotes[setting].add();
+        v.player = d;
+        v.value = value;
+        if(showmapvotes >= (!gs_playing(game::gamestate) ? 2 : 1) && !isignored(d->clientnum))
+            echomsg(colourwhite, "%s suggests %s \fs\fy%s\fS", game::colourname(d), msetname(setting), msetvalue(setting, value));
+    }
+
+    // how many voted for a value, or who by index; without a value, the one the local player voted for or -1
+    int getsetvote(int setting, int value, int idx)
+    {
+        int count = 0;
+        loopv(setvotes[setting])
+        {
+            setvoter &v = setvotes[setting][i];
+            if(value < 0) { if(v.player == game::player1) return v.value; }
+            else if(v.value == value && count++ == idx) return v.player->clientnum;
+        }
+        return value < 0 || idx >= 0 ? -1 : count;
+    }
+    ICOMMAND(0, getskillvote, "bb", (int *value, int *idx), intret(getsetvote(MSET_SKILL, *value, *idx)));
+    ICOMMAND(0, getbotsvote, "bb", (int *value, int *idx), intret(getsetvote(MSET_BOTS, *value, *idx)));
+    ICOMMAND(0, gettimevote, "bb", (int *value, int *idx), intret(getsetvote(MSET_TIME, *value, *idx)));
+
+    void clearvotes(gameent *d, bool msg, int mask)
     {
         int found = 0;
-        loopvrev(mapvotes) if(mapvotes[i].players.find(d) >= 0)
+        loopi(MSET_MAX) if(mask&(VOTE_SKILL<<i) && removesetvote(d, i)) found++;
+        if(mask&VOTE_MAP) loopvrev(mapvotes) if(mapvotes[i].players.find(d) >= 0)
         {
             found++;
             mapvotes[i].players.removeobj(d);
@@ -153,7 +205,7 @@ namespace client
         }
     }
 
-    void vote(gameent *d, const char *text, int mode, int muts, bool force = false)
+    void vote(gameent *d, const char *text, int mode, int muts, int variant = MPV_ANY, bool force = false)
     {
         mapvote *m = NULL;
         if(!text || !*text) text = "<random>";
@@ -161,11 +213,11 @@ namespace client
         {
             if(!force && mapvotes[i].players.find(d) >= 0)
             {
-                if(!strcmp(text, mapvotes[i].map) && mode == mapvotes[i].mode && muts == mapvotes[i].muts) return;
+                if(!strcmp(text, mapvotes[i].map) && mode == mapvotes[i].mode && muts == mapvotes[i].muts && variant == mapvotes[i].variant) return;
                 mapvotes[i].players.removeobj(d);
                 if(cleanvotes && mapvotes[i].players.empty()) mapvotes.remove(i);
             }
-            if(!strcmp(text, mapvotes[i].map) && mode == mapvotes[i].mode && muts == mapvotes[i].muts) m = &mapvotes[i];
+            if(!strcmp(text, mapvotes[i].map) && mode == mapvotes[i].mode && muts == mapvotes[i].muts && variant == mapvotes[i].variant) m = &mapvotes[i];
         }
         if(!m)
         {
@@ -173,14 +225,15 @@ namespace client
             copystring(m->map, text);
             m->mode = mode;
             m->muts = muts;
+            m->variant = variant;
             m->millis = totalmillis ? totalmillis : 1;
         }
         m->players.add(d);
         mapvotes.sort(mapvote::compare);
         if(showmapvotes >= (!gs_playing(game::gamestate) ? 2 : 1) && !isignored(d->clientnum))
-            echomsg(colourwhite, "%s suggests: \fs\fy%s\fS on \fs\fo%s\fS", game::colourname(d), server::gamename(mode, muts), mapctitle(m->map));
+            echomsg(colourwhite, "%s suggests: \fs\fy%s\fS on \fs\fo%s\fS%s", game::colourname(d), server::gamename(mode, muts), mapctitle(m->map), votevariantname(variant));
     }
-    ICOMMAND(0, fakevote, "", (), loopi(20) vote(game::player1, "maps/bloodlust", G_DEATHMATCH, 0, true); loopi(20) vote(game::player1, "maps/dutility", G_CAPTURE, 1<<G_M_GSP1, true));
+    ICOMMAND(0, fakevote, "", (), loopi(20) vote(game::player1, "maps/bloodlust", G_DEATHMATCH, 0, MPV_ANY, true); loopi(20) vote(game::player1, "maps/dutility", G_CAPTURE, 1<<G_M_GSP1, MPV_ALTERNATE, true));
 
     void getvotes(int vote, int prop, int idx)
     {
@@ -188,7 +241,7 @@ namespace client
         else if(mapvotes.inrange(vote))
         {
             mapvote &v = mapvotes[vote];
-            if(prop < 0) intret(4);
+            if(prop < 0) intret(5);
             else switch(prop)
             {
                 case 0:
@@ -198,6 +251,7 @@ namespace client
                 case 1: intret(v.mode); break;
                 case 2: intret(v.muts); break;
                 case 3: result(v.map); break;
+                case 4: intret(v.variant); break;
             }
         }
     }
@@ -1327,6 +1381,75 @@ namespace client
         }
         return false;
     }
+    // whether the local player can't have this value of a match setting, someone else's vote for it can always be seconded
+    bool ismsetlocked(int setting, int value)
+    {
+        if(!msetvalid(setting, value)) return true;
+        loopv(setvotes[setting]) if(setvotes[setting][i].value == value && setvotes[setting][i].player != game::player1) return false;
+        if(setting == MSET_TIME)
+        {
+            if(!intimelimits(G(timelimitvotes), value)) return !G(vetolock) || !haspriv(game::player1, G(vetolock));
+            return G(timelimitlock) && !haspriv(game::player1, G(timelimitlock));
+        }
+        if(!G(ailock) || haspriv(game::player1, G(ailock))) return false;
+        switch(G(ailocktype))
+        {
+            case 1: return true;
+            case 2: return (setting != MSET_BOTS || !value) && !(G(ailockfilter)&(1<<(setting == MSET_BOTS ? int(AI_BOTSOFF) : value)));
+            case 0: default: break;
+        }
+        return false;
+    }
+    ICOMMAND(0, isskilllocked, "i", (int *value), intret(ismsetlocked(MSET_SKILL, *value) ? 1 : 0));
+    ICOMMAND(0, isbotslocked, "i", (int *value), intret(ismsetlocked(MSET_BOTS, *value) ? 1 : 0));
+    ICOMMAND(0, istimelocked, "i", (int *value), intret(ismsetlocked(MSET_TIME, *value) ? 1 : 0));
+
+    // the time limits to vote for as plain numbers, as the server's text can't be trusted in a script
+    ICOMMAND(0, gettimelimitvotes, "", (),
+    {
+        vector<int> limits;
+        gettimelimits(G(timelimitvotes), limits);
+        vector<char> buf;
+        loopv(limits)
+        {
+            defformatstring(num, i ? " %d" : "%d", limits[i]);
+            buf.put(num, strlen(num));
+        }
+        buf.add('\0');
+        result(buf.getbuf());
+    });
+
+    // whether the match being played has already gone on for longer than a time limit would let it
+    bool timelimitpassed(int value)
+    {
+        if(game::gamestate == G_S_OVERTIME) return true;
+        if(!value || game::gamestate != G_S_PLAYING) return false;
+        int limit = m_timelimit(game::gamemode, game::mutators);
+        return limit ? game::gettimeremain() + (value-limit)*60000 <= 0 : game::gettimeelapsed() >= value*60000;
+    }
+    ICOMMAND(0, timelimitpassed, "i", (int *value), intret(timelimitpassed(*value) ? 1 : 0));
+
+    ICOMMAND(0, canforcevote, "", (), intret(G(vetolock) && haspriv(game::player1, G(vetolock)) ? 1 : 0));
+
+    // whether ordinary bots can play a mode, going by how this server fills them unless it's asked about another's
+    bool aibotsactive(int mode, int muts, bool other)
+    {
+        if(!m_game(mode) || m_demo(mode)) return false;
+        if(m_coop(mode, muts)) return true;
+        if(other) return m_bots(mode);
+        return G(botlimit) > 0 && (G(botoffset) > 0 || (m_bots(mode) && m_botbal(mode, muts)));
+    }
+    ICOMMAND(0, aibotsactive, "iii", (int *mode, int *muts, int *other), intret(aibotsactive(*mode, *muts, *other != 0) ? 1 : 0));
+
+    // whether anything in a mode goes by the AI skill
+    bool aiskillactive(int mode, int muts, int bots, bool other)
+    {
+        if(!m_game(mode) || m_demo(mode)) return false;
+        return m_onslaught(mode, muts) || (aibotsactive(mode, muts, other) && (bots || m_coop(mode, muts)));
+    }
+    ICOMMAND(0, aiskillactive, "iiii", (int *mode, int *muts, int *bots, int *other), intret(aiskillactive(*mode, *muts, *bots, *other != 0) ? 1 : 0));
+    ICOMMAND(0, iscoop, "ii", (int *mode, int *muts), intret(m_game(*mode) && m_coop(*mode, *muts) ? 1 : 0));
+
     ICOMMAND(0, ismodelocked, "iiis", (int *g, int *m, int *a, char *s), intret(ismodelocked(*g, *m, *a, s) ? 1 : 0));
 
     void getmastermode(int n)
@@ -1631,7 +1754,7 @@ namespace client
         pendingeditcost = 0;
         pendingend = 0;
         copycost = 1;
-        mapvotes.shrink(0);
+        clearallvotes();
         resetcontrols();
         messagereliable = false;
         projs::removeplayer(game::player1);
@@ -2428,7 +2551,7 @@ namespace client
         game::timeremaining = -1;
         game::maptime = game::timesync = game::timelast = game::timeelapsed = 0;
         hud::resetscores();
-        mapvotes.shrink(0);
+        clearallvotes();
         if(editmode) toggleedit(true);
         if(m_demo(game::gamemode))
         {
@@ -2450,7 +2573,7 @@ namespace client
         {
             case -3: break; // welcome packet or command line
             case -2:
-                echomsg(colourwhite, "Vote passed: \fs\fy%s\fS on \fs\fo%s\fS", server::gamename(game::gamemode, game::mutators), mapctitle(name));
+                echomsg(colourwhite, "Vote passed: \fs\fy%s\fS on \fs\fo%s\fS%s", server::gamename(game::gamemode, game::mutators), mapctitle(name), votevariantname(variant));
                 break;
             case -1:
                 echomsg(colourwhite, "Server chooses: \fs\fy%s\fS on \fs\fo%s\fS", server::gamename(game::gamemode, game::mutators), mapctitle(name));
@@ -2459,7 +2582,7 @@ namespace client
             {
                 gameent *d = game::getclient(clientnum);
                 if(!d) break;
-                echomsg(colourwhite, "%s chooses: \fs\fy%s\fS on \fs\fo%s\fS", game::colourname(d), server::gamename(game::gamemode, game::mutators), mapctitle(name));
+                echomsg(colourwhite, "%s chooses: \fs\fy%s\fS on \fs\fo%s\fS%s", game::colourname(d), server::gamename(game::gamemode, game::mutators), mapctitle(name), votevariantname(variant));
             }
         }
         // the server leaves maps/ off the names of maps in there, even those in a folder of their own
@@ -2617,13 +2740,15 @@ namespace client
     }
     ICOMMAND(0, listdemos, "", (), listdemos());
 
-    void changemap(const char *name) // request map change, server may ignore
+    void changemap(const char *name, bool force = false, int variant = MPV_ANY, int skill = -1, int bots = -1, int minutes = -1) // request map change, server may ignore
     {
         int nextmode = game::nextmode, nextmuts = game::nextmuts; // in case stopdemo clobbers these
         if(!remote) stopdemo();
         if(!connected())
         {
-            server::changemap(name, nextmode, nextmuts);
+            if(msetvalid(MSET_SKILL, skill)) setvar("aiskill", skill, true);
+            if(msetvalid(MSET_BOTS, bots)) setvar("aibots", bots, true);
+            server::changemap(name, nextmode, nextmuts, -3, -1, variant, minutes);
             localconnect(true);
         }
         else
@@ -2632,11 +2757,46 @@ namespace client
             if(name && *name)
                 copystring(reqfile, striptempname(name));
             else copystring(reqfile, "<random>");
-            addmsg(N_MAPVOTE, "rsi2", reqfile, nextmode, nextmuts);
+            addmsg(N_MAPVOTE, "rsi7", reqfile, nextmode, nextmuts, force ? 1 : 0, variant, skill, bots, minutes);
         }
     }
-    ICOMMAND(IDF_NOECHO, map, "s", (char *s), changemap(s));
-    ICOMMAND(0, clearvote, "", (), addmsg(N_CLEARVOTE, "r"));
+    void votemap(const char *name, bool force, int variant, const char *skill, const char *bots, const char *minutes)
+    {
+        changemap(name, force, votevariant(variant), msetparse(MSET_SKILL, skill), msetparse(MSET_BOTS, bots), msetparse(MSET_TIME, minutes));
+    }
+    ICOMMAND(IDF_NOECHO, map, "sisss", (char *s, int *variant, char *skill, char *bots, char *minutes), votemap(s, false, *variant, skill, bots, minutes));
+    ICOMMAND(IDF_NOECHO, forcemap, "sisss", (char *s, int *variant, char *skill, char *bots, char *minutes), votemap(s, true, *variant, skill, bots, minutes));
+
+    void sendsetvote(int setting, const char *s, bool force)
+    {
+        int value = msetparse(setting, s);
+        if(value < 0)
+        {
+            if(setting == MSET_BOTS) conoutf(colourred, "Bots can be 0 (off) or 1 (on)");
+            else if(setting == MSET_TIME) conoutf(colourred, "The time limit can be 1 to %d minutes, or 0 for none", TIMELIMITMAX);
+            else
+            {
+                string names = "";
+                loopi(SKILL_MAX) concformatstring(names, "%s%s", i ? ", " : "", SKILL_STR[i]);
+                conoutf(colourred, "The AI skill can be 0 to %d or its name: %s", SKILL_MAX-1, names);
+            }
+        }
+        else if(connected()) addmsg(N_SETVOTE, "ri3", setting, value, force ? 1 : 0);
+        else if(setting == MSET_TIME) conoutf(colourred, "There is no match to give a time limit");
+        else setvar(setting == MSET_BOTS ? "aibots" : "aiskill", value, true);
+    }
+    ICOMMAND(0, voteskill, "s", (char *s), sendsetvote(MSET_SKILL, s, false));
+    ICOMMAND(0, forceskill, "s", (char *s), sendsetvote(MSET_SKILL, s, true));
+    ICOMMAND(0, votebots, "s", (char *s), sendsetvote(MSET_BOTS, s, false));
+    ICOMMAND(0, forcebots, "s", (char *s), sendsetvote(MSET_BOTS, s, true));
+
+    ICOMMAND(0, votetime, "s", (char *s), sendsetvote(MSET_TIME, s, false));
+    ICOMMAND(0, forcetime, "s", (char *s), sendsetvote(MSET_TIME, s, true));
+
+    ICOMMAND(0, clearvote, "i", (int *mask), addmsg(N_CLEARVOTE, "ri", *mask ? *mask : int(VOTE_ALL)));
+    ICOMMAND(0, clearskillvote, "", (), addmsg(N_CLEARVOTE, "ri", int(VOTE_SKILL)));
+    ICOMMAND(0, clearbotsvote, "", (), addmsg(N_CLEARVOTE, "ri", int(VOTE_BOTS)));
+    ICOMMAND(0, cleartimevote, "", (), addmsg(N_CLEARVOTE, "ri", int(VOTE_TIME)));
 
     void sendmap()
     {
@@ -4525,7 +4685,7 @@ namespace client
                             }
                             files.deletearrays();
                         }
-                        if(*demofile) addmsg(N_MAPVOTE, "rsi2", demofile, G_DEMO, 0);
+                        if(*demofile) addmsg(N_MAPVOTE, "rsi7", demofile, G_DEMO, 0, 0, int(MPV_ANY), -1, -1, -1);
                     }
                     break;
                 }
@@ -4667,18 +4827,27 @@ namespace client
                     gameent *v = game::getclient(vn);
                     getstring(text, p);
                     filterstring(text, text);
-                    int reqmode = getint(p), reqmuts = getint(p);
+                    int reqmode = getint(p), reqmuts = getint(p), variant = votevariant(getint(p));
                     if(!v) break;
-                    vote(v, text, reqmode, reqmuts);
+                    vote(v, text, reqmode, reqmuts, variant);
+                    break;
+                }
+
+                case N_SETVOTE:
+                {
+                    int vn = getint(p), setting = getint(p), value = getint(p);
+                    if(setting < 0 || setting >= MSET_MAX) break;
+                    gameent *v = game::getclient(vn);
+                    if(v) setvote(v, setting, value);
                     break;
                 }
 
                 case N_CLEARVOTE:
                 {
-                    int vn = getint(p);
+                    int vn = getint(p), mask = getint(p);
                     gameent *v = game::getclient(vn);
                     if(!v) break;
-                    clearvotes(v, true);
+                    clearvotes(v, true, mask);
                     break;
                 }
 
@@ -4881,7 +5050,7 @@ namespace client
                         emptymap(size, true, mname);
                     }
                     else enlargemap(size == -2, true);
-                    mapvotes.shrink(0);
+                    clearallvotes();
                     needsmap = 0;
                     if(d)
                     {

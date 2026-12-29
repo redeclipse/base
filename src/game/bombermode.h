@@ -251,7 +251,7 @@ struct bomberservmode : bomberstate, servmode
                     muts |= (1<<G_M_GSP1);
 
                     srvmsgf(-1, colourred, "This map does have enough goals, switching to hold mutator");
-                    changemap(smapname, gamemode, muts);
+                    changemap(smapname, gamemode, muts, -3, -1, smapvariant, G(matchtimelimit));
 
                     return;
                 }

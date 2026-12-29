@@ -576,7 +576,7 @@ namespace game
     ICOMMAND(0, gspmutname, "ii", (int *g, int *n), result(*g >= 0 && *g < G_MAX && *n >= 0 && *n < G_M_GSN ? gametype[*g].gsp[*n] : ""));
     ICOMMAND(0, getgameisplay, "b", (int *n), intret(m_play(*n >= 0 ? *n : gamemode) ? 1 :0));
     ICOMMAND(0, getgametimeelapsed, "i", (int *n), intret(gettimeelapsed(*n!=0)));
-    ICOMMAND(0, getgametimelimit, "bb", (int *g, int *m), intret(m_mmvar(*g >= 0 ? *g : gamemode, *m >= 0 ? *m : mutators, timelimit)));
+    ICOMMAND(0, getgametimelimit, "bb", (int *g, int *m), intret(*g < 0 && *m < 0 ? m_timelimit(gamemode, mutators) : m_mmvar(*g >= 0 ? *g : gamemode, *m >= 0 ? *m : mutators, timelimit)));
 
     ICOMMANDV(0, intermission, gs_intermission(gamestate) ? 1 : 0);
     ICOMMANDV(0, gamestate, gamestate);

@@ -299,6 +299,7 @@ extern mutstypes mutstype[];
 #define m_attr(a,b)         (a == WEAPON ? game::attrmap[isweap(b) ? b : W_REPLACE] : b)
 #endif
 
+#define m_timelimit(a,b)    (G(matchtimelimit) >= 0 ? G(matchtimelimit) : m_mmvar(a, b, timelimit)) // of the match being played
 #define m_mmvar(a,b,c)      (m_dm(a) ? \
                                 (m_duel(a, b) ? G(c##duel) : \
                                     (m_survivor(a, b) ? G(c##survivor) : \

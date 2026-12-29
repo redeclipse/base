@@ -956,12 +956,13 @@ namespace master
         p.len = c.pollreqlen;
         int numplayers = getint(p), numattr = getint(p);
         if(p.overread() || numplayers < 0 || numplayers > MAXCLIENTS || numattr < 14) return false;
-        int attr[15] = { 0 };
+        int attr[17] = { 0 };
+        attr[15] = attr[16] = -1; // the AI settings, which older servers don't send
         loopi(numattr) // the count is the sender's word, so it stops where the packet does
         {
             int a = getint(p);
             if(p.overread()) break;
-            if(i < 15) attr[i] = a;
+            if(i < 17) attr[i] = a;
         }
         if(p.overread()) return false;
         string map, text;
@@ -1017,6 +1018,8 @@ namespace master
         w.num("mastermode", attr[5]);
         w.num("gamevars", attr[6]);
         w.num("gamemods", attr[7]);
+        if(attr[15] >= 0) w.num("aiskill", attr[15]);
+        if(attr[16] >= 0) w.num("aibots", attr[16]);
         w.beginarray("build");
         loopi(5) w.num(NULL, attr[8+i]);
         w.endarray();

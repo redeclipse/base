@@ -66,39 +66,53 @@ namespace aiman
         return G(botlimit);
     }
 
-    void getskillrange(clientinfo *ci, int &n, int &m)
+    float skillscale(clientinfo *ci)
     {
-        switch(ci->actortype)
-        {
-            case A_BOT:
-            {
-                #define BOTSKILL(a) \
-                { \
-                    m = max(G(a##skillmax), G(a##skillmin)); \
-                    n = min(G(a##skillmin), m); \
-                }
-                if(m_coop(gamemode, mutators)) BOTSKILL(coop)
-                else BOTSKILL(bot)
-                break;
-            }
-            default:
-                m = max(G(enemyskillmax), G(enemyskillmin));
-                n = min(G(enemyskillmin), m);
-                break;
-        }
-        m = clamp(m, 1, 101);
-        n = clamp(n, 1, m);
+        float scale = A(ci->actortype, aiskillscale);
+        if(ci->actortype != A_BOT || m_coop(gamemode, mutators)) scale *= A(ci->actortype, aiskillenemy);
+        return scale;
     }
 
-    void setskill(clientinfo *ci, bool init)
+    // the range an actor's skill is picked from before it is scaled, false for the tier above any range
+    bool getskillrange(clientinfo *ci, int &n, int &m)
     {
-        int n = 1, m = 100;
-        getskillrange(ci, n, m);
-        if(init || ci->skill > m || ci->skill < n)
-        { // needs re-skilling
-            ci->skill = (m != n ? botrnd(ci, 2, m-n) + n + 1 : m);
-            if(!init && !ci->aireinit) ci->aireinit = 1;
+        #define SKILLTIER(id, name) case SKILL_##id: n = A(ci->actortype, aiskill##name##min); m = A(ci->actortype, aiskill##name##max); break;
+        switch(G(aiskill))
+        {
+            SKILLTIER(DUMMY, dummy)
+            SKILLTIER(ROOKIE, rookie)
+            SKILLTIER(REGULAR, regular)
+            SKILLTIER(VETERAN, veteran)
+            SKILLTIER(ELITE, elite)
+            default: return false;
         }
+        #undef SKILLTIER
+        if(n > m) swap(n, m);
+        return true;
+    }
+
+    int scaleskill(int skill, float scale)
+    { // only the aimbot tier goes above 100
+        return int(clamp(roundf(skill * scale), 1.f, 100.f));
+    }
+
+    void setskill(clientinfo *ci, bool init, bool reroll)
+    {
+        int n = 101, m = 101, skill = 101;
+        if(getskillrange(ci, n, m))
+        {
+            float scale = skillscale(ci);
+            skill = !init && !reroll && ci->skill >= scaleskill(n, scale) && ci->skill <= scaleskill(m, scale) ?
+                ci->skill : scaleskill(n + botrnd(ci, 2, m - n + 1), scale);
+        }
+        if(ci->skill == skill) return;
+        ci->skill = skill;
+        if(!init && !ci->aireinit) ci->aireinit = 1;
+    }
+
+    void reskillall()
+    { // tiers can share an end, so everyone picks again even when still within range
+        loopv(clients) if(clients[i]->actortype > A_PLAYER && clients[i]->ownernum >= 0) setskill(clients[i], false, true);
     }
 
     bool addai(int type, int ent)
@@ -378,6 +392,7 @@ namespace aiman
             balance += int(ceilf(people *numt * G(coopbalance)));
             balance += G(botoffset) * numt;
         }
+        else if(!G(aibots)) balance = 0; // whatever the fill or offset
         else if(m_bots(gamemode) && blimit > 0)
         {
             int bb = m_botbal(gamemode, mutators);

@@ -10,6 +10,60 @@ ENUM_VAR(A_ENVIRONMENT, A_HAZARD);
 ENUM_VAR(A_TOTAL, A_MAX - A_ENEMY);
 ENUM_VAR(A_CLAMP, A_ENVIRONMENT - A_ENEMY);
 
+// the named tiers a match picks the skill of its bots and enemies from
+#define SKILL_ENUM(en, um) \
+    en(um, Dummy, DUMMY) en(um, Rookie, ROOKIE) en(um, Regular, REGULAR) \
+    en(um, Veteran, VETERAN) en(um, Elite, ELITE) en(um, Aimbot, AIMBOT) en(um, Maximum, MAX)
+ENUM_DLN(SKILL);
+ENUM_VAR(AI_BOTSOFF, SKILL_MAX); // the bit of ailockfilter for turning bots off, after those of the tiers
+ENUM_VAR(AI_ALL, (1<<(AI_BOTSOFF+1))-1);
+
+#define TIMELIMITMAX 1440 // the longest time limit a match can be given by itself, in minutes
+
+enum { MSET_SKILL = 0, MSET_BOTS, MSET_TIME, MSET_MAX }; // the settings of a match voted on beside the map, each by itself
+enum { VOTE_MAP = 1<<0, VOTE_SKILL = 1<<1, VOTE_BOTS = 1<<2, VOTE_TIME = 1<<3, VOTE_ALL = VOTE_MAP|VOTE_SKILL|VOTE_BOTS|VOTE_TIME }; // which votes to clear, VOTE_SKILL<<setting
+
+static inline int msetvalues(int setting) { return setting == MSET_SKILL ? int(SKILL_MAX) : (setting == MSET_BOTS ? 2 : TIMELIMITMAX+1); } // a time limit is its minutes, 0 = unlimited
+static inline bool msetvalid(int setting, int value) { return setting >= 0 && setting < MSET_MAX && value >= 0 && value < msetvalues(setting); }
+static inline const char *msetvalue(int setting, int value)
+{
+    if(setting == MSET_SKILL) return SKILL_STR[value];
+    if(setting == MSET_BOTS) return value ? "on" : "off";
+    return value ? tempformatstring("%d %s", value, value != 1 ? "minutes" : "minute") : "unlimited";
+}
+static inline const char *msetname(int setting) { return setting == MSET_SKILL ? "AI skill:" : (setting == MSET_BOTS ? "bots" : "time limit:"); } // as it reads before the value
+static inline int msetparse(int setting, const char *s) // from its number or name, or -1 when left out or unknown
+{
+    if(!s || !*s) return -1;
+    if(setting == MSET_TIME) { if(!strcasecmp(s, "unlimited")) return 0; }
+    else loopi(msetvalues(setting)) if(!strcasecmp(s, msetvalue(setting, i))) return i;
+    char *end = NULL;
+    long value = strtol(s, &end, 10);
+    return !*end && value >= 0 && value < msetvalues(setting) ? int(value) : -1;
+}
+static inline void gettimelimits(const char *list, vector<int> &limits) // the minutes in a list, in order and once each
+{
+    for(const char *s = list; *s;)
+    {
+        char *end = NULL;
+        long minutes = strtol(s, &end, 10);
+        if(end == s) { s++; continue; }
+        if(minutes > 0 && minutes <= TIMELIMITMAX && limits.find(int(minutes)) < 0) limits.add(int(minutes));
+        s = end;
+    }
+    limits.sort();
+}
+static inline bool intimelimits(const char *list, int value) // whether a list of minutes has it
+{
+    vector<int> limits;
+    gettimelimits(list, limits);
+    return limits.find(value) >= 0;
+}
+
+// the map variant asked for with a map, or MPV_ANY for the server to pick one at random
+static inline int votevariant(int variant) { return variant > MPV_ANY && variant < MPV_MAX ? variant : int(MPV_ANY); }
+static inline const char *votevariantname(int variant) { return variant == MPV_DEFAULT ? " (default)" : (variant == MPV_ALTERNATE ? " (alternate)" : ""); } // as it reads after the map
+
 struct actor
 {
     const char *name;
@@ -434,6 +488,42 @@ AIFVAR(IDF_GAMEMOD, 0, aisightmax, 0, FVAR_MAX,
 );
 AIFVAR(IDF_GAMEMOD, 0, aisightmin, 0, FVAR_MAX,
                     128,            128,            128,            128,            128,            128,            128,            128
+);
+AIVAR(IDF_GAMEMOD, 0, aiskilldummymax, 1, 100,
+                    35,             35,             35,             35,             35,             35,             35,             35
+);
+AIVAR(IDF_GAMEMOD, 0, aiskilldummymin, 1, 100,
+                    1,              1,              1,              1,              1,              1,              1,              1
+);
+AIVAR(IDF_GAMEMOD, 0, aiskillelitemax, 1, 100,
+                    100,            100,            100,            100,            100,            100,            100,            100
+);
+AIVAR(IDF_GAMEMOD, 0, aiskillelitemin, 1, 100,
+                    90,             90,             90,             90,             90,             90,             90,             90
+);
+AIFVAR(IDF_GAMEMOD, 0, aiskillenemy, FVAR_NONZERO, FVAR_MAX,
+                    1,              1,              1,              1,              1,              1,              1,              1
+);
+AIVAR(IDF_GAMEMOD, 0, aiskillregularmax, 1, 100,
+                    75,             75,             75,             75,             75,             75,             75,             75
+);
+AIVAR(IDF_GAMEMOD, 0, aiskillregularmin, 1, 100,
+                    55,             55,             55,             55,             55,             55,             55,             55
+);
+AIVAR(IDF_GAMEMOD, 0, aiskillrookiemax, 1, 100,
+                    55,             55,             55,             55,             55,             55,             55,             55
+);
+AIVAR(IDF_GAMEMOD, 0, aiskillrookiemin, 1, 100,
+                    35,             35,             35,             35,             35,             35,             35,             35
+);
+AIFVAR(IDF_GAMEMOD, 0, aiskillscale, FVAR_NONZERO, FVAR_MAX,
+                    1,              1,              1,              1,              1,              1,              1,              1
+);
+AIVAR(IDF_GAMEMOD, 0, aiskillveteranmax, 1, 100,
+                    90,             90,             90,             90,             90,             90,             90,             90
+);
+AIVAR(IDF_GAMEMOD, 0, aiskillveteranmin, 1, 100,
+                    75,             75,             75,             75,             75,             75,             75,             75
 );
 AIVAR(IDF_GAMEMOD, 0, aispawnlookfast, 0, VAR_MAX,
                     500,            500,            500,            500,            500,            500,            500,            500

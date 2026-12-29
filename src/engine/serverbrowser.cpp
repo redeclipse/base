@@ -718,6 +718,8 @@ static void applystatus(serverinfo &si, jsonvalue *st)
     loopi(5) si.attr.add(build && build->at(i) ? jsonint(build->at(i)->num) : 0);
     si.attr.add(st->getint("state"));
     si.attr.add(max(si.stateends - now, 0)*1000);
+    si.attr.add(st->getint("aiskill", -1)); // left out by older servers
+    si.attr.add(st->getint("aibots", -1));
     string text;
     cubestring(text, st->getstr("map"));
     filterstring(si.map, text, false);

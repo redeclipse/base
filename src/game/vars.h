@@ -3,6 +3,11 @@ namespace server
     extern void resetgamevars(bool all);
     extern void savegamevars();
     extern void changelayout();
+    namespace aiman
+    {
+        extern void reskillall();
+        extern void refresh();
+    }
 }
 
 GVAR(IDF_MAP, 0, numplayers, 0, 4, MAXCLIENTS); // 0 = determine from number of spawns
@@ -237,6 +242,13 @@ GVAR(0, PRIV_MODERATOR, rotatemutsfilter, 0, G_M_ROTATE, G_M_ALL); // mutators n
 GVAR(0, PRIV_MODERATOR, rotatemapsfilter, 0, 2, 2); // 0 = off, 1 = filter based on mutators, 2 = also filter based on players
 GVAR(0, PRIV_MODERATOR, rotatecycle, 0, 10, VAR_MAX); // 0 = off, else = minutes between forced re-cycles
 
+GVAR(0, PRIV_MODERATOR, ailock, 0, PRIV_MODERATOR, PRIV_MAX);
+GVAR(0, PRIV_MODERATOR, ailocktype, 0, 2, 2); // 0 = off, 1 = only lock level can change the AI skill or turn bots on or off, 2 = lock level can choose what ailockfilter leaves out
+GVAR(0, PRIV_MODERATOR, ailockfilter, 0, AI_ALL, AI_ALL); // what anyone may choose, bitwise: 1<<tier for the AI skill, 1<<AI_BOTSOFF to turn bots off
+
+GVAR(0, PRIV_MODERATOR, timelimitlock, 0, 0, PRIV_MAX); // who can vote for a time limit, 0 = anyone
+GSVAR(0, PRIV_MODERATOR, timelimitvotes, "5 10 15 20"); // the time limits to vote for in minutes, any other or none at all takes someone vetolock allows to suggest
+
 GVAR(0, PRIV_MODERATOR, votelock, 0, PRIV_MODERATOR, PRIV_MAX);
 GVAR(0, PRIV_MODERATOR, votelocktype, 0, 2, 2); // 0 = off, 1 = lock level only, 2 = lock level can select previousmaps
 GVAR(0, PRIV_MODERATOR, votefilter, 0, 1, 1); // 0 = off, 1 = skip spectators
@@ -320,6 +332,7 @@ GVAR(IDF_GAMEMOD, 0, prizeeclipse, 0, 5, VAR_MAX);
 MMVAR(IDF_GAMEMOD, 0, timelimit, 0, VAR_MAX,
     10,         10,         10,         10,         10,         10,         10,         10,         10,         10,         10,             10
 );
+GVAR(IDF_GAMEMOD, 0, matchtimelimit, -1, -1, TIMELIMITMAX); // time limit of this match alone in minutes, 0 = none, -1 = the one of its mode
 MMVAR(IDF_GAMEMOD, 0, overtimeallow, 0, 1,
     1,          1,          1,          1,          1,          1,          1,          1,          1,          1,          1,              1
 );
@@ -561,6 +574,8 @@ GFVAR(IDF_GAMEMOD, 0, aisweepmax, 0, 180.f, FVAR_MAX); // most degrees a second 
 GFVAR(IDF_GAMEMOD, 0, aisweepsettle, 0, 0.6f, 1); // the share of aisweepmax gone once the target has kept its course for aisweeptime
 GVAR(IDF_GAMEMOD, 0, aisweeptime, 1, 1500, VAR_MAX); // how long a target must keep its course for a bot to settle on it, see aisweepsettle
 GVAR(IDF_GAMEMOD, 0, aiseengap, 0, 250, VAR_MAX); // how long out of sight before what a bot saw of an enemy no longer counts
+GVARF(IDF_GAMEMOD, 0, aibots, 0, 1, 1, server::aiman::refresh(), ); // 0 = no ordinary bots, which co-op ignores, 1 = fill as botlimit and botbalance say
+GVARF(IDF_GAMEMOD, 0, aiskill, 0, SKILL_REGULAR, SKILL_MAX-1, server::aiman::reskillall(), ); // the tier bots and enemies get their skill from, see aiskill* of each actor
 GVAR(IDF_GAMEMOD, 0, aiavoiddelay, 0, 100, VAR_MAX); // how often the list of things bots steer clear of is rebuilt
 GFVAR(IDF_GAMEMOD, 0, aileadmax, 0, 1.f, FVAR_MAX); // most seconds of flight a bot leads a target by, so a slow shot doesn't send its aim far off
 GVAR(IDF_GAMEMOD, 0, aileadsolve, 1, 3, 20); // passes a bot makes at solving where a moving target and its shot meet
@@ -577,8 +592,6 @@ GVAR(IDF_GAMEMOD, 0, botbalance, -1, -1, VAR_MAX); // -1 = always use numplayers
 GFVAR(IDF_GAMEMOD, 0, botbalancescale, FVAR_NONZERO, 1, FVAR_MAX); // use balance*this
 GVAR(IDF_GAMEMOD, 0, botbalanceduel, -1, 2, VAR_MAX); // -1 = always use numplayers, 0 = don't balance, 1 or more = fill only with this many
 GVAR(IDF_GAMEMOD, 0, botbalancesurvivor, -1, 2, VAR_MAX); // -1 = always use numplayers, 0 = don't balance, 1 or more = fill only with this many
-GVAR(IDF_GAMEMOD, 0, botskillmin, 1, 55, 101);
-GVAR(IDF_GAMEMOD, 0, botskillmax, 1, 75, 101);
 GVAR(IDF_GAMEMOD, 0, botlimit, 0, 32, MAXAI);
 GVAR(IDF_GAMEMOD, 0, botoffset, VAR_MIN, 0, VAR_MAX);
 GSVAR(0, PRIV_MODERATOR, botmalenames, "");
@@ -593,12 +606,8 @@ GVAR(0, PRIV_ADMINISTRATOR, botoverridelock, PRIV_NONE, PRIV_NONE, PRIV_MAX);
 GVAR(0, PRIV_ADMINISTRATOR, botoverrideffalock, PRIV_NONE, PRIV_MODERATOR, PRIV_MAX);
 
 GFVAR(IDF_GAMEMOD, 0, coopbalance, FVAR_NONZERO, 1.5f, FVAR_MAX);
-GVAR(IDF_GAMEMOD, 0, coopskillmin, 1, 55, 101);
-GVAR(IDF_GAMEMOD, 0, coopskillmax, 1, 75, 101);
 
 GVAR(IDF_GAMEMOD, 0, enemybalance, 1, 1, 3);
-GVAR(IDF_GAMEMOD, 0, enemyskillmin, 1, 55, 101);
-GVAR(IDF_GAMEMOD, 0, enemyskillmax, 1, 75, 101);
 GVAR(IDF_GAMEMOD, 0, enemylimit, 0, 64, MAXAI); // maximum number of enemies
 GVAR(IDF_GAMEMOD, 0, enemyspawntime, 1, 60000, VAR_MAX); // when enemies respawn
 GVAR(IDF_GAMEMOD, 0, enemyspawndelay, 0, 1000, VAR_MAX); // after map start enemies first spawn

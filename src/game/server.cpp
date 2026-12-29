@@ -324,9 +324,9 @@ namespace server
     struct votecount
     {
         char *map;
-        int mode, muts, count, cn;
+        int mode, muts, variant, count, cn;
         votecount() {}
-        votecount(char *s, int n, int m, int c) : map(s), mode(n), muts(m), count(0), cn(c) {}
+        votecount(char *s, int n, int m, int v, int c) : map(s), mode(n), muts(m), variant(v), count(0), cn(c) {}
     };
 
     #define EVENTSTAMPMAX (1<<30) // the latest a client's map clock can stamp a timed event, about 12 days
@@ -365,9 +365,11 @@ namespace server
     {
         string name, handle, steamid, mapvote, authname, authsteam, clientmap;
         int clientnum, connectmillis, sessionid, overflow, ping, team, lastteam, lastplayerinfo, wantloadout, lastemote,
-            modevote, mutsvote, lastvote, privilege, oldprivilege, gameoffset, lastevent, eventcost, wslen, swapteam, clientcrc, connectsteam,
-            mapsnap, mapsource, mapstalls, transferwarn, announcedcrc;
-        bool connected, ready, local, timesync, online, wantsmap, gettingmap, connectauth, kicked, needsresume, eventwarned, mapmarked, mapready, crcannounced, mapheld;
+            modevote, mutsvote, variantvote, lastvote, privilege, oldprivilege, gameoffset, lastevent, eventcost, wslen, swapteam, clientcrc, connectsteam,
+            mapsnap, mapsource, mapstalls, transferwarn, announcedcrc,
+            setvote[MSET_MAX], lastsetvote[MSET_MAX];
+        bool connected, ready, local, timesync, online, wantsmap, gettingmap, connectauth, kicked, needsresume, eventwarned, mapmarked, mapready, crcannounced, mapheld,
+            timenext; // their vote for a time limit is for the next match, not the one being played
         vector<gameevent *> events;
         vector<uchar> position, messages, mapreplay, keptmessages, wskept;
         uchar *wsdata;
@@ -400,6 +402,9 @@ namespace server
         {
             mapvote[0] = '\0';
             modevote = mutsvote = -1;
+            variantvote = MPV_ANY;
+            loopi(MSET_MAX) { setvote[i] = -1; lastsetvote[i] = 0; }
+            timenext = false;
             servstate::mapchange(change);
             clearevents();
             overflow = 0;
@@ -573,7 +578,7 @@ namespace server
     namespace aiman
     {
         extern void intermission();
-        extern void setskill(clientinfo *ci, bool init = false);
+        extern void setskill(clientinfo *ci, bool init = false, bool reroll = false);
         extern bool addai(int type, int ent = -1);
         extern void deleteai(clientinfo *ci);
         extern bool delai(int type, bool skip = true);
@@ -585,6 +590,7 @@ namespace server
     }
 
     string smapname = "";
+    int nextmset[MSET_MAX] = { -1, -1, -1 }; // match settings forced between two matches for the next, or -1
     int smapcrc = 0, smapvariant = MPV_DEFAULT, mapsending = -1, mapsnapid = 0, mapsendtime = 0, mapwaitload = 0, mapgameinfo = -1, mapvoter = -1, gamestate = G_S_WAITING, gametick = 0,
         mastermode = MASTERMODE_OPEN, timeremaining = -1, oldtimelimit = -1, gamewaittime = 0, gamewaitdelay = 0, lastteambalance = 0, nextteambalance = 0, lastrotatecycle = 0;
     bool hasgameinfo = false, updatecontrols = false, shouldcheckvotes = false, firstblood = false;
@@ -1280,6 +1286,7 @@ namespace server
         if(G(resetlimitsonend)) resetcontrols(ipinfo::LIMIT);
         if(G(resetexceptsonend)) resetcontrols(ipinfo::EXCEPT);
         if(G(resetvarsonend) || init) resetgamevars(true);
+        loopi(MSET_MAX) nextmset[i] = -1;
         changemap();
         lastrotatecycle = clocktime;
     }
@@ -2033,7 +2040,7 @@ namespace server
     {
         if(!m_play(gamemode)) return;
         bool wasinovertime = gamestate == G_S_OVERTIME;
-        int limit = wasinovertime ? m_mmvar(gamemode, mutators, overtimelimit) : m_mmvar(gamemode, mutators, timelimit), numt = numteams(gamemode, mutators);
+        int limit = wasinovertime ? m_mmvar(gamemode, mutators, overtimelimit) : m_timelimit(gamemode, mutators), numt = numteams(gamemode, mutators);
         bool newlimit = limit != oldtimelimit, newtimer = gamemillis - curtime > 0 && gamemillis / 1000 != (gamemillis - curtime) / 1000,
              iterate = newlimit || newtimer;
 
@@ -3014,6 +3021,152 @@ namespace server
         if(G(resetexceptsonend) >= 2) resetcontrols(ipinfo::EXCEPT);
     }
 
+    // the privilege needed for this value of a match setting, or 0 when it isn't locked
+    int msetlock(int setting, int value)
+    {
+        if(setting == MSET_TIME) return intimelimits(G(timelimitvotes), value) ? G(timelimitlock) : (G(vetolock) ? G(vetolock) : int(PRIV_MAX));
+        if(G(ailock)) switch(G(ailocktype))
+        {
+            case 1: return G(ailock);
+            case 2:
+            {
+                if(setting == MSET_BOTS && value) break; // only gives back what the server fills
+                int bit = setting == MSET_BOTS ? int(AI_BOTSOFF) : value;
+                if(!(G(ailockfilter)&(1<<bit))) return G(ailock);
+                break;
+            }
+            case 0: default: break;
+        }
+        return 0;
+    }
+
+    // co-op needs its bots, so they can't be turned off for one
+    bool aicooplocked(int setting, int value, int mode, int muts)
+    {
+        return setting == MSET_BOTS && !value && m_coop(mode, muts);
+    }
+
+    int msetcurrent(int setting)
+    {
+        return setting == MSET_TIME ? m_timelimit(gamemode, mutators) : (setting == MSET_BOTS ? G(aibots) : G(aiskill));
+    }
+
+    // whether the match being played has already gone on for longer than a time limit would let it
+    bool timelimitpassed(int value)
+    {
+        if(gamestate == G_S_OVERTIME) return true;
+        if(!value || gamestate != G_S_PLAYING) return false;
+        int limit = m_timelimit(gamemode, mutators);
+        return gamemillis >= (limit ? gamelimit + (value-limit)*60000 : value*60000);
+    }
+
+    // whether the match being played can't take this value of a setting, and what to tell someone who asks for it
+    const char *msetunfit(int setting, int value)
+    {
+        if(aicooplocked(setting, value, gamemode, mutators)) return "Bots can't be turned off in a co-op match";
+        if(setting == MSET_TIME)
+        {
+            if(!m_play(gamemode)) return "There is no match to give a time limit";
+            if(gamestate == G_S_OVERTIME) return "The time limit can't be changed in overtime";
+            if(timelimitpassed(value)) return "The match has already gone on for longer than that";
+        }
+        return NULL;
+    }
+
+    // votes for the time limit of the next match stay when the one being played gets another
+    void clearsetvotes(int setting)
+    {
+        bool next = setting == MSET_TIME && !gs_intermission(gamestate);
+        loopv(clients) if(clients[i]->setvote[setting] >= 0 && !(next && clients[i]->timenext))
+        {
+            clients[i]->setvote[setting] = -1;
+            sendf(-1, 1, "ri4", N_SETVOTE, clients[i]->clientnum, setting, -1);
+        }
+    }
+
+    extern void checkvar(ident *id, const char *arg);
+    void setmatchtimelimit(int value)
+    {
+        string val;
+        formatstring(val, "%d", value);
+        checkvar(getident("sv_matchtimelimit"), val);
+        setmod(sv_matchtimelimit, value);
+    }
+
+    void applymset(int setting, int value)
+    {
+        clearsetvotes(setting);
+        if(!msetvalid(setting, value) || value == msetcurrent(setting)) return;
+        if(setting == MSET_TIME) { setmatchtimelimit(value); return; }
+        string val;
+        formatstring(val, "%d", value);
+        if(setting == MSET_BOTS)
+        {
+            checkvar(getident("sv_aibots"), val);
+            setmod(sv_aibots, value);
+        }
+        else
+        {
+            checkvar(getident("sv_aiskill"), val);
+            setmod(sv_aiskill, value);
+        }
+    }
+
+    // the value of a match setting voted in, or -1. Unless forced by the time running out it must reach the style's share by itself, however the map's vote went.
+    // With current set it is for the match being played, leaving out time limits asked for the next
+    int setvotewinner(int setting, int style, bool force, bool current = false)
+    {
+        struct valuecount { int value, count; };
+        vector<valuecount> counts;
+        int votes = 0, maxvotes = 0, best = 0, ties = 0;
+        loopv(clients)
+        {
+            clientinfo *oi = clients[i];
+            if(oi->actortype > A_PLAYER) continue;
+            bool voted = msetvalid(setting, oi->setvote[setting]) && !(current && setting == MSET_TIME && oi->timenext);
+            if(G(votefilter) && !gs_waiting(gamestate) && oi->state == CS_SPECTATOR && !voted) continue; // filter out spectators who haven't voted
+            maxvotes++;
+            if(!voted) continue;
+            votes++;
+            int n = -1;
+            loopvj(counts) if(counts[j].value == oi->setvote[setting]) { n = j; break; }
+            if(n < 0)
+            {
+                n = counts.length();
+                valuecount &c = counts.add();
+                c.value = oi->setvote[setting];
+                c.count = 0;
+            }
+            counts[n].count++;
+        }
+        if(!votes) return -1;
+        if(style == 3)
+        {
+            if(!force) return -1;
+            int r = rnd(votes);
+            loopv(counts) if((r -= counts[i].count) < 0) return counts[i].value;
+            return -1;
+        }
+        loopv(counts) best = max(best, counts[i].count);
+        loopv(counts) if(counts[i].count == best) ties++;
+        if(!force && (ties > 1 || (style == 2 ? best < maxvotes : (style != 1 || best < maxvotes*G(votethreshold))))) return -1;
+        int r = rnd(ties);
+        loopv(counts) if(counts[i].count == best && !r--) return counts[i].value;
+        return -1;
+    }
+
+    // applies the votes on its settings during a match, which goes on
+    void checksetvotes()
+    {
+        loopi(MSET_MAX)
+        {
+            int value = setvotewinner(i, G(votestyle), false, true);
+            if(value < 0 || msetunfit(i, value)) continue;
+            if(value != msetcurrent(i)) srvoutf(3, colouryellow, "Vote passed: %s \fs\fy%s\fS", msetname(i), msetvalue(i, value));
+            applymset(i, value);
+        }
+    }
+
     bool checkvotes(bool force)
     {
         shouldcheckvotes = false;
@@ -3028,16 +3181,16 @@ namespace server
             if(G(votefilter) && !gs_waiting(gamestate) && oi->state == CS_SPECTATOR && !*oi->mapvote) continue; // filter out spectators who haven't voted
             maxvotes++;
             if(!*oi->mapvote) continue;
-            if(style == 3) votes.add(votecount(oi->mapvote, oi->modevote, oi->mutsvote, oi->clientnum));
+            if(style == 3) votes.add(votecount(oi->mapvote, oi->modevote, oi->mutsvote, oi->variantvote, oi->clientnum));
             else
             {
                 votecount *vc = NULL;
-                loopvj(votes) if(!strcmp(oi->mapvote, votes[j].map) && oi->modevote == votes[j].mode && oi->mutsvote == votes[j].muts)
+                loopvj(votes) if(!strcmp(oi->mapvote, votes[j].map) && oi->modevote == votes[j].mode && oi->mutsvote == votes[j].muts && oi->variantvote == votes[j].variant)
                 {
                     vc = &votes[j];
                     break;
                 }
-                if(!vc) vc = &votes.add(votecount(oi->mapvote, oi->modevote, oi->mutsvote, oi->clientnum));
+                if(!vc) vc = &votes.add(votecount(oi->mapvote, oi->modevote, oi->mutsvote, oi->variantvote, oi->clientnum));
                 vc->count++;
             }
         }
@@ -3072,23 +3225,36 @@ namespace server
         }
         if(passed)
         {
+            int setwins[MSET_MAX], minutes = -1;
+            loopi(MSET_MAX) setwins[i] = nextmset[i] >= 0 ? -1 : setvotewinner(i, style, force); // one forced stands
+            #define APPLYSETWINS(mode, muts) \
+                loopi(MSET_MAX) if(setwins[i] >= 0 && (i == MSET_TIME ? m_play(mode) : !aicooplocked(i, setwins[i], mode, muts))) \
+                { \
+                    if(i == MSET_TIME || setwins[i] != msetcurrent(i)) srvoutf(3, colouryellow, "Vote passed: %s \fs\fy%s\fS", msetname(i), msetvalue(i, setwins[i])); \
+                    if(i == MSET_TIME) minutes = setwins[i]; \
+                    else applymset(i, setwins[i]); \
+                }
             sendpackets(true);
             endmatch();
             if(best)
             {
-                relayf(3, colouryellow, "Vote passed: \fs\fy%s\fS on \fs\fo%s\fS", gamename(best->mode, best->muts), best->map);
-                changemap(best->map, best->mode, best->muts, -2, best->cn);
+                APPLYSETWINS(best->mode, best->muts);
+                relayf(3, colouryellow, "Vote passed: \fs\fy%s\fS on \fs\fo%s\fS%s", gamename(best->mode, best->muts), best->map, votevariantname(best->variant));
+                changemap(best->map, best->mode, best->muts, -2, best->cn, best->variant, minutes);
             }
             else
             {
                 int mode = G(rotatemode) ? -1 : gamemode, muts = G(rotatemuts) ? -1 : mutators;
                 changemode(mode, muts);
                 const char *map = choosemap(smapname, mode, muts);
+                APPLYSETWINS(mode, muts);
                 relayf(3, colouryellow, "Server chooses: \fs\fy%s\fS on \fs\fo%s\fS", gamename(mode, muts), map);
-                changemap(map, mode, muts, -1);
+                changemap(map, mode, muts, -1, -1, MPV_ANY, minutes);
             }
+            #undef APPLYSETWINS
             return true;
         }
+        if(!gs_intermission(gamestate)) checksetvotes(); // once a match is over they wait for the next
         return false;
     }
 
@@ -3158,10 +3324,104 @@ namespace server
         return found ? 0 : G(mapslock);
     }
 
-    void vote(const char *reqmap, int &reqmode, int &reqmuts, int sender)
+    // whether a player's votes are carried out without waiting for anyone else's
+    bool canforce(clientinfo *ci)
+    {
+        return (G(vetolock) && haspriv(ci, G(vetolock))) || !numclients(ci->clientnum);
+    }
+
+    bool autoforce(clientinfo *ci)
+    {
+        return (mastermode == MASTERMODE_VETO && G(vetolock) && haspriv(ci, G(vetolock))) || !numclients(ci->clientnum);
+    }
+
+    bool denyforce(clientinfo *ci)
+    {
+        if(canforce(ci)) return false;
+        haspriv(ci, G(vetolock) ? G(vetolock) : int(PRIV_MAX), "force a vote");
+        return true;
+    }
+
+    // tells the player why when they can't have this value of a match setting. Someone may second a vote already made, but not force it
+    bool setvotedenied(clientinfo *ci, int setting, int value, bool force)
+    {
+        if(!force) loopv(clients) if(clients[i] != ci && clients[i]->actortype == A_PLAYER && clients[i]->setvote[setting] == value) return false;
+        int lock = msetlock(setting, value);
+        return lock && !haspriv(ci, lock, setting == MSET_TIME ? (intimelimits(G(timelimitvotes), value) ? "change the time limit" : "suggest that time limit") : setting == MSET_BOTS ? (value ? "turn bots on" : "turn bots off") : (G(ailocktype) == 2 ? "choose a locked AI skill" : "change the AI skill"));
+    }
+
+    // tells the player when a match setting was already forced for the next match, which votes can't change
+    bool msetsettled(clientinfo *ci, int setting)
+    {
+        if(nextmset[setting] < 0) return false;
+        srvmsgf(ci->clientnum, colourred, "The next match already has %s \fs\fy%s\fS", msetname(setting), msetvalue(setting, nextmset[setting]));
+        return true;
+    }
+
+    void castsetvote(clientinfo *ci, int setting, int value)
+    {
+        ci->setvote[setting] = value;
+        ci->lastsetvote[setting] = totalmillis ? totalmillis : 1;
+        sendf(-1, 1, "ri4", N_SETVOTE, ci->clientnum, setting, value);
+        relayf(3, colouryellow, "%s suggests %s \fs\fy%s\fS", colourname(ci), msetname(setting), msetvalue(setting, value));
+    }
+
+    void forcemset(int setting, int value, const char *who)
+    {
+        if(gs_intermission(gamestate)) nextmset[setting] = value; // the match is over, so it's for the next
+        if(setting == MSET_TIME && gs_intermission(gamestate))
+        {
+            clearsetvotes(setting);
+            srvoutf(3, colouryellow, "%s forced %s \fs\fy%s\fS for the next match", who, msetname(setting), msetvalue(setting, value));
+            return;
+        }
+        if(value != msetcurrent(setting))
+        {
+            if(setting == MSET_BOTS) srvoutf(3, colouryellow, "%s turned bots \fs\fy%s\fS", who, msetvalue(setting, value));
+            else srvoutf(3, colouryellow, "%s forced %s \fs\fy%s\fS", who, msetname(setting), msetvalue(setting, value));
+        }
+        applymset(setting, value);
+    }
+
+    void setvote(int setting, int value, bool force, int sender)
+    {
+        clientinfo *ci = (clientinfo *)getinfo(sender);
+        if(!ci || !msetvalid(setting, value)) return;
+        if(force && denyforce(ci)) return;
+        bool now = force || autoforce(ci);
+        if(!now)
+        {
+            if(ci->setvote[setting] == value && !(setting == MSET_TIME && ci->timenext)) return;
+            if(ci->lastsetvote[setting] && totalmillis-ci->lastsetvote[setting] <= G(votewait))
+            {
+                srvmsgf(ci->clientnum, colourred, "Please wait a moment before changing your vote");
+                return;
+            }
+        }
+        // the next match may take what this one can't, and a player may already have voted for one
+        const char *unfit = gs_intermission(gamestate) ? NULL : msetunfit(setting, value);
+        if(unfit && (now || !*ci->mapvote || (setting == MSET_TIME ? !m_play(ci->modevote) : m_coop(ci->modevote, ci->mutsvote))))
+        {
+            srvmsgf(ci->clientnum, colourred, "%s", unfit);
+            return;
+        }
+        if(setvotedenied(ci, setting, value, force) || (!now && msetsettled(ci, setting))) return;
+        if(now)
+        {
+            forcemset(setting, value, colourname(ci));
+            return;
+        }
+        if(setting == MSET_TIME) ci->timenext = unfit != NULL;
+        castsetvote(ci, setting, value);
+        checkvotes();
+    }
+
+    // variant is the map variant asked for or MPV_ANY, skill, bots and minutes the settings of the match or -1
+    void vote(const char *reqmap, int &reqmode, int &reqmuts, int sender, bool force = false, int variant = MPV_ANY, int skill = -1, int bots = -1, int minutes = -1)
     {
         clientinfo *ci = (clientinfo *)getinfo(sender);
         if(!ci) return;
+        if(force && denyforce(ci)) return;
         reqmuts |= G(mutslockforce);
         modecheck(reqmode, reqmuts);
         if(!m_game(reqmode)) return;
@@ -3177,13 +3437,20 @@ namespace server
             srvmsgf(ci->clientnum, colourred, "Access denied, you must be a local client to start a %s game", gametype[reqmode].name);
             return;
         }
-        bool hasvote = false, hasveto = (mastermode == MASTERMODE_VETO && haspriv(ci, G(vetolock))) || !numclients(ci->clientnum);
+        // a demo brings its own, and the server's choice stands whatever is asked for, so votes that would play the same count together
+        variant = m_demo(reqmode) ? int(MPV_ANY) : (G(forcemapvariant) ? G(forcemapvariant) : votevariant(variant));
+        bool hasvote = false, hasveto = force || autoforce(ci), samevote = false;
         if(!hasveto)
         {
             if(ci->lastvote && totalmillis-ci->lastvote <= G(votewait)) return;
-            if(ci->modevote == reqmode && ci->mutsvote == reqmuts && !strcmp(ci->mapvote, reqmap)) return;
+            samevote = ci->modevote == reqmode && ci->mutsvote == reqmuts && ci->variantvote == variant && !strcmp(ci->mapvote, reqmap);
         }
-        loopv(clients)
+        int mset[MSET_MAX];
+        mset[MSET_SKILL] = skill;
+        mset[MSET_BOTS] = bots;
+        mset[MSET_TIME] = m_play(reqmode) ? minutes : -1;
+        loopi(MSET_MAX) if(!msetvalid(i, mset[i])) mset[i] = -1;
+        if(!force) loopv(clients)
         {
             clientinfo *oi = clients[i];
             if(oi->actortype > A_PLAYER || !*oi->mapvote || ci == oi) continue;
@@ -3202,20 +3469,36 @@ namespace server
             lock = mapslocked(reqmap, reqmode, reqmuts, israndom);
             if(lock && !haspriv(ci, lock, "select maps not in the rotation")) return;
         }
+        loopi(MSET_MAX) if(mset[i] >= 0)
+        {
+            bool coop = aicooplocked(i, mset[i], reqmode, reqmuts);
+            if(coop) srvmsgf(ci->clientnum, colourred, "Bots can't be turned off in a co-op match");
+            if(!coop && !setvotedenied(ci, i, mset[i], force) && (hasveto || !msetsettled(ci, i))) continue;
+            if(hasveto) return; // all of it or none
+            mset[i] = -1;
+        }
         copystring(ci->mapvote, reqmap);
         ci->modevote = reqmode;
         ci->mutsvote = reqmuts;
+        ci->variantvote = variant;
         ci->lastvote = totalmillis ? totalmillis : 1;
         if(hasveto)
         {
             sendpackets(true);
             endmatch();
-            relayf(3, colouryellow, "%s forced: \fs\fy%s\fS on \fs\fo%s\fS", colourname(ci), gamename(ci->modevote, ci->mutsvote), ci->mapvote);
-            changemap(ci->mapvote, ci->modevote, ci->mutsvote, ci->clientnum, ci->clientnum);
+            loopi(MSET_MAX) if(i != MSET_TIME && mset[i] >= 0) forcemset(i, mset[i], colourname(ci));
+            if(mset[MSET_TIME] >= 0) srvoutf(3, colouryellow, "%s forced %s \fs\fy%s\fS", colourname(ci), msetname(MSET_TIME), msetvalue(MSET_TIME, mset[MSET_TIME]));
+            relayf(3, colouryellow, "%s forced: \fs\fy%s\fS on \fs\fo%s\fS%s", colourname(ci), gamename(ci->modevote, ci->mutsvote), ci->mapvote, votevariantname(ci->variantvote));
+            changemap(ci->mapvote, ci->modevote, ci->mutsvote, ci->clientnum, ci->clientnum, ci->variantvote, mset[MSET_TIME]);
             return;
         }
-        sendf(-1, 1, "ri2si2", N_MAPVOTE, ci->clientnum, ci->mapvote, ci->modevote, ci->mutsvote);
-        relayf(3, colouryellow, "%s suggests: \fs\fy%s\fS on \fs\fo%s\fS", colourname(ci), gamename(ci->modevote, ci->mutsvote), ci->mapvote);
+        if(!samevote)
+        {
+            sendf(-1, 1, "ri2si3", N_MAPVOTE, ci->clientnum, ci->mapvote, ci->modevote, ci->mutsvote, ci->variantvote);
+            relayf(3, colouryellow, "%s suggests: \fs\fy%s\fS on \fs\fo%s\fS%s", colourname(ci), gamename(ci->modevote, ci->mutsvote), ci->mapvote, votevariantname(ci->variantvote));
+        }
+        if(mset[MSET_TIME] >= 0) ci->timenext = true;
+        loopi(MSET_MAX) if(mset[i] >= 0 && ci->setvote[i] != mset[i]) castsetvote(ci, i, mset[i]);
         checkvotes();
     }
 
@@ -4050,19 +4333,27 @@ namespace server
     #include "duelmut.h"
     #include "aiman.h"
 
-    void changemap(const char *name, int mode, int muts, int clientnum, int voter)
+    void changemap(const char *name, int mode, int muts, int clientnum, int voter, int variant, int minutes)
     {
+        if(!msetvalid(MSET_TIME, minutes)) minutes = nextmset[MSET_TIME];
+        loopi(MSET_MAX)
+        { // the end of the match may have reset those already in effect
+            if(i != MSET_TIME && nextmset[i] >= 0 && !aicooplocked(i, nextmset[i], mode, muts)) applymset(i, nextmset[i]);
+            nextmset[i] = -1;
+        }
+        setmatchtimelimit(m_play(mode) ? minutes : -1); // one voted for lasts a match
         hasgameinfo = shouldcheckvotes = firstblood = false;
         mapgameinfo = mapvoter = voter;
-        smapvariant = G(forcemapvariant) ? G(forcemapvariant) : (m_edit(mode) ? MPV_DEFAULT : 1+rnd(MPV_MAX-1));
+        smapvariant = G(forcemapvariant) ? G(forcemapvariant) : votevariant(variant);
+        if(!smapvariant) smapvariant = m_edit(mode) ? int(MPV_DEFAULT) : 1+rnd(MPV_MAX-1);
         stopdemo();
         resetmapdata();
         changemode(gamemode = mode, mutators = muts);
         curbalance = nextbalance = lastteambalance = nextteambalance = gamemillis = 0;
         setphase(G_S_WAITING, max(G(waitforplayerload), 500));
-        bool hastime = m_play(gamemode) && m_mmvar(gamemode, mutators, timelimit);
-        oldtimelimit = hastime ? m_mmvar(gamemode, mutators, timelimit) : -1;
-        timeremaining = hastime ? m_mmvar(gamemode, mutators, timelimit)*60*1000 : -1;
+        bool hastime = m_play(gamemode) && m_timelimit(gamemode, mutators);
+        oldtimelimit = hastime ? m_timelimit(gamemode, mutators) : -1;
+        timeremaining = hastime ? m_timelimit(gamemode, mutators)*60*1000 : -1;
         gamelimit = hastime ? timeremaining : 0;
         loopv(savedscores) savedscores[i].mapchange();
         setuptriggers(false);
@@ -4785,6 +5076,14 @@ namespace server
                     sendstring(oi->mapvote, p);
                     putint(p, oi->modevote);
                     putint(p, oi->mutsvote);
+                    putint(p, oi->variantvote);
+                }
+                loopj(MSET_MAX) if(oi->setvote[j] >= 0)
+                {
+                    putint(p, N_SETVOTE);
+                    putint(p, oi->clientnum);
+                    putint(p, j);
+                    putint(p, oi->setvote[j]);
                 }
             }
         }
@@ -6605,7 +6904,7 @@ namespace server
         }
 
         putint(p, queryplayers.length());
-        putint(p, 15); // number of attrs following
+        putint(p, 17); // number of attrs following
         putint(p, VERSION_GAME); // 1
         putint(p, gamemode); // 2
         putint(p, mutators); // 3
@@ -6621,6 +6920,8 @@ namespace server
         putint(p, versionarch); // 13
         putint(p, gamestate); // 14
         putint(p, timeleft()); // 15
+        putint(p, G(aiskill)); // 16
+        putint(p, G(aibots)); // 17
         sendstring(smapname, p);
 
         if(*G(serverdesc)) sendstring(limitstring(G(serverdesc), MAXSDESCLEN+1), p);
@@ -8108,18 +8409,41 @@ namespace server
                     filterstring(text, text);
                     const char *s = text;
                     if(!strncasecmp(s, "maps/", 5) || !strncasecmp(s, "maps\\", 5)) s += 5;
-                    int reqmode = getint(p), reqmuts = getint(p);
-                    vote(s, reqmode, reqmuts, sender);
+                    int reqmode = getint(p), reqmuts = getint(p), force = getint(p), variant = getint(p), skill = getint(p), bots = getint(p), minutes = getint(p);
+                    if(p.overread()) break;
+                    vote(s, reqmode, reqmuts, sender, force != 0, variant, skill, bots, minutes);
+                    break;
+                }
+
+                case N_SETVOTE:
+                {
+                    int setting = getint(p), value = getint(p), force = getint(p);
+                    if(p.overread()) break;
+                    setvote(setting, value, force != 0, sender);
                     break;
                 }
 
                 case N_CLEARVOTE:
                 {
-                    if(ci->mapvote[0])
+                    int mask = getint(p), cleared = 0;
+                    if(p.overread()) break;
+                    if(mask&VOTE_MAP && ci->mapvote[0])
                     {
                         ci->mapvote[0] = '\0';
                         ci->modevote = ci->mutsvote = -1;
-                        sendf(-1, 1, "ri2", N_CLEARVOTE, ci->clientnum);
+                        ci->variantvote = MPV_ANY;
+                        ci->timenext = false; // no longer goes with a map
+                        cleared |= VOTE_MAP;
+                    }
+                    loopi(MSET_MAX) if(mask&(VOTE_SKILL<<i) && ci->setvote[i] >= 0)
+                    {
+                        ci->setvote[i] = -1;
+                        cleared |= VOTE_SKILL<<i;
+                    }
+                    if(cleared)
+                    {
+                        sendf(-1, 1, "ri3", N_CLEARVOTE, ci->clientnum, cleared);
+                        shouldcheckvotes = true; // fewer to agree with
                     }
                     break;
                 }

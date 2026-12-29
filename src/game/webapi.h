@@ -695,6 +695,10 @@ namespace webapi
         w.num("mastermode", serverpass[0] || G(connectlock) ? MASTERMODE_PASSWORD : (m_local(gamemode) ? MASTERMODE_PRIVATE : mastermode));
         w.num("gamevars", numgamevars);
         w.num("gamemods", numgamemods);
+        w.num("mapvariant", smapvariant);
+        w.num("aiskill", G(aiskill));
+        w.num("aibots", G(aibots));
+        w.num("timelimit", m_play(gamemode) ? m_timelimit(gamemode, mutators) : 0);
         if(inc & STATUS_INC_VARS) writemods(w);
         if(inc & STATUS_INC_CONFIG) writeconfig(w, uptime);
         w.beginarray("build");
@@ -929,6 +933,10 @@ namespace webapi
         w.str("mode", mode);
         w.num("modeid", gamemode);
         w.num("mutators", mutators);
+        w.num("mapvariant", smapvariant);
+        w.num("aiskill", G(aiskill));
+        w.num("aibots", G(aibots));
+        w.num("timelimit", m_play(gamemode) ? m_timelimit(gamemode, mutators) : 0);
         w.endobject();
         publish(buf);
     }
@@ -1646,6 +1654,10 @@ namespace webapi
         w.str("mode", mode);
         w.num("modeid", gamemode);
         w.num("mutators", mutators);
+        w.num("mapvariant", smapvariant);
+        w.num("aiskill", G(aiskill));
+        w.num("aibots", G(aibots));
+        w.num("timelimit", m_play(gamemode) ? m_timelimit(gamemode, mutators) : 0);
         w.num("players", numclients(-1, true, A_PLAYER));
         w.num("spectators", numspectators());
         w.num("bots", numclients(-1, false, A_BOT));
@@ -1895,11 +1907,42 @@ namespace webapi
     {
         if(req.privilege < httpmaplock) { res.error(403, "insufficient privilege"); return; }
         jsonvalue *v = bodyjson(req);
-        const char *map = field(req, v, "map"), *mode = field(req, v, "mode"), *muts = field(req, v, "mutators");
+        const char *map = field(req, v, "map"), *mode = field(req, v, "mode"), *muts = field(req, v, "mutators"), *variantstr = field(req, v, "mapvariant");
         string mapname = "";
         if(map) filterstring(mapname, map, false, true, false, true);
-        int m = mode ? atoi(mode) : gamemode, mu = muts ? atoi(muts) : mutators;
+        int m = mode ? atoi(mode) : gamemode, mu = muts ? atoi(muts) : mutators, variant = !variantstr ? int(MPV_ANY) : (variantstr[0] >= '0' && variantstr[0] < '0'+MPV_MAX && !variantstr[1] ? variantstr[0]-'0' : -1), mset[MSET_MAX], numset = 0;
+        if(variant != votevariant(variant)) { DELETEP(v); res.error(400, "mapvariant is 0 to 2"); return; }
+        static const char * const msetfields[MSET_MAX] = { "aiskill", "aibots", "timelimit" };
+        loopi(MSET_MAX)
+        {
+            mset[i] = -1;
+            jsonvalue *b = v ? v->get(msetfields[i]) : NULL;
+            const char *s = b && (b->type == JSON_TRUE || b->type == JSON_FALSE) ? (b->type == JSON_TRUE ? "1" : "0") : field(req, v, msetfields[i]);
+            if(!s || !*s) continue;
+            mset[i] = msetparse(i, s);
+            if(mset[i] < 0)
+            {
+                DELETEP(v);
+                res.error(400, i == MSET_TIME ? "timelimit is in minutes, or 0 for none" : (i == MSET_BOTS ? "aibots is 0 or 1" : "no such AI skill"));
+                return;
+            }
+            numset++;
+        }
         DELETEP(v);
+        loopi(MSET_MAX) if(mset[i] >= 0 && req.privilege < msetlock(i, mset[i])) { res.error(403, i == MSET_TIME ? "that time limit is locked" : (i == MSET_BOTS ? "bots are locked" : "that AI skill is locked")); return; }
+        if((!map || !*map) && numset)
+        { // the match goes on with them
+            loopi(MSET_MAX) if(mset[i] >= 0)
+            {
+                const char *unfit = gs_intermission(gamestate) ? NULL : msetunfit(i, mset[i]);
+                if(unfit) { res.error(400, unfit); return; }
+            }
+            string name;
+            actorname(req, name);
+            loopi(MSET_MAX) if(mset[i] >= 0) forcemset(i, mset[i], name);
+            res.json("{\"ok\":true}");
+            return;
+        }
         if(!mapname[0] || strpbrk(mapname, "./\\")) { res.error(400, "send a map name"); return; }
         // as a vote is: forced mutators added and the combination made valid, and modes for the local player refused
         mu = (mu & G_M_ALL) | G(mutslockforce);
@@ -1910,10 +1953,12 @@ namespace webapi
         if(req.privilege < votelocked(mapname, m, false)) { res.error(403, G(votelocktype) == 2 ? "that map was played recently" : "insufficient privilege to vote"); return; }
         if(req.privilege < modelocked(m, mu)) { res.error(403, "that game mode is locked"); return; }
         if(req.privilege < mapslocked(mapname, m, mu, false)) { res.error(403, "that map isn't in the rotation"); return; }
+        if(aicooplocked(MSET_BOTS, mset[MSET_BOTS], m, mu)) { res.error(400, "bots can't be turned off in a co-op match"); return; }
         string name;
         actorname(req, name);
-        srvoutf(3, colouryellow, "%s changed the map to \fs\fc%s\fS", name, mapname);
-        changemap(mapname, m, mu);
+        loopi(MSET_MAX) if(i != MSET_TIME && mset[i] >= 0) forcemset(i, mset[i], name);
+        srvoutf(3, colouryellow, "%s changed the map to \fs\fc%s\fS%s", name, mapname, votevariantname(variant));
+        changemap(mapname, m, mu, -3, -1, variant, m_play(m) ? mset[MSET_TIME] : -1);
         res.json("{\"ok\":true}");
     }
 
