@@ -173,7 +173,6 @@ namespace physics
     bool isghost(gameent *d, gameent *e, bool proj, bool team)
     { // d is target, e is from, with team leaving out the team rules
         if(!e || (!proj && d == e)) return false;
-        if(!proj && (d->dropkicking() || e->dropkicking())) return true; // carries on through those it hits
         if(!(A(d->actortype, abilities)&(1<<A_A_DAMAGE))) return true;
         if(d->actortype < A_ENEMY && e->actortype < A_ENEMY && m_ghost(game::gamemode, game::mutators)) return true;
 
@@ -265,7 +264,11 @@ namespace physics
             gameent *g = (gameent *)d;
             
             if(!g->isalive()) return false;
-            if(e && gameent::is(e) && isghost(g, (gameent *)e)) return false;
+            if(e && gameent::is(e))
+            {
+                if(g->dropkicking() || ((gameent *)e)->dropkicking()) return false; // a dropkick carries on through those it hits
+                if(isghost(g, (gameent *)e)) return false;
+            }
             
             return true;
         }
