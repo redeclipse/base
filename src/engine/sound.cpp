@@ -912,8 +912,11 @@ void initsound()
     initmumble();
 }
 
+static int musicchoices = 0; // which of the music choices is playing, 1<<type as smartmusic has it, with the theme's too where it stands in for another
+
 void stopmusic()
 {
+    musicchoices = 0;
     SDL_LockMutex(music_mutex);
 
     musicstopping = false;
@@ -1115,9 +1118,31 @@ bool musicinfo(char *title, char *artist, char *album, size_t len)
     return result;
 }
 
-SVAR(IDF_PERSIST, musictheme, "sounds/music/wearetheglitch");
-SVAR(IDF_PERSIST, musicprogress, "sounds/music/progress");
-SVAR(IDF_PERSIST, musicintermission, "sounds/egmusic/antumbra");
+// stops a music choice that's playing when it changes, for the game to start the new one
+static void changemusic(int type)
+{
+    if(musicchoices&(1<<type)) stopmusic();
+}
+
+SVARF(IDF_PERSIST, musictheme, "sounds/music/wearetheglitch", changemusic(0));
+SVARF(IDF_PERSIST, musicprogress, "sounds/music/progress", changemusic(1)); // empty = same as musictheme
+SVARF(IDF_PERSIST, musicintermission, "sounds/egmusic/antumbra", changemusic(2)); // same as above
+
+// the title a music file has in its tags, or nothing
+ICOMMAND(0, musictitle, "s", (char *name),
+{
+    if(nosound || !*name) return;
+    loopk(SOUND_EXTS)
+    {
+        defformatstring(buf, "%s%s", name, soundexts[k]);
+        soundfile *w = loadsoundfile(buf, soundfile::MUSIC);
+        if(!w) continue;
+        const char *title = sf_get_string(w->sndfile, SF_STR_TITLE);
+        if(title) result(title);
+        delete w;
+        break;
+    }
+});
 
 bool canplaymusic()
 {
@@ -1134,12 +1159,17 @@ void smartmusic(int type, bool init)
 
     switch(type)
     {
-        case 0: default: name = musictheme; break;
+        case 0: default: name = musictheme; type = 0; break;
         case 1: name = musicprogress; break;
         case 2: name = musicintermission; break;
     }
 
-    if(!name || !*name) name = musictheme;
+    int choices = 1<<type;
+    if(!name || !*name)
+    {
+        name = musictheme;
+        choices |= 1<<0;
+    }
 
     if(*name == '[')
     {
@@ -1166,7 +1196,7 @@ void smartmusic(int type, bool init)
 
     if(!name || !*name) return;
 
-    playmusic(name, true);
+    if(playmusic(name, true)) musicchoices = choices;
 
     if(delstr && name) delete[] name;
 }
