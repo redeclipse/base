@@ -7315,6 +7315,9 @@ void finishmapviews()
     mapviews.minimap = mapviews.envmaps = true;
 }
 
+// draws the minimap again during play, without the loading screen drawminimap shows
+ICOMMAND(0, redrawminimap, "", (), mapviews.minimap = true);
+
 void initenvmaps()
 {
     clearenvmaps();
@@ -7362,6 +7365,7 @@ void updatemapviews()
         clearshadowmapcache(); // light through a texture, and off one, takes its colour
         return; // each of these is enough for one frame
     }
+    if(minimapdue()) mapviews.minimap = true;
     if(!mapviews.minimap && !mapviews.envmaps) return;
     if(!mapviews.minimap)
     {

@@ -22,6 +22,7 @@ namespace entities
     extern const char *entinfo(entity &e, bool full = false, bool icon = false);
     extern const char *entmdlname(int type, attrvector &attr);
     extern const char *findname(int type);
+    extern const char *getenttex(int id);
     extern int findtype(char *type);
     extern void execlink(dynent *d, int index, bool local, int ignore = -1);
     extern bool maylink(int type, int ver = 0);
@@ -49,6 +50,7 @@ namespace client
 {
     extern int getcn(physent *d);
     extern int parseplayer(const char *arg);
+    extern bool moveeditor(float x, float y);
     extern int maxmsglen();
     extern void rehash();
     extern void writecfg();
@@ -168,6 +170,7 @@ namespace game
     extern bool allowmove(physent *d);
 
     extern dynent *iterdynents(int i, int level = 0);
+    extern bool editormark(int i, vec &o, float &yaw, int &colour);
     extern dynent *focusedent(bool force = false);
     extern vec listenervel();
     extern bool broadcastview();

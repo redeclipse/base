@@ -1821,6 +1821,19 @@ void clearminimap()
     if(minimaptex) { glDeleteTextures(1, &minimaptex); minimaptex = 0; }
 }
 
+VARR(minimapstale, 0); // the map was edited since the minimap was drawn
+VAR(IDF_PERSIST, editminimapredraw, 0, 0, 60000); // draws it again this long after the last edit, 0 = only when asked to
+static int minimapedited = 0;
+
+void editedminimap()
+{
+    minimapstale = 1;
+    minimapedited = totalmillis;
+}
+
+namespace UI { extern int editminimap; }
+bool minimapdue() { return minimapstale && editminimapredraw && editmode && UI::editminimap && totalmillis - minimapedited >= editminimapredraw; }
+
 VAR(IDF_MAP, minimapheight, 0, 0, 2<<16);
 CVAR(IDF_MAP, minimapcolour, 0);
 VAR(IDF_MAP, minimapclip, 0, 0, 1);
@@ -1849,6 +1862,7 @@ void clipminimap(ivec &bbmin, ivec &bbmax, cube *c = worldroot, const ivec &co =
 void drawminimap(bool redraw)
 {
     if(!hud::needminimap()) { clearminimap(); return; }
+    minimapstale = 0;
 
     texturewhole whole(!redraw);
     texturequeue queue(!recorder::isrecording());

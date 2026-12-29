@@ -7976,6 +7976,364 @@ namespace UI
     UIARG(MiniMap, minimap, border, "f", float, 0.0f, 1.0f);
     UIARG(MiniMap, minimap, shape, "i", int, MiniMap::ELLIPSE, MiniMap::SQUARE);
 
+    VAR(IDF_PERSIST, editminimap, 0, 1, 1);
+    VAR(IDF_PERSIST, editminimapicons, 0, 32, 1024); // selected entities shown as icons, any more than this are all dots
+    FVAR(IDF_PERSIST, editminimapzoommax, 1, 16, 64);
+    FVAR(IDF_PERSIST, editminimapzoomstep, 1.01f, 1.41421356f, 4);
+    FVAR(IDF_PERSIST, editminimapdotsize, 0, 0.012f, 0.2f); // these sizes are shares of the minimap's width
+    FVAR(IDF_PERSIST, editminimapiconsize, 0, 0.08f, 0.5f);
+    FVAR(IDF_PERSIST, editminimapmarkersize, 0, 0.1f, 0.5f);
+    FVAR(IDF_PERSIST, editminimapconesize, 0, 0.22f, 1);
+    CVAR(IDF_PERSIST, editminimapentcolour, 0xA0A0A0);
+    CVAR(IDF_PERSIST, editminimapselcolour, 0xFF88FF);
+    CVAR(IDF_PERSIST, editminimaphovercolour, 0xFFFF88);
+    CVAR(IDF_PERSIST, editminimapcubecolour, 0x5AA0E6);
+    CVAR(IDF_PERSIST, editminimapcameracolour, 0xFFFFFF);
+
+    static struct editminimapstate
+    {
+        float zoom;
+        vec2 centre;
+        bool dragging;
+        int pointed; // the entity whose mark the cursor is on
+
+        editminimapstate() : centre(0, 0) { reset(); }
+
+        void reset()
+        {
+            zoom = 1;
+            dragging = false;
+            pointed = -1;
+        }
+    } editminimapview;
+
+    ICOMMANDV(0, editminimappointed, editminimapview.pointed);
+
+    // the map from above with +Y always up, marking what the editor has selected; +X is to the left, as when facing +Y
+    struct EditMiniMap : Target
+    {
+        enum { EDGES = 64, MARKSEGS = 12 };
+
+        float hitx, hity;
+        bool hovering;
+
+        EditMiniMap() : hitx(0), hity(0), hovering(false) {}
+
+        static const char *typestr() { return "#EditMiniMap"; }
+        const char *gettype() const { return typestr(); }
+
+        float fullradius() const { return minimapradius.x > 0 ? minimapradius.x : worldsize*0.5f; }
+        float viewradius() const { return fullradius() / clamp(editminimapview.zoom, 1.f, editminimapzoommax); }
+
+        // zoomed in it follows the camera, stopping at the edges of the map, except that it holds still while the camera is dragged
+        void follow()
+        {
+            if(editminimapview.dragging) return;
+            float room = fullradius() - viewradius();
+            vec mid = minimapradius.x > 0 ? minimapcenter : vec(worldsize*0.5f);
+            loopk(2) editminimapview.centre[k] = clamp(camera1->o[k], mid[k] - room, mid[k] + room);
+        }
+
+        vec2 place(const vec &o) const
+        {
+            float scale = 0.5f / viewradius();
+            return vec2((0.5f - (o.x - editminimapview.centre.x) * scale) * w, (0.5f - (o.y - editminimapview.centre.y) * scale) * h);
+        }
+
+        bool within(const vec2 &p) const { return p.x >= 0 && p.x <= w && p.y >= 0 && p.y <= h; }
+
+        void movecamera(float cx, float cy)
+        {
+            float scale = 2 * viewradius();
+            client::moveeditor(editminimapview.centre.x - (cx/w - 0.5f) * scale, editminimapview.centre.y - (cy/h - 0.5f) * scale);
+        }
+
+        void hover(float cx, float cy, bool inside)
+        {
+            hitx = cx;
+            hity = cy;
+            hovering = !(childstate&STATE_HOVER); // not when on something over it, such as a button
+        }
+
+        void press(float cx, float cy, bool inside)
+        {
+            if(childstate&STATE_PRESS) return; // on something over it, such as a button
+            follow();
+            editminimapview.dragging = true;
+            movecamera(cx, cy);
+        }
+
+        void hold(float cx, float cy, bool inside)
+        {
+            if(editminimapview.dragging) movecamera(cx, cy);
+        }
+
+        void release(float cx, float cy, bool inside) { editminimapview.dragging = false; }
+
+        void zoomby(float amt) { if(!editminimapview.dragging) editminimapview.zoom = clamp(editminimapview.zoom * amt, 1.f, editminimapzoommax); }
+        void scrollup(float cx, float cy, bool inside) { zoomby(editminimapzoomstep); }
+        void scrolldown(float cx, float cy, bool inside) { zoomby(1 / editminimapzoomstep); }
+
+        static void vert(float x, float y, const bvec &c, float alpha)
+        {
+            gle::attribf(x, y);
+            gle::attribub(c.r, c.g, c.b, uchar(clamp(alpha, 0.f, 1.f)*255));
+        }
+
+        static void quad(float x1, float y1, float x2, float y2, const bvec &c, float alpha)
+        {
+            vert(x1, y1, c, alpha);
+            vert(x2, y1, c, alpha);
+            vert(x2, y2, c, alpha);
+            vert(x1, y2, c, alpha);
+        }
+
+        void dot(const vec2 &p, float size, const bvec &c, float alpha, float dark) const
+        {
+            float r = size*0.5f, edge = r + pixel();
+            quad(p.x - edge, p.y - edge, p.x + edge, p.y + edge, bvec(0, 0, 0), dark);
+            quad(p.x - r, p.y - r, p.x + r, p.y + r, c, alpha);
+        }
+
+        // a line as a quad, so its width is the same on every driver
+        void line(const vec2 &a, const vec2 &b, float width, const bvec &c, float alpha) const
+        {
+            vec2 dir = vec2(b).sub(a);
+            float len = dir.magnitude();
+            if(len <= 0) return;
+            dir.mul(width*0.5f/len);
+            vert(a.x - dir.y, a.y + dir.x, c, alpha);
+            vert(a.x + dir.y, a.y - dir.x, c, alpha);
+            vert(b.x + dir.y, b.y - dir.x, c, alpha);
+            vert(b.x - dir.y, b.y + dir.x, c, alpha);
+        }
+
+        // an arrowhead around p, pointing along dir
+        void arrow(const vec2 &p, const vec2 &dir, float size, const bvec &c, float alpha) const
+        {
+            loopj(2)
+            {
+                float r = size*0.5f + (j ? 0 : 2*pixel());
+                const bvec &col = j ? c : bvec(0, 0, 0);
+                vec2 tip = vec2(dir).mul(r).add(p), back = vec2(dir).mul(-r*0.7f).add(p),
+                     side = vec2(-dir.y, dir.x).mul(r*0.75f), tail = vec2(dir).mul(-r).add(p);
+                loopk(2)
+                {
+                    vec2 corner = k ? vec2(tail).sub(side) : vec2(tail).add(side);
+                    vert(tip.x, tip.y, col, alpha);
+                    vert(corner.x, corner.y, col, alpha);
+                    vert(back.x, back.y, col, alpha);
+                    vert(back.x, back.y, col, alpha);
+                }
+            }
+        }
+
+        static vec2 facing(float yaw) { return vec2(sinf(yaw*RAD), -cosf(yaw*RAD)); }
+
+        float pixel() const { return 1.0f / hudh; }
+
+        // something out of view gets an arrow at the edge towards it, only one for all that lie the same way
+        void edgearrow(const vec2 &p, bool *used, const bvec &c, float size) const
+        {
+            vec2 mid(w*0.5f, h*0.5f), dir = vec2(p).sub(mid);
+            float len = dir.magnitude();
+            if(len <= 0) return;
+            dir.div(len);
+            int slot = clamp(int((atan2f(dir.y, dir.x)/(2*M_PI) + 0.5f)*EDGES), 0, EDGES-1);
+            if(used[slot]) return;
+            used[slot] = true;
+            float reach = min((mid.x - size*0.5f) / max(fabsf(dir.x), 1e-3f), (mid.y - size*0.5f) / max(fabsf(dir.y), 1e-3f));
+            arrow(vec2(dir).mul(reach).add(mid), dir, size, c, 1);
+        }
+
+        void drawmap()
+        {
+            SETSHADER(hudeditminimap);
+            gle::colorf(1, 1, 1);
+            bindminimap();
+            gle::defvertex(2);
+            gle::deftexcoord0();
+            gle::begin(GL_TRIANGLE_STRIP);
+            float scale = 0.5f / viewradius();
+            loopi(4)
+            {
+                float fx = i&1 ? 1 : 0, fy = i&2 ? 1 : 0;
+                vec at(editminimapview.centre.x - (fx - 0.5f)/scale, editminimapview.centre.y - (fy - 0.5f)/scale, 0);
+                gle::attribf(fx*w, fy*h);
+                gle::attribf((at.x - minimapcenter.x)*minimapscale.x + 0.5f, (at.y - minimapcenter.y)*minimapscale.y + 0.5f);
+            }
+            gle::end();
+        }
+
+        // the mark the cursor is on, preferring the selection's
+        int findpointed(const vector<extentity *> &ents, const vector<uchar> &picked, float iconsize, float dotsize) const
+        {
+            int found = -1;
+            float best = 0;
+            bool foundsel = false;
+            loopv(ents)
+            {
+                if(ents[i]->type == ET_EMPTY) continue;
+                bool sel = picked[i]&1;
+                if(foundsel && !sel) continue;
+                float reach = max((sel ? iconsize : dotsize)*0.5f, 4*pixel()), dist = place(ents[i]->o).dist(vec2(hitx, hity));
+                if(dist > reach || (sel == foundsel && found >= 0 && dist >= best)) continue;
+                found = i;
+                best = dist;
+                foundsel = sel;
+            }
+            return found;
+        }
+
+        void drawmarks()
+        {
+            const vector<extentity *> &ents = entities::getents();
+            static vector<uchar> picked; // 1 = selected, 2 = hovered in the world or here
+            picked.setsize(0);
+            memset(picked.pad(ents.length()), 0, ents.length());
+            loopv(entgroup) if(picked.inrange(entgroup[i])) picked[entgroup[i]] |= 1;
+            loopv(enthover) if(picked.inrange(enthover[i])) picked[enthover[i]] |= 2;
+
+            bool icons = entgroup.length() <= editminimapicons, used[EDGES] = { false }, cubeused[EDGES] = { false };
+            float dotsize = max(editminimapdotsize*w, 2*pixel()), brightsize = dotsize*2, iconsize = editminimapiconsize*w,
+                  marksize = editminimapmarkersize*w, linewidth = max(0.006f*w, 1.5f*pixel());
+
+            editminimapview.pointed = hovering && !editminimapview.dragging ? findpointed(ents, picked, icons ? iconsize : brightsize, dotsize) : -1;
+            if(picked.inrange(editminimapview.pointed)) picked[editminimapview.pointed] |= 2;
+
+            hudnotextureshader->set();
+            gle::defvertex(2);
+            gle::defcolor(4, GL_UNSIGNED_BYTE);
+            gle::begin(GL_QUADS);
+
+            loopv(ents) if(ents[i]->type != ET_EMPTY && !picked[i])
+            {
+                vec2 p = place(ents[i]->o);
+                if(within(p)) dot(p, dotsize, editminimapentcolour, 0.6f, 0.2f);
+            }
+
+            loopv(ents) if(ents[i]->type != ET_EMPTY) loopvj(ents[i]->links)
+            {
+                int to = ents[i]->links[j];
+                if(!ents.inrange(to) || ents[to]->type == ET_EMPTY || !((picked[i]|picked[to])&1)) continue;
+                line(place(ents[i]->o), place(ents[to]->o), linewidth*0.75f, editminimapselcolour, 0.6f);
+            }
+
+            if(havesel)
+            {   // to scale, but never too small to see
+                vec2 a = place(vec(sel.o)), b = place(vec(sel.o).add(vec(sel.s).mul(sel.grid))), mid = vec2(a).add(b).mul(0.5f),
+                     half(max(fabsf(a.x - b.x)*0.5f, dotsize), max(fabsf(a.y - b.y)*0.5f, dotsize));
+                if(mid.x + half.x < 0 || mid.x - half.x > w || mid.y + half.y < 0 || mid.y - half.y > h) edgearrow(mid, cubeused, editminimapcubecolour, marksize*0.7f);
+                else loopk(2)
+                {
+                    float lw = k ? linewidth : linewidth + 2*pixel(), in = lw*0.5f;
+                    const bvec &c = k ? editminimapcubecolour : bvec(0, 0, 0);
+                    float alpha = k ? 1.f : 0.7f, x1 = mid.x - half.x, x2 = mid.x + half.x, y1 = mid.y - half.y, y2 = mid.y + half.y;
+                    quad(x1 - in, y1 - in, x2 + in, y1 + in, c, alpha);
+                    quad(x1 - in, y2 - in, x2 + in, y2 + in, c, alpha);
+                    quad(x1 - in, y1 + in, x1 + in, y2 - in, c, alpha);
+                    quad(x2 - in, y1 + in, x2 + in, y2 - in, c, alpha);
+                }
+            }
+
+            loopv(ents) if(ents[i]->type != ET_EMPTY && picked[i])
+            {
+                vec2 p = place(ents[i]->o);
+                const bvec &c = picked[i]&2 ? editminimaphovercolour : editminimapselcolour;
+                if(!within(p)) { if(picked[i]&1) edgearrow(p, used, c, marksize*0.55f); }
+                else if(!icons || !(picked[i]&1)) dot(p, brightsize, c, 1, 0.7f);
+            }
+            gle::end();
+
+            if(icons) loopv(entgroup) if(ents.inrange(entgroup[i]) && ents[entgroup[i]]->type != ET_EMPTY)
+            {
+                vec2 p = place(ents[entgroup[i]]->o);
+                if(within(p)) icon(entities::getenttex(entgroup[i]), p, iconsize, picked[entgroup[i]]&2 ? editminimaphovercolour : editminimapselcolour);
+            }
+
+            hudnotextureshader->set();
+            gle::defvertex(2);
+            gle::defcolor(4, GL_UNSIGNED_BYTE);
+
+            vec2 self = place(camera1->o), dir = facing(camera1->yaw);
+            loopk(2) self[k] = clamp(self[k], marksize*0.5f, max((k ? h : w) - marksize*0.5f, marksize*0.5f)); // all of it shows when it's past the edge
+            if(editminimapconesize > 0)
+            {
+                float reach = editminimapconesize*w;
+                gle::begin(GL_TRIANGLE_FAN);
+                vert(self.x, self.y, editminimapcameracolour, 0.55f);
+                loopi(MARKSEGS+1)
+                {
+                    vec2 out = facing(camera1->yaw + curfov*(i/float(MARKSEGS) - 0.5f)).mul(reach).add(self);
+                    vert(out.x, out.y, editminimapcameracolour, 0.05f);
+                }
+                gle::end();
+            }
+
+            gle::begin(GL_QUADS);
+            vec o;
+            float yaw = 0;
+            int colour = 0;
+            loopi(game::numdynents()) if(game::editormark(i, o, yaw, colour))
+            {
+                vec2 p = place(o);
+                if(within(p)) arrow(p, facing(yaw), marksize, bvec::hexcolor(colour), 1);
+            }
+            arrow(self, dir, marksize, editminimapcameracolour, 1);
+            gle::end();
+        }
+
+        void icon(const char *name, const vec2 &p, float size, const bvec &c) const
+        {
+            Texture *t = textureload(name, 3, true, false), *o = outlinetexture(t);
+            float r = size*0.5f;
+            if(o)
+            {   // an outline copy has room around it
+                t = o;
+                r *= OUTLINECOPY_PAD;
+                hudoutlineshader->set();
+                LOCALPARAMF(hudoutlinecolour, 0, 0, 0);
+                LOCALPARAMF(textparams, 0.15f, 0.35f, 0.35f, 0.55f);
+                LOCALPARAMF(hudstreakcolour, 0, 0, 0, 0);
+                LOCALPARAMF(hudstreakshape, 1, 0, 0, 0);
+            }
+            else hudshader->set();
+            settexture(t);
+            gle::color(c);
+            gle::defvertex(2);
+            gle::deftexcoord0();
+            gle::begin(GL_TRIANGLE_STRIP);
+            loopi(4)
+            {
+                gle::attribf(p.x + (i&1 ? r : -r), p.y + (i&2 ? r : -r));
+                gle::attribf(i&1 ? 1 : 0, i&2 ? 1 : 0);
+            }
+            gle::end();
+        }
+
+        void draw(float sx, float sy)
+        {
+            if(!(state&STATE_HOLD)) editminimapview.dragging = false;
+            follow();
+
+            setupdraw(CHANGE_SHADER);
+            pushclip(sx, sy, w, h);
+            pushhudmatrix();
+            hudmatrix.translate(sx, sy, 0);
+            flushhudmatrix();
+            drawmap();
+            drawmarks();
+            pophudmatrix();
+            popclip();
+            hovering = false;
+
+            Object::draw(sx, sy);
+        }
+    };
+
+    ICOMMAND(0, uieditminimap, "ffe", (float *minw, float *minh, uint *children),
+        BUILD(EditMiniMap, o, o->setup(*minw*uiscale, *minh*uiscale), children));
+
     struct Radar : Target
     {
         enum { ELLIPSE = 0, SQUARE, BEARING };
@@ -8701,6 +9059,8 @@ namespace UI
 
     void resetmap()
     {
+        editminimapview.reset();
+
         loopj(SURFACE_MAX)
         {
             if(j == SURFACE_PROGRESS || !pushsurface(j)) continue;

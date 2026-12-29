@@ -1022,6 +1022,7 @@ void readychanges(const ivec &bbmin, const ivec &bbmax, cube *c, const ivec &cor
 void commitchanges(bool force)
 {
     if(!force && !editchanges.pending && !editchanges.blendpending) return;
+    if(editchanges.pending || editchanges.blendpending) editedminimap();
     if(editchanges.pending)
     {
         // readychanges resets edited faces to the top texture, so restore their blend layers

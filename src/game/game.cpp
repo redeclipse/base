@@ -3353,6 +3353,17 @@ namespace game
         return i;
     }
 
+    // another player editing the map, for the editor's minimap
+    bool editormark(int i, vec &o, float &yaw, int &colour)
+    {
+        gameent *d = (gameent *)iterdynents(i);
+        if(!d || d == player1 || d->actortype != A_PLAYER || d->state != CS_EDITING) return false;
+        o = d->o;
+        yaw = d->yaw;
+        colour = getcolour(d, CTONE_BODY);
+        return true;
+    }
+
     dynent *iterdynents(int i, int level)
     {
         if(!i) return player1;

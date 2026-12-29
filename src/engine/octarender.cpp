@@ -1890,6 +1890,7 @@ void allchanged(bool load)
     if(allchangeddeferred && !load) { allchangedwanted = true; return; }
     allchangedwanted = false;
     if(!connected()) load = false;
+    if(!load) editedminimap(); // which is only drawn again below when loading
     changedmapmodels();
     changedselchild();
     progresssteps steps(21, "Recalculating world..");

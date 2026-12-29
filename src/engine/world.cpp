@@ -263,13 +263,26 @@ static inline bool modifyoctaent(int flags, int id)
 }
 
 static inline void addentity(int id)        { modifyoctaent(MODOE_ADD|MODOE_UPDATEBB, id); }
+
+// a map model shows on the minimap, so changing one leaves its picture out of date
+static inline void entityminimap(int id)
+{
+    vector<extentity *> &ents = entities::getents();
+    if(ents.inrange(id) && ents[id]->type == ET_MAPMODEL) editedminimap();
+}
+
 static inline void addentityedit(int id, bool fix = true)
 {
+    entityminimap(id);
     if(fix) entities::fixentity(id, true);
     modifyoctaent(MODOE_ADD|MODOE_UPDATEBB|MODOE_CHANGED, id);
 }
 static inline void removeentity(int id)     { modifyoctaent(MODOE_UPDATEBB, id); }
-static inline void removeentityedit(int id) { modifyoctaent(MODOE_UPDATEBB|MODOE_CHANGED, id); }
+static inline void removeentityedit(int id)
+{
+    entityminimap(id);
+    modifyoctaent(MODOE_UPDATEBB|MODOE_CHANGED, id);
+}
 
 // a map model's bounds decide which nodes hold its entities, so they're taken out before it comes or goes and put back after
 void takemapmodel(int index, vector<int> &taken)

@@ -2684,6 +2684,18 @@ namespace client
     }
     ICOMMAND(0, sendmap, "", (), if(multiplayer(false)) sendmap());
 
+    // moves the editing player there for the editor's minimap, at the same height and still facing the same way
+    bool moveeditor(float x, float y)
+    {
+        if(game::player1->state != CS_EDITING) return false;
+        game::player1->o.x = clamp(x, 0.f, float(worldsize));
+        game::player1->o.y = clamp(y, 0.f, float(worldsize));
+        game::player1->vel = vec(0, 0, 0);
+        game::player1->resetinterp(true);
+        game::resetcamera();
+        return true;
+    }
+
     void gotoplayer(const char *arg)
     {
         if(game::player1->state != CS_SPECTATOR && game::player1->state != CS_EDITING) return;
