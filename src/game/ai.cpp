@@ -4087,7 +4087,8 @@ namespace ai
             }
             case DROPKICK_FLIGHT:
                 dropkickhits(d);
-                if((grounded && millis >= DROPKICKAIR) || physics::liquidcheck(d) || millis >= DROPKICKMAX) game::setdropkick(d, DROPKICK_FLOORED);
+                if(physics::liquidcheck(d)) game::setdropkick(d, DROPKICK_NONE); // swims on
+                else if((grounded && millis >= DROPKICKAIR) || millis >= DROPKICKMAX) game::setdropkick(d, DROPKICK_FLOORED);
                 break;
             case DROPKICK_FLOORED:
             {
