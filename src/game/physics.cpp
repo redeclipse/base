@@ -242,6 +242,8 @@ namespace physics
                 if(g->protect(lastmillis, m_protect(game::gamemode, game::mutators))) return false;
                 if(p->stick == d || isghost(g, p->owner, true)) return false;
                 if(impact && (p->hit == g || !(p->projcollide&COLLIDE_PLAYER))) return false;
+                if(p->projtype == PROJ_SHOT && p->weap == W_MELEE && p->owner && p->target && p->target != g && A(p->owner->actortype, abilities)&(1<<A_A_DROPKICK))
+                    return false; // everyone a dropkick runs into has a hit of their own, so whoever stands in between doesn't take it for them
                 if(p->owner == d && (!(p->projcollide&COLLIDE_OWNER) || (esc && !p->escaped))) return false;
             }
             else if(projent::is(d))

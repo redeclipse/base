@@ -986,7 +986,15 @@ namespace projs
             if(proj.weap == W_MELEE)
             {
                 vec feet = proj.owner->feetpos();
-                if(proj.target && proj.target->isalive()) proj.dest = proj.target->headpos();
+                if(proj.target && proj.target->isalive())
+                {
+                    proj.dest = proj.target->headpos();
+                    if(A(proj.owner->actortype, abilities)&(1<<A_A_DROPKICK))
+                    { // strikes with whatever part of the body meets them, as the feet alone don't reach someone higher up
+                        proj.dest = proj.target->center();
+                        feet.z = clamp(proj.dest.z, feet.z, proj.owner->o.z);
+                    }
+                }
                 else proj.dest = vec(proj.dest).sub(proj.from).safenormalize().mul(proj.owner->radius).add(feet);
                 proj.o = proj.dest;
                 proj.trailpos = proj.from = feet;

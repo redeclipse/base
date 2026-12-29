@@ -4013,7 +4013,7 @@ namespace ai
             float r = d->radius + e->radius;
             vec o = e->feetpos();
             if(o.z > feet.z + d->height || o.z + e->height + e->aboveeye < feet.z || vec(o.x - feet.x, o.y - feet.y, 0).squaredlen() > r*r) continue;
-            if(d->dropkicked.find(e->clientnum) >= 0 || !targetable(d, e) || physics::isghost(e, d, true)) continue;
+            if(d->dropkicked.find(e->clientnum) >= 0 || !targetable(d, e) || physics::isghost(e, d, true) || e->protect(lastmillis, m_protect(game::gamemode, game::mutators))) continue;
             vec pos = e->headpos();
             if(weapons::doshot(d, pos, W_MELEE, true, false, 0, e)) d->dropkicked.add(e->clientnum);
         }
