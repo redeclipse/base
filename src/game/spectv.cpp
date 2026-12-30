@@ -130,6 +130,7 @@ namespace spectv
     VAR(IDF_PERSIST, spectvpace, 1, 2, 3); // how quickly SpecTV cuts and changes Subject: 1 = calm, 2 = normal, 3 = busy
     FVAR(IDF_PERSIST, spectvsmooth, 0.25f, 1, 4); // how gently SpecTV turns, moves and zooms, as a multiple of its usual settling times
     VAR(IDF_PERSIST, spectvhud, 0, 1, 1); // SpecTV shows a broadcast HUD rather than the followed player's own
+    FVAR(IDF_PERSIST, spectvhudscale, 0.5f, 1, 2); // size of the broadcast HUD, which gamehudscale leaves alone
     VAR(IDF_PERSIST, spectvtourdelay, 0, 2000, 60000); // how long SpecTV waits with nobody to watch before touring the map
     VAR(IDF_PERSIST, spectvfollowself, 0, 1, 2); // while waiting to respawn, SpecTV shows your killer, then your team; 0 = off, 1 = not duel/survivor, 2 = always
 
