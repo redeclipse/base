@@ -693,7 +693,7 @@ VAR(IDF_PERSIST, backgroundfadestep, 1, 33, 1000); // the most the menu backgrou
 
 // noise the scene samples, precomputed in composites; the sky and veil drift slowly so update at fixed rates compositemindelay can't step
 #define BACKGROUNDNOISE         "<comp:0,-256,2>noiselut"
-#define BACKGROUNDSKY           "<comp:-16,-512,3>menusky"
+#define BACKGROUNDSKY           "<comp:-16,-512,4>menusky" // three channels, but drivers needn't draw to a texture without alpha
 #define BACKGROUNDVEIL          "<comp:-50,-256,1>fbmpolar [params2 = 3.6; drift1 = 0.05; drift2 = -0.03]"
 #define BACKGROUNDMIST          "<comp:-16,-512,2>menumist"
 
