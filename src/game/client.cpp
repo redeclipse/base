@@ -5906,7 +5906,7 @@ namespace client
     CLCOMMANDM(hasweap, "si", (char *who, int *n), intret(isweap(*n) && d->hasweap(*n, m_weapon(d->actortype, game::gamemode, game::mutators)) ? 1 : 0));
     CLCOMMAND(lastweap, intret(d->getlastweap(m_weapon(d->actortype, game::gamemode, game::mutators))));
     CLCOMMAND(secondary, intret(physics::secondaryweap(d) ? 1 : 0));
-    CLCOMMAND(firelock, intret(d->state == CS_ALIVE ? d->firelocked() : -1));
+    CLCOMMAND(firelock, intret(d->state == CS_ALIVE && gs_playing(game::gamestate) ? d->firelocked() : -1));
     CLCOMMAND(accspread,
     {
         bool secondary = physics::secondaryweap(d);
