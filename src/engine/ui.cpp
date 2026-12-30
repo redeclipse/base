@@ -149,6 +149,7 @@ namespace UI
         STATE_SCROLL_DOWN = 1<<11,
         STATE_HIDDEN      = 1<<12,
 
+        STATE_PRESS_MASK = STATE_PRESS | STATE_ALT_PRESS | STATE_ESC_PRESS,
         STATE_HOLD_MASK = STATE_HOLD | STATE_ALT_HOLD | STATE_ESC_HOLD,
 
         STATE_ALL = STATE_HOVER|STATE_PRESS|STATE_HOLD|STATE_RELEASE|STATE_ALT_PRESS|STATE_ALT_HOLD|STATE_ALT_RELEASE|STATE_ESC_PRESS|STATE_ESC_HOLD|STATE_ESC_RELEASE|STATE_SCROLL_UP|STATE_SCROLL_DOWN|STATE_HIDDEN
@@ -357,6 +358,8 @@ namespace UI
         return clipstack.last().isfullyclipped(x, y, w, h);
     }
 
+    static Object *textfieldkept = NULL; // what was clicked that keeps the text field inside it, only good during the click
+
     struct Object
     {
         static const char *curtag;
@@ -366,14 +369,14 @@ namespace UI
         int buildchild;
         float x, y, w, h, ox, oy;
         float lastx, lasty, lastsx, lastsy, lastw, lasth;
-        bool overridepos, drawn;
+        bool overridepos, drawn, textfieldkeep;
         uchar adjust;
         ushort state, childstate, allowstate;
         vector<Object *> children, orphans;
         char *tag;
 
         Object() : buildchild(-1), ox(0), oy(0), lastx(0), lasty(0), lastsx(0), lastsy(0), lastw(0), lasth(0),
-            overridepos(false), drawn(false), adjust(0), state(0), childstate(0), allowstate(STATE_ALL), tag(NULL) {}
+            overridepos(false), drawn(false), textfieldkeep(false), adjust(0), state(0), childstate(0), allowstate(STATE_ALL), tag(NULL) {}
 
         virtual ~Object()
         {
@@ -407,6 +410,7 @@ namespace UI
             resetlayout();
             parent = parent_;
             adjust = parent ? parent->childalign() : ALIGN_DEFAULT;
+            textfieldkeep = false;
         }
 
         void setup()
@@ -736,6 +740,7 @@ namespace UI
                     if(target(cx, cy)) state |= (setflags); \
                     func(cx, cy, cinside); \
                 } \
+                if(textfieldkeep && cinside && (chkflags)&STATE_PRESS_MASK) textfieldkept = this; \
             } \
             virtual void func(float cx, float cy, bool inside) {}
         DOSTATES
@@ -930,6 +935,7 @@ namespace UI
     UIOBJCMD(setpos, "ff", (float *xpos, float *ypos), o->setpos(*xpos, *ypos));
     UIOBJCMD(resetpos, "", (), o->resetpos());
     UIOBJARG(allowstate, "b", int, 0, int(STATE_ALL));
+    UIOBJARGB(textfieldkeep); // a click anywhere on this leaves the text field inside it with the keyboard
 
     ICOMMANDVS(IDF_SAFE, uitype, buildparent ? buildparent->gettype() : "");
     ICOMMANDV(IDF_SAFE, uidrawn, buildparent && buildparent->drawn ? 1 : 0);
@@ -6915,6 +6921,13 @@ namespace UI
 
         int count() const { return isfocus() ? buf.length() : -1; }
 
+        // whether an object the field is somewhere inside was clicked and keeps it
+        bool keptby(const Object *kept) const
+        {
+            if(kept) for(const Object *o = parent; o; o = o->parent) if(o == kept) return true;
+            return false;
+        }
+
         // how the field let go of the keyboard, given only in the build after it did
         int endedhow() const { return endedframe >= 0 && endedframe == textbuildframe - 1 ? ended : ENDED_NONE; }
     };
@@ -8928,10 +8941,14 @@ namespace UI
             if(isdown)
             {
                 bool clicking = code < 0 && code >= -3;
-                if(clicking) textfieldpressed = false;
+                if(clicking)
+                {
+                    textfieldpressed = false;
+                    textfieldkept = NULL;
+                }
                 if(hold) surface->clearstate(hold);
                 bool handled = surface->setstate(action, getuicursorx(false), getuicursory(), 0, setmode, action|hold);
-                if(clicking && textfocus && !textfieldpressed) textfocus->commit(); // a click anywhere else confirms the text
+                if(clicking && textfocus && !textfieldpressed && !textfocus->keptby(textfieldkept)) textfocus->commit(); // a click anywhere else confirms the text
                 if(handled)
                 {
                     popsurface();
