@@ -361,44 +361,65 @@ namespace ai
     }
 
     static bool canhurt(gameent *d, gameent *owner, int weap, int flags);
+    static float yawdiff(float a, float b);
 
-    static bool firelockready(gameent *d, gameent *e, bool alt, bool insight)
-    { // whether to begin firing a mode that goes on until it's empty: with the enemy in sight and well within reach, though the less skilled often don't wait for that
-        int weap = d->weapselect;
-        if(!isweap(weap) || W2(weap, fullauto, alt) < 2 || d->firelocked() >= 0 || !d->canfirelock(weap, alt)) return true;
-        if(airoll(d, AI_R_CARELESS) >= d->skill) return true;
-        return insight && d->o.dist(e->o) <= weapmaxdist(weap, alt)*G(aifirelockrange);
-    }
-
-    static bool spareteam(gameent *d, gameent *e, float &yaw, float &pitch)
-    { // with a weapon that can't stop firing, turn aside from a teammate it would hit, to whichever side of them is nearer
-        int alt = d->firelocked(), weap = d->weapselect;
-        if(alt < 0 || !m_team(game::gamemode, game::mutators)) return false;
-        float reach = weapmaxdist(weap, alt != 0), spread = atanf(WSP(weap, alt != 0, game::gamemode, game::mutators, 1.f)/200.f)/RAD;
-        if(e) reach = min(reach, d->o.dist(e->o)); // those behind the enemy are shielded by them
-        gameent *mate = NULL;
-        float best = reach, side = 0, margin = 0;
-        int numdyns = game::numdynents();
+    static bool spareteam(gameent *d, bool alt, float reach, float &yaw, float pitch)
+    { // turn the aim to the nearest way clear of every teammate the weapon would hit before it gets this far, if any are in it
+        if(!m_team(game::gamemode, game::mutators)) return false;
+        struct mate { vec o; float yaw, wide; };
+        static vector<mate> mates; mates.setsize(0);
+        int weap = d->weapselect, numdyns = game::numdynents();
+        float secs = 0, speed = weapflight(weap, alt, weaprelease(weap, alt), &secs), size = G(guardradius) + WF(false, weap, radius, alt),
+              spread = atanf(WSP(weap, alt, game::gamemode, game::mutators, 1.f)/200.f)/RAD + G(aifirelockspare);
+        if(speed > 0) reach = min(reach, speed*secs); // it hurts them well past where it would likely hit an enemy
         loopi(numdyns)
         {
             gameent *f = (gameent *)game::iterdynents(i);
-            if(!f || f == d || f == e || !f->isalive() || f->team != d->team || !canhurt(f, d, weap, alt ? HIT_ALT : 0)) continue;
-            vec center = f->center(), hit;
-            float dist = max(d->o.dist(center), 1.f), fyaw, fpitch;
-            if(dist >= best) continue;
+            if(!f || f == d || !f->isalive() || f->team != d->team || !canhurt(f, d, weap, alt ? HIT_ALT : 0)) continue;
+            vec center = f->center();
+            if(d->o.dist(center) >= reach) continue;
+            float dist = max(d->o.dist2(center), 1.f), fyaw, fpitch;
             game::getyawpitch(d->o, center, fyaw, fpitch);
-            float wide = atan2f(f->radius, dist)/RAD + spread + G(aifirelockspare), off = yaw - fyaw;
-            off -= 360*floorf((off + 180)/360);
-            if(fabs(off) >= wide || fabs(pitch - fpitch) >= atan2f(f->height*0.5f, dist)/RAD + spread + G(aifirelockspare)) continue;
-            if(!raycubelos(d->o, center, hit)) continue;
-            mate = f;
-            best = dist;
-            side = fyaw;
-            margin = off < 0 ? -wide : wide;
+            if(fabs(pitch - fpitch) >= atan2f(f->height*0.5f + size, dist)/RAD + spread) continue;
+            mate &m = mates.add();
+            m.o = center;
+            m.yaw = fyaw;
+            m.wide = asinf(min((f->radius*SQRT2 + size)/dist, 1.f))/RAD + spread; // to the corners of their box
         }
-        if(!mate) return false;
-        yaw = side + margin;
+        #define SPARED(way, skip) \
+            bool clear = true; \
+            loopvj(mates) if(j != (skip) && fabs(yawdiff(way, mates[j].yaw)) < mates[j].wide) { clear = false; break; }
+        loopk(2)
+        { // only checks for walls between them once someone is in the way
+            SPARED(yaw, -1);
+            if(clear) return false;
+            vec hit;
+            if(!k) loopvrev(mates) if(!raycubelos(d->o, mates[i].o, hit)) mates.remove(i);
+        }
+        float best = 1e16f, found = yaw;
+        loopv(mates) loopk(2)
+        { // the nearest clear way is beside one of them
+            float way = mates[i].yaw + (k ? mates[i].wide : -mates[i].wide), off = fabs(yawdiff(way, yaw));
+            if(off >= best) continue;
+            SPARED(way, i);
+            if(!clear) continue;
+            best = off;
+            found = way;
+        }
+        #undef SPARED
+        yaw = found; // left as it is when they are all around
         return true;
+    }
+
+    static bool firelockready(gameent *d, gameent *e, bool alt, bool insight)
+    { // whether to begin firing a mode that goes on until it's empty: with the enemy in sight, well within reach and no teammate in the way, though the less skilled often don't wait for that
+        int weap = d->weapselect;
+        if(!isweap(weap) || W2(weap, fullauto, alt) < 2 || d->firelocked() >= 0 || !d->canfirelock(weap, alt)) return true;
+        if(airoll(d, AI_R_CARELESS) >= d->skill) return true;
+        float dist = d->o.dist(e->o), yaw, pitch;
+        if(!insight || dist > weapmaxdist(weap, alt)*G(aifirelockrange)) return false;
+        game::getyawpitch(d->o, e->center(), yaw, pitch);
+        return !spareteam(d, alt, dist, yaw, pitch);
     }
 
     static float humanerror(gameent *d) { return d->skill > 100 ? 0.f : skillrange(d, 1, A(d->actortype, aierrorfloor)); } // how much of skill 0's lead bias an actor has
@@ -3987,7 +4008,7 @@ namespace ai
             tracking = -1;
         }
         if(!looked && !dancing) lookaround(d, b, lookyaw, lookpitch);
-        if(spareteam(d, tracking >= 0 ? foe : NULL, lookyaw, lookpitch)) tracking = -1;
+        if(d->firelocked() >= 0 && spareteam(d, d->firelocked() != 0, tracking >= 0 && foe ? d->o.dist(foe->o) : SIGHTMAX, lookyaw, lookpitch)) tracking = -1;
         turn(d, lookyaw, lookpitch, frame, tracking);
 
         safefindorientation(d->o, d->yaw, d->pitch, d->ai->target);
