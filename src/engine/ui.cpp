@@ -6529,7 +6529,7 @@ namespace UI
         {
             if(!isfocus()) return;
             clearfocus();
-            queuewrite();
+            if(!immediate) queuewrite(); // an immediate field has written as it went, and the variable may have been changed since
         }
 
         virtual void cancel()
