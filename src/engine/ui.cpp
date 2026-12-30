@@ -9338,12 +9338,6 @@ namespace UI
         GLint oldfbo = renderfbo; // necessary as a texture can load at pretty much any point in the frame
 
         GLERROR;
-        if(t)
-        { // reloading, don't leave deleted names behind if this fails
-            if(t->fbo) glDeleteFramebuffers_(1, &t->fbo);
-            if(t->id) glDeleteTextures(1, &t->id);
-            t->fbo = t->id = 0;
-        }
         GLuint fbo = 0;
         glGenFramebuffers_(1, &fbo);
         glBindFramebuffer_(GL_FRAMEBUFFER, fbo);
@@ -9375,7 +9369,27 @@ namespace UI
         glClearColor(0, 0, 0, 0);
         glClear(GL_COLOR_BUFFER_BIT);
 
-        if(!t)
+        bool kept = false;
+        if(t)
+        { // reloading, the old one goes only now that there is another to take its place
+            if(t->id && (t->rendered || t->kept))
+            { // which shows what that had until it is drawn
+                GLuint readfbo = 0;
+                glGenFramebuffers_(1, &readfbo);
+                glBindFramebuffer_(GL_READ_FRAMEBUFFER, readfbo);
+                glFramebufferTexture2D_(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t->id, 0);
+                if(glCheckFramebufferStatus_(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE)
+                {
+                    glBlitFramebuffer_(0, 0, t->w, t->h, 0, 0, tsize, tsize, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+                    kept = true;
+                }
+                glBindFramebuffer_(GL_READ_FRAMEBUFFER, fbo);
+                glDeleteFramebuffers_(1, &readfbo);
+            }
+            if(t->fbo) glDeleteFramebuffers_(1, &t->fbo);
+            if(t->id) glDeleteTextures(1, &t->id);
+        }
+        else
         {
             char *key = newstring(name);
             t = &textures[key];
@@ -9399,6 +9413,7 @@ namespace UI
         t->delay = delay;
         t->id = id;
         t->fbo = fbo;
+        t->kept = kept;
         t->used = t->last = getclockticks();
 
         bool hastex = false;
@@ -9440,8 +9455,7 @@ namespace UI
         enumerate(textures, Texture, t,
         {
             if(!(t.type&Texture::COMPOSITE) || t.freed) continue;
-            composite(t.name, t.tclamp, t.mipmap, true, t.type&Texture::GC, &t, true);
-            t.rendered = 0;
+            if(composite(t.name, t.tclamp, t.mipmap, true, t.type&Texture::GC, &t, true) == &t) t.rendered = 0; // or it stays as it was
         });
     }
 
@@ -9532,7 +9546,7 @@ namespace UI
 
                 surface->show(w);
                 surface->build(); // which asks for its images
-                bool keep = pendingtexture && t->rendered && !created; // what it has stays until they're there
+                bool keep = pendingtexture && (t->rendered || t->kept) && !created; // what it has stays until they're there
                 if(!keep)
                 {
                     glClearColor(0, 0, 0, 0);
@@ -9568,9 +9582,10 @@ namespace UI
             if(pendingtexture)
             { // drawn again once there may be more to draw it with
                 t->waiting = pendingtexture;
-                if(!t->rendered) t->shown = -1; // to fade in once it is
+                if(!t->rendered && !t->kept) t->shown = -1; // to fade in once it is
                 continue;
             }
+            t->kept = false;
             if(t->shown < 0) t->shown = max(int(uiclockticks), 1);
 
             if(t->rendered < 2) t->rendered++;

@@ -627,6 +627,7 @@ struct Texture
     uint loading; // the job loading it, during which it shows its placeholder
     int shown; // when it finished loading during play, to fade in from, or 0
     uint waiting; // for a composite, the job of an image it was drawn without
+    bool kept; // for a composite, it shows what it had before it was made again, and hasn't been drawn since
     bvec4 colour; // its average, for a slot's texture or one shown before it has loaded
     bool coloured; // whether that is known
     bool maskused; // something has asked for the alpha mask
@@ -649,7 +650,7 @@ struct Texture
     bool evicted; // freed whole during play to stay within the memory budget
     texsource *source; // for a slot's
 
-    Texture() : comp(NULL), args(NULL), bpp(0), used(0), frame(0), delay(0), last(0), rendered(0), canreduce(false), throb(false), mapdef(false), id(0), fbo(0), format(0), alphamask(NULL), owner(ASSET_OTHER), phase(ASSETPHASE_STARTUP), kind(TEXKIND_OTHER), wanted(0), failed(0), loading(0), shown(0), waiting(0), colour(128, 128, 128, 255), coloured(false), maskused(false), freed(false),
+    Texture() : comp(NULL), args(NULL), bpp(0), used(0), frame(0), delay(0), last(0), rendered(0), canreduce(false), throb(false), mapdef(false), id(0), fbo(0), format(0), alphamask(NULL), owner(ASSET_OTHER), phase(ASSETPHASE_STARTUP), kind(TEXKIND_OTHER), wanted(0), failed(0), loading(0), shown(0), waiting(0), kept(false), colour(128, 128, 128, 255), coloured(false), maskused(false), freed(false),
         needed(false), mapped(false), guessed(false), maskless(false), priority(0), nextpriority(0), masking(0),
         detail(0), viewlowered(false), seen(0), seenstart(0), need(0), needtime(0), blurry(0), asked(0), evictions(0), whole(false), evicted(false), source(NULL)
     {
@@ -694,6 +695,7 @@ struct Texture
         delay = last = 0;
         format = 0;
         rendered = 0;
+        kept = false;
     }
 
     GLuint idframe(int idx)
