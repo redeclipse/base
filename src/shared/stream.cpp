@@ -581,16 +581,6 @@ int maskpackagedirs(int flags)
     return oldmask;
 }
 
-// whether a folder is one that files are found in without its name
-bool ispackagedir(const char *dir)
-{
-    string s;
-    formatstring(s, "%s%c", dir, PATHDIV);
-    path(s);
-    loopv(packagedirs) if(!strcmp(packagedirs[i].name, s)) return true;
-    return false;
-}
-
 void addpackagedir(const char *dir, int flags)
 {
     packagedir &pdir = packagedirs.add();

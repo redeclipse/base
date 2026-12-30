@@ -2258,7 +2258,6 @@ extern void sethomedir(const char *dir);
 extern void printhomedir();
 extern void appendhomedir(const char *dir);
 extern int filesources;
-extern bool ispackagedir(const char *dir);
 extern void addpackagedir(const char *dir, int flags = 0);
 extern int maskpackagedirs(int flags);
 // whether a texture is drawn by a UI, as <comp:1,1,2>smoke is; <compress> is a command for an image

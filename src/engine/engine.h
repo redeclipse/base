@@ -1366,7 +1366,6 @@ extern void clearmdlrecords();
 extern void clearmodel(const char *name, bool msg);
 extern model *loadingmodel;
 extern char *loadmodelscript(const char *name);
-extern void findmodelscripts();
 extern void reloadmapmodels();
 extern int showmapmodels;
 namespace modeledit { extern void update(); extern void built(); }
