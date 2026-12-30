@@ -6330,6 +6330,13 @@ namespace UI
 
     // a box the player types text into, bound to a variable: it holds the keyboard once clicked until the text is
     // confirmed or cancelled, whatever the mouse does, and an enclosing uiclip or uiscroll follows its caret
+    // where the caret was in a field that went while it had the keyboard, for another of the same variable to resume from
+    static struct textlostfocus
+    {
+        ident *id = NULL;
+        int caret = 0, anchor = 0;
+    } textlost;
+
     struct TextField : Colored
     {
         enum { FLAG_MASKED = 1<<0, FLAG_TABS = 1<<1, FLAG_NOWRAP = 1<<2, FLAG_NOLINES = 1<<3 };
@@ -6354,7 +6361,12 @@ namespace UI
 
         ~TextField()
         {
-            if(isfocus()) clearfocus();
+            if(isfocus())
+            {
+                keepcaret();
+                clearfocus();
+            }
+            if(pending && immediate && id && validsval(id, buf.str())) DOMAP(mapdef, setsval(id, buf.str())); // the last of what was typed
             textpending.removeobj(this);
             freecode(onchange);
             DELETEA(origval);
@@ -6484,6 +6496,31 @@ namespace UI
             }
             ::textinput(false, TI_UI);
             ::keyrepeat(false, KR_UI);
+        }
+
+        void keepcaret()
+        {
+            textlost.id = id;
+            textlost.caret = buf.caret;
+            textlost.anchor = buf.anchor;
+        }
+
+        // takes the keyboard, carrying on from a field of the same variable that has it or went while it did
+        void resume()
+        {
+            if(!id || isfocus() || (textfocus && textfocus->holdsfocus())) return;
+            if(textfocus && textfocus->id == id)
+            {
+                textfocus->keepcaret();
+                if(textfocus->pending) textfocus->writeback();
+            }
+            sync();
+            setfocus();
+            if(textlost.id != id) return;
+            textlost.id = NULL;
+            buf.setcaret(textlost.anchor);
+            buf.setcaret(textlost.caret, true);
+            moved();
         }
 
         void setfocusable(bool focusable) { canfocus = focusable; }
@@ -6935,6 +6972,7 @@ namespace UI
 
     UICMDT(TextField, textfield, isfocus, "", (), intret(o->isfocus()));
     UICMDT(TextField, textfield, setfocus, "", (), o->setfocus());
+    UICMDT(TextField, textfield, resume, "", (), o->resume());
     UICMDT(TextField, textfield, setfocusable, "i", (int *focusable), o->setfocusable(*focusable != 0));
     UICMDT(TextField, textfield, getcount, "", (), intret(o->count()));
     UICMDT(TextField, textfield, ended, "", (), intret(o->endedhow()));
@@ -6947,7 +6985,11 @@ namespace UI
     // after building: a focused field that wasn't built this time has lost its window, and writes are flushed for fields not built
     static void checktextfields()
     {
-        if(textfocus && textfocus->lastbuild != textbuildframe) textfocus->commit();
+        if(textfocus && textfocus->lastbuild != textbuildframe)
+        {
+            textfocus->keepcaret();
+            textfocus->commit();
+        }
         loopvrev(textpending)
         {
             if(!textpending.inrange(i)) continue;
