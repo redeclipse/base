@@ -7617,7 +7617,7 @@ bool reloadtexture(Texture *t, bool msg)
         {
             if(t->type&Texture::COMPOSITE)
             {
-                if(!UI::composite(t->name, t->tclamp, t->mipmap, msg, t->type&Texture::GC, t, true)) return false;
+                if(UI::composite(t->name, t->tclamp, t->mipmap, msg, t->type&Texture::GC, t, true) != t) return false; // it gives notexture when it fails
                 t->rendered = 0;
                 break;
             }
@@ -7662,7 +7662,7 @@ void reloadtex(char *name)
     Texture oldtex = *t;
     t->coloured = false;
     t->frames.shrink(0);
-    t->id = 0;
+    t->id = t->fbo = 0;
     if(!reloadtexture(t))
     {
         loopv(t->frames) if(t->frames[i]) glDeleteTextures(1, &t->frames[i]);
@@ -7671,6 +7671,7 @@ void reloadtex(char *name)
     }
     else if(oldtex.frames.empty()) { if(oldtex.id) glDeleteTextures(1, &oldtex.id); }
     else loopv(oldtex.frames) if(oldtex.frames[i]) glDeleteTextures(1, &oldtex.frames[i]);
+    if(oldtex.fbo && t->fbo != oldtex.fbo) glDeleteFramebuffers_(1, &oldtex.fbo);
 
     // the copy shares its names and GL objects with the texture, so its destructor must not free them
     oldtex.comp = oldtex.args = NULL;
@@ -7695,7 +7696,7 @@ void reloadtextures()
             tex.freed = true; // comes back as it's drawn
             continue;
         }
-        reloadtexture(&tex);
+        if(!reloadtexture(&tex) && tex.type&Texture::COMPOSITE) tex.freed = true; // tried again when it's next wanted
         if(tex.owner != ASSET_SLOT) needtexture(&tex);
     });
     loadprogress = 0;
