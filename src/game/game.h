@@ -4,7 +4,7 @@
 #include "engine.h"
 
 #define VERSION_GAMEID "fps"
-#define VERSION_GAME 301
+#define VERSION_GAME 302
 #define VERSION_DEMOMAGIC "RED_ECLIPSE_DEMO"
 
 #define MAXAI 256
@@ -828,6 +828,7 @@ struct clientstate
     int burntime, burndelay, burndamage, bleedtime, bleeddelay, bleeddamage, shocktime, shockdelay, shockdamage, shockstun, shockstuntime, corrodetime, corrodedelay, corrodedamage;
     float shockstunscale, shockstunfall;
     int actortype, spawnpoint, ownernum, skill, points, frags, deaths, totalpoints, totalfrags, totaldeaths, spree, lasttimeplayed, timeplayed, cpmillis, cptime, queuepos, hasprize;
+    int firelock; // the fire mode of the weapon in hand that fires until it's empty, 0 = primary, 1 = secondary, or -1 when free to stop
     bool isfull; // a janitor that has collected all it can carry
     int dropkick; // how far along a dropkick is, DROPKICK_NONE when on its feet
     vec homepos; // where a janitor goes to empty itself, x below 0 until it is known
@@ -838,7 +839,7 @@ struct clientstate
 
     clientstate() : model(-1), checkpointspawn(1), weapselect(W_CLAW), lastdeath(0), lastspawn(0), lastpain(0), lastregen(0), lastregenamt(0), lastbuff(0), lastshoot(0), lastcook(0), lastaffinity(0), lastarm(0), lasthacker(-1),
         actortype(A_PLAYER), spawnpoint(-1), ownernum(-1), skill(0), points(0), frags(0), deaths(0), totalpoints(0), totalfrags(0), totaldeaths(0), spree(0), lasttimeplayed(0), timeplayed(0),
-        cpmillis(0), cptime(0), queuepos(-1), hasprize(0), isfull(false), dropkick(DROPKICK_NONE), homepos(-1, -1, -1), quarantine(false)
+        cpmillis(0), cptime(0), queuepos(-1), hasprize(0), firelock(-1), isfull(false), dropkick(DROPKICK_NONE), homepos(-1, -1, -1), quarantine(false)
     {
         loopi(2) colours[i] = -1;
         vanity[0] = mixer[0] = '\0';
@@ -979,7 +980,11 @@ struct clientstate
                 weapammo[i][W_A_STORE] = 0;
             }
         }
-        if(full) lastweap.shrink(0);
+        if(full)
+        {
+            lastweap.shrink(0);
+            firelock = -1;
+        }
     }
 
     void setweapstate(int weap, int state, int delay, int millis, int offtime = 0, bool blank = false)
@@ -1009,10 +1014,34 @@ struct clientstate
                 setweapstate(weapselect, W_S_SWITCH, delay, millis);
             }
             weapselect = weap;
+            firelock = -1;
             setweapstate(weap, state, delay, millis);
             return true;
         }
         return false;
+    }
+
+    bool canfirelock(int weap, bool alt)
+    { // whether this mode has enough ammo to go on firing, and would run out in the end
+        if(!isweap(weap) || !(A(actortype, abilities)&(1<<A_A_AMMO)) || !(A(actortype, abilities)&(alt ? (1<<A_A_SECONDARY) : (1<<A_A_PRIMARY)))) return false;
+        if(alt && W2(weap, cooked, true)&W_C_ZOOM) return false; // only aims
+        int sub = W2(weap, ammosub, alt);
+        return sub > 0 && weapammo[weap][W_A_CLIP] >= (W2(weap, cooktime, alt) ? 1 : sub);
+    }
+
+    int firelocked()
+    { // the mode firing until empty, which is the other one once there's too little ammo left for the one it began with, or -1
+        if(firelock < 0) return -1;
+        if(canfirelock(weapselect, firelock != 0)) return firelock;
+        if(canfirelock(weapselect, !firelock)) return firelock ? 0 : 1;
+        return -1;
+    }
+
+    void setfirelock(int weap, bool alt)
+    { // after each shot, on the server and every client alike, once its ammo is gone
+        if(weap != weapselect) return; // such as a kick
+        if(firelock < 0 && W2(weap, fullauto, alt) >= 2) firelock = alt ? 1 : 0;
+        firelock = firelocked();
     }
 
     bool weapwaited(int weap, int millis, int skip = 0)
@@ -1030,7 +1059,7 @@ struct clientstate
 
     bool candrop(int weap, int sweap, int millis, bool classic, int skip = 0)
     {
-        if(!(A(actortype, abilities)&(1<<A_A_AMMO))) return false;
+        if(!(A(actortype, abilities)&(1<<A_A_AMMO)) || firelocked() >= 0) return false;
 
         if(weap < W_ALL && weap != sweap && (classic ? weap >= W_OFFSET && W2(weap, ammosub, false) && W2(weap, ammosub, true) : weap >= W_ITEM)
             && hasweap(weap, sweap) && weapwaited(weap, millis, skip) && weapwaited(weapselect, millis, skip))
@@ -1041,7 +1070,7 @@ struct clientstate
 
     bool canswitch(int weap, int sweap, int millis, int skip = 0)
     {
-        if(!isweap(weap)) return false;
+        if(!isweap(weap) || firelocked() >= 0) return false;
 
         if(weap != weapselect && weapwaited(weapselect, millis, skip) && hasweap(weap, sweap) && weapwaited(weap, millis, skip))
             return true;
@@ -1057,6 +1086,7 @@ struct clientstate
     bool canshoot(int weap, int flags, int sweap, int millis, int skip = 0)
     {
         if(!(A(actortype, abilities)&(WS(flags) ? (1<<A_A_SECONDARY) : (1<<A_A_PRIMARY)))) return false;
+        if(weap == weapselect && firelocked() >= 0 && firelocked() != (WS(flags) ? 1 : 0)) return false;
 
         if(weap == weapselect || weap == W_MELEE)
         { // weapons without a store can only be refilled by pickups, so they need ammo in every fire mode
@@ -1070,6 +1100,7 @@ struct clientstate
 
     bool canreload(int weap, int sweap, bool check = false, int millis = 0, int skip = 0)
     {
+        if(check && firelocked() >= 0) return false;
         if((W(weap, ammostore) < 0 || weapammo[weap][W_A_STORE] > 0 || !(A(actortype, abilities)&(1<<A_A_AMMO)))
                 && (!check || (weap == weapselect && hasweap(weap, sweap) && weapammo[weap][W_A_CLIP] < W(weap, ammoclip) && weapstate[weap] != W_S_ZOOM && weapwaited(weap, millis, skip))))
             return true;
@@ -1098,7 +1129,7 @@ struct clientstate
             case EU_AUTO: case EU_ACT: return true; break;
             case EU_ITEM:
             { // can't use when reloading or firing
-                if(type != WEAPON || !isweap(attr) || !m_maxcarry(actortype, gamemode, mutators)) return false;
+                if(type != WEAPON || !isweap(attr) || !m_maxcarry(actortype, gamemode, mutators) || firelocked() >= 0) return false;
                 if(!weapwaited(weapselect, millis, skip)) return false;
                 return canuseweap(gamemode, mutators, attr, sweap, millis, skip, full);
             }

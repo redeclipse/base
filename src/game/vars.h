@@ -553,6 +553,8 @@ GVAR(IDF_GAMEMOD, 0, aitoolwait, 0, 1500, VAR_MAX); // how long a bot keeps tryi
 GFVAR(IDF_GAMEMOD, 0, aishovereach, 0, 96.f, 4096); // about how far a tool's push carries someone, which is how far a bot checks the floor behind them
 GFVAR(IDF_GAMEMOD, 0, aidousewall, 0, 32.f, 4096); // how close a wall must be for a bot in the air to bounce a tool off it back at itself
 GVAR(IDF_GAMEMOD, 0, aiclosecheck, 0, 500, 3600000); // how often a bot holding a weapon as a tool tries again to close in on an enemy past its reach
+GFVAR(IDF_GAMEMOD, 0, aifirelockrange, 0, 0.6f, 1); // how much of a weapon's reach an enemy must be within before a bot begins firing it if it can't stop until it's empty
+GFVAR(IDF_GAMEMOD, 0, aifirelockspare, 0, 4.f, 90); // how many degrees to the side of a teammate a bot aims while it can't stop firing
 GFVAR(IDF_GAMEMOD, 0, aiclearahead, 0, 1.5f, FVAR_MAX); // how many seconds of flight away a bot watches an incoming projectile it could clear
 GFVAR(IDF_GAMEMOD, 0, aistickysafe, 0, 1.25f, FVAR_MAX); // how many times the radius of its blast, or the shot's, a stuck explosive must be from the bot's side before the bot sets it off
 GVAR(IDF_GAMEMOD, 0, aiwatertries, 1, 3, 100); // how many of the nearest deep enough waypoints a burning bot weighs by their routes

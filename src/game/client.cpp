@@ -3441,6 +3441,7 @@ namespace client
             getint(p);
             loopi(W_MAX) loopj(W_A_MAX) getint(p);
             loopi(W_MAX) getint(p);
+            getint(p);
         }
         else
         {
@@ -3449,6 +3450,7 @@ namespace client
             d->weapselect = isweap(weap) ? weap : W_CLAW;
             loopi(W_MAX) loopj(W_A_MAX) d->weapammo[i][j] = getint(p);
             loopi(W_MAX) d->weapent[i] = getint(p);
+            d->firelock = clamp(getint(p), -1, 1);
         }
         if(resume) d->configure(lastmillis, game::gamemode, game::mutators, physics::hasaffinity(d));
         return reset;
@@ -5904,6 +5906,7 @@ namespace client
     CLCOMMANDM(hasweap, "si", (char *who, int *n), intret(isweap(*n) && d->hasweap(*n, m_weapon(d->actortype, game::gamemode, game::mutators)) ? 1 : 0));
     CLCOMMAND(lastweap, intret(d->getlastweap(m_weapon(d->actortype, game::gamemode, game::mutators))));
     CLCOMMAND(secondary, intret(physics::secondaryweap(d) ? 1 : 0));
+    CLCOMMAND(firelock, intret(d->state == CS_ALIVE ? d->firelocked() : -1));
     CLCOMMAND(accspread,
     {
         bool secondary = physics::secondaryweap(d);

@@ -2710,6 +2710,7 @@ namespace server
         putint(p, ci->weapselect);
         loopi(W_MAX) loopj(W_A_MAX) putint(p, ci->weapammo[i][j]);
         loopi(W_MAX) putint(p, ci->weapent[i]);
+        putint(p, ci->firelock);
     }
 
     void listdemos(int cn)
@@ -4824,7 +4825,7 @@ namespace server
             default: break;
         }
         ci->updatetimeplayed();
-        sendf(target, 1, "ri9i4vvi", N_RESUME, ci->clientnum, state, ci->points, ci->frags, ci->deaths, ci->totalpoints, ci->totalfrags, ci->totaldeaths, ci->timeplayed, ci->health, ci->cptime, ci->weapselect, W_MAX*W_A_MAX, &ci->weapammo[0][0], W_MAX, &ci->weapent[0], -1);
+        sendf(target, 1, "ri9i4vvi2", N_RESUME, ci->clientnum, state, ci->points, ci->frags, ci->deaths, ci->totalpoints, ci->totalfrags, ci->totaldeaths, ci->timeplayed, ci->health, ci->cptime, ci->weapselect, W_MAX*W_A_MAX, &ci->weapammo[0][0], W_MAX, &ci->weapent[0], ci->firelock, -1);
     }
 
     void putinitclient(clientinfo *ci, packetbuf &p, bool allow)
@@ -5911,6 +5912,7 @@ namespace server
 
         takeammo(ci, weap, sub);
         ci->setweapstate(weap, WS(flags) ? W_S_SECONDARY : W_S_PRIMARY, ci->attackdelay(weap, flags), millis);
+        ci->setfirelock(weap, WS(flags));
 
         sendf(-1, 1, "ri9i4vx", N_SHOTFX, ci->clientnum, weap, flags, scale, target, from.x, from.y, from.z, dest.x, dest.y, dest.z, shots.length(), shots.length()*sizeof(shotmsg)/sizeof(int), shots.getbuf(), ci->clientnum);
 

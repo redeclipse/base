@@ -434,7 +434,7 @@ namespace weapons
         if(d->emotebusy(lastmillis, G(emoteblendtime))) return; // shots leave the muzzle on the model, which is out of place until the emote blends out
 
         bool secondary = physics::secondaryweap(d);
-        if(doshot(d, targ, d->weapselect, d->action[secondary ? AC_SECONDARY : AC_PRIMARY], secondary, force))
+        if(doshot(d, targ, d->weapselect, d->firelocked() >= 0 || d->action[secondary ? AC_SECONDARY : AC_PRIMARY], secondary, force))
             if(!W2(d->weapselect, fullauto, secondary)) d->action[secondary ? AC_SECONDARY : AC_PRIMARY] = false;
     }
 

@@ -286,6 +286,7 @@ namespace ai
     {
         int weap = d->weapselect;
         if(!e || !isweap(weap)) return false;
+        if(d->firelocked() >= 0) return d->firelocked() != 0;
         if(d->weapstate[weap] == W_S_POWER) loopk(2)
         { // keep charging in the mode it started, even once the enemy is past that mode's range
             int act = k ? AC_SECONDARY : AC_PRIMARY, other = k ? AC_PRIMARY : AC_SECONDARY;
@@ -357,6 +358,47 @@ namespace ai
             }
         }
         return quick && d->ai->onmillis && d->ai->onenemy == e->clientnum && lastmillis - d->ai->onmillis <= int(skillrange(d, A(d->actortype, aireleaseslow), A(d->actortype, aireleasefast))*(1 + revenge(d, e)*hothead(d)));
+    }
+
+    static bool canhurt(gameent *d, gameent *owner, int weap, int flags);
+
+    static bool firelockready(gameent *d, gameent *e, bool alt, bool insight)
+    { // whether to begin firing a mode that goes on until it's empty: with the enemy in sight and well within reach, though the less skilled often don't wait for that
+        int weap = d->weapselect;
+        if(!isweap(weap) || W2(weap, fullauto, alt) < 2 || d->firelocked() >= 0 || !d->canfirelock(weap, alt)) return true;
+        if(airoll(d, AI_R_CARELESS) >= d->skill) return true;
+        return insight && d->o.dist(e->o) <= weapmaxdist(weap, alt)*G(aifirelockrange);
+    }
+
+    static bool spareteam(gameent *d, gameent *e, float &yaw, float &pitch)
+    { // with a weapon that can't stop firing, turn aside from a teammate it would hit, to whichever side of them is nearer
+        int alt = d->firelocked(), weap = d->weapselect;
+        if(alt < 0 || !m_team(game::gamemode, game::mutators)) return false;
+        float reach = weapmaxdist(weap, alt != 0), spread = atanf(WSP(weap, alt != 0, game::gamemode, game::mutators, 1.f)/200.f)/RAD;
+        if(e) reach = min(reach, d->o.dist(e->o)); // those behind the enemy are shielded by them
+        gameent *mate = NULL;
+        float best = reach, side = 0, margin = 0;
+        int numdyns = game::numdynents();
+        loopi(numdyns)
+        {
+            gameent *f = (gameent *)game::iterdynents(i);
+            if(!f || f == d || f == e || !f->isalive() || f->team != d->team || !canhurt(f, d, weap, alt ? HIT_ALT : 0)) continue;
+            vec center = f->center(), hit;
+            float dist = max(d->o.dist(center), 1.f), fyaw, fpitch;
+            if(dist >= best) continue;
+            game::getyawpitch(d->o, center, fyaw, fpitch);
+            float wide = atan2f(f->radius, dist)/RAD + spread + G(aifirelockspare), off = yaw - fyaw;
+            off -= 360*floorf((off + 180)/360);
+            if(fabs(off) >= wide || fabs(pitch - fpitch) >= atan2f(f->height*0.5f, dist)/RAD + spread + G(aifirelockspare)) continue;
+            if(!raycubelos(d->o, center, hit)) continue;
+            mate = f;
+            best = dist;
+            side = fyaw;
+            margin = off < 0 ? -wide : wide;
+        }
+        if(!mate) return false;
+        yaw = side + margin;
+        return true;
     }
 
     static float humanerror(gameent *d) { return d->skill > 100 ? 0.f : skillrange(d, 1, A(d->actortype, aierrorfloor)); } // how much of skill 0's lead bias an actor has
@@ -3228,7 +3270,7 @@ namespace ai
 
     static void plantool(gameent *d, aistate &b)
     { // a purpose for a weapon as a tool, the first that comes up, noticed after a moment and taken by the skilled more often
-        if(d->ai->toolkind >= 0 || isweap(d->ai->throwweap) || lastmillis < d->ai->toolcheck || !(A(d->actortype, abilities)&(1<<A_A_MOVE))) return;
+        if(d->ai->toolkind >= 0 || isweap(d->ai->throwweap) || d->firelocked() >= 0 || lastmillis < d->ai->toolcheck || !(A(d->actortype, abilities)&(1<<A_A_MOVE))) return;
         d->ai->toolcheck = lastmillis + aitoolcheck;
         int sweap = m_weapon(d->actortype, game::gamemode, game::mutators), kind = -1, weap = -1, key = -1;
         bool alt = false;
@@ -3749,8 +3791,8 @@ namespace ai
                     game::spot(d, e);
                 }
                 if(insight && !d->ai->dontmove && lastmillis >= d->ai->closemillis && b.owner < 0 && b.type != AI_S_OVERRIDE && b.targtype != AI_T_AFFINITY && b.targtype != AI_T_COVER && b.targtype != AI_T_WATER &&
-                   (b.type != AI_S_PURSUE || b.targtype != AI_T_ACTOR || b.target != e->clientnum) && pastfight(d, e))
-                { // closes in on an enemy past the reach of what it fights with, when the weapon's other action is a tool
+                   (b.type != AI_S_PURSUE || b.targtype != AI_T_ACTOR || b.target != e->clientnum) && (pastfight(d, e) || !firelockready(d, e, alt, insight)))
+                { // closes in on an enemy past the reach of what it fights with, when the weapon's other action is a tool, or too far off to begin firing until it's empty
                     d->ai->closemillis = lastmillis + aiclosecheck;
                     violence(d, b, e, 1);
                 }
@@ -3838,6 +3880,7 @@ namespace ai
                                  shoot = canshoot(d, e, alt, !held && !overreach); // so a charge under way is held even once the enemy is past the weapon's range
                             if(charging && !weapholds(d->weapselect, alt)) shoot = false; // let go at once, as charging only shortens its life
                             if(!weapfights(d->weapselect, false) && !weapfights(d->weapselect, true)) shoot = false; // a weapon that is only a tool isn't fought with
+                            if(shoot && !d->ai->dontmove && !firelockready(d, e, alt, insight)) shoot = false; // one that holds its ground can't get any closer
                             if(shoot && (held || hastarget(d, b, e, alt, insight, yaw, pitch, !overreach)) && game::lockready(d, e))
                             {
                                 d->action[alt ? AC_SECONDARY : AC_PRIMARY] = true;
@@ -3857,7 +3900,8 @@ namespace ai
         if(!outsight) d->ai->outmillis = 0;
         if(A(d->actortype, abilities)&(1<<A_A_DROPKICK)) d->action[AC_WALK] = !fleeing && tracking < 0 && b.type != AI_S_PURSUE; // walks about until it's after someone
 
-        if(throwing(d, lookyaw, lookpitch, firing) || tooling(d, b, lookyaw, lookpitch, firing))
+        if(d->firelocked() >= 0) firing = true; // nothing else to do with its hands until it's empty
+        else if(throwing(d, lookyaw, lookpitch, firing) || tooling(d, b, lookyaw, lookpitch, firing))
         {
             looked = true;
             tracking = -1;
@@ -3943,6 +3987,7 @@ namespace ai
             tracking = -1;
         }
         if(!looked && !dancing) lookaround(d, b, lookyaw, lookpitch);
+        if(spareteam(d, tracking >= 0 ? foe : NULL, lookyaw, lookpitch)) tracking = -1;
         turn(d, lookyaw, lookpitch, frame, tracking);
 
         safefindorientation(d->o, d->yaw, d->pitch, d->ai->target);
