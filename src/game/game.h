@@ -1129,7 +1129,8 @@ struct clientstate
             case EU_AUTO: case EU_ACT: return true; break;
             case EU_ITEM:
             { // can't use when reloading or firing
-                if(type != WEAPON || !isweap(attr) || !m_maxcarry(actortype, gamemode, mutators) || firelocked() >= 0) return false;
+                if(type != WEAPON || !isweap(attr) || !m_maxcarry(actortype, gamemode, mutators)) return false;
+                if(!(skip&(1<<W_S_PRIMARY)) && firelocked() >= 0) return false; // showing what could be used otherwise skips every state
                 if(!weapwaited(weapselect, millis, skip)) return false;
                 return canuseweap(gamemode, mutators, attr, sweap, millis, skip, full);
             }
