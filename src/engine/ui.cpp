@@ -6928,6 +6928,12 @@ namespace UI
             return false;
         }
 
+        bool haskeeper() const
+        {
+            for(const Object *o = parent; o; o = o->parent) if(o->textfieldkeep) return true;
+            return false;
+        }
+
         // how the field let go of the keyboard, given only in the build after it did
         int endedhow() const { return endedframe >= 0 && endedframe == textbuildframe - 1 ? ended : ENDED_NONE; }
     };
@@ -8948,7 +8954,11 @@ namespace UI
                 }
                 if(hold) surface->clearstate(hold);
                 bool handled = surface->setstate(action, getuicursorx(false), getuicursory(), 0, setmode, action|hold);
-                if(clicking && textfocus && !textfieldpressed && !textfocus->keptby(textfieldkept)) textfocus->commit(); // a click anywhere else confirms the text
+                if(clicking && textfocus && !textfieldpressed && !textfocus->keptby(textfieldkept))
+                {   // a click anywhere else confirms the text, and does nothing more in the game when the field's panel keeps it
+                    if(textfocus->haskeeper()) handled = true;
+                    textfocus->commit();
+                }
                 if(handled)
                 {
                     popsurface();
