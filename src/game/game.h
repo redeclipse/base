@@ -1040,7 +1040,7 @@ struct clientstate
     void setfirelock(int weap, bool alt)
     { // after each shot, on the server and every client alike, once its ammo is gone
         if(weap != weapselect) return; // such as a kick
-        if(firelock < 0 && W2(weap, fullauto, alt) >= 2) firelock = alt ? 1 : 0;
+        if(firelock < 0 && W2(weap, fullauto, alt) >= 2 && !(alt && W2(weap, cooked, true)&W_C_ZOOM)) firelock = alt ? 1 : 0; // a zoomed shot leaves it free
         firelock = firelocked();
     }
 
