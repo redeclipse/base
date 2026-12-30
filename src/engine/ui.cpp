@@ -7978,7 +7978,7 @@ namespace UI
 
     VAR(IDF_PERSIST, editminimap, 0, 1, 1);
     VAR(IDF_PERSIST, editminimapicons, 0, 32, 1024); // selected entities shown as icons, any more than this are all dots
-    FVAR(IDF_PERSIST, editminimapzoommax, 1, 16, 64);
+    FVAR(IDF_PERSIST, editminimapzoommax, 1, 32, 256);
     FVAR(IDF_PERSIST, editminimapzoomstep, 1.01f, 1.41421356f, 4);
     FVAR(IDF_PERSIST, editminimapdotsize, 0, 0.012f, 0.2f); // these sizes are shares of the minimap's width
     FVAR(IDF_PERSIST, editminimapiconsize, 0, 0.08f, 0.5f);
