@@ -9485,9 +9485,8 @@ namespace UI
 
             found = true;
             CSPERFINC(compdone);
-            poke(false);
             // time since this texture last rendered, bounded after pauses or skips
-            if(t->rendered) uicurtime = clamp(elapsed, 0, COMPOSITEMAXCURTIME);
+            uicurtime = t->rendered ? clamp(elapsed, 0, COMPOSITEMAXCURTIME) : curtime;
 
             GLERROR;
             bool created = false;
@@ -9583,7 +9582,7 @@ namespace UI
         }
 
         popsurface();
-        poke(false);
+        uicurtime = curtime;
         updating = false;
 
         if(found)
