@@ -50,7 +50,7 @@ namespace client
 {
     extern int getcn(physent *d);
     extern int parseplayer(const char *arg);
-    extern bool moveeditor(float x, float y);
+    extern bool moveeditor(float x, float y, float climb = 0);
     extern int maxmsglen();
     extern void rehash();
     extern void writecfg();

@@ -2845,11 +2845,12 @@ namespace client
     ICOMMAND(0, sendmap, "", (), if(multiplayer(false)) sendmap());
 
     // moves the editing player there for the editor's minimap, at the same height and still facing the same way
-    bool moveeditor(float x, float y)
+    bool moveeditor(float x, float y, float climb)
     {
         if(game::player1->state != CS_EDITING) return false;
         game::player1->o.x = clamp(x, 0.f, float(worldsize));
         game::player1->o.y = clamp(y, 0.f, float(worldsize));
+        if(climb) game::player1->o.z = clamp(game::player1->o.z + climb, 0.f, float(worldsize));
         game::player1->vel = vec(0, 0, 0);
         game::player1->resetinterp(true);
         game::resetcamera();

@@ -7980,6 +7980,7 @@ namespace UI
     VAR(IDF_PERSIST, editminimapicons, 0, 32, 1024); // selected entities shown as icons, any more than this are all dots
     FVAR(IDF_PERSIST, editminimapzoommax, 1, 32, 256);
     FVAR(IDF_PERSIST, editminimapzoomstep, 1.01f, 1.41421356f, 4);
+    FVAR(IDF_PERSIST, editminimapheightstep, 0, 0.03f, 1); // how far the wheel moves the camera up or down, as a share of the width shown
     FVAR(IDF_PERSIST, editminimapdotsize, 0, 0.012f, 0.2f); // these sizes are shares of the minimap's width
     FVAR(IDF_PERSIST, editminimapiconsize, 0, 0.08f, 0.5f);
     FVAR(IDF_PERSIST, editminimapmarkersize, 0, 0.1f, 0.5f);
@@ -8092,8 +8093,15 @@ namespace UI
         void altrelease(float cx, float cy, bool inside) { editminimapview.moving = false; }
 
         void zoomby(float amt) { if(!editminimapview.dragging) editminimapview.zoom = clamp(editminimapview.zoom * amt, 1.f, editminimapzoommax); }
-        void scrollup(float cx, float cy, bool inside) { zoomby(editminimapzoomstep); }
-        void scrolldown(float cx, float cy, bool inside) { zoomby(1 / editminimapzoomstep); }
+        // while the other button moves the camera, the wheel moves it up and down
+        void wheel(int dir)
+        {
+            if(editminimapview.moving) client::moveeditor(camera1->o.x, camera1->o.y, dir * editminimapheightstep * 2 * viewradius());
+            else zoomby(dir > 0 ? editminimapzoomstep : 1 / editminimapzoomstep);
+        }
+
+        void scrollup(float cx, float cy, bool inside) { wheel(1); }
+        void scrolldown(float cx, float cy, bool inside) { wheel(-1); }
 
         static void vert(float x, float y, const bvec &c, float alpha)
         {
