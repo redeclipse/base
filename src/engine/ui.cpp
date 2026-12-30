@@ -7994,7 +7994,7 @@ namespace UI
     {
         float zoom;
         vec2 centre;
-        bool dragging;
+        bool dragging, moving; // putting the camera where the cursor is, or moving it as the mouse moves
         int pointed; // the entity whose mark the cursor is on
 
         editminimapstate() : centre(0, 0) { reset(); }
@@ -8002,7 +8002,7 @@ namespace UI
         void reset()
         {
             zoom = 1;
-            dragging = false;
+            dragging = moving = false;
             pointed = -1;
         }
     } editminimapview;
@@ -8069,6 +8069,27 @@ namespace UI
         }
 
         void release(float cx, float cy, bool inside) { editminimapview.dragging = false; }
+
+        // dragging with the other button moves the camera from where it is, the cursor staying put so the edge of the screen doesn't stop it
+        void altpress(float cx, float cy, bool inside)
+        {
+            if(childstate&STATE_ALT_PRESS || editminimapview.dragging) return;
+            editminimapview.moving = true;
+            surface->mousetrackvec = vec2(0, 0);
+        }
+
+        void althold(float cx, float cy, bool inside)
+        {
+            if(!editminimapview.moving) return;
+            surface->lockcursor = surface->mousetracking = true;
+            vec2 moved = surface->mousetrackvec;
+            surface->mousetrackvec = vec2(0, 0);
+            if(editminimapview.dragging || (!moved.x && !moved.y)) return;
+            float scale = 2 * viewradius(); // the camera's mark keeps pace with how far the cursor would have gone
+            client::moveeditor(camera1->o.x - moved.x*hudw/hudh/w * scale, camera1->o.y - moved.y/h * scale);
+        }
+
+        void altrelease(float cx, float cy, bool inside) { editminimapview.moving = false; }
 
         void zoomby(float amt) { if(!editminimapview.dragging) editminimapview.zoom = clamp(editminimapview.zoom * amt, 1.f, editminimapzoommax); }
         void scrollup(float cx, float cy, bool inside) { zoomby(editminimapzoomstep); }
@@ -8198,7 +8219,7 @@ namespace UI
             float dotsize = max(editminimapdotsize*w, 2*pixel()), brightsize = dotsize*2, iconsize = editminimapiconsize*w,
                   marksize = editminimapmarkersize*w, linewidth = max(0.006f*w, 1.5f*pixel());
 
-            editminimapview.pointed = hovering && !editminimapview.dragging ? findpointed(ents, picked, icons ? iconsize : brightsize, dotsize) : -1;
+            editminimapview.pointed = hovering && !editminimapview.dragging && !editminimapview.moving ? findpointed(ents, picked, icons ? iconsize : brightsize, dotsize) : -1;
             if(picked.inrange(editminimapview.pointed)) picked[editminimapview.pointed] |= 2;
 
             hudnotextureshader->set();
@@ -8314,6 +8335,7 @@ namespace UI
         void draw(float sx, float sy)
         {
             if(!(state&STATE_HOLD)) editminimapview.dragging = false;
+            if(!(state&STATE_ALT_HOLD)) editminimapview.moving = false;
             follow();
 
             setupdraw(CHANGE_SHADER);
