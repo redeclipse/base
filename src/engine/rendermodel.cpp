@@ -544,20 +544,44 @@ static struct modelscriptcache
         struct file
         {
             char *name, *buf;
+            int type;
             bool looked;
-            vector<char *> paths;
 
-            file(const char *s) : name(newstring(s)), buf(NULL), looked(false) { filepaths(name, paths); }
-            ~file() { delete[] name; delete[] buf; paths.deletearrays(); }
+            file(const char *s, int type) : name(newstring(s)), buf(NULL), type(type), looked(false) {}
+            ~file() { delete[] name; delete[] buf; }
         };
 
         struct modelfiles
         {
             char *name;
+            vector<char *> folders; // everywhere its folder could be
             vector<file *> files; // in the order the formats are tried
+            bool looked;
 
-            modelfiles(const char *s) : name(newstring(s)) {}
-            ~modelfiles() { delete[] name; files.deletecontents(); }
+            modelfiles(const char *s) : name(newstring(s)), looked(false) { filepaths(name, folders); }
+            ~modelfiles() { delete[] name; folders.deletearrays(); files.deletecontents(); }
+
+            // drops the folders that aren't there, as most aren't
+            void findfolders()
+            {
+                loopvrev(folders) if(!pathexists(folders[i])) delete[] folders.remove(i);
+                looked = true;
+            }
+
+            void read(file *f)
+            {
+                loopv(folders)
+                {
+                    string path;
+                    formatstring(path, "%s%c%s.cfg", folders[i], PATHDIV, modelformats[f->type]);
+                    stream *s = openpath(path, "rb");
+                    if(!s) continue;
+                    f->buf = loadstream(s, NULL);
+                    delete s;
+                    break;
+                }
+                f->looked = true;
+            }
         };
 
         vector<modelfiles *> models;
@@ -568,20 +592,16 @@ static struct modelscriptcache
 
         void run()
         {
-            loopv(models) loopvj(models[i]->files)
+            loopv(models)
             {
-                file *f = models[i]->files[j];
-                loopvk(f->paths)
+                if(cancelled()) return;
+                models[i]->findfolders();
+                loopvj(models[i]->files)
                 {
                     if(cancelled()) return;
-                    stream *s = openpath(f->paths[k], "rb");
-                    if(!s) continue;
-                    f->buf = loadstream(s, NULL);
-                    delete s;
-                    break;
+                    models[i]->read(models[i]->files[j]);
+                    if(models[i]->files[j]->buf) break; // the other formats are only tried if this one loads nothing
                 }
-                f->looked = true;
-                if(f->buf) break; // the other formats are only tried if this one loads nothing
             }
         }
 
@@ -602,7 +622,7 @@ static struct modelscriptcache
     };
 
     hashtable<const char *, script> scripts;
-    enum { LOOKUP_NONE = 0, LOOKUP_ASKED, LOOKUP_DONE };
+    enum { LOOKUP_NONE = 0, LOOKUP_ASKED, LOOKUP_DONE, LOOKUP_NOFOLDER };
     hashtable<const char *, int> lookups; // how far looking for that of each model is
     scriptjob *batch; // still being added to
     int sources; // filesources when these were found
@@ -666,7 +686,7 @@ static struct modelscriptcache
     {
         update();
         int *state = lookups.access(name);
-        if(state && *state != LOOKUP_NONE) return *state == LOOKUP_DONE;
+        if(state && *state != LOOKUP_NONE) return *state != LOOKUP_ASKED;
         if(!state) state = &lookups[newstring(name)];
         *state = LOOKUP_ASKED;
         scriptjob::modelfiles *m = new scriptjob::modelfiles(name);
@@ -678,7 +698,7 @@ static struct modelscriptcache
             if(findzipfile(file)) break; // only the main thread can read what's in a zip, which comes before a file on disk
             script &s = add(file);
             if(s.buf) break;
-            if(!s.gone) m->files.add(new scriptjob::file(file));
+            if(!s.gone) m->files.add(new scriptjob::file(file, i));
         }
         if(m->files.empty())
         {
@@ -705,11 +725,27 @@ static struct modelscriptcache
         loopv(waiting) waiting[i]->job = id;
     }
 
+    // whether the folder of a model isn't anywhere on disk, once it has been looked for
+    bool nofolder(const char *name) { return lookups.find(name, LOOKUP_NONE) == LOOKUP_NOFOLDER; }
+
+    // waits for all that's being looked for, behind a loading screen
+    void finish(const char *title)
+    {
+        start();
+        vector<uint> jobs;
+        enumerate(scripts, script, s, if(s.job && (jobs.empty() || jobs.last() != s.job) && jobs.find(s.job) < 0) jobs.add(s.job));
+        loopv(jobs)
+        {
+            progress(i/float(jobs.length()), "%s", title);
+            assetjobs.finish(jobs[i]);
+        }
+    }
+
     // has what wasn't there looked for again, for someone making models
     void retry(const char *name)
     {
         int *state = lookups.access(name);
-        if(!state || *state != LOOKUP_DONE) return;
+        if(!state || *state < LOOKUP_DONE) return;
         *state = LOOKUP_NONE;
         loopi(NUMMODELTYPES)
         {
@@ -724,7 +760,7 @@ void modelscriptcache::scriptjob::done(bool read)
     if(gen != modelscripts.gen) return;
     loopv(models)
     {
-        if(int *state = modelscripts.lookups.access(models[i]->name)) *state = LOOKUP_DONE;
+        if(int *state = modelscripts.lookups.access(models[i]->name)) *state = read && models[i]->looked && models[i]->folders.empty() ? LOOKUP_NOFOLDER : LOOKUP_DONE;
         loopvj(models[i]->files)
         {
             file *f = models[i]->files[j];
@@ -1214,9 +1250,13 @@ static bool hasmodelfolder(const char *name)
 {
     string s;
     copystring(s, copypath(name));
-    int prevpass = startredirectpass(0, 2);
-    bool found = findfile(s, "e") != NULL;
-    endredirectpass(prevpass);
+    bool found = !modelscripts.nofolder(name);
+    if(found && assetsync) // no worker has looked
+    {
+        int prevpass = startredirectpass(0, 2);
+        found = findfile(s, "e") != NULL;
+        endredirectpass(prevpass);
+    }
     if(found) return true;
     vector<char *> files;
     found = listzipfiles(s, NULL, files) > 0;
@@ -1241,6 +1281,8 @@ static void askwornshaders()
     vector<model *> had, gone;
     enumerate(models, model *, m, had.add(m));
     game::wornmodels(names);
+    loopv(names) parses.ready(names[i]);
+    modelscripts.finish("Looking for vanities..");
     loopv(names) if(!models.access(names[i]) && !failedmodels.find(names[i], NULL) && hasmodelfolder(names[i]))
     {
         askmodel(names[i], REQUEST_PROP, false);

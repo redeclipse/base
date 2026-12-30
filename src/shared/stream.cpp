@@ -1788,6 +1788,16 @@ void filepaths(const char *filename, vector<char *> &paths)
     }
 }
 
+// whether there's exactly this file or folder on disk, which any thread can ask
+bool pathexists(const char *path)
+{
+#ifdef WIN32
+    return GetFileAttributes(path) != INVALID_FILE_ATTRIBUTES;
+#else
+    return access(path, F_OK) != -1;
+#endif
+}
+
 // opens exactly this file, which any thread can do
 stream *openpath(const char *path, const char *mode)
 {

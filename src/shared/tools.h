@@ -2299,6 +2299,7 @@ struct optionalprobe
 extern bool findzipfile(const char *filename);
 extern stream *openrawfile(const char *filename, const char *mode);
 extern void filepaths(const char *filename, vector<char *> &paths);
+extern bool pathexists(const char *path);
 extern stream *openpath(const char *path, const char *mode);
 extern stream *openzipfile(const char *filename, const char *mode);
 extern stream *openfile(const char *filename, const char *mode);
