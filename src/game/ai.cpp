@@ -417,7 +417,7 @@ namespace ai
         if(!isweap(weap) || W2(weap, fullauto, alt) < 2 || d->firelocked() >= 0 || !d->canfirelock(weap, alt)) return true;
         if(airoll(d, AI_R_CARELESS) >= d->skill) return true;
         float dist = d->o.dist(e->o), yaw, pitch;
-        if(!insight || dist > weapmaxdist(weap, alt)*G(aifirelockrange)) return false;
+        if(!insight || (!d->ai->dontmove && dist > weapmaxdist(weap, alt)*G(aifirelockrange))) return false; // one that holds its ground can't get any closer
         game::getyawpitch(d->o, e->center(), yaw, pitch);
         return !spareteam(d, alt, dist, yaw, pitch);
     }
@@ -3901,7 +3901,7 @@ namespace ai
                                  shoot = canshoot(d, e, alt, !held && !overreach); // so a charge under way is held even once the enemy is past the weapon's range
                             if(charging && !weapholds(d->weapselect, alt)) shoot = false; // let go at once, as charging only shortens its life
                             if(!weapfights(d->weapselect, false) && !weapfights(d->weapselect, true)) shoot = false; // a weapon that is only a tool isn't fought with
-                            if(shoot && !d->ai->dontmove && !firelockready(d, e, alt, insight)) shoot = false; // one that holds its ground can't get any closer
+                            if(shoot && !firelockready(d, e, alt, insight)) shoot = false;
                             if(shoot && (held || hastarget(d, b, e, alt, insight, yaw, pitch, !overreach)) && game::lockready(d, e))
                             {
                                 d->action[alt ? AC_SECONDARY : AC_PRIMARY] = true;
@@ -4008,7 +4008,11 @@ namespace ai
             tracking = -1;
         }
         if(!looked && !dancing) lookaround(d, b, lookyaw, lookpitch);
-        if(d->firelocked() >= 0 && spareteam(d, d->firelocked() != 0, tracking >= 0 && foe ? d->o.dist(foe->o) : SIGHTMAX, lookyaw, lookpitch)) tracking = -1;
+        if(d->firelocked() >= 0)
+        {
+            float oldyaw = lookyaw;
+            if(spareteam(d, d->firelocked() != 0, tracking >= 0 && foe ? d->o.dist(foe->o) : SIGHTMAX, lookyaw, lookpitch) && lookyaw != oldyaw) tracking = -1;
+        }
         turn(d, lookyaw, lookpitch, frame, tracking);
 
         safefindorientation(d->o, d->yaw, d->pitch, d->ai->target);
