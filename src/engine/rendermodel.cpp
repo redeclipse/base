@@ -1326,7 +1326,11 @@ void updatemodelasks(int millis)
     int start = getclockticks();
     bool more = false;
     vector<modelask *> reads; // those whose configs are there to run
-    loopv(modelasks) if(modelasks[i]->canread()) reads.add(modelasks[i]);
+    loopk(2) // bodies and what's needed don't wait for the rest to be looked for
+    {
+        loopv(modelasks) if((modelasks[i]->priority >= REQUEST_PLAYER) == !k && modelasks[i]->canread()) reads.add(modelasks[i]);
+        modelscripts.start();
+    }
     while(reads.length()) // the most wanted first, leaving half of the time for those already read
     {
         int next = 0;
