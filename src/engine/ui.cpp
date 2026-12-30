@@ -8160,7 +8160,7 @@ namespace UI
                 float fx = i&1 ? 1 : 0, fy = i&2 ? 1 : 0;
                 vec at(editminimapview.centre.x - (fx - 0.5f)/scale, editminimapview.centre.y - (fy - 0.5f)/scale, 0);
                 gle::attribf(fx*w, fy*h);
-                gle::attribf((at.x - minimapcenter.x)*minimapscale.x + 0.5f, (at.y - minimapcenter.y)*minimapscale.y + 0.5f);
+                gle::attribf(0.5f - (at.x - minimapcenter.x)*minimapscale.x, (at.y - minimapcenter.y)*minimapscale.y + 0.5f); // drawn with +X to the left too
             }
             gle::end();
         }
