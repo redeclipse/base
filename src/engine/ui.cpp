@@ -6328,8 +6328,6 @@ namespace UI
     static int textbuildframe = 0;
     static vector<TextField *> textpending;
 
-    // a box the player types text into, bound to a variable: it holds the keyboard once clicked until the text is
-    // confirmed or cancelled, whatever the mouse does, and an enclosing uiclip or uiscroll follows its caret
     // where the caret was in a field that went while it had the keyboard, for another of the same variable to resume from
     static struct textlostfocus
     {
@@ -6337,6 +6335,8 @@ namespace UI
         int caret = 0, anchor = 0;
     } textlost;
 
+    // a box the player types text into, bound to a variable: it holds the keyboard once clicked until the text is
+    // confirmed or cancelled, whatever the mouse does, and an enclosing uiclip or uiscroll follows its caret
     struct TextField : Colored
     {
         enum { FLAG_MASKED = 1<<0, FLAG_TABS = 1<<1, FLAG_NOWRAP = 1<<2, FLAG_NOLINES = 1<<3 };
@@ -6366,7 +6366,7 @@ namespace UI
                 keepcaret();
                 clearfocus();
             }
-            if(pending && immediate && id && validsval(id, buf.str())) DOMAP(mapdef, setsval(id, buf.str())); // the last of what was typed
+            if(pending && immediate && id && id->type == ID_ALIAS) DOMAP(mapdef, setsval(id, buf.str())); // the last of what was typed, only ever stored as this can be mid-build
             textpending.removeobj(this);
             freecode(onchange);
             DELETEA(origval);
