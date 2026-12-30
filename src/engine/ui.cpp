@@ -8959,6 +8959,7 @@ namespace UI
                     if(textfocus->haskeeper()) handled = true;
                     textfocus->commit();
                 }
+                if(action&(STATE_SCROLL_UP|STATE_SCROLL_DOWN) && textfocus && textfocus->haskeeper()) handled = true; // nor does the wheel meanwhile
                 if(handled)
                 {
                     popsurface();
