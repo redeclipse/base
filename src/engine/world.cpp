@@ -515,7 +515,9 @@ void makeundoent()
     entfocusv(i, \
     { \
         removeentityedit(n);  \
+        int oldtype = e.type; \
         f; \
+        if(oldtype!=e.type) entities::prunelinks(n, oldtype); \
         if(e.type!=ET_EMPTY) addentityedit(n); \
         UI::closemapuis(n); \
         entities::editent(n, local); \
@@ -1999,10 +2001,12 @@ void mpeditent(int i, const vec &o, int type, attrvector &attr, bool local)
         extentity &e = *ents[i];
         removeentityedit(i);
         if(type == ET_EMPTY) entities::unlinkent(i, false);
+        int oldtype = e.type;
         e.type = type;
         e.o = o;
         e.attrs.add(0, clamp(attr.length(), entities::numattrs(e.type), MAXENTATTRS) - e.attrs.length());
         loopk(min(attr.length(), e.attrs.length())) e.attrs[k] = attr[k];
+        if(oldtype != e.type) entities::prunelinks(i, oldtype);
         if(e.type != ET_EMPTY) addentityedit(i);
     }
     UI::closemapuis(i);

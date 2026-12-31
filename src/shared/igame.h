@@ -30,6 +30,7 @@ namespace entities
     extern bool canlink(int index, int node, bool msg = false);
     extern bool linkents(int index, int node, bool add = true, bool local = true, bool toggle = true);
     extern void unlinkent(int index, bool local = true);
+    extern void prunelinks(int index, int oldtype);
     extern void restorelinks(const vector<int> &group, const undolink *links, int numlinks, bool local = true);
     extern extentity *newent();
     extern void deleteent(extentity *e);

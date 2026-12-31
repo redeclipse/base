@@ -2980,6 +2980,24 @@ namespace entities
         }
     }
 
+    // drops the links others have to an entity whose type changed to one they can't link to, which everyone editing does for themselves
+    void prunelinks(int index, int oldtype)
+    {
+        if(!ents.inrange(index) || ents[index]->type == NOTUSED || !maylink(oldtype)) return; // unlinkent is for removing one
+
+        vector<int> modified;
+        loopv(ents)
+        {
+            gameentity &f = *(gameentity *)ents[i];
+            if(f.links.find(index) < 0 || canlink(i, index)) continue;
+            for(int j; (j = f.links.find(index)) >= 0;) f.links.remove(j);
+            modified.add(i);
+        }
+        if(modified.empty()) return;
+        changedmapmodels();
+        loopv(modified) if(ents[modified[i]]->type != NOTUSED) fixentity(modified[i], false);
+    }
+
     // puts back the links to and from a group of entities as an undo record has them, leaving those between any others
     void restorelinks(const vector<int> &group, const undolink *links, int numlinks, bool local)
     {
