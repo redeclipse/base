@@ -810,7 +810,7 @@ void getmapmodelstate(extentity &e, entmodelstate &mdl)
         loopi(4) mdl.material[i] = bvec::fromcolor(e.attrs[7]);
 
     if(e.attrs[10]) mdl.yaw += e.attrs[10]*lastmillis/1000.0f;
-    if(e.attrs[11]) mdl.pitch += e.attrs[11]*lastmillis/1000.0f;
+    if(e.attrs[11]) mdl.pitch = fmodf(mdl.pitch + e.attrs[11]*lastmillis/1000.0f, 360.0f); // models can limit how far they pitch to a full turn
     if(e.attrs[12]) mdl.roll += e.attrs[12]*lastmillis/1000.0f;
     if(e.attrs[10] || e.attrs[11] || e.attrs[12]) mdl.flags |= MDL_FORCEDYNAMIC;
     if(e.attrs[17] > 0) mdl.lodscale = e.attrs[17]/100.f;
