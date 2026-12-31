@@ -2843,7 +2843,7 @@ model *prepmapmodel(int idx, entmodelstate &state)
     state.center.mul(state.size);
     if(state.flags&MDL_FLIPH) state.center.x = -state.center.x;
     if(state.roll) state.center.rotate_around_y(-state.roll*RAD);
-    if(state.pitch && m->pitched()) state.center.rotate_around_x(state.pitch*RAD);
+    if(state.pitch && m->pitches()) state.center.rotate_around_x(state.pitch*RAD);
     state.center.rotate_around_z(state.yaw*RAD);
     state.center.add(state.o);
     state.radius *= state.size;
@@ -2930,7 +2930,7 @@ void rendermodel(const char *mdl, modelstate &state, dynent *d)
     state.center.mul(state.size);
     if(state.flags&MDL_FLIPH) state.center.x = -state.center.x;
     if(state.roll) state.center.rotate_around_y(-state.roll*RAD);
-    if(state.pitch && m->pitched()) state.center.rotate_around_x(state.pitch*RAD);
+    if(state.pitch && m->pitches()) state.center.rotate_around_x(state.pitch*RAD);
     state.center.rotate_around_z(state.yaw*RAD);
     state.center.add(state.o);
 hasboundbox:

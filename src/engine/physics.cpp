@@ -682,8 +682,16 @@ int mapmodelflips(const extentity &e)
     return (e.flags&EF_FLIPH ? MDL_FLIPH : 0)|(e.flags&EF_FLIPV ? MDL_FLIPV : 0);
 }
 
+// some skeletal models are drawn without their pitch, or with only some of their bones turned by it
+static inline int mapmodelpitch(const extentity &e, int pitch)
+{
+    if(!pitch || !mapmodels.inrange(e.attrs[0])) return pitch;
+    const model *m = mapmodels[e.attrs[0]].m;
+    return m && !m->pitches() ? 0 : pitch;
+}
+
 mapmodelplace::mapmodelplace(const extentity &e, int yaw, int pitch, int roll)
-    : o(e.o), yaw(yaw), pitch(pitch), roll(roll), flips(mapmodelflips(e)), scale(e.attrs[5] > 0 ? e.attrs[5]/100.0f : 1), lift(0), turned(false)
+    : o(e.o), yaw(yaw), pitch(mapmodelpitch(e, pitch)), roll(roll), flips(mapmodelflips(e)), scale(e.attrs[5] > 0 ? e.attrs[5]/100.0f : 1), lift(0), turned(false)
 {
     if(!(flips&MDL_FLIPV)) return;
     vec center, radius;

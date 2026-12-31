@@ -1789,6 +1789,20 @@ struct skelmodel : animmodel
 
     bool skeletal() const { return true; }
 
+    bool pitches() const
+    {
+        if(pitched()) return true;
+        const skeleton *skel = parts[0]->meshes ? ((skelmeshgroup *)parts[0]->meshes)->skel : NULL;
+        if(!skel) return false;
+        bool found = false;
+        loopi(skel->numbones) if(skel->bones[i].parent < 0 && skel->bones[i].interpindex >= 0)
+        {
+            if(!skel->bones[i].pitchscale) return false;
+            found = true;
+        }
+        return found;
+    }
+
     skelpart &addpart()
     {
         flushpart();

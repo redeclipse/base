@@ -65,6 +65,7 @@ struct model
     virtual uint animkey() { return key; } // what a dynent's animation blending belongs to, shared by detail levels with one skeleton
     virtual int animlength(int anim, dynent *d = NULL, int basetime = 0, bool motion = false) const { return 0; } // motion stops at the last frame, without the time it's held for
     virtual bool pitched() const { return true; }
+    virtual bool pitches() const { return pitched(); } // all of it turns with its pitch, by itself or by its bones, rather than none or some
     virtual bool alphatested() const { return false; }
     virtual bool alphablended() const { return false; }
     virtual bool needscolor() const { return wind != 0.0f; }
