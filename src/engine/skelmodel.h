@@ -1035,16 +1035,25 @@ struct skelmodel : animmodel
         {
             if(!sc.bdata) sc.bdata = new dualquat[numinterpbones];
             sc.nextversion();
-            vec trans = vec(d.center).div(p->model->scale).add(p->model->translate);
+            vec center = vec(d.center).div(p->model->scale);
             loopv(ragdoll->joints)
             {
                 const ragdollskel::joint &j = ragdoll->joints[i];
                 const boneinfo &b = bones[j.bone];
                 vec pos(0, 0, 0);
                 loopk(3) if(j.vert[k]>=0) pos.add(d.verts[j.vert[k]].pos);
-                pos.mul(j.weight/p->model->scale).sub(trans);
+                pos.mul(j.weight/p->model->scale).sub(center);
+                matrix3 tri = d.tris[j.tri];
+                if(d.mirrored)
+                { // bones can't hold a mirror, so it's taken out here and put back by the matrix the ragdoll is drawn with
+                    pos.x = -pos.x;
+                    tri.a.x = -tri.a.x;
+                    tri.b.x = -tri.b.x;
+                    tri.c.x = -tri.c.x;
+                }
+                pos.sub(p->model->translate);
                 matrix4x3 m;
-                m.mul(d.tris[j.tri], pos, d.animjoints ? d.animjoints[i] : j.orient);
+                m.mul(tri, pos, d.animjoints ? d.animjoints[i] : j.orient);
                 sc.bdata[b.interpindex] = dualquat(m);
             }
             loopv(ragdoll->reljoints)
@@ -1698,7 +1707,7 @@ struct skelmodel : animmodel
 
             if(as->cur.anim&ANIM_RAGDOLL && skel->ragdoll && !d->ragdoll)
             {
-                d->ragdoll = new ragdolldata(skel->ragdoll, d, p->model->scale);
+                d->ragdoll = new ragdolldata(skel->ragdoll, d, p->model->scale, animmodel::mirrored);
                 skel->initragdoll(*d->ragdoll, sc, p);
                 d->ragdoll->init(d);
             }

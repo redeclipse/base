@@ -1372,6 +1372,12 @@ namespace projs
         proj.target = target;
         proj.movement = proj.distance = 0;
         proj.prev = proj.next = NULL;
+        switch(proj.projtype)
+        {
+            case PROJ_VANITY: case PROJ_PIECE: proj.mirrored = d && d->lefthanded; break;
+            case PROJ_SHOT: proj.mirrored = d && d->lefthanded && !child && isweap(weap) && weaptype[weap].thrown[WS(flags) ? 1 : 0]; break;
+            default: break;
+        }
 
         if(proj.projtype == PROJ_AFFINITY)
         {
@@ -2696,6 +2702,7 @@ namespace projs
 
             mdl.anim = ANIM_MAPMODEL|ANIM_LOOP;
             mdl.flags = MDL_CULL_VFC|MDL_CULL_OCCLUDED|MDL_CULL_DIST;
+            if(proj.mirrored) mdl.flags |= MDL_FLIPH;
             mdl.basetime = proj.spawntime;
             mdl.size = proj.curscale;
             mdl.yaw = proj.yaw;

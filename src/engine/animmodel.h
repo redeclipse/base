@@ -1669,8 +1669,9 @@ struct animmodel : model
         else
         {
             matrixstack[0].settranslation(d->ragdoll->center);
+            mirrored = d->ragdoll->mirrored;
+            if(mirrored) matrixstack[0].scale(-1, 1, 1);
             state->pitch = 0;
-            mirrored = false;
             fliplift = vec(0, 0, 0);
         }
 
@@ -1811,8 +1812,9 @@ struct animmodel : model
         else
         {
             matrixstack[0].settranslation(d->ragdoll->center);
+            mirrored = d->ragdoll->mirrored;
+            if(mirrored) matrixstack[0].scale(-1, 1, 1);
             state->pitch = 0;
-            mirrored = false;
             fliplift = vec(0, 0, 0);
         }
 

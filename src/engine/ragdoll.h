@@ -146,8 +146,9 @@ struct ragdolldata
     matrix3 *tris;
     matrix4x3 *animjoints;
     dualquat *reljoints;
+    bool mirrored; // of a model drawn as its mirror image
 
-    ragdolldata(ragdollskel *skel, dynent *owner, float scale = 1)
+    ragdolldata(ragdollskel *skel, dynent *owner, float scale = 1, bool mirrored = false)
         : skel(skel),
           owner(owner),
           millis(lastmillis),
@@ -162,7 +163,8 @@ struct ragdolldata
           verts(new vert[skel->verts.length()]),
           tris(new matrix3[skel->tris.length()]),
           animjoints(!skel->animjoints || skel->joints.empty() ? NULL : new matrix4x3[skel->joints.length()]),
-          reljoints(skel->reljoints.empty() ? NULL : new dualquat[skel->reljoints.length()])
+          reljoints(skel->reljoints.empty() ? NULL : new dualquat[skel->reljoints.length()]),
+          mirrored(mirrored)
     {
         all.add(this);
     }
@@ -208,6 +210,7 @@ struct ragdolldata
             m.a = vec(v2).sub(v1).normalize();
             m.c.cross(m.a, vec(v3).sub(v1)).normalize();
             m.b.cross(m.c, m.a);
+            if(mirrored) m.c.neg(); // a cross product comes out reversed in a mirror, and this leaves the axes the mirror image of the others
         }
     }
 
