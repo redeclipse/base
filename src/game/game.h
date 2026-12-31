@@ -2853,12 +2853,12 @@ struct passenger
 struct inanimate : dynent
 {
     int control, ent, coltype, curstep;
-    float yawed, pitched;
+    float yawed, pitched, top; // top: how far that is above what carries it
     vec moved, resized;
     vector<passenger> passengers;
     physent *coltarget;
 
-    inanimate() : control(INANIMATE_NONE), ent(-1), coltype(0), curstep(0), yawed(0), pitched(0), moved(0, 0, 0), resized(0, 0, 0), coltarget(NULL)
+    inanimate() : control(INANIMATE_NONE), ent(-1), coltype(0), curstep(0), yawed(0), pitched(0), top(0), moved(0, 0, 0), resized(0, 0, 0), coltarget(NULL)
     {
         physent::reset();
         type = ENT_INANIMATE;

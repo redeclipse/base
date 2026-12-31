@@ -511,19 +511,19 @@ namespace entities
                     mapmodelplace(e, int(newyaw), int(newpitch), int(newroll)).bounds(center, radius);
 
                     float xradius = radius.x + fabs(center.x), yradius = radius.y + fabs(center.y), rradius = m->collidetype == COLLIDE_OBB ? sqrtf(xradius*xradius + yradius*yradius) : max(xradius, yradius),
-                          offz = center.z-radius.z, height = max(offz, 0.f) + radius.z*2*mmi->m->height + radius.z*2*(1.0f-mmi->m->height);
+                          offz = center.z-radius.z, height = max(offz, 0.f) + radius.z*2*mmi->m->height + radius.z*2*(1.0f-mmi->m->height),
+                          top = height + min(offz, 0.f);
 
-                    newpos.z += height;
-                    if(offz < 0) newpos.z += offz;
+                    newpos.z += top;
 
                     int numdynents = game::numdynents();
                     if(slice)
                     {
                         vec prevpos = vec(e.o).add(lastoffset);
-                        prevpos.z += height;
-                        if(offz < 0) prevpos.z += offz;
+                        prevpos.z += top;
 
-                        m->o = prevpos;
+                        float raised = top - m->top; // turning can raise or lower its top at once
+                        m->o = vec(prevpos).subz(raised);
                         m->curstep = curstep;
                         m->yawed = yaw-lastyaw;
                         m->pitched = pitch-lastpitch;
@@ -536,8 +536,9 @@ namespace entities
                             float part = step/float(curstep);
                             vec dir = vec(m->moved).mul(part);
                             vec resize = vec(m->resized).mul(part);
+                            float oldtop = m->o.z, raise = raised*part;
 
-                            m->o.add(dir);
+                            m->o.add(dir).addz(raise);
                             m->xradius += resize.x;
                             m->yradius += resize.y;
                             m->radius = m->collidetype == COLLIDE_OBB ? sqrtf(xradius*xradius + yradius*yradius) : max(xradius, yradius);
@@ -551,6 +552,8 @@ namespace entities
 
                                 vec rescale = vec(d->o.x, d->o.y, 0.f).sub(vec(m->o.x, m->o.y, 0.f)).safenormalize().mul(vec(resize.x, resize.y, 0.f)),
                                     curdir = vec(rescale).add(dir), oldpos = d->o, oldnew = d->newpos;
+                                float feet = d->o.z - d->height;
+                                if(feet >= oldtop - (d->height + d->aboveeye)/3) curdir.z = max(curdir.z, m->o.z - feet); // it comes up under them
                                 m->coltarget = d; // restricts inanimate collisions to this entity, and filters out the reverse collision
 
                                 bool crush = false;
@@ -596,7 +599,7 @@ namespace entities
                                 if(d->state != CS_ALIVE) continue;
 
                                 vec rotate = vec(p.offset).rotate_around_z(m->yawed*RAD).sub(p.offset).mul(part),
-                                    curdir = vec(rotate).add(dir).addz(resize.z < 0 ? resize.z*0.5f : resize.z),
+                                    curdir = vec(rotate).add(dir).addz(raise),
                                     oldpos = d->o, oldnew = d->newpos;
                                 m->coltarget = d; // filter collisions from the passenger
 
@@ -640,6 +643,7 @@ namespace entities
                     m->yradius = yradius;
                     m->radius = rradius;
                     m->height = m->zradius = height;
+                    m->top = top;
                     m->resetinterp();
 
                     loopj(numdynents)
