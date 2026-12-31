@@ -452,6 +452,16 @@ static void grouplinks(const vector<int> &group, vector<undolink> &links)
     }
 }
 
+static void keeplinks(const vector<undolink> &links)
+{
+    vector<extentity *> &ents = entities::getents();
+    loopv(links)
+    {
+        int from = links[i].from, to = links[i].to;
+        if(entities::canlink(from, to) && ents[from]->links.find(to) < 0) entities::linkents(from, to, true, true, false);
+    }
+}
+
 undoblock *newundoent(const vector<int> &group)
 {
     int numents = group.length();
@@ -531,6 +541,8 @@ void makeundoent()
 #define groupeditpure(f){ if(entlooplevel>0) { entedit(entindex, f); } else { groupeditloop(f); commitchanges(); } }
 #define groupeditundo(f){ makeundoent(); groupeditpure(f); }
 #define groupedit(f)    { addimplicit(groupeditundo(f)); }
+// for edits that change types: entities linked to each other change one at a time, so a link can go that is fine again once all have
+#define grouptypeedit(f) { vector<undolink> links; grouplinks(entgroup.empty() ? enthover : entgroup, links); groupedit(f); keeplinks(links); }
 #define activeedit(f)   { makeundoent(); entlooplevel++; entedit(entgroup.last(), f); entlooplevel--; }
 
 vec getselpos()
@@ -1208,7 +1220,7 @@ void entreplace()
     if(entgroup.length() || enthover.length())
     {
         vector<int> replaced;
-        groupedit({
+        grouptypeedit({
             e.type = c.type;
             e.attrs.write(0, c.attrs);
             replaced.add(n);
@@ -1505,7 +1517,7 @@ void entset(char *what, char *attr)
     }
     attrvector attrs;
     entattrs(attr, attrs);
-    groupedit({
+    grouptypeedit({
         e.type = type;
         e.attrs.add(0, clamp(attrs.length(), entities::numattrs(e.type), MAXENTATTRS) - e.attrs.length());
         loopk(min(attrs.length(), e.attrs.length())) e.attrs[k] = attrs[k];
@@ -1694,7 +1706,7 @@ void enttype(char *type, int *numargs)
     if(*numargs >= 1)
     {
         int typeidx = entities::findtype(type);
-        if(typeidx != ET_EMPTY) groupedit(e.type = typeidx);
+        if(typeidx != ET_EMPTY) grouptypeedit(e.type = typeidx);
     }
     else entfocus(entindex,
     {
