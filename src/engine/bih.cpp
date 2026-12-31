@@ -464,7 +464,10 @@ inline void BIH::tricollide<COLLIDE_ELLIPSE>(const mesh &m, int tidx, physent *d
     vec a = m.getpos(t.vert[0]), b = m.getpos(t.vert[1]), c = m.getpos(t.vert[2]),
         zdir = vec(orient.rowz()).mul(m.invscale*m.invscale*(radius.z - radius.x));
     vec n;
-    n.cross(a, b, c).normalize();
+    n.cross(a, b, c);
+    float area = n.magnitude();
+    if(area <= 0) return; // no area, so no side to touch
+    n.div(area);
     float pdist = (n.dot(vec(center).sub(a)) - fabs(n.dot(zdir)))*m.scale - radius.x;
     if(pdist > 0 || pdist <= dist) return;
     if(trisegmentdistance(a, b, c, vec(center).sub(zdir), vec(center).add(zdir)) > m.invscale*m.invscale*radius.x*radius.x) return;
@@ -497,7 +500,10 @@ inline void BIH::tricollide<COLLIDE_OBB>(const mesh &m, int tidx, physent *d, co
     if(!triboxoverlap(radius, a, b, c)) return;
 
     vec n;
-    n.cross(a, b, c).normalize();
+    n.cross(a, b, c);
+    float area = n.magnitude();
+    if(area <= 0) return; // no area, so no side to touch
+    n.div(area);
     if(mirrored) n.neg(); // its triangles wind the other way
     float pdist = -n.dot(a), r = radius.absdot(n);
     if(fabs(pdist) > r) return;
