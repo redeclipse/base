@@ -674,7 +674,7 @@ static void turnents(int cw)
         e.o[dd] *= -1;
         swap(e.o[R[d]], e.o[C[d]]);
         e.o.add(mid);
-        if(d == 2) entities::turnattrs(e, n, dd == R[d] ? -1 : 1); // about the others it could need part of a degree
+        entities::turnattrs(e, n, d, dd == R[d] ? -1 : 1);
     );
 }
 

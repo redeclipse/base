@@ -2299,10 +2299,17 @@ namespace entities
         }
     }
 
-    void turnattrs(extentity &e, int n, int turns)
+    void turnattrs(extentity &e, int n, int axis, int dir)
     {
+        if(e.type == PHYSICS || e.type == SOUNDENV)
+        { // a box's width, length and height
+            int size = e.type == PHYSICS ? 2 : 1;
+            swap(e.attrs[size+R[axis]], e.attrs[size+C[axis]]);
+            return;
+        }
+        if(axis != 2) return; // it could need part of a degree
         int yaw = facingattr(e);
-        if(yaw >= 0 && !railsteers(e, n)) e.attrs[yaw] = (e.attrs[yaw]%360 + (turns&3)*90 + 360)%360;
+        if(yaw >= 0 && !railsteers(e, n)) e.attrs[yaw] = (e.attrs[yaw]%360 + dir*90 + 360)%360;
     }
 
     void fixentity(int n, bool recurse, bool create, bool alter)

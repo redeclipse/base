@@ -18,7 +18,7 @@ namespace entities
     extern float dropheight(extentity &e);
     extern void attrflags(extentity &e); // the entity flags its attributes ask for
     extern void flipattrs(extentity &e, int n, int axis); // turns it to face as its mirror image across the axis does
-    extern void turnattrs(extentity &e, int n, int turns); // turns it by quarter turns, anticlockwise from above
+    extern void turnattrs(extentity &e, int n, int axis, int dir); // turns it a quarter turn about the axis, anticlockwise from above where it's upright
     extern void fixentity(int n, bool recurse = true, bool create = false, bool alter = false);
     extern bool cansee(int n);
     extern const char *entinfo(int type, attrvector &attr, bool full = false, bool icon = false);
