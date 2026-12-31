@@ -3226,6 +3226,7 @@ namespace game
     extern fx::FxHandle getweapfx(int type);
     extern bool needname(gameent *d);
     extern const char *vanityfname(gameent *d, int n, int head = -1, bool proj = false);
+    extern bool vanityflips(int n);
     extern void followswitch(int n, bool other = false);
     extern gameent *newclient(int cn);
     extern gameent *getclient(int cn);

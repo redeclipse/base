@@ -948,9 +948,10 @@ struct animmodel : model
         float size, speed;
         vec translate, rotate;
         vec *pos;
+        bool noflip; // turned back from the mirror image of what it's on, about its own middle
         matrix4 matrix;
 
-        linkedpart() : p(NULL), tag(-1), anim(-1), basetime(0), size(1), speed(1), translate(0, 0, 0), rotate(0, 0, 0), pos(NULL) {}
+        linkedpart() : p(NULL), tag(-1), anim(-1), basetime(0), size(1), speed(1), translate(0, 0, 0), rotate(0, 0, 0), pos(NULL), noflip(false) {}
     };
 
     struct part
@@ -1027,12 +1028,12 @@ struct animmodel : model
             }
         }
 
-        bool link(part *p, const char *tag, const vec &translate = vec(0, 0, 0), const vec &rotate = vec(0, 0, 0), int anim = -1, int basetime = 0, float size = 1, float speed = 1, vec *pos = NULL)
+        bool link(part *p, const char *tag, const vec &translate = vec(0, 0, 0), const vec &rotate = vec(0, 0, 0), int anim = -1, int basetime = 0, float size = 1, float speed = 1, vec *pos = NULL, bool noflip = false)
         {
             int i = meshes ? meshes->findtag(tag) : -1;
             if(i<0)
             {
-                loopv(links) if(links[i].p && links[i].p->link(p, tag, translate, rotate, anim, basetime, size, speed, pos)) return true;
+                loopv(links) if(links[i].p && links[i].p->link(p, tag, translate, rotate, anim, basetime, size, speed, pos, noflip)) return true;
                 return false;
             }
             linkedpart &l = links.add();
@@ -1045,6 +1046,7 @@ struct animmodel : model
             l.translate = translate;
             l.rotate = rotate;
             l.pos = pos;
+            l.noflip = noflip;
             return true;
         }
 
@@ -1300,7 +1302,14 @@ struct animmodel : model
                         nspeed = link.speed*speed;
                         nspeed2 = 1;
                     }
+                    bool oldmirrored = mirrored;
+                    if(mirrored && link.noflip)
+                    {
+                        matrixstack[matrixpos].scale(-1, 1, 1);
+                        mirrored = false;
+                    }
                     link.p->intersect(nanim, nbasetime, nbasetime2, nspeed, nspeed2, pitch, axis, forward, state, d, o, ray);
+                    mirrored = oldmirrored;
                     sizescale = oldsizescale;
 
                     matrixpos--;
@@ -1491,8 +1500,16 @@ struct animmodel : model
                         nspeed2 = 1;
                     }
 
+                    bool oldmirrored = mirrored;
+                    if(mirrored && link.noflip)
+                    {
+                        matrixstack[matrixpos].scale(-1, 1, 1);
+                        mirrored = false;
+                    }
+
                     shaderparamskey::invalidate();
                     link.p->render(nanim, nbasetime, nbasetime2, nspeed, nspeed2, pitch, axis, forward, state, d);
+                    mirrored = oldmirrored;
                     sizescale = oldsizescale;
                     matrixpos--;
                 }
@@ -1567,7 +1584,7 @@ struct animmodel : model
                 switch(linktype(m, p))
                 {
                     case LINK_TAG:
-                        p->index = link(p, state->attached[i].tag, vec(0, 0, 0), vec(0, 0, 0), state->attached[i].anim, state->attached[i].basetime, state->attached[i].sizescale, state->attached[i].speed, state->attached[i].pos) ? index : -1;
+                        p->index = link(p, state->attached[i].tag, vec(0, 0, 0), vec(0, 0, 0), state->attached[i].anim, state->attached[i].basetime, state->attached[i].sizescale, state->attached[i].speed, state->attached[i].pos, state->attached[i].noflip) ? index : -1;
                         break;
 
                     case LINK_COOP:
@@ -1709,7 +1726,7 @@ struct animmodel : model
                     case LINK_TAG:
                         p->index = link(p, state->attached[i].tag, vec(0, 0, 0),
                             vec(m->offsetyaw + m->spinyaw*lastmillis/1000.0f, m->offsetpitch + m->spinpitch*lastmillis/1000.0f, m->offsetroll + m->spinroll*lastmillis/1000.0f),
-                                state->attached[i].anim, state->attached[i].basetime, state->attached[i].sizescale, state->attached[i].speed, state->attached[i].pos) ? index : -1;
+                                state->attached[i].anim, state->attached[i].basetime, state->attached[i].sizescale, state->attached[i].speed, state->attached[i].pos, state->attached[i].noflip) ? index : -1;
                         break;
 
                     case LINK_COOP:
@@ -2007,10 +2024,10 @@ struct animmodel : model
         p.clear();
     }
 
-    bool link(part *p, const char *tag, const vec &translate = vec(0, 0, 0), const vec &rotate = vec(0, 0, 0), int anim = -1, int basetime = 0, float size = 1, float speed = 1, vec *pos = NULL)
+    bool link(part *p, const char *tag, const vec &translate = vec(0, 0, 0), const vec &rotate = vec(0, 0, 0), int anim = -1, int basetime = 0, float size = 1, float speed = 1, vec *pos = NULL, bool noflip = false)
     {
         if(parts.empty()) return false;
-        return parts[0]->link(p, tag, translate, rotate, anim, basetime, size, speed, pos);
+        return parts[0]->link(p, tag, translate, rotate, anim, basetime, size, speed, pos, noflip);
     }
 
     bool unlink(part *p)

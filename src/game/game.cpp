@@ -594,8 +594,11 @@ namespace game
 
     enum
     {
-        VANITYSTYLE_NONE = 0, VANITYSTYLE_PRIV = 1<<0, VANITYSTYLE_MODEL = 1<<1, VANITYSTYLE_HEAD = 1<<2
+        VANITYSTYLE_NONE = 0, VANITYSTYLE_PRIV = 1<<0, VANITYSTYLE_MODEL = 1<<1, VANITYSTYLE_HEAD = 1<<2,
+        VANITYSTYLE_NOFLIP = 1<<3 // has something to read on it, so it isn't mirrored on a left-hander
     };
+
+    bool vanityflips(int n) { return !vanities.inrange(n) || !(vanities[n].style&VANITYSTYLE_NOFLIP); }
 
     static int vanitygen = 1; // changes when the names of their models go
 
@@ -4912,7 +4915,12 @@ namespace game
                     if(file)
                     {
                         mdlattach[ai++] = modelattach(vanities[d->vitems[k]].tag, file);
-                        if(old) mdlattach[ai++] = modelattach(vanities[d->vitems[k]].tag, old);
+                        mdlattach[ai-1].noflip = !vanityflips(d->vitems[k]);
+                        if(old)
+                        {
+                            mdlattach[ai++] = modelattach(vanities[d->vitems[k]].tag, old);
+                            mdlattach[ai-1].noflip = !vanityflips(d->vitems[k]);
+                        }
                         found[vanities[d->vitems[k]].type]++;
                         if(++count >= VANITYMAX) break;
                     }

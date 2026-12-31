@@ -1374,7 +1374,8 @@ namespace projs
         proj.prev = proj.next = NULL;
         switch(proj.projtype)
         {
-            case PROJ_VANITY: case PROJ_PIECE: proj.mirrored = d && d->lefthanded; break;
+            case PROJ_VANITY: proj.mirrored = d && d->lefthanded && game::vanityflips(weap); break;
+            case PROJ_PIECE: proj.mirrored = d && d->lefthanded; break;
             case PROJ_SHOT: proj.mirrored = d && d->lefthanded && !child && isweap(weap) && weaptype[weap].thrown[WS(flags) ? 1 : 0]; break;
             default: break;
         }
