@@ -2455,11 +2455,11 @@ namespace entities
             {
                 while(e.attrs[0] < 0) e.attrs[0] += PHYSICS_MAX; // type
                 while(e.attrs[0] >= PHYSICS_MAX) e.attrs[0] -= PHYSICS_MAX; // wrap both ways
-                if(e.attrs[2] < 0) e.attrs[1] = 0; // width, clamp
-                if(e.attrs[3] < 0) e.attrs[2] = 0; // length, clamp
-                if(e.attrs[4] < 0) e.attrs[3] = 0; // height, clamp
-                while(e.attrs[5] < 0) e.attrs[4] += 101; // falloff, wrap
-                while(e.attrs[5] > 100) e.attrs[4] -= 101; // falloff, wrap
+                if(e.attrs[2] < 0) e.attrs[2] = 0; // width, clamp
+                if(e.attrs[3] < 0) e.attrs[3] = 0; // length, clamp
+                if(e.attrs[4] < 0) e.attrs[4] = 0; // height, clamp
+                while(e.attrs[5] < 0) e.attrs[5] += 101; // falloff, wrap
+                while(e.attrs[5] > 100) e.attrs[5] -= 101; // falloff, wrap
                 break;
             }
             case WORLDCOL:
