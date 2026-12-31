@@ -14,6 +14,32 @@ struct parenttag
 
 static inline uint nextanimkey() { static uint last = 0; return ++last; } // never used again, unlike an address
 
+#define MAXPOSEBIHS 32 // poses of a model that can have triangles before those out of use lose theirs
+#define POSEBIHTIME 10000
+
+// the shape of a model at a pitch only some of its bones turn with
+struct modelpose
+{
+    int pitch, used;
+    vec center, radius;
+    BIH *bih;
+    vector<vec *> verts; // what the triangles are made of
+    int numverts;
+
+    modelpose(int pitch) : pitch(pitch), used(0), center(0, 0, 0), radius(0, 0, 0), bih(NULL), numverts(0) {}
+    ~modelpose() { clear(); }
+
+    void clear()
+    {
+        DELETEP(bih);
+        loopv(verts) delete[] verts[i];
+        verts.shrink(0);
+        numverts = 0;
+    }
+
+    size_t memsize() const { return sizeof(modelpose) + numverts*sizeof(vec) + (bih ? bih->memsize() : 0); }
+};
+
 struct model
 {
     char *name;
@@ -23,6 +49,7 @@ struct model
     float wind, scale;
     vec translate, windback;
     BIH *bih;
+    vector<modelpose *> poses;
     vec bbcenter, bbradius, bbextend, collidecenter, collideradius;
     float rejectradius, height, collidexyradius, collideheight;
     char *collidemodel;
@@ -43,7 +70,7 @@ struct model
         wind(0.0f), scale(1.0f), translate(0, 0, 0), windback(0, 0, 0), bih(0),
             bbcenter(0, 0, 0), bbradius(-1, -1, -1), bbextend(0, 0, 0), collidecenter(0, 0, 0), collideradius(-1, -1, -1), rejectradius(-1),
                 height(0.9f), collidexyradius(0), collideheight(0), collidemodel(NULL), collide(COLLIDE_OBB), batch(-1), shadowgroup(-1), shadowgroupgen(-1), shadowinfo(-1), parentlod(NULL), wanted(0), arrived(0), scenery(false), faded(false), held(false), skinned(0) {}
-    virtual ~model() { DELETEA(name); DELETEP(bih); }
+    virtual ~model() { DELETEA(name); DELETEP(bih); poses.deletecontents(); }
     virtual void calcbb(vec &center, vec &radius) = 0;
     virtual void calctransform(matrix4x3 &m) = 0;
     virtual int intersect(int anim, modelstate *state, dynent *d, const vec &o, const vec &ray, float &dist, int mode = 0) = 0;
@@ -65,6 +92,8 @@ struct model
     virtual int animlength(int anim, dynent *d = NULL, int basetime = 0, bool motion = false) const { return 0; } // motion stops at the last frame, without the time it's held for
     virtual bool pitched() const { return true; }
     virtual bool pitches() const { return pitched(); } // all of it turns with its pitch, by itself or by its bones, rather than none or some
+    virtual bool pitchesparts() const { return false; } // only some of its bones turn with its pitch
+    virtual void genpose(modelpose &p, bool tris) {} // its box, or its triangles
     virtual bool alphatested() const { return false; }
     virtual bool alphablended() const { return false; }
     virtual bool needscolor() const { return wind != 0.0f; }
@@ -96,13 +125,43 @@ struct model
     virtual void needskins() {} // keeps what rays need of those that can be seen through
     virtual void forgetshaders() {}
     virtual void cleanup() {}
-    virtual void countmem(modelmem &m) { if(bih) m.bih += bih->memsize(); }
+    virtual void countmem(modelmem &m) { if(bih) m.bih += bih->memsize(); loopv(poses) m.bih += poses[i]->memsize(); }
 
     virtual void startrender() {}
     virtual void endrender() {}
     virtual void collectinstance(int anim, modelstate *state, dynent *d) {}
     virtual void drawinstances(int anim, modelstate *state, dynent *d, int n, GLuint envmap) {}
     virtual void patchwind(mdlrecord &r, const entmodelstate *state, dynent *d) {}
+
+    // which way its pitched bones are turned at a pitch, or 0 where that doesn't change its shape
+    int pose(int pitch, int flips) const
+    {
+        pitch %= 360;
+        return pitch && !pitches() && pitchesparts() ? (flips&MDL_FLIPV ? -pitch : pitch) : 0; // turning is reversed upside down
+    }
+
+    modelpose &getpose(int pitch)
+    {
+        loopv(poses) if(poses[i]->pitch == pitch) return *poses[i];
+        modelpose &p = *poses.add(new modelpose(pitch));
+        genpose(p, false);
+        p.radius.add(bbextend);
+        return p;
+    }
+
+    // its triangles for rays and collisions, in a pose
+    BIH *getBIH(int pose = 0)
+    {
+        if(!pose) return bih ? bih : setBIH();
+        modelpose &p = getpose(pose);
+        p.used = totalmillis;
+        if(p.bih) return p.bih;
+        int built = 0;
+        loopv(poses) if(poses[i]->bih) built++;
+        if(built >= MAXPOSEBIHS) loopv(poses) if(totalmillis - poses[i]->used > POSEBIHTIME) poses[i]->clear(); // editing can go through every pitch there is
+        genpose(p, true);
+        return p.bih;
+    }
 
     void boundbox(vec &center, vec &radius)
     {
@@ -115,20 +174,38 @@ struct model
         radius = bbradius;
     }
 
+    void boundbox(vec &center, vec &radius, int pose)
+    {
+        if(!pose) { boundbox(center, radius); return; }
+        const modelpose &p = getpose(pose);
+        center = p.center;
+        radius = p.radius;
+    }
+
+    void fitcollision(vec &center, vec &radius) const
+    {
+        if(collidexyradius)
+        {
+            center.x = center.y = 0;
+            radius.x = radius.y = collidexyradius;
+        }
+        if(collideheight) center.z = radius.z = collideheight/2;
+    }
+
+    float collisionbox(vec &center, vec &radius, int pose)
+    {
+        if(!pose) return collisionbox(center, radius);
+        boundbox(center, radius, pose);
+        fitcollision(center, radius);
+        return vec(center).abs().add(radius).magnitude();
+    }
+
     float collisionbox(vec &center, vec &radius)
     {
         if(collideradius.x < 0)
         {
             boundbox(collidecenter, collideradius);
-            if(collidexyradius)
-            {
-                collidecenter.x = collidecenter.y = 0;
-                collideradius.x = collideradius.y = collidexyradius;
-            }
-            if(collideheight)
-            {
-                collidecenter.z = collideradius.z = collideheight/2;
-            }
+            fitcollision(collidecenter, collideradius);
             rejectradius = vec(collidecenter).abs().add(collideradius).magnitude();
         }
         center = collidecenter;

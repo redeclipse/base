@@ -507,7 +507,7 @@ namespace entities
                     fixrange(newyaw, newpitch);
 
                     vec center, radius;
-                    mmi->m->collisionbox(center, radius);
+                    mmi->m->collisionbox(center, radius, mmi->m->pose(int(newpitch), mapmodelflips(e)));
                     mapmodelplace(e, int(newyaw), int(newpitch), int(newroll)).bounds(center, radius);
 
                     float xradius = radius.x + fabs(center.x), yradius = radius.y + fabs(center.y), rradius = m->collidetype == COLLIDE_OBB ? sqrtf(xradius*xradius + yradius*yradius) : max(xradius, yradius),
@@ -1112,7 +1112,7 @@ namespace entities
                                 if(mmi && mmi->m)
                                 {
                                     vec center, radius;
-                                    mmi->m->collisionbox(center, radius);
+                                    mmi->m->collisionbox(center, radius, mmi->m->pose(e.attrs[2], mapmodelflips(e)));
                                     mapmodelplace(e).bounds(center, radius);
                                     radius.add(center.abs());
                                     pos.sub(vec(yaw * RAD, 0.0f).mul(max(radius.x, radius.y)));

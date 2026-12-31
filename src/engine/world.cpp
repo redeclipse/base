@@ -12,13 +12,13 @@ VAR(0, entselradius, 0, 2, 10);
 
 static inline void mmboundbox(const extentity &e, model *m, vec &center, vec &radius)
 {
-    m->boundbox(center, radius);
+    m->boundbox(center, radius, m->pose(e.attrs[2], mapmodelflips(e)));
     mapmodelplace(e).bounds(center, radius);
 }
 
 static inline void mmcollisionbox(const extentity &e, model *m, vec &center, vec &radius)
 {
-    m->collisionbox(center, radius);
+    m->collisionbox(center, radius, m->pose(e.attrs[2], mapmodelflips(e)));
     mapmodelplace(e).bounds(center, radius);
 }
 

@@ -681,7 +681,7 @@ int mapmodelflips(const extentity &e)
     return (e.flags&EF_FLIPH ? MDL_FLIPH : 0)|(e.flags&EF_FLIPV ? MDL_FLIPV : 0);
 }
 
-// some skeletal models are drawn without their pitch, or with only some of their bones turned by it
+// some skeletal models are drawn without their pitch, or with only some of their bones turned by it, which their pose has
 static inline int mapmodelpitch(const extentity &e, int pitch)
 {
     if(!pitch || !mapmodels.inrange(e.attrs[0])) return pitch;
@@ -872,20 +872,22 @@ bool mmcollide(physent *d, const vec &dir, float cutoff, octaentities &oc) // co
         if(!mcol) continue;
 
         vec center, radius;
-        float rejectradius = m->collisionbox(center, radius);
         mapmodelplace place(e);
+        int pose = m->pose(e.attrs[2], place.flips);
+        float rejectradius = m->collisionbox(center, radius, pose);
         if(d->o.reject(place.o, d->radius + rejectradius*place.scale)) continue;
 
         if(mcol == COLLIDE_TRI || testtricol)
         {
-            if(!m->bih && !m->setBIH()) continue;
+            BIH *bih = m->getBIH(pose);
+            if(!bih) continue;
             switch(testtricol ? testtricol : d->collidetype)
             {
                 case COLLIDE_ELLIPSE:
-                    if(m->bih->ellipsecollide(d, dir, cutoff, place)) return true;
+                    if(bih->ellipsecollide(d, dir, cutoff, place)) return true;
                     break;
                 case COLLIDE_OBB:
-                    if(m->bih->boxcollide(d, dir, cutoff, place)) return true;
+                    if(bih->boxcollide(d, dir, cutoff, place)) return true;
                     break;
                 default: continue;
             }

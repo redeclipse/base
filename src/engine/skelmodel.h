@@ -979,6 +979,22 @@ struct skelmodel : animmodel
             loopv(antipodes) sc.bdata[antipodes[i].child].fixantipodal(sc.bdata[antipodes[i].parent]);
         }
 
+        // as interpbones has them where no animation moves them, in the pose the mesh was made in
+        void posebones(float pitch, const vec &axis, vector<dualquat> &bdata)
+        {
+            loopi(numinterpbones) bdata.add(dualquat(quat(0, 0, 0, 1)));
+            loopi(numbones) if(bones[i].interpindex >= 0)
+            {
+                const boneinfo &b = bones[i];
+                dualquat &d = bdata[b.interpindex];
+                if(b.interpparent >= 0) d = bdata[b.interpparent];
+                if(!b.pitchscale) continue;
+                float angle = b.pitchscale*pitch + b.pitchoffset;
+                if(b.pitchmin || b.pitchmax) angle = clamp(angle, b.pitchmin, b.pitchmax);
+                d.mulorient(quat(axis, angle*RAD), b.base);
+            }
+        }
+
         void initragdoll(ragdolldata &d, skelcacheentry &sc, part *p)
         {
             const dualquat *bdata = sc.bdata;
@@ -1450,6 +1466,23 @@ struct skelmodel : animmodel
             skel->concattagtransform(p, i, m, n);
         }
 
+        vec *poseverts(mesh &m, float pitch, const vec &axis, int &numverts)
+        {
+            if(!skel || !skel->numinterpbones) return NULL;
+            vector<dualquat> bdata;
+            skel->posebones(pitch, axis, bdata);
+            skelmesh &sm = (skelmesh &)m;
+            vec *verts = new vec[numverts = sm.numverts];
+            loopi(numverts)
+            {
+                dualquat d;
+                blendbones(d, bdata.getbuf(), blendcombos[sm.verts[i].blend]);
+                d.normalize();
+                verts[i] = d.transform(sm.verts[i].pos);
+            }
+            return verts;
+        }
+
         int addblendcombo(const blendcombo &c)
         {
             loopv(blendcombos) if(blendcombos[i]==c)
@@ -1801,6 +1834,13 @@ struct skelmodel : animmodel
             found = true;
         }
         return found;
+    }
+
+    bool pitchesparts() const
+    {
+        const skeleton *skel = parts[0]->meshes ? ((skelmeshgroup *)parts[0]->meshes)->skel : NULL;
+        if(skel) loopi(skel->numbones) if(skel->bones[i].interpindex >= 0 && skel->bones[i].pitchscale) return true;
+        return false;
     }
 
     skelpart &addpart()

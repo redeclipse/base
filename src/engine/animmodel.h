@@ -808,9 +808,24 @@ struct animmodel : model
             looprendermeshes(mesh, m, m.calcbb(bbmin, bbmax, t));
         }
 
-        void genBIH(vector<skin> &skins, vector<BIH::mesh> &bih, const matrix4x3 &t)
+        virtual vec *poseverts(mesh &m, float pitch, const vec &axis, int &numverts) { return NULL; } // where the bones that pitch put them
+
+        void genBIH(vector<skin> &skins, vector<BIH::mesh> &bih, const matrix4x3 &t, modelpose *pose = NULL)
         {
-            loopv(meshes) meshes[i]->genBIH(skins[i], bih, t);
+            loopv(meshes)
+            {
+                int first = bih.length(), numverts = 0;
+                meshes[i]->genBIH(skins[i], bih, t);
+                vec *verts = pose ? poseverts(*meshes[i], pose->pitch, t.transposedtransformnormal(vec(1, 0, 0)).normalize(), numverts) : NULL;
+                if(!verts) continue;
+                pose->verts.add(verts);
+                pose->numverts += numverts;
+                for(int j = first; j < bih.length(); j++)
+                {
+                    bih[j].pos = (const uchar *)verts;
+                    bih[j].posstride = sizeof(vec);
+                }
+            }
         }
 
         void genshadowmesh(vector<triangle> &tris, const matrix4x3 &t)
@@ -982,11 +997,11 @@ struct animmodel : model
             }
         }
 
-        void genBIH(vector<BIH::mesh> &bih, const matrix4x3 &m)
+        void genBIH(vector<BIH::mesh> &bih, const matrix4x3 &m, modelpose *pose = NULL) // which leaves what's linked to it as it was
         {
             matrix4x3 t = m;
             t.scale(model->scale);
-            meshes->genBIH(skins, bih, t);
+            meshes->genBIH(skins, bih, t, pose);
             loopv(links)
             {
                 matrix4x3 n;
@@ -1908,12 +1923,12 @@ struct animmodel : model
         m.translate(translate, scale);
     }
 
-    void genBIH(vector<BIH::mesh> &bih)
+    void genBIH(vector<BIH::mesh> &bih, modelpose *pose = NULL)
     {
         if(parts.empty()) return;
         matrix4x3 m;
         initmatrix(m);
-        parts[0]->genBIH(bih, m);
+        parts[0]->genBIH(bih, m, pose);
         for(int i = 1; i < parts.length(); i++)
         {
             part *p = parts[i];
@@ -1921,7 +1936,7 @@ struct animmodel : model
             {
                 case LINK_COOP:
                 case LINK_REUSE:
-                    p->genBIH(bih, m);
+                    p->genBIH(bih, m, pose);
                     break;
             }
         }
@@ -1960,6 +1975,32 @@ struct animmodel : model
         genBIH(meshes);
         bih = new BIH(meshes);
         return bih;
+    }
+
+    void genpose(modelpose &p, bool tris)
+    {
+        vector<BIH::mesh> meshes;
+        p.clear();
+        genBIH(meshes, &p);
+        if(tris)
+        {
+            p.bih = new BIH(meshes);
+            return;
+        }
+        vec bbmin(1e16f, 1e16f, 1e16f), bbmax(-1e16f, -1e16f, -1e16f);
+        loopv(meshes)
+        {
+            const BIH::mesh &m = meshes[i];
+            if(m.flags&BIH::MESH_RENDER) loopj(m.numtris) loopk(3)
+            {
+                vec v = m.xform.transform(m.getpos(m.tris[j].vert[k]));
+                bbmin.min(v);
+                bbmax.max(v);
+            }
+        }
+        p.radius = vec(bbmax).sub(bbmin).mul(0.5f);
+        p.center = vec(bbmin).add(p.radius);
+        p.clear();
     }
 
     bool link(part *p, const char *tag, const vec &translate = vec(0, 0, 0), const vec &rotate = vec(0, 0, 0), int anim = -1, int basetime = 0, float size = 1, float speed = 1, vec *pos = NULL)

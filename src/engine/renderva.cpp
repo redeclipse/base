@@ -3684,7 +3684,7 @@ static void genshadowmeshmapmodels(shadowmesh &m, int lists, shadowdrawinfo draw
 
 
         model *mm = loadmapmodel(e.attrs[0]);
-        if(!mm || !mm->shadow || mm->animated() || (mm->alphashadow && mm->alphatested())) continue;
+        if(!mm || !mm->shadow || mm->animated() || mm->pose(e.attrs[2], 0) || (mm->alphashadow && mm->alphatested())) continue;
 
         mapmodelplace place(e);
         matrix4x3 orient(place.orient(), place.o);
