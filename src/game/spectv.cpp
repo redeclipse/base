@@ -1136,7 +1136,7 @@ namespace spectv
         if(!interm && chase && hasopp && tv.dead < 0 && focus.dist(opp) <= spectvgenshoulderrange) loopi(2)
         {
             vec anchor, pos;
-            float side = i ? -1 : 1;
+            float side = (i ? -1 : 1)*chase->handside();
             if(!genwant(SHOT_SHOULDER, 0, side, focus, hasopp, opp, chase, anchor, pos)) continue;
             float score = scoreshot(pos, focus, hasopp, opp, SHOT_SHOULDER, false, 0, 0, jumpcheck, vel, game::specfov);
             if(score > 0 && score*spectvshotmapcambias > bestscore) { bestscore = score*spectvshotmapcambias; best = SHOT_SHOULDER; pendinggen.shot = SHOT_SHOULDER; pendinggen.yaw = 0; pendinggen.side = side; }

@@ -3942,7 +3942,7 @@ namespace game
             }
             if(thirdpersonview(true, hasfoc ? d : focus))
             {
-                float dist = d != player1 ? followdist : thirdpersondist, side = d != player1 ? followside : thirdpersonside;
+                float dist = d != player1 ? followdist : thirdpersondist, side = (d != player1 ? followside : thirdpersonside)*((gameent *)d)->handside();
                 if(d == player1 && emotecamera())
                 { // centre on the player, pulling out from and back into first person as the emote blends
                     float amt = player1->emoteblend(lastmillis, G(emoteblendtime));
