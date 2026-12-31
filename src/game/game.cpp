@@ -799,7 +799,11 @@ namespace game
         }
         const char *file = vanityfname(d, n, head);
         int ready = modelready(file, !type); // not every vanity has a model for everyone, but every head should
-        if(ready > 0) shown = file;
+        if(ready > 0)
+        {
+            shown = file;
+            d->look.partnoflip[type] = !vanityflips(n);
+        }
         else if(type) { if(ready < 0) shown = NULL; }
         else if(!shown || ready < 0) loopv(vanities) if(!vanities[i].type)
         {   // nobody goes without a head
@@ -813,8 +817,14 @@ namespace game
     // and with it the one it's fading in over, which goes once it has
     static const char *vanitylook(gameent *d, int n, int head, const char *&old)
     {
-        const char *&was = d->look.old[vanities[n].type], *prev = d->look.parts[vanities[n].type], *shown = vanityshown(d, n, head);
-        if(shown != prev) was = prev;
+        int type = vanities[n].type;
+        bool noflip = d->look.partnoflip[type];
+        const char *&was = d->look.old[type], *prev = d->look.parts[type], *shown = vanityshown(d, n, head);
+        if(shown != prev)
+        {
+            was = prev;
+            d->look.oldnoflip[type] = noflip;
+        }
         if(was && (!shown || was == shown || !modelarriving(shown))) was = NULL;
         old = was;
         return shown;
@@ -4915,11 +4925,11 @@ namespace game
                     if(file)
                     {
                         mdlattach[ai++] = modelattach(vanities[d->vitems[k]].tag, file);
-                        mdlattach[ai-1].noflip = !vanityflips(d->vitems[k]);
+                        mdlattach[ai-1].noflip = d->look.partnoflip[vanities[d->vitems[k]].type];
                         if(old)
                         {
                             mdlattach[ai++] = modelattach(vanities[d->vitems[k]].tag, old);
-                            mdlattach[ai-1].noflip = !vanityflips(d->vitems[k]);
+                            mdlattach[ai-1].noflip = d->look.oldnoflip[vanities[d->vitems[k]].type];
                         }
                         found[vanities[d->vitems[k]].type]++;
                         if(++count >= VANITYMAX) break;

@@ -463,9 +463,10 @@ struct playerlook
 {
     int gen; // of the list of vanities, which the names are from
     const char *parts[MAXLOOKPARTS], *old[MAXLOOKPARTS]; // and those they fade in over
+    bool partnoflip[MAXLOOKPARTS], oldnoflip[MAXLOOKPARTS]; // which of them aren't mirrored with the body
 
     playerlook() { reset(0); }
-    void reset(int n) { gen = n; loopi(MAXLOOKPARTS) parts[i] = old[i] = NULL; }
+    void reset(int n) { gen = n; loopi(MAXLOOKPARTS) { parts[i] = old[i] = NULL; partnoflip[i] = oldnoflip[i] = false; } }
 };
 
 struct animinterpinfo // used for animation blending of animated characters
