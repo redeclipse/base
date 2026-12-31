@@ -474,7 +474,7 @@ static inline bool triboxoverlap(const vec &radius, const vec &a, const vec &b, 
 }
 
 template<>
-inline void BIH::tricollide<COLLIDE_ELLIPSE>(const mesh &m, int tidx, physent *d, const vec &dir, float cutoff, const vec &center, const vec &radius, const matrix4x3 &orient, float &dist, const ivec &bo, const ivec &br)
+inline void BIH::tricollide<COLLIDE_ELLIPSE>(const mesh &m, int tidx, physent *d, const vec &dir, float cutoff, const vec &center, const vec &radius, const matrix4x3 &orient, bool mirrored, float &dist, const ivec &bo, const ivec &br)
 {
     if(m.tribbs[tidx].outside(bo, br)) return;
 
@@ -507,18 +507,17 @@ inline void BIH::tricollide<COLLIDE_ELLIPSE>(const mesh &m, int tidx, physent *d
 }
 
 template<>
-inline void BIH::tricollide<COLLIDE_OBB>(const mesh &m, int tidx, physent *d, const vec &dir, float cutoff, const vec &center, const vec &radius, const matrix4x3 &orient, float &dist, const ivec &bo, const ivec &br)
+inline void BIH::tricollide<COLLIDE_OBB>(const mesh &m, int tidx, physent *d, const vec &dir, float cutoff, const vec &center, const vec &radius, const matrix4x3 &orient, bool mirrored, float &dist, const ivec &bo, const ivec &br)
 {
     if(m.tribbs[tidx].outside(bo, br)) return;
 
     const tri &t = m.tris[tidx];
-    vec ma = m.getpos(t.vert[0]), mb = m.getpos(t.vert[1]), mc = m.getpos(t.vert[2]),
-        a = orient.transform(ma), b = orient.transform(mb), c = orient.transform(mc);
+    vec a = orient.transform(m.getpos(t.vert[0])), b = orient.transform(m.getpos(t.vert[1])), c = orient.transform(m.getpos(t.vert[2]));
     if(!triboxoverlap(radius, a, b, c)) return;
 
     vec n;
-    n.cross(ma, mb, mc);
-    n = orient.transformnormal(n).normalize(); // turned after, as a mirrored triangle winds the other way
+    n.cross(a, b, c).normalize();
+    if(mirrored) n.neg(); // its triangles wind the other way
     float pdist = -n.dot(a), r = radius.absdot(n);
     if(fabs(pdist) > r) return;
 
@@ -542,7 +541,7 @@ inline void BIH::tricollide<COLLIDE_OBB>(const mesh &m, int tidx, physent *d, co
 }
 
 template<int C>
-inline void BIH::collide(const mesh &m, physent *d, const vec &dir, float cutoff, const vec &center, const vec &radius, const matrix4x3 &orient, float &dist, node *curnode, const ivec &bo, const ivec &br)
+inline void BIH::collide(const mesh &m, physent *d, const vec &dir, float cutoff, const vec &center, const vec &radius, const matrix4x3 &orient, bool mirrored, float &dist, node *curnode, const ivec &bo, const ivec &br)
 {
     node *stack[128];
     int stacksize = 0;
@@ -563,12 +562,12 @@ inline void BIH::collide(const mesh &m, physent *d, const vec &dir, float cutoff
                     curnode += curnode->childindex(faridx);
                     continue;
                 }
-                else tricollide<C>(m, curnode->childindex(faridx), d, dir, cutoff, center, radius, orient, dist, bo, br);
+                else tricollide<C>(m, curnode->childindex(faridx), d, dir, cutoff, center, radius, orient, mirrored, dist, bo, br);
             }
         }
         else if(curnode->isleaf(nearidx))
         {
-            tricollide<C>(m, curnode->childindex(nearidx), d, dir, cutoff, center, radius, orient, dist, bo, br);
+            tricollide<C>(m, curnode->childindex(nearidx), d, dir, cutoff, center, radius, orient, mirrored, dist, bo, br);
             if(farsplit <= 0)
             {
                 if(!curnode->isleaf(faridx))
@@ -576,7 +575,7 @@ inline void BIH::collide(const mesh &m, physent *d, const vec &dir, float cutoff
                     curnode += curnode->childindex(faridx);
                     continue;
                 }
-                else tricollide<C>(m, curnode->childindex(faridx), d, dir, cutoff, center, radius, orient, dist, bo, br);
+                else tricollide<C>(m, curnode->childindex(faridx), d, dir, cutoff, center, radius, orient, mirrored, dist, bo, br);
             }
         }
         else
@@ -591,12 +590,12 @@ inline void BIH::collide(const mesh &m, physent *d, const vec &dir, float cutoff
                     }
                     else
                     {
-                        collide<C>(m, d, dir, cutoff, center, radius, orient, dist, &nodes[curnode->childindex(nearidx)], bo, br);
+                        collide<C>(m, d, dir, cutoff, center, radius, orient, mirrored, dist, &nodes[curnode->childindex(nearidx)], bo, br);
                         curnode += curnode->childindex(faridx);
                         continue;
                     }
                 }
-                else tricollide<C>(m, curnode->childindex(faridx), d, dir, cutoff, center, radius, orient, dist, bo, br);
+                else tricollide<C>(m, curnode->childindex(faridx), d, dir, cutoff, center, radius, orient, mirrored, dist, bo, br);
             }
             curnode += curnode->childindex(nearidx);
             continue;
@@ -634,7 +633,7 @@ bool BIH::ellipsecollide(physent *d, const vec &dir, float cutoff, mapmodelplace
         if(!(m.flags&MESH_COLLIDE) || m.flags&MESH_NOCLIP) continue;
         matrix4x3 morient;
         morient.mul(orient, m.xform);
-        collide<COLLIDE_ELLIPSE>(m, d, dir, cutoff, m.invxform.transform(bo), radius, morient, dist, m.nodes, icenter, iradius);
+        collide<COLLIDE_ELLIPSE>(m, d, dir, cutoff, m.invxform.transform(bo), radius, morient, place.mirrored(), dist, m.nodes, icenter, iradius);
     }
     return dist > -1e9f;
 }
@@ -671,7 +670,7 @@ bool BIH::boxcollide(physent *d, const vec &dir, float cutoff, mapmodelplace &pl
         if(!(m.flags&MESH_COLLIDE) || m.flags&MESH_NOCLIP) continue;
         matrix4x3 morient;
         morient.mul(dorient, dcenter, m.xform);
-        collide<COLLIDE_OBB>(m, d, ddir, cutoff, center, radius, morient, dist, m.nodes, icenter, iradius);
+        collide<COLLIDE_OBB>(m, d, ddir, cutoff, center, radius, morient, place.mirrored(), dist, m.nodes, icenter, iradius);
     }
     if(dist > -1e9f)
     {
