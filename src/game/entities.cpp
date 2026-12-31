@@ -2253,17 +2253,50 @@ namespace entities
         }
     }
 
+    // which attribute has the yaw it faces, or -1 if it has none or it spins
+    static int facingattr(const extentity &e)
+    {
+        int yaw = enttype[e.type].yawattr;
+        return e.attrs.inrange(yaw) && (e.attrs[yaw] >= 0 || (e.type != TELEPORT && e.type != MAPUI)) ? yaw : -1;
+    }
+
+    // whether its yaw is added to that of a selected rail, which turns along with it
+    static bool railsteers(extentity &e, int n)
+    {
+        if(e.type != MAPMODEL && e.type != MAPUI && e.type != CAMERA) return false;
+        loopv(entgroup) if(ents.inrange(entgroup[i]))
+        {
+            extentity &f = *ents[entgroup[i]];
+            if(f.type == RAIL && f.attrs[1]&(1<<RAIL_YAW) && f.links.find(n) >= 0) return true;
+        }
+        return false;
+    }
+
     void flipattrs(extentity &e, int n, int axis)
     {
-        if(e.type != MAPMODEL) return;
-        int across = axis == 2 ? 2 : 1; // pitch, or yaw
-        e.attrs[across] *= -1;
-        if(axis == 1) e.attrs[across] += 180;
-        e.attrs[3] *= -1; // roll
-        e.attrs[9+across] *= -1; // what it spins by
-        e.attrs[12] *= -1;
-        e.attrs[6] ^= 1<<(axis == 2 ? MDLF_FLIPV : MDLF_FLIPH);
-        attrflags(e);
+        if(axis == 2)
+        {
+            int pitch = enttype[e.type].pitchattr;
+            if(e.attrs.inrange(pitch) && (e.type != MAPUI || abs(e.attrs[pitch]) <= 180)) e.attrs[pitch] *= -1; // past that it faces the player
+        }
+        else
+        {
+            int yaw = facingattr(e);
+            if(yaw >= 0) e.attrs[yaw] = ((axis == 1 && !railsteers(e, n) ? 540 : 360) - e.attrs[yaw]%360)%360;
+        }
+        switch(e.type)
+        {
+            case MAPMODEL:
+                e.attrs[3] *= -1; // roll
+                e.attrs[axis == 2 ? 11 : 10] *= -1; // what it spins by
+                e.attrs[12] *= -1;
+                e.attrs[6] ^= 1<<(axis == 2 ? MDLF_FLIPV : MDLF_FLIPH);
+                attrflags(e);
+                break;
+            case DECAL: e.attrs[3] *= -1; break; // roll
+            case ROUTE: if(axis != 2) e.attrs[4] *= -1; break; // strafe
+            default: break;
+        }
     }
 
     void fixentity(int n, bool recurse, bool create, bool alter)
