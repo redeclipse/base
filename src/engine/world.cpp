@@ -1202,11 +1202,14 @@ void entreplace()
     const entity &c = entcopybuf[0];
     if(entgroup.length() || enthover.length())
     {
+        vector<int> replaced;
         groupedit({
             e.type = c.type;
             e.attrs.write(0, c.attrs);
-            loopvk(c.links) e.links.add(c.links[k]);
+            replaced.add(n);
         });
+        // links are sent on their own, and only take once others have the new type
+        loopv(replaced) loopvj(c.links) entities::linkents(replaced[i], c.links[j], true, true, false);
     }
     else newentity(c.type, c.attrs, true, false);
 }
