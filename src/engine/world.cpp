@@ -10,22 +10,16 @@ VARN(0, emptymap, _emptymap, 1, 0, 0);
 VAR(0, octaentsize, 0, 64, 1024);
 VAR(0, entselradius, 0, 2, 10);
 
-static inline void transformbb(const entity &e, vec &center, vec &radius)
-{
-    if(e.attrs[5] > 0) { float scale = e.attrs[5]/100.0f; center.mul(scale); radius.mul(scale); }
-    rotatebb(center, radius, e.attrs[1], e.attrs[2], e.attrs[3]);
-}
-
-static inline void mmboundbox(const entity &e, model *m, vec &center, vec &radius)
+static inline void mmboundbox(const extentity &e, model *m, vec &center, vec &radius)
 {
     m->boundbox(center, radius);
-    transformbb(e, center, radius);
+    mapmodelplace(e).bounds(center, radius);
 }
 
-static inline void mmcollisionbox(const entity &e, model *m, vec &center, vec &radius)
+static inline void mmcollisionbox(const extentity &e, model *m, vec &center, vec &radius)
 {
     m->collisionbox(center, radius);
-    transformbb(e, center, radius);
+    mapmodelplace(e).bounds(center, radius);
 }
 
 static inline void decalboundbox(const entity &e, DecalSlot &s, vec &center, vec &radius)

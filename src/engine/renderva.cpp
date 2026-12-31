@@ -3685,16 +3685,12 @@ static void genshadowmeshmapmodels(shadowmesh &m, int lists, shadowdrawinfo draw
         model *mm = loadmapmodel(e.attrs[0]);
         if(!mm || !mm->shadow || mm->animated() || (mm->alphashadow && mm->alphatested())) continue;
 
-        matrix4x3 orient;
-        orient.identity();
-        if(e.attrs[1]) orient.rotate_around_z(sincosmod360(e.attrs[1]));
-        if(e.attrs[2]) orient.rotate_around_x(sincosmod360(e.attrs[2]));
-        if(e.attrs[3]) orient.rotate_around_y(sincosmod360(-e.attrs[3]));
-        if(e.attrs[5] > 0) orient.scale(e.attrs[5]/100.0f);
-        orient.settranslation(e.o);
+        mapmodelplace place(e);
+        matrix4x3 orient(place.orient(), place.o);
+        orient.scale(place.scale);
 
         vec center;
-        float radius = mm->boundsphere(center)*(e.attrs[5] > 0 ? e.attrs[5]/100.0f : 1);
+        float radius = mm->boundsphere(center)*place.scale;
         center = orient.transform(center);
         if(shadowculled(center, radius, 1)) continue; // too small even in the finest shadow the light can have, so it's left out at any size
         if(lodmodels && mm->haslod()) // the LOD for its size in the finest shadow the light can have, as the camera could be anywhere

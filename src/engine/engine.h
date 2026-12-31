@@ -1277,6 +1277,26 @@ extern bool entselectionbox(extentity &e, vec &eo, vec &es, bool full = false);
 // rendermodel
 struct mapmodelinfo { string name; model *m, *collide; };
 
+// how a map model entity places its model in the world, which everything that collides with, marks or bounds one has to agree on
+struct mapmodelplace
+{
+    vec o; // where the model's origin goes
+    int yaw, pitch, roll;
+    float scale;
+
+    mapmodelplace(const extentity &e, int yaw, int pitch, int roll);
+    mapmodelplace(const extentity &e) : mapmodelplace(e, e.attrs[1], e.attrs[2], e.attrs[3]) {}
+
+    const matrix3 &orient() { if(!turned) turn(); return rot; } // only worked out when asked for, as most tests reject a model by its distance first
+    void bounds(vec &center, vec &radius); // turns a box of the model's into the box around it in the world, from the entity
+
+private:
+    matrix3 rot;
+    bool turned;
+
+    void turn();
+};
+
 extern vector<mapmodelinfo> mapmodels;
 extern void portmapmodels();
 

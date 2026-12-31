@@ -674,6 +674,26 @@ void rotatebb(vec &center, vec &radius, int yaw, int pitch, int roll)
     radius = orient.abstransform(radius);
 }
 
+mapmodelplace::mapmodelplace(const extentity &e, int yaw, int pitch, int roll)
+    : o(e.o), yaw(yaw), pitch(pitch), roll(roll), scale(e.attrs[5] > 0 ? e.attrs[5]/100.0f : 1), turned(false)
+{
+}
+
+void mapmodelplace::turn()
+{
+    rot.identity();
+    if(yaw) rot.rotate_around_z(sincosmod360(yaw));
+    if(pitch) rot.rotate_around_x(sincosmod360(pitch));
+    if(roll) rot.rotate_around_y(sincosmod360(-roll));
+    turned = true;
+}
+
+void mapmodelplace::bounds(vec &center, vec &radius)
+{
+    center = orient().transform(center.mul(scale));
+    radius = orient().abstransform(radius.mul(scale));
+}
+
 template<class E, class M>
 static inline bool mmcollide(physent *d, const vec &dir, const extentity &e, const vec &center, const vec &radius, int yaw, int pitch, int roll)
 {
@@ -823,28 +843,29 @@ bool mmcollide(physent *d, const vec &dir, float cutoff, octaentities &oc) // co
         if(!mcol) continue;
 
         vec center, radius;
-        float rejectradius = m->collisionbox(center, radius), scale = e.attrs[5] ? max(e.attrs[5]/100.0f, 1e-3f) : 1;
-        if(d->o.reject(e.o, d->radius + rejectradius*scale)) continue;
+        float rejectradius = m->collisionbox(center, radius);
+        mapmodelplace place(e);
+        if(d->o.reject(place.o, d->radius + rejectradius*place.scale)) continue;
 
-        int yaw = e.attrs[1], pitch = e.attrs[2], roll = e.attrs[3];
         if(mcol == COLLIDE_TRI || testtricol)
         {
             if(!m->bih && !m->setBIH()) continue;
             switch(testtricol ? testtricol : d->collidetype)
             {
                 case COLLIDE_ELLIPSE:
-                    if(m->bih->ellipsecollide(d, dir, cutoff, e.o, yaw, pitch, roll, scale)) return true;
+                    if(m->bih->ellipsecollide(d, dir, cutoff, place)) return true;
                     break;
                 case COLLIDE_OBB:
-                    if(m->bih->boxcollide(d, dir, cutoff, e.o, yaw, pitch, roll, scale)) return true;
+                    if(m->bih->boxcollide(d, dir, cutoff, place)) return true;
                     break;
                 default: continue;
             }
         }
         else
         {
-            center.mul(scale);
-            radius.mul(scale);
+            center.mul(place.scale);
+            radius.mul(place.scale);
+            int yaw = place.yaw, pitch = place.pitch, roll = place.roll;
             switch(d->collidetype)
             {
                 case COLLIDE_ELLIPSE:

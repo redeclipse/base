@@ -2007,15 +2007,10 @@ void writecollideobj(char *name)
 
     matrix4x3 xform;
     m->calctransform(xform);
-    float scale = mm->attrs[5] > 0 ? mm->attrs[5]/100.0f : 1;
-    int yaw = mm->attrs[1], pitch = mm->attrs[2], roll = mm->attrs[3];
-    matrix3 orient;
-    orient.identity();
-    if(scale != 1) orient.scale(scale);
-    if(yaw) orient.rotate_around_z(sincosmod360(yaw));
-    if(pitch) orient.rotate_around_x(sincosmod360(pitch));
-    if(roll) orient.rotate_around_y(sincosmod360(-roll));
-    xform.mul(orient, mm->o, matrix4x3(xform));
+    mapmodelplace place(*mm);
+    matrix3 orient(place.orient());
+    orient.scale(place.scale);
+    xform.mul(orient, place.o, matrix4x3(xform));
     xform.invert();
 
     ivec selmin = sel.o, selmax = ivec(sel.s).mul(sel.grid).add(sel.o);

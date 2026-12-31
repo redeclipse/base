@@ -325,38 +325,18 @@ bool mmintersect(const extentity &e, const vec &o, const vec &ray, float maxdist
     if(!m) return false;
     if((mode&RAY_ENTS)!=RAY_ENTS && (!m->collide || e.flags&EF_NOCOLLIDE)) return false;
     if(!m->bih && !m->setBIH()) return false;
-    float scale = e.attrs[5] ? 100.0f/e.attrs[5] : 1.0f;
-    vec mo = vec(o).sub(e.o).mul(scale), mray(ray);
+    mapmodelplace place(e);
+    float invscale = 1/place.scale;
+    vec mo = vec(o).sub(place.o).mul(invscale), mray(ray);
     float v = mo.dot(mray), inside = m->bih->entradius - mo.squaredlen();
     if((inside < 0 && v > 0) || inside + v*v < 0) return false;
-    int yaw = e.attrs[1], pitch = e.attrs[2], roll = e.attrs[3];
-    if(yaw != 0)
-    {
-        const vec2 &rot = sincosmod360(-yaw);
-        mo.rotate_around_z(rot);
-        mray.rotate_around_z(rot);
-    }
-    if(pitch != 0)
-    {
-        const vec2 &rot = sincosmod360(-pitch);
-        mo.rotate_around_x(rot);
-        mray.rotate_around_x(rot);
-    }
-    if(roll != 0)
-    {
-        const vec2 &rot = sincosmod360(roll);
-        mo.rotate_around_y(rot);
-        mray.rotate_around_y(rot);
-    }
-    if(m->bih->traverse(mo, mray, maxdist ? maxdist*scale : 1e16f, dist, mode))
-    {
-        dist /= scale;
-        if(roll != 0) hitsurface.rotate_around_y(sincosmod360(-roll));
-        if(pitch != 0) hitsurface.rotate_around_x(sincosmod360(pitch));
-        if(yaw != 0) hitsurface.rotate_around_z(sincosmod360(yaw));
-        return true;
-    }
-    return false;
+    const matrix3 &orient = place.orient();
+    mo = orient.transposedtransform(mo);
+    mray = orient.transposedtransform(mray);
+    if(!m->bih->traverse(mo, mray, maxdist ? maxdist*invscale : 1e16f, dist, mode)) return false;
+    dist *= place.scale;
+    hitsurface = orient.transform(hitsurface);
+    return true;
 }
 
 static inline float segmentdistance(const vec &d1, const vec &d2, const vec &r)
@@ -625,20 +605,16 @@ inline void BIH::collide(const mesh &m, physent *d, const vec &dir, float cutoff
 }
 
 
-bool BIH::ellipsecollide(physent *d, const vec &dir, float cutoff, const vec &o, int yaw, int pitch, int roll, float scale)
+bool BIH::ellipsecollide(physent *d, const vec &dir, float cutoff, mapmodelplace &place)
 {
     if(!numnodes) return false;
 
     vec center(d->o.x, d->o.y, d->o.z + 0.5f*(d->aboveeye - d->height)),
         radius(d->radius, d->radius, 0.5f*(d->height + d->aboveeye));
-    center.sub(o);
-    if(scale != 1) { float invscale = 1/scale; center.mul(invscale); radius.mul(invscale); }
+    center.sub(place.o);
+    if(place.scale != 1) { float invscale = 1/place.scale; center.mul(invscale); radius.mul(invscale); }
 
-    matrix3 orient;
-    orient.identity();
-    if(yaw) orient.rotate_around_z(sincosmod360(yaw));
-    if(pitch) orient.rotate_around_x(sincosmod360(pitch));
-    if(roll) orient.rotate_around_y(sincosmod360(-roll));
+    const matrix3 &orient = place.orient();
 
     vec bo = orient.transposedtransform(center), br = orient.abstransposedtransform(radius);
     if(bo.x + br.x < bbmin.x || bo.y + br.y < bbmin.y || bo.z + br.z < bbmin.z ||
@@ -661,20 +637,16 @@ bool BIH::ellipsecollide(physent *d, const vec &dir, float cutoff, const vec &o,
     return dist > -1e9f;
 }
 
-bool BIH::boxcollide(physent *d, const vec &dir, float cutoff, const vec &o, int yaw, int pitch, int roll, float scale)
+bool BIH::boxcollide(physent *d, const vec &dir, float cutoff, mapmodelplace &place)
 {
     if(!numnodes) return false;
 
     vec center(d->o.x, d->o.y, d->o.z + 0.5f*(d->aboveeye - d->height)),
         radius(d->xradius, d->yradius, 0.5f*(d->height + d->aboveeye));
-    center.sub(o);
-    if(scale != 1) { float invscale = 1/scale; center.mul(invscale); radius.mul(invscale); }
+    center.sub(place.o);
+    if(place.scale != 1) { float invscale = 1/place.scale; center.mul(invscale); radius.mul(invscale); }
 
-    matrix3 orient;
-    orient.identity();
-    if(yaw) orient.rotate_around_z(sincosmod360(yaw));
-    if(pitch) orient.rotate_around_x(sincosmod360(pitch));
-    if(roll) orient.rotate_around_y(sincosmod360(-roll));
+    const matrix3 &orient = place.orient();
 
     vec bo = orient.transposedtransform(center), br = orient.abstransposedtransform(vec(d->radius, d->radius, radius.z));
     if(bo.x + br.x < bbmin.x || bo.y + br.y < bbmin.y || bo.z + br.z < bbmin.z ||
@@ -786,26 +758,22 @@ void BIH::genstaintris(stainrenderer *s, const mesh &m, const vec &center, float
     }
 }
 
-void BIH::genstaintris(stainrenderer *s, const vec &staincenter, float stainradius, const vec &o, int yaw, int pitch, int roll, float scale)
+void BIH::genstaintris(stainrenderer *s, const vec &staincenter, float stainradius, mapmodelplace &place)
 {
     if(!numnodes) return;
 
-    vec center = vec(staincenter).sub(o);
+    vec center = vec(staincenter).sub(place.o);
     float radius = stainradius;
-    if(scale != 1) { float invscale = 1/scale; center.mul(invscale); radius *= invscale; }
+    if(place.scale != 1) { float invscale = 1/place.scale; center.mul(invscale); radius *= invscale; }
 
-    matrix3 orient;
-    orient.identity();
-    if(yaw) orient.rotate_around_z(sincosmod360(yaw));
-    if(pitch) orient.rotate_around_x(sincosmod360(pitch));
-    if(roll) orient.rotate_around_y(sincosmod360(-roll));
+    matrix3 orient(place.orient());
 
     vec bo = orient.transposedtransform(center);
     if(bo.x + radius < bbmin.x || bo.y + radius < bbmin.y || bo.z + radius < bbmin.z ||
        bo.x - radius > bbmax.x || bo.y - radius > bbmax.y || bo.z - radius > bbmax.z)
         return;
 
-    orient.scale(scale);
+    orient.scale(place.scale);
 
     ivec imin = ivec::floor(vec(bo).sub(radius)), imax = ivec::ceil(vec(bo).add(radius)),
          icenter = ivec(imin).add(imax).div(2),
@@ -816,7 +784,7 @@ void BIH::genstaintris(stainrenderer *s, const vec &staincenter, float stainradi
         mesh &m = meshes[i];
         if(!(m.flags&MESH_RENDER) || m.flags&MESH_ALPHA) continue;
         matrix4x3 morient;
-        morient.mul(orient, o, m.xform);
+        morient.mul(orient, place.o, m.xform);
         genstaintris(s, m, m.invxform.transform(bo), radius, morient, m.nodes, icenter, iradius);
     }
 }
