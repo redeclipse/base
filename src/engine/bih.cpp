@@ -389,47 +389,27 @@ static inline float trisegmentdistance(const vec &a, const vec &b, const vec &c,
     nab.cross(n, ab);
     nbc.cross(n, bc);
     nca.cross(n, ca);
-    float dp = n.dot(ap), dq = n.dot(aq), dist;
-    if(ap.dot(nab) < 0) // P outside AB
+    float dp = n.dot(ap), dq = n.dot(aq), area = n.squaredlen(),
+          pab = ap.dot(nab), pbc = bp.dot(nbc), pca = cp.dot(nca), // negative where P is outside that edge
+          qab = aq.dot(nab), qbc = bq.dot(nbc), qca = aq.dot(nca),
+          dist = 1e16f;
+    if(dp > 0 ? dq < 0 : dp < 0 && dq > 0) // P and Q on different sides of triangle
     {
-        dist = segmentdistance(ab, pq, ap);
-        if(bq.dot(nbc) < 0) dist = min(dist, segmentdistance(bc, pq, bp)); // Q outside BC
-        else if(aq.dot(nca) < 0) dist = min(dist, segmentdistance(pq, ca, cp)); // Q outside CA
-        else if(aq.dot(nab) >= 0) dist = min(dist, dq*dq/n.squaredlen()); // Q inside AB
-        else return dist;
+        vec e = vec().cross(pq, ap);
+        float det = dp - dq, v = ca.dot(e), w = ab.dot(e);
+        if(det < 0) { det = -det; v = -v; w = -w; }
+        if(v >= 0 && w >= 0 && v + w <= det) return 0; // segment intersects triangle
     }
-    else if(bp.dot(nbc) < 0) // P outside BC
+    if(area > 0)
     {
-        dist = segmentdistance(bc, pq, bp);
-        if(aq.dot(nca) < 0) dist = min(dist, segmentdistance(ca, pq, cp)); // Q outside CA
-        else if(aq.dot(nab) < 0) dist = min(dist, segmentdistance(ab, pq, ap)); // Q outside AB
-        else if(bq.dot(nbc) >= 0) dist = min(dist, dq*dq/n.squaredlen()); // Q inside BC
-        else return dist;
+        if(pab >= 0 && pbc >= 0 && pca >= 0) dist = dp*dp/area; // P inside
+        if(qab >= 0 && qbc >= 0 && qca >= 0) dist = min(dist, dq*dq/area); // Q inside
     }
-    else if(cp.dot(nca) < 0) // P outside CA
-    {
-        dist = segmentdistance(ca, pq, cp);
-        if(aq.dot(nab) < 0) dist = min(dist, segmentdistance(ab, pq, ap)); // Q outside AB
-        else if(bq.dot(nbc) < 0) dist = min(dist, segmentdistance(bc, pq, bp)); // Q outside BC
-        else if(aq.dot(nca) >= 0) dist = min(dist, dq*dq/n.squaredlen()); // Q inside CA
-        else return dist;
-    }
-    else if(aq.dot(nab) < 0) dist = min(segmentdistance(ab, pq, ap), dp); // Q outside AB
-    else if(bq.dot(nbc) < 0) dist = min(segmentdistance(bc, pq, bp), dp); // Q outside BC
-    else if(aq.dot(nca) < 0) dist = min(segmentdistance(ca, pq, cp), dp); // Q outside CA
-    else // both P and Q inside
-    {
-        if(dp > 0 ? dq <= 0 : dq >= 0) return 0; // P and Q on different sides of triangle
-        dist = min(dp*dp, dq*dq)/n.squaredlen();
-        return dist;
-    }
-    if(dp > 0 ? dq >= 0 : dq <= 0) return dist; // both P and Q on same side of triangle
-    vec e = vec().cross(pq, ap);
-    float det = fabs(dq - dp), v = ca.dot(e);
-    if(v < 0 || v > det) return dist;
-    float w = ab.dot(e);
-    if(w < 0 || v + w > det) return dist;
-    return 0; // segment intersects triangle
+    // an edge can only be nearest if P or Q isn't inside it
+    if(pab <= 0 || qab <= 0) dist = min(dist, segmentdistance(ab, pq, ap));
+    if(pbc <= 0 || qbc <= 0) dist = min(dist, segmentdistance(bc, pq, bp));
+    if(pca <= 0 || qca <= 0) dist = min(dist, segmentdistance(ca, pq, cp));
+    return dist;
 }
 
 static inline bool triboxoverlap(const vec &radius, const vec &a, const vec &b, const vec &c)
@@ -481,12 +461,11 @@ inline void BIH::tricollide<COLLIDE_ELLIPSE>(const mesh &m, int tidx, physent *d
     const tri &t = m.tris[tidx];
     vec a = m.getpos(t.vert[0]), b = m.getpos(t.vert[1]), c = m.getpos(t.vert[2]),
         zdir = vec(orient.rowz()).mul(m.invscale*m.invscale*(radius.z - radius.x));
-    if(trisegmentdistance(a, b, c, vec(center).sub(zdir), vec(center).add(zdir)) > m.invscale*m.invscale*radius.x*radius.x) return;
-
     vec n;
     n.cross(a, b, c).normalize();
     float pdist = (n.dot(vec(center).sub(a)) - fabs(n.dot(zdir)))*m.scale - radius.x;
     if(pdist > 0 || pdist <= dist) return;
+    if(trisegmentdistance(a, b, c, vec(center).sub(zdir), vec(center).add(zdir)) > m.invscale*m.invscale*radius.x*radius.x) return;
 
     collideinside++;
 
