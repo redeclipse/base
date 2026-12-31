@@ -163,6 +163,14 @@ struct model
         return p.bih;
     }
 
+    // has its boxes and triangles worked out again when they're next needed
+    void resetshape()
+    {
+        bbradius = collideradius = vec(-1, -1, -1);
+        DELETEP(bih);
+        poses.deletecontents();
+    }
+
     void boundbox(vec &center, vec &radius)
     {
         if(bbradius.x < 0)

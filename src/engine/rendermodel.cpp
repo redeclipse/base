@@ -3317,7 +3317,7 @@ namespace modeledit
             case ROLL: m->offsetroll = val; break;
             default: return;
         }
-        m->bbradius = m->collideradius = vec(-1, -1, -1); // worked out again from the new placement
+        m->resetshape();
     }
 
     // the angles iqmtag takes, the inverse of how it builds the tag's rotation
