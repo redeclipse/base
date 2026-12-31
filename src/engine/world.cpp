@@ -1193,6 +1193,7 @@ void entpaste()
     keepents = 0;
     int j = 0;
     groupeditundo(e.type = entcopybuf[j++].type;);
+    undonext = true; // what's done to the selection after this is a step of its own
 }
 COMMAND(0, entpaste, "");
 
