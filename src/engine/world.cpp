@@ -610,7 +610,7 @@ void entrotate(int *cw)
     if(noentedit()) return;
     int d = dimension(sel.orient);
     int dd = (*cw<0) == dimcoord(sel.orient) ? R[d] : C[d];
-    float mid = sel.s[dd]*sel.grid/2+sel.o[dd];
+    float mid = max(sel.s[R[d]], sel.s[C[d]])*sel.grid/2+sel.o[dd]; // the cubes are made square first
     vec s(sel.o.v);
     groupeditundo(
         e.o[dd] -= (e.o[dd]-mid)*2;
