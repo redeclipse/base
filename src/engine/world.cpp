@@ -597,10 +597,14 @@ void pasteundoents(undoblock *u, bool sendlinks)
     entities::restorelinks(group, u->links(), u->numlinks, sendlinks);
 }
 
-// the side entities are flipped across or turned on: the side of the selected cubes, or without any, the side pointed at
-static int entturnside()
+extern int geteditorient(int curorient, int axis);
+
+// the side entities are flipped across or turned on: the side of the selected cubes, or without any, the side pointed at, or the one given when the cursor is away from the world
+static int entturnside(bool away, int side)
 {
-    return havesel || enthover.empty() ? sel.orient : entorient;
+    if(havesel) return sel.orient;
+    if(away) return side; // clicking a button points at nothing
+    return enthover.empty() ? sel.orient : entorient;
 }
 
 // what a vertical flip turns a map model over about, the middle of its height, or the position of anything else
@@ -648,30 +652,30 @@ static void flipent(extentity &e, int n, int d, float mid)
     e.o.add(pivot.sub(entpivot(e)));
 }
 
-static void flipents()
+static void flipents(bool away)
 {
     if(entgroup.empty()) return;
     bool step = entlooplevel <= 0;
     if(step) undonext = true; // each is undone on its own, as it is for the cubes
-    int d = dimension(entturnside());
+    int d = dimension(entturnside(away, geteditorient(-1, -1)));
     float mid = entgroupmid(d, d == 2);
     groupeditundo(flipent(e, n, d, mid));
     if(step) undonext = true;
 }
 
-void entflip()
+void entflip(int *away)
 {
     if(noentedit()) return;
-    if(havesel) flipents();
-    else addimplicit(flipents());
+    if(havesel) flipents(*away!=0);
+    else addimplicit(flipents(*away!=0));
 }
 
-static void turnents(int cw)
+static void turnents(int cw, bool away)
 {
     if(entgroup.empty()) return;
     bool step = entlooplevel <= 0;
     if(step) undonext = true; // each is undone on its own, as it is for the cubes
-    int orient = entturnside(), d = dimension(orient), dd = (cw<0) == dimcoord(orient) ? R[d] : C[d];
+    int orient = entturnside(away, O_TOP), d = dimension(orient), dd = (cw<0) == dimcoord(orient) ? R[d] : C[d];
     vec mid(0, 0, 0);
     float size = max(sel.s[R[d]], sel.s[C[d]])*sel.grid; // the cubes are made square first
     loopk(3) if(k != d) mid[k] = havesel ? sel.o[k] + size/2 : entgroupmid(k)/2;
@@ -685,11 +689,11 @@ static void turnents(int cw)
     if(step) undonext = true;
 }
 
-void entrotate(int *cw)
+void entrotate(int *cw, int *away)
 {
     if(noentedit()) return;
-    if(havesel) turnents(*cw);
-    else addimplicit(turnents(*cw));
+    if(havesel) turnents(*cw, *away!=0);
+    else addimplicit(turnents(*cw, *away!=0));
 }
 
 VAR(IDF_PERSIST, entselmdlbox, 0, 0, 1); // wanted this off in RE
@@ -763,7 +767,6 @@ extern void boxs(int orient, vec o, const vec &s, float size);
 extern void boxs(int orient, vec o, const vec &s);
 extern void boxs3D(const vec &o, vec s, int g);
 extern bool editmoveplane(const vec &o, const vec &ray, int d, float off, vec &handle, vec &dest, bool first);
-extern int geteditorient(int curorient, int axis);
 
 int entmoving = 0;
 int entmoveaxis = -1;
@@ -1068,8 +1071,8 @@ void entautoview(int *dir, int *isidx)
 }
 
 COMMAND(0, entautoview, "ii");
-COMMAND(0, entflip, "");
-COMMAND(0, entrotate, "i");
+COMMAND(0, entflip, "i");
+COMMAND(0, entrotate, "ii");
 COMMAND(0, entpush, "i");
 
 void delent()
