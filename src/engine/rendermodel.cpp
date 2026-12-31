@@ -2839,7 +2839,11 @@ model *prepmapmodel(int idx, entmodelstate &state)
     vec bbradius;
     m->boundbox(state.center, bbradius);
     state.flipz = state.center.z; // a detail level's or a separate collision model's own middle can differ
-    if(int pose = m->pose(int(state.pitch), state.flags)) m->boundbox(state.center, bbradius, pose);
+    if(int pose = m->pose(int(state.pitch), state.flags))
+    {
+        m->boundbox(state.center, bbradius, pose);
+        if(state.flags&MDL_FLIPV) state.center.z = 2*state.flipz - state.center.z; // it turns over about its middle when it isn't pitched
+    }
     state.radius = bbradius.magnitude();
     state.center.mul(state.size);
     if(state.flags&MDL_FLIPH) state.center.x = -state.center.x;
