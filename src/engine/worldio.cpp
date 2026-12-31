@@ -2062,7 +2062,7 @@ void writecollideobj(char *name)
     }
     f->printf("\n");
     for(int i = 0; i < tris.length(); i += 3)
-       f->printf("f %d %d %d\n", tris[i+2]+1, tris[i+1]+1, tris[i]+1);
+       f->printf("f %d %d %d\n", tris[i+(place.mirrored() ? 0 : 2)]+1, tris[i+1]+1, tris[i+(place.mirrored() ? 2 : 0)]+1); // taking the mirroring back out turns them round
     f->printf("\n");
 
     delete f;

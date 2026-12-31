@@ -59,6 +59,7 @@ struct model
         if(spinyaw || spinpitch || spinroll || wind) return true;
         return false;
     }
+    virtual bool hasanims() const { return false; } // has animations of its own, beyond spinning and the wind
     virtual bool windonly() const { return wind && !spinyaw && !spinpitch && !spinroll; } // the wind is all that moves it
     bool spins() const { return spinyaw || spinpitch || spinroll; } // it turns with the time by itself
     virtual uint animkey() { return key; } // what a dynent's animation blending belongs to, shared by detail levels with one skeleton

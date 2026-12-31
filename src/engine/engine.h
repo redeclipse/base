@@ -1277,21 +1277,26 @@ extern bool entselectionbox(extentity &e, vec &eo, vec &es, bool full = false);
 // rendermodel
 struct mapmodelinfo { string name; model *m, *collide; };
 
+extern int mapmodelflips(const extentity &e); // the MDL_FLIP flags it's shown with
+
 // how a map model entity places its model in the world, which everything that collides with, marks or bounds one has to agree on
 struct mapmodelplace
 {
-    vec o; // where the model's origin goes
-    int yaw, pitch, roll;
+    vec o; // where the model's origin goes, which a vertical flip moves away from the entity
+    int yaw, pitch, roll, flips;
     float scale;
 
     mapmodelplace(const extentity &e, int yaw, int pitch, int roll);
     mapmodelplace(const extentity &e) : mapmodelplace(e, e.attrs[1], e.attrs[2], e.attrs[3]) {}
 
     const matrix3 &orient() { if(!turned) turn(); return rot; } // only worked out when asked for, as most tests reject a model by its distance first
+    bool mirrored() const { return mdlmirrored(flips); } // its triangles wind the other way
+    vec flipped(const vec &p) const; // scales and flips a point of the model's, which only needs turning about the entity after
     void bounds(vec &center, vec &radius); // turns a box of the model's into the box around it in the world, from the entity
 
 private:
-    matrix3 rot;
+    matrix3 rot; // with the flips
+    float lift; // how far up a vertical flip moves the model's origin, before turning
     bool turned;
 
     void turn();

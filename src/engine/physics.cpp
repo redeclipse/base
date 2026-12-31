@@ -674,9 +674,23 @@ void rotatebb(vec &center, vec &radius, int yaw, int pitch, int roll)
     radius = orient.abstransform(radius);
 }
 
-mapmodelplace::mapmodelplace(const extentity &e, int yaw, int pitch, int roll)
-    : o(e.o), yaw(yaw), pitch(pitch), roll(roll), scale(e.attrs[5] > 0 ? e.attrs[5]/100.0f : 1), turned(false)
+int mapmodelflips(const extentity &e)
 {
+    if(!(e.flags&(EF_FLIPH|EF_FLIPV)) || !mapmodels.inrange(e.attrs[0])) return 0;
+    const model *m = mapmodels[e.attrs[0]].m;
+    if(!m || m->hasanims()) return 0; // animated ones aren't flipped yet
+    return (e.flags&EF_FLIPH ? MDL_FLIPH : 0)|(e.flags&EF_FLIPV ? MDL_FLIPV : 0);
+}
+
+mapmodelplace::mapmodelplace(const extentity &e, int yaw, int pitch, int roll)
+    : o(e.o), yaw(yaw), pitch(pitch), roll(roll), flips(mapmodelflips(e)), scale(e.attrs[5] > 0 ? e.attrs[5]/100.0f : 1), lift(0), turned(false)
+{
+    if(!(flips&MDL_FLIPV)) return;
+    vec center, radius;
+    mapmodels[e.attrs[0]].m->boundbox(center, radius); // always the model that's drawn, as a separate collision model's own middle can differ
+    lift = 2*center.z*scale;
+    turn();
+    o.sub(vec(rot.c).mul(lift)); // the flip has turned this axis over
 }
 
 void mapmodelplace::turn()
@@ -685,12 +699,20 @@ void mapmodelplace::turn()
     if(yaw) rot.rotate_around_z(sincosmod360(yaw));
     if(pitch) rot.rotate_around_x(sincosmod360(pitch));
     if(roll) rot.rotate_around_y(sincosmod360(-roll));
+    if(flips&MDL_FLIPH) rot.a.neg();
+    if(flips&MDL_FLIPV) rot.c.neg();
     turned = true;
+}
+
+vec mapmodelplace::flipped(const vec &p) const
+{
+    return vec(flips&MDL_FLIPH ? -p.x : p.x, p.y, flips&MDL_FLIPV ? -p.z : p.z).mul(scale).addz(lift);
 }
 
 void mapmodelplace::bounds(vec &center, vec &radius)
 {
     center = orient().transform(center.mul(scale));
+    if(lift) center.sub(vec(rot.c).mul(lift));
     radius = orient().abstransform(radius.mul(scale));
 }
 
@@ -863,7 +885,7 @@ bool mmcollide(physent *d, const vec &dir, float cutoff, octaentities &oc) // co
         }
         else
         {
-            center.mul(place.scale);
+            center = place.flipped(center);
             radius.mul(place.scale);
             int yaw = place.yaw, pitch = place.pitch, roll = place.roll;
             switch(d->collidetype)

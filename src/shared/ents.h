@@ -152,7 +152,9 @@ enum
     EF_FULLBRIGHT = 1<<12,
     EF_NOLOD      = 1<<13,
     EF_ONLYSHADOW = 1<<14,
-    EF_STATICSHADOW = 1<<15
+    EF_STATICSHADOW = 1<<15,
+    EF_FLIPH      = 1<<16,
+    EF_FLIPV      = 1<<17
 };
 
 typedef smallvector<int> attrvector;
@@ -187,7 +189,7 @@ enum
     MDL_STATICSHADOW        = 1<<18,
     MDL_FORCEFULLBRIGHT     = 1<<19,
     MDL_FLIPH               = 1<<20, // left and right swapped, in the model's own space
-    MDL_FLIPV               = 1<<21, // top and bottom swapped
+    MDL_FLIPV               = 1<<21, // top and bottom swapped, keeping to the same height
     MDL_FLIP                = MDL_FLIPH|MDL_FLIPV,
 };
 
@@ -216,6 +218,7 @@ struct entmodelstate
 {
     int anim, flags, basetime, basetime2, lastspin;
     float yaw, pitch, roll, size, radius, speed, speed2, lodscale, windscale;
+    float flipz; // the height a vertical flip turns the model over about, before its size, which is the middle of its bounds
     int blendtime; // blend into a new animation over this long, 0 for animationinterpolationtime
     vec o, center;
     vec4 color;
@@ -227,7 +230,7 @@ struct entmodelstate
     {
         size = speed = speed2 = lodscale = 1;
         anim = flags = basetime = basetime2 = lastspin = blendtime = 0;
-        yaw = pitch = roll = radius = 0;
+        yaw = pitch = roll = radius = flipz = 0;
         windscale = 1;
         o = center = vec(0, 0, 0);
         color = vec4(1, 1, 1, 1);

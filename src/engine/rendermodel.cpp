@@ -2839,9 +2839,9 @@ model *prepmapmodel(int idx, entmodelstate &state)
     vec bbradius;
     m->boundbox(state.center, bbradius);
     state.radius = bbradius.magnitude();
+    state.flipz = state.center.z; // a detail level's or a separate collision model's own middle can differ
     state.center.mul(state.size);
     if(state.flags&MDL_FLIPH) state.center.x = -state.center.x;
-    if(state.flags&MDL_FLIPV) state.center.z = -state.center.z;
     if(state.roll) state.center.rotate_around_y(-state.roll*RAD);
     if(state.pitch && m->pitched()) state.center.rotate_around_x(state.pitch*RAD);
     state.center.rotate_around_z(state.yaw*RAD);
@@ -2926,9 +2926,9 @@ void rendermodel(const char *mdl, modelstate &state, dynent *d)
         if(state.anim&ANIM_RAGDOLL) state.flags &= ~(MDL_CULL_VFC | MDL_CULL_OCCLUDED | MDL_CULL_QUERY);
     }
 
+    state.flipz = state.center.z; // a detail level's or a separate collision model's own middle can differ
     state.center.mul(state.size);
     if(state.flags&MDL_FLIPH) state.center.x = -state.center.x;
-    if(state.flags&MDL_FLIPV) state.center.z = -state.center.z;
     if(state.roll) state.center.rotate_around_y(-state.roll*RAD);
     if(state.pitch && m->pitched()) state.center.rotate_around_x(state.pitch*RAD);
     state.center.rotate_around_z(state.yaw*RAD);

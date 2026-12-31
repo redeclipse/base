@@ -818,6 +818,7 @@ void getmapmodelstate(extentity &e, entmodelstate &mdl)
     if(e.attrs[19] > 0) mdl.speed = e.attrs[19]/100.f;
     if(e.flags&EF_FULLBRIGHT) mdl.flags |= MDL_FORCEFULLBRIGHT;
     if(e.flags&EF_NOLOD) mdl.flags |= MDL_NOLOD;
+    mdl.flags |= mapmodelflips(e);
     if(e.flags&EF_ONLYSHADOW && !editmode) mdl.flags |= MDL_ONLYSHADOW; // mappers still need to see it to select it
     if(e.flags&EF_STATICSHADOW && !e.lastemit && !e.dynamic()) mdl.flags |= MDL_STATICSHADOW; // triggers and rails must keep their shadows with them
 }
@@ -3710,6 +3711,7 @@ static void genshadowmeshmapmodels(shadowmesh &m, int lists, shadowdrawinfo draw
         loopv(tris)
         {
             triangle &t = tris[i];
+            if(place.mirrored()) swap(t.b, t.c); // it's culled by which way it winds
             addshadowmeshtri(m, lists, draws, t.a, t.b, t.c);
         }
 

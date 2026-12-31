@@ -512,11 +512,13 @@ inline void BIH::tricollide<COLLIDE_OBB>(const mesh &m, int tidx, physent *d, co
     if(m.tribbs[tidx].outside(bo, br)) return;
 
     const tri &t = m.tris[tidx];
-    vec a = orient.transform(m.getpos(t.vert[0])), b = orient.transform(m.getpos(t.vert[1])), c = orient.transform(m.getpos(t.vert[2]));
+    vec ma = m.getpos(t.vert[0]), mb = m.getpos(t.vert[1]), mc = m.getpos(t.vert[2]),
+        a = orient.transform(ma), b = orient.transform(mb), c = orient.transform(mc);
     if(!triboxoverlap(radius, a, b, c)) return;
 
     vec n;
-    n.cross(a, b, c).normalize();
+    n.cross(ma, mb, mc);
+    n = orient.transformnormal(n).normalize(); // turned after, as a mirrored triangle winds the other way
     float pdist = -n.dot(a), r = radius.absdot(n);
     if(fabs(pdist) > r) return;
 
@@ -679,7 +681,7 @@ bool BIH::boxcollide(physent *d, const vec &dir, float cutoff, mapmodelplace &pl
     return false;
 }
 
-inline void BIH::genstaintris(stainrenderer *s, const mesh &m, int tidx, const vec &center, float radius, const matrix4x3 &orient, const ivec &bo, const ivec &br)
+inline void BIH::genstaintris(stainrenderer *s, const mesh &m, int tidx, const vec &center, float radius, const matrix4x3 &orient, bool mirrored, const ivec &bo, const ivec &br)
 {
     if(m.tribbs[tidx].outside(bo, br)) return;
 
@@ -687,14 +689,14 @@ inline void BIH::genstaintris(stainrenderer *s, const mesh &m, int tidx, const v
     vec v[3] =
     {
         orient.transform(m.getpos(t.vert[0])),
-        orient.transform(m.getpos(t.vert[1])),
-        orient.transform(m.getpos(t.vert[2]))
+        orient.transform(m.getpos(t.vert[mirrored ? 2 : 1])),
+        orient.transform(m.getpos(t.vert[mirrored ? 1 : 2]))
     };
 
     genstainmmtri(s, v);
 }
 
-void BIH::genstaintris(stainrenderer *s, const mesh &m, const vec &center, float radius, const matrix4x3 &orient, node *curnode, const ivec &bo, const ivec &br)
+void BIH::genstaintris(stainrenderer *s, const mesh &m, const vec &center, float radius, const matrix4x3 &orient, bool mirrored, node *curnode, const ivec &bo, const ivec &br)
 {
     node *stack[128];
     int stacksize = 0;
@@ -715,12 +717,12 @@ void BIH::genstaintris(stainrenderer *s, const mesh &m, const vec &center, float
                     curnode += curnode->childindex(faridx);
                     continue;
                 }
-                else genstaintris(s, m, curnode->childindex(faridx), center, radius, orient, bo, br);
+                else genstaintris(s, m, curnode->childindex(faridx), center, radius, orient, mirrored, bo, br);
             }
         }
         else if(curnode->isleaf(nearidx))
         {
-            genstaintris(s, m, curnode->childindex(nearidx), center, radius, orient, bo, br);
+            genstaintris(s, m, curnode->childindex(nearidx), center, radius, orient, mirrored, bo, br);
             if(farsplit <= 0)
             {
                 if(!curnode->isleaf(faridx))
@@ -728,7 +730,7 @@ void BIH::genstaintris(stainrenderer *s, const mesh &m, const vec &center, float
                     curnode += curnode->childindex(faridx);
                     continue;
                 }
-                else genstaintris(s, m, curnode->childindex(faridx), center, radius, orient, bo, br);
+                else genstaintris(s, m, curnode->childindex(faridx), center, radius, orient, mirrored, bo, br);
             }
         }
         else
@@ -743,12 +745,12 @@ void BIH::genstaintris(stainrenderer *s, const mesh &m, const vec &center, float
                     }
                     else
                     {
-                        genstaintris(s, m, center, radius, orient, &nodes[curnode->childindex(nearidx)], bo, br);
+                        genstaintris(s, m, center, radius, orient, mirrored, &nodes[curnode->childindex(nearidx)], bo, br);
                         curnode += curnode->childindex(faridx);
                         continue;
                     }
                 }
-                else genstaintris(s, m, curnode->childindex(faridx), center, radius, orient, bo, br);
+                else genstaintris(s, m, curnode->childindex(faridx), center, radius, orient, mirrored, bo, br);
             }
             curnode += curnode->childindex(nearidx);
             continue;
@@ -785,7 +787,7 @@ void BIH::genstaintris(stainrenderer *s, const vec &staincenter, float stainradi
         if(!(m.flags&MESH_RENDER) || m.flags&MESH_ALPHA) continue;
         matrix4x3 morient;
         morient.mul(orient, place.o, m.xform);
-        genstaintris(s, m, m.invxform.transform(bo), radius, morient, m.nodes, icenter, iradius);
+        genstaintris(s, m, m.invxform.transform(bo), radius, morient, place.mirrored(), m.nodes, icenter, iradius);
     }
 }
 

@@ -1241,14 +1241,16 @@ struct animmodel : model
                 matrixstack[matrixpos] = matrixstack[matrixpos-1];
                 matrixstack[matrixpos].rotate(pitchamount*RAD, oaxis);
             }
-            if(this == model->parts[0] && !model->translate.iszero())
+            bool lifted = !oldpos && !fliplift.iszero(), shifted = this == model->parts[0] && !model->translate.iszero();
+            if(lifted || shifted)
             {
                 if(oldpos == matrixpos)
                 {
                     ++matrixpos;
                     matrixstack[matrixpos] = matrixstack[matrixpos-1];
                 }
-                matrixstack[matrixpos].translate(model->translate, resize);
+                if(lifted) matrixstack[matrixpos].translate(fliplift);
+                if(shifted) matrixstack[matrixpos].translate(model->translate, resize);
             }
             matrixstack[matrixpos].transposedtransformnormal(forward, oforward);
             matrixstack[matrixpos].transposedtransform(o, oo);
@@ -1408,14 +1410,16 @@ struct animmodel : model
                 matrixstack[matrixpos] = matrixstack[matrixpos-1];
                 matrixstack[matrixpos].rotate(pitchamount*RAD, oaxis);
             }
-            if(this == model->parts[0] && !model->translate.iszero())
+            bool lifted = !oldpos && !fliplift.iszero(), shifted = this == model->parts[0] && !model->translate.iszero();
+            if(lifted || shifted)
             {
                 if(oldpos == matrixpos)
                 {
                     ++matrixpos;
                     matrixstack[matrixpos] = matrixstack[matrixpos-1];
                 }
-                matrixstack[matrixpos].translate(model->translate, resize);
+                if(lifted) matrixstack[matrixpos].translate(fliplift);
+                if(shifted) matrixstack[matrixpos].translate(model->translate, resize);
             }
             matrixstack[matrixpos].transposedtransformnormal(forward, oforward);
 
@@ -1629,17 +1633,24 @@ struct animmodel : model
             matrixstack[0].transformnormal(vec(axis), axis);
             matrixstack[0].transformnormal(vec(forward), forward);
             if(state->roll && usepitch) matrixstack[0].rotate_around_y(-state->roll*RAD);
+            vec lift(0, 0, 0);
             mirrored = mdlmirrored(state->flags);
-            if(state->flags&MDL_FLIP) matrixstack[0].scale(state->flags&MDL_FLIPH ? -1 : 1, 1, state->flags&MDL_FLIPV ? -1 : 1);
+            if(state->flags&MDL_FLIP)
+            {
+                if(state->flags&MDL_FLIPV) matrixstack[0].transformnormal(vec(0, 0, 2*state->flipz*state->size), lift);
+                matrixstack[0].scale(state->flags&MDL_FLIPH ? -1 : 1, 1, state->flags&MDL_FLIPV ? -1 : 1);
+            }
             if(offsetyaw) matrixstack[0].rotate_around_z(offsetyaw*RAD);
             if(offsetpitch) matrixstack[0].rotate_around_x(offsetpitch*RAD);
             if(offsetroll) matrixstack[0].rotate_around_y(-offsetroll*RAD);
+            matrixstack[0].transposedtransformnormal(lift, fliplift);
         }
         else
         {
             matrixstack[0].settranslation(d->ragdoll->center);
             state->pitch = 0;
             mirrored = false;
+            fliplift = vec(0, 0, 0);
         }
 
         sizescale = state->size;
@@ -1760,17 +1771,24 @@ struct animmodel : model
             matrixstack[0].transformnormal(vec(axis), axis);
             matrixstack[0].transformnormal(vec(forward), forward);
             if(state->roll && usepitch) matrixstack[0].rotate_around_y(-state->roll*RAD);
+            vec lift(0, 0, 0);
             mirrored = mdlmirrored(state->flags);
-            if(state->flags&MDL_FLIP) matrixstack[0].scale(state->flags&MDL_FLIPH ? -1 : 1, 1, state->flags&MDL_FLIPV ? -1 : 1);
+            if(state->flags&MDL_FLIP)
+            {
+                if(state->flags&MDL_FLIPV) matrixstack[0].transformnormal(vec(0, 0, 2*state->flipz*state->size), lift);
+                matrixstack[0].scale(state->flags&MDL_FLIPH ? -1 : 1, 1, state->flags&MDL_FLIPV ? -1 : 1);
+            }
             if(offsetyaw) matrixstack[0].rotate_around_z(offsetyaw*RAD);
             if(offsetpitch) matrixstack[0].rotate_around_x(offsetpitch*RAD);
             if(offsetroll) matrixstack[0].rotate_around_y(-offsetroll*RAD);
+            matrixstack[0].transposedtransformnormal(lift, fliplift);
         }
         else
         {
             matrixstack[0].settranslation(d->ragdoll->center);
             state->pitch = 0;
             mirrored = false;
+            fliplift = vec(0, 0, 0);
         }
 
         sizescale = state->size;
@@ -1954,9 +1972,10 @@ struct animmodel : model
         return false;
     }
 
-    bool animated() const
+    bool animated() const { return model::animated() || hasanims(); }
+
+    bool hasanims() const
     {
-        if(spinyaw || spinpitch || spinroll || wind) return true;
         loopv(parts) if(parts[i]->animated()) return true;
         return false;
     }
@@ -1965,9 +1984,7 @@ struct animmodel : model
 
     bool windonly() const
     {
-        if(!model::windonly()) return false;
-        loopv(parts) if(parts[i]->animated()) return false;
-        return true;
+        return model::windonly() && !hasanims();
     }
 
     int animlength(int anim, dynent *d, int basetime, bool motion) const
@@ -2292,6 +2309,7 @@ struct animmodel : model
     static int matrixpos, instancecount;
     static bool collecting;
     static bool mirrored, frontflipped; // whether the model being drawn is a mirror image, and whether the front face is reversed for one
+    static vec fliplift; // what puts a model turned over by a vertical flip back at its height, in its own space, which goes in once it has been pitched
     static matrix4 matrixstack[64];
 
     // a mirror image's triangles wind the other way, and swapping the culled side instead would leave gl_FrontFacing wrong for two-sided skins
@@ -2451,6 +2469,7 @@ GLuint animmodel::lastvbuf = 0, animmodel::lasttcbuf = 0, animmodel::lastxbuf = 
 Texture *animmodel::lasttex = NULL, *animmodel::lastdecal = NULL, *animmodel::lastmasks = NULL, *animmodel::lastmixer = NULL, *animmodel::lastnormalmap = NULL;
 int animmodel::matrixpos = 0, animmodel::instancecount = 1;
 bool animmodel::collecting = false, animmodel::mirrored = false, animmodel::frontflipped = false;
+vec animmodel::fliplift(0, 0, 0);
 matrix4 animmodel::matrixstack[64];
 
 static inline uint hthash(const animmodel::shaderparams &k)
