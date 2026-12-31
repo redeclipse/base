@@ -2288,15 +2288,15 @@ namespace entities
             while(e.attrs[a] >= 360) e.attrs[a] -= 360;
         #define FIXDIRYP(a,b) \
             FIXDIRY(a) \
-            while(e.attrs[b] < -180) e.attrs[b] += 361; \
-            while(e.attrs[b] > 180) e.attrs[b] -= 361;
+            while(e.attrs[b] < -180) e.attrs[b] += 360; \
+            while(e.attrs[b] > 180) e.attrs[b] -= 360;
         #define FIXDIRYPL(a,b) \
             FIXDIRY(a) \
             while(e.attrs[b] < -90) e.attrs[b] += 181; \
             while(e.attrs[b] > 90) e.attrs[b] -= 181;
         #define FIXDIRR(c) \
-            while(e.attrs[c] < -180) e.attrs[c] += 361; \
-            while(e.attrs[c] > 180) e.attrs[c] -= 361;
+            while(e.attrs[c] < -180) e.attrs[c] += 360; \
+            while(e.attrs[c] > 180) e.attrs[c] -= 360;
         #define FIXDIRYPR(a,b,c) \
             FIXDIRYP(a,b) \
             FIXDIRR(c)
