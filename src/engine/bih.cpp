@@ -295,7 +295,7 @@ BIH::BIH(vector<mesh> &buildmeshes)
 
     center = vec(bbmin).add(bbmax).mul(0.5f);
     radius = vec(bbmax).sub(bbmin).mul(0.5f).magnitude();
-    entradius = max(bbmin.squaredlen(), bbmax.squaredlen());
+    entradius = vec(bbmin).abs().max(vec(bbmax).abs()).squaredlen(); // the furthest corner can take some of each
 
     nodes = new node[numtris];
     node *curnode = nodes;
