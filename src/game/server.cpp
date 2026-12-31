@@ -2688,7 +2688,7 @@ namespace server
         ci->spawnstate(gamemode, mutators, weap, health);
         ci->updatetimeplayed();
 
-        sendf(ci->clientnum, 1, "ri9i5vvi", N_SPAWNSTATE, ci->clientnum, spawn, ci->state, ci->points, ci->frags, ci->deaths, ci->totalpoints, ci->totalfrags, ci->totaldeaths, ci->timeplayed, ci->health, ci->cptime, ci->weapselect, W_MAX*W_A_MAX, &ci->weapammo[0][0], W_MAX, &ci->weapent[0], ci->firelock);
+        sendf(ci->clientnum, 1, "ri9i5vvi2", N_SPAWNSTATE, ci->clientnum, spawn, ci->state, ci->points, ci->frags, ci->deaths, ci->totalpoints, ci->totalfrags, ci->totaldeaths, ci->timeplayed, ci->health, ci->cptime, ci->weapselect, W_MAX*W_A_MAX, &ci->weapammo[0][0], W_MAX, &ci->weapent[0], ci->firelock, ci->lefthanded ? 1 : 0);
 
         ci->lastspawn = gamemillis;
     }
@@ -2711,6 +2711,7 @@ namespace server
         loopi(W_MAX) loopj(W_A_MAX) putint(p, ci->weapammo[i][j]);
         loopi(W_MAX) putint(p, ci->weapent[i]);
         putint(p, ci->firelock);
+        putint(p, ci->lefthanded ? 1 : 0);
     }
 
     void listdemos(int cn)
@@ -4825,7 +4826,7 @@ namespace server
             default: break;
         }
         ci->updatetimeplayed();
-        sendf(target, 1, "ri9i4vvi2", N_RESUME, ci->clientnum, state, ci->points, ci->frags, ci->deaths, ci->totalpoints, ci->totalfrags, ci->totaldeaths, ci->timeplayed, ci->health, ci->cptime, ci->weapselect, W_MAX*W_A_MAX, &ci->weapammo[0][0], W_MAX, &ci->weapent[0], ci->firelock, -1);
+        sendf(target, 1, "ri9i4vvi3", N_RESUME, ci->clientnum, state, ci->points, ci->frags, ci->deaths, ci->totalpoints, ci->totalfrags, ci->totaldeaths, ci->timeplayed, ci->health, ci->cptime, ci->weapselect, W_MAX*W_A_MAX, &ci->weapammo[0][0], W_MAX, &ci->weapent[0], ci->firelock, ci->lefthanded ? 1 : 0, -1);
     }
 
     void putinitclient(clientinfo *ci, packetbuf &p, bool allow)
@@ -7396,7 +7397,7 @@ namespace server
                         if(!*namestr) copystring(namestr, "unnamed");
                         copystring(ci->name, namestr, MAXNAMELEN+1);
                         loopk(2) ci->colours[k] = max(getint(p), 0);
-                        ci->model = max(getint(p), 0);
+                        ci->model = clientinfo::cleanmodel(max(getint(p), 0));
                         getstring(text, p);
                         ci->setvanity(text);
                         getstring(text, p);
@@ -8311,7 +8312,7 @@ namespace server
                     }
                     int infocolours[2], infomodel, infocheckpoint;
                     loopk(2) infocolours[k] = max(getint(p), 0);
-                    infomodel = max(getint(p), 0);
+                    infomodel = clientinfo::cleanmodel(max(getint(p), 0));
                     infocheckpoint = max(getint(p), 0);
                     string infovanity, infomixer;
                     getstring(infovanity, p);
@@ -8346,6 +8347,7 @@ namespace server
                         }
                         loopk(2) ci->colours[k] = infocolours[k];
                         ci->model = infomodel;
+                        if(ci->state == CS_EDITING) ci->updatehand();
                         ci->checkpointspawn = infocheckpoint;
                         ci->setvanity(infovanity);
                         ci->setmixer(infomixer);

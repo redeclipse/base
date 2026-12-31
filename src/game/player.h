@@ -74,6 +74,8 @@ struct actor
 };
 
 #define PLAYERTYPES 2
+ENUM_VAR(PLAYERMODEL_TYPE, 0xFF); // the body in a player model value, the rest being flags
+ENUM_VAR(PLAYERMODEL_LEFT, 1<<8); // left-handed, the whole player mirrored
 #define PLAYERPARTS 14
 #define JANITORPARTS 7
 

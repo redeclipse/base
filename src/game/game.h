@@ -822,7 +822,7 @@ static inline int pickprize(int prize, int gamemode, int mutators)
 // inherited by gameent and server clients
 struct clientstate
 {
-    int health, colours[2], model, checkpointspawn;
+    int health, colours[2], model, checkpointspawn; // model is the body and the hand chosen, see playerbody and chosenleft
     int weapselect, weapammo[W_MAX][W_A_MAX], weapload[W_MAX][W_A_MAX], weapent[W_MAX], weapshot[W_MAX], weapstate[W_MAX], weapwait[W_MAX], weaptime[W_MAX], prevstate[W_MAX], prevtime[W_MAX];
     int lastdeath, lastspawn, lastpain, lastregen, lastregenamt, lastbuff, lastshoot, lastcook, lastaffinity, lastarm, lastres[W_R_MAX], lastrestime[W_R_MAX], lasthacker;
     int burntime, burndelay, burndamage, bleedtime, bleeddelay, bleeddamage, shocktime, shockdelay, shockdamage, shockstun, shockstuntime, corrodetime, corrodedelay, corrodedamage;
@@ -832,14 +832,14 @@ struct clientstate
     bool isfull; // a janitor that has collected all it can carry
     int dropkick; // how far along a dropkick is, DROPKICK_NONE when on its feet
     vec homepos; // where a janitor goes to empty itself, x below 0 until it is known
-    bool quarantine;
+    bool quarantine, lefthanded; // the hand in effect, which follows the one chosen at each spawn, or at once while editing
     string vanity, mixer;
     vector<int> loadweap, lastweap, randweap, cpnodes;
     verinfo version;
 
     clientstate() : model(-1), checkpointspawn(1), weapselect(W_CLAW), lastdeath(0), lastspawn(0), lastpain(0), lastregen(0), lastregenamt(0), lastbuff(0), lastshoot(0), lastcook(0), lastaffinity(0), lastarm(0), lasthacker(-1),
         actortype(A_PLAYER), spawnpoint(-1), ownernum(-1), skill(0), points(0), frags(0), deaths(0), totalpoints(0), totalfrags(0), totaldeaths(0), spree(0), lasttimeplayed(0), timeplayed(0),
-        cpmillis(0), cptime(0), queuepos(-1), hasprize(0), firelock(-1), isfull(false), dropkick(DROPKICK_NONE), homepos(-1, -1, -1), quarantine(false)
+        cpmillis(0), cptime(0), queuepos(-1), hasprize(0), firelock(-1), isfull(false), dropkick(DROPKICK_NONE), homepos(-1, -1, -1), quarantine(false), lefthanded(false)
     {
         loopi(2) colours[i] = -1;
         vanity[0] = mixer[0] = '\0';
@@ -850,6 +850,17 @@ struct clientstate
         resetresidual();
     }
     ~clientstate() {}
+
+    // a player model value with a body that exists, picking one at random below 0, and only the flags that mean something
+    static int cleanmodel(int value)
+    {
+        if(value < 0) return rnd(PLAYERTYPES);
+        return min(value&PLAYERMODEL_TYPE, PLAYERTYPES-1)|(value&PLAYERMODEL_LEFT);
+    }
+
+    int playerbody() const { return model >= 0 ? min(model&PLAYERMODEL_TYPE, PLAYERTYPES-1) : 0; }
+    bool chosenleft() const { return model >= 0 && model&PLAYERMODEL_LEFT; }
+    void updatehand() { lefthanded = chosenleft(); }
 
     bool setvanity(const char *v)
     {
@@ -1187,7 +1198,7 @@ struct clientstate
     void clearstate()
     {
         loopi(2) if(colours[i] < 0) colours[i] = rnd(0xFFFFFF);
-        if(model < 0) model = rnd(PLAYERTYPES);
+        if(model < 0) model = cleanmodel(-1);
         spree = lastdeath = lastpain = lastregen = lastregenamt = lastbuff = lastshoot = lastcook = lastaffinity = lastarm = hasprize = 0;
         isfull = false;
         dropkick = DROPKICK_NONE;
@@ -1263,6 +1274,7 @@ struct clientstate
     void spawnstate(int gamemode, int mutators, int sweap, int heal)
     {
         weapreset(true);
+        updatehand();
         health = heal;
         int s = sweap;
         if(!isweap(s)) s = m_weapon(actortype, gamemode, mutators);
@@ -2750,6 +2762,7 @@ struct gameent : dynent, clientstate
         colours[0] = c1;
         colours[1] = c2;
         model = m;
+        if(state == CS_EDITING) updatehand();
         setvanity(v);
         setmixer(p);
         loadweap.shrink(0);

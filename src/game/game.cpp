@@ -144,8 +144,8 @@ namespace game
         }
         if(player1->model < 0)
         {
-            player1->model = client::playermodel;
-            if(player1->model < 0) setvar("playermodel", rnd(PLAYERTYPES), true);
+            if(client::playermodel >= 0) player1->model = gameent::cleanmodel(client::playermodel);
+            else setvar("playermodel", rnd(PLAYERTYPES), true);
         }
     }
 
@@ -708,7 +708,7 @@ namespace game
     const char *vanitymodel(gameent *d)
     {
         if(d->actortype >= A_ENEMY) return actors[d->actortype%A_MAX].name;
-        return playertypes[d->model%PLAYERTYPES][5];
+        return playertypes[d->playerbody()][5];
     }
 
     // the model a vanity has for a head, body and privilege, as far as its style goes by them
@@ -1236,7 +1236,7 @@ namespace game
 
     void startemote(gameent *d, int emote)
     {
-        int len = modelanimlength(playertypes[d->model%PLAYERTYPES][1], EMOTE_ANIM+emote, d, lastmillis);
+        int len = modelanimlength(playertypes[d->playerbody()][1], EMOTE_ANIM+emote, d, lastmillis);
         d->setemote(emote, lastmillis, len > 0 ? len : EMOTE_LENGTH);
     }
 
@@ -4224,7 +4224,7 @@ namespace game
         int priority = own ? REQUEST_OWN : REQUEST_PLAYER;
         if(actors[atype].isplayer)
         {
-            loopi(3) if(own || i == 1) requestmodel(playertypes[d->model%PLAYERTYPES][i], priority);
+            loopi(3) if(own || i == 1) requestmodel(playertypes[d->playerbody()][i], priority);
             int mix = mixerresolve(d->mixer);
             if(mixers.inrange(mix)) loopi(own ? 2 : 1) requesttexture(mixers[mix].loadtex(i != 0), priority);
         }
@@ -4657,7 +4657,7 @@ namespace game
         int atype = clamp(d->actortype, 0, A_MAX - 1);
         if(!actors[atype].isplayer && third != 1) return NULL; // only the player model supports first person views
 
-        const char *mdlname = actors[atype].isplayer ? playertypes[d->model%PLAYERTYPES][third] : actors[atype].mdl;
+        const char *mdlname = actors[atype].isplayer ? playertypes[d->playerbody()][third] : actors[atype].mdl;
 
         if(!mdlname || !*mdlname) return NULL; // null model, bail out
 
@@ -5658,7 +5658,7 @@ namespace game
         previewanim = previewanimtime = -1;
         previewanimoffset = previewanimblend = 0;
         previewanimspeed = previewfade = 1;
-        return modelready(actors[previewent->actortype].isplayer ? playertypes[previewent->model%PLAYERTYPES][1] : actors[previewent->actortype].mdl) > 0;
+        return modelready(actors[previewent->actortype].isplayer ? playertypes[previewent->playerbody()][1] : actors[previewent->actortype].mdl) > 0;
     }
 
     void endplayerpreview(animinterpinfo *interp, vector<vec> &tags, vec &origin, playerlook *look)
@@ -5682,7 +5682,7 @@ namespace game
     PLAYERPREV(physstate, "b", (int *n), previewent->physstate = *n >= 0 ? clamp(*n, 0, int(PHYS_MAX-1)) : int(PHYS_FLOOR));
     PLAYERPREV(actortype, "b", (int *n), previewent->actortype = *n >= 0 ? clamp(*n, 0, int(A_MAX-1)) : int(A_PLAYER));
     PLAYERPREV(health, "bbb", (int *n, int *m, int *o), previewent->health = *n >= 0 ? *n : previewent->gethealth(*m >= 0 ? *m : G_DEATHMATCH, *o >= 0 ? *o : 0));
-    PLAYERPREV(model, "i", (int *n), previewent->model = clamp(*n, 0, PLAYERTYPES-1));
+    PLAYERPREV(model, "i", (int *n), previewent->model = gameent::cleanmodel(max(*n, 0)); previewent->updatehand());
     PLAYERPREV(colour, "ii", (int *n, int *v), previewent->colours[*v%2] = clamp(*n, 0, 0xFFFFFF));
     PLAYERPREV(team, "i", (int *n), previewent->team = clamp(*n, 0, int(T_LAST)));
     PLAYERPREV(privilege, "i", (int *n), previewent->privilege = clamp(*n, 0, int(PRIV_MAX-1)));

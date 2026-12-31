@@ -983,7 +983,19 @@ namespace client
 
     SETPLAYERINFO(colourbody, colours[0], IDF_HEX, 0xFFFFFF);
     SETPLAYERINFO(colouraccent, colours[1], IDF_HEX, 0xFFFFFF);
-    SETPLAYERINFO(model, model, 0, PLAYERTYPES-1);
+
+    void setplayermodel(int value)
+    {
+        gameent *d = game::player1;
+        bool left = d->chosenleft();
+        if(value >= 0) playermodel = gameent::cleanmodel(value);
+        d->model = gameent::cleanmodel(value);
+        sendplayerinfo = true;
+        if(d->state == CS_EDITING) d->updatehand();
+        else if(d->state == CS_ALIVE && connected() && d->chosenleft() != left && d->chosenleft() != d->lefthanded)
+            conoutf(colourwhite, "You will be %s-handed from your next spawn", d->chosenleft() ? "left" : "right");
+    }
+    VARF(IDF_PERSIST, playermodel, -1, rnd(PLAYERTYPES), PLAYERMODEL_LEFT|(PLAYERTYPES-1), setplayermodel(playermodel)); // the body, with PLAYERMODEL_LEFT for a left-hander
 
     SVARF(IDF_PERSIST, playervanity, "", game::player1->setvanity(playervanity); sendplayerinfo = true;);
     SVARF(IDF_PERSIST, playermixer, "", game::player1->setmixer(playermixer); sendplayerinfo = true;);
@@ -1184,7 +1196,7 @@ namespace client
     ICOMMAND(0, getlastclientnum, "", (), getlastclientnum());
 
     VAR(0, numplayertypes, 1, PLAYERTYPES, -1);
-    ICOMMAND(0, getmodelname, "ib", (int *mdl, int *idx), result(*mdl >= 0 ? playertypes[*mdl%PLAYERTYPES][*idx >= 0 ? clamp(*idx, 0, 6) : 6] : ""));
+    ICOMMAND(0, getmodelname, "ib", (int *mdl, int *idx), result(*mdl >= 0 ? playertypes[min(*mdl&PLAYERMODEL_TYPE, PLAYERTYPES-1)][*idx >= 0 ? clamp(*idx, 0, 6) : 6] : ""));
 
     ICOMMANDVF(0, cameraposx, camera1->o.x);
     ICOMMANDVF(0, cameraposy, camera1->o.y);
@@ -3452,6 +3464,8 @@ namespace client
             loopi(W_MAX) d->weapent[i] = getint(p);
             d->firelock = clamp(getint(p), -1, 1);
         }
+        bool left = getint(p) != 0;
+        if(d != game::player1 || d->state != CS_EDITING) d->lefthanded = left; // a change made while editing may still be on its way to the server
         if(resume) d->configure(lastmillis, game::gamemode, game::mutators, physics::hasaffinity(d));
         return reset;
     }
@@ -4719,7 +4733,11 @@ namespace client
                 {
                     int val = getint(p);
                     if(!d) break;
-                    if(val) d->state = CS_EDITING;
+                    if(val)
+                    {
+                        d->state = CS_EDITING;
+                        d->updatehand();
+                    }
                     else
                     {
                         d->state = CS_ALIVE;
@@ -5942,7 +5960,8 @@ namespace client
     CLCOMMAND(actortype, intret(d->actortype));
     CLCOMMAND(pcolour, intret(d->colours[0]));
     CLCOMMAND(colour2, intret(d->colours[1]));
-    CLCOMMAND(model, intret(d->model%PLAYERTYPES));
+    CLCOMMAND(model, intret(d->playerbody()));
+    CLCOMMAND(lefthanded, intret(d->lefthanded ? 1 : 0));
     CLCOMMAND(vanity, result(d->vanity));
     CLCOMMAND(mixer, result(d->mixer));
     CLCOMMAND(obit, result(d->obit));

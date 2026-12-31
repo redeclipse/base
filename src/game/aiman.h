@@ -168,7 +168,7 @@ namespace aiman
                 {
                     vector<char *> list;
 
-                    explodelist(ci->model ? G(botfemalenames) : G(botmalenames), list);
+                    explodelist(ci->playerbody() ? G(botfemalenames) : G(botmalenames), list);
 
                     while(!list.empty())
                     {
@@ -206,8 +206,8 @@ namespace aiman
                     if(ci->actortype == A_JANITOR) itemlist = j ? NULL : G(janitorvanities);
                     else if(ci->actortype == A_BOT)
                     {
-                        if(j) itemlist = ci->model ? G(botfemalemixers) : G(botmalemixers);
-                        else itemlist = ci->model ? G(botfemalevanities) : G(botmalevanities);
+                        if(j) itemlist = ci->playerbody() ? G(botfemalemixers) : G(botmalemixers);
+                        else itemlist = ci->playerbody() ? G(botfemalevanities) : G(botmalevanities);
                     }
 
                     if(itemlist && *itemlist)
