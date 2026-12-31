@@ -1637,7 +1637,11 @@ struct animmodel : model
             mirrored = mdlmirrored(state->flags);
             if(state->flags&MDL_FLIP)
             {
-                if(state->flags&MDL_FLIPV) matrixstack[0].transformnormal(vec(0, 0, 2*state->flipz*state->size), lift);
+                if(state->flags&MDL_FLIPV)
+                {
+                    matrixstack[0].transformnormal(vec(0, 0, 2*state->flipz*state->size), lift);
+                    if(state->pitch && !usepitch && pitches()) lift.rotate(state->pitch*RAD, axis); // the bones do the pitching, after this goes in
+                }
                 matrixstack[0].scale(state->flags&MDL_FLIPH ? -1 : 1, 1, state->flags&MDL_FLIPV ? -1 : 1);
             }
             if(offsetyaw) matrixstack[0].rotate_around_z(offsetyaw*RAD);
@@ -1775,7 +1779,11 @@ struct animmodel : model
             mirrored = mdlmirrored(state->flags);
             if(state->flags&MDL_FLIP)
             {
-                if(state->flags&MDL_FLIPV) matrixstack[0].transformnormal(vec(0, 0, 2*state->flipz*state->size), lift);
+                if(state->flags&MDL_FLIPV)
+                {
+                    matrixstack[0].transformnormal(vec(0, 0, 2*state->flipz*state->size), lift);
+                    if(state->pitch && !usepitch && pitches()) lift.rotate(state->pitch*RAD, axis); // the bones do the pitching, after this goes in
+                }
                 matrixstack[0].scale(state->flags&MDL_FLIPH ? -1 : 1, 1, state->flags&MDL_FLIPV ? -1 : 1);
             }
             if(offsetyaw) matrixstack[0].rotate_around_z(offsetyaw*RAD);

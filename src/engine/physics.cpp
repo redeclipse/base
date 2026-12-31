@@ -677,8 +677,7 @@ void rotatebb(vec &center, vec &radius, int yaw, int pitch, int roll)
 int mapmodelflips(const extentity &e)
 {
     if(!(e.flags&(EF_FLIPH|EF_FLIPV)) || !mapmodels.inrange(e.attrs[0])) return 0;
-    const model *m = mapmodels[e.attrs[0]].m;
-    if(!m || m->hasanims()) return 0; // animated ones aren't flipped yet
+    if(!mapmodels[e.attrs[0]].m) return 0;
     return (e.flags&EF_FLIPH ? MDL_FLIPH : 0)|(e.flags&EF_FLIPV ? MDL_FLIPV : 0);
 }
 
