@@ -617,7 +617,7 @@ static vec entpivot(const extentity &e)
     return up.add(e.o);
 }
 
-// twice the middle of the selected cubes, or without any, of the selected entities
+// twice the middle of the selected cubes, or without any, of the selected entities, which entloop goes through on their own
 static float entgroupmid(int d, bool pivot = false)
 {
     if(havesel) return sel.o[d]*2 + sel.s[d]*sel.grid;
@@ -625,6 +625,7 @@ static float entgroupmid(int d, bool pivot = false)
     float lo = 1e16f, hi = -1e16f;
     loopv(entgroup) if(ents.inrange(entgroup[i]))
     {
+        if(entlooplevel > 0 && entgroup[i] != entindex) continue;
         const extentity &e = *ents[entgroup[i]];
         float at = pivot ? entpivot(e)[d] : e.o[d];
         lo = min(lo, at);
