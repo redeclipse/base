@@ -4882,11 +4882,11 @@ static void transformblend(const vector<uchar> &paint, const BlendXform &xf)
     commitchanges();
 }
 
-void mpflip(selinfo &sel, bool local)
+bool mpflip(selinfo &sel, bool local)
 {
     if(local)
     {
-        if(!client::edittrigger(sel, EDIT_FLIP)) return;
+        if(!client::edittrigger(sel, EDIT_FLIP)) return false;
         makeundo();
     }
     int fd = dimension(sel.orient);
@@ -4905,17 +4905,18 @@ void mpflip(selinfo &sel, bool local)
     }
     changed(sel);
     transformblend(paint, BlendXform::flip(fd, sel.o[fd], sel.o[fd] + sel.s[fd]*sel.grid));
+    return true;
 }
 
 void flip()
 {
     if(noedit()) return;
-    mpflip(sel, true);
+    intret(mpflip(sel, true) ? 1 : 0);
 }
 
-void mprotate(int cw, selinfo &sel, bool local)
+bool mprotate(int cw, selinfo &sel, bool local)
 {
-    if(local && !client::edittrigger(sel, EDIT_ROTATE, cw)) return;
+    if(local && !client::edittrigger(sel, EDIT_ROTATE, cw)) return false;
     int d = dimension(sel.orient);
     if(!dimcoord(sel.orient)) cw = -cw;
     int m = sel.s[C[d]] < sel.s[R[d]] ? C[d] : R[d];
@@ -4938,12 +4939,13 @@ void mprotate(int cw, selinfo &sel, bool local)
     }
     changed(sel);
     transformblend(paint, xf);
+    return true;
 }
 
 void rotate(int *cw)
 {
     if(noedit()) return;
-    mprotate(*cw, sel, true);
+    intret(mprotate(*cw, sel, true) ? 1 : 0);
 }
 
 COMMAND(0, flip, "");
