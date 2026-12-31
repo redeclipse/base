@@ -553,7 +553,7 @@ namespace entities
                                 vec rescale = vec(d->o.x, d->o.y, 0.f).sub(vec(m->o.x, m->o.y, 0.f)).safenormalize().mul(vec(resize.x, resize.y, 0.f)),
                                     curdir = vec(rescale).add(dir), oldpos = d->o, oldnew = d->newpos;
                                 float feet = d->o.z - d->height;
-                                if(feet >= oldtop - (d->height + d->aboveeye)/3) curdir.z = max(curdir.z, m->o.z - feet); // it comes up under them
+                                if(raise > 0 && feet >= oldtop - 1) curdir.z = max(curdir.z, m->o.z - feet); // turning brings it up under them
                                 m->coltarget = d; // restricts inanimate collisions to this entity, and filters out the reverse collision
 
                                 bool crush = false;
