@@ -662,19 +662,27 @@ void entflip()
     else addimplicit(flipents());
 }
 
+static void turnents(int cw)
+{
+    if(entgroup.empty()) return;
+    int orient = entturnside(), d = dimension(orient), dd = (cw<0) == dimcoord(orient) ? R[d] : C[d];
+    vec mid(0, 0, 0);
+    float size = max(sel.s[R[d]], sel.s[C[d]])*sel.grid; // the cubes are made square first
+    loopk(3) if(k != d) mid[k] = havesel ? sel.o[k] + size/2 : entgroupmid(k)/2;
+    groupeditundo(
+        e.o.sub(mid);
+        e.o[dd] *= -1;
+        swap(e.o[R[d]], e.o[C[d]]);
+        e.o.add(mid);
+        if(d == 2) entities::turnattrs(e, n, dd == R[d] ? -1 : 1); // about the others it could need part of a degree
+    );
+}
+
 void entrotate(int *cw)
 {
     if(noentedit()) return;
-    int d = dimension(sel.orient);
-    int dd = (*cw<0) == dimcoord(sel.orient) ? R[d] : C[d];
-    float mid = max(sel.s[R[d]], sel.s[C[d]])*sel.grid/2+sel.o[dd]; // the cubes are made square first
-    vec s(sel.o.v);
-    groupeditundo(
-        e.o[dd] -= (e.o[dd]-mid)*2;
-        e.o.sub(s);
-        swap(e.o[R[d]], e.o[C[d]]);
-        e.o.add(s);
-    );
+    if(havesel) turnents(*cw);
+    else addimplicit(turnents(*cw));
 }
 
 VAR(IDF_PERSIST, entselmdlbox, 0, 0, 1); // wanted this off in RE

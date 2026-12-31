@@ -2299,6 +2299,12 @@ namespace entities
         }
     }
 
+    void turnattrs(extentity &e, int n, int turns)
+    {
+        int yaw = facingattr(e);
+        if(yaw >= 0 && !railsteers(e, n)) e.attrs[yaw] = (e.attrs[yaw]%360 + (turns&3)*90 + 360)%360;
+    }
+
     void fixentity(int n, bool recurse, bool create, bool alter)
     {
         changedmapmodels(); // it may drop links
