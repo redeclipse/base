@@ -312,7 +312,7 @@ Map models that can't change during play keep a copy of their record across fram
 - If the new value can change during play, make sure held records are refreshed or invalidated when it does.
 
 ### Mirrored Models
-`MDL_FLIPH` and `MDL_FLIPV` on a draw's `modelstate` swap a model's left and right or its top and bottom, before its roll, pitch and yaw. Both at once are a half turn, so only one of them makes a mirror image (`mdlmirrored`).
+`MDL_FLIPH` and `MDL_FLIPV` on a draw's `modelstate` swap a model's left and right or its top and bottom, before its roll, pitch and yaw. Left and right swap about the model's origin, top and bottom about the middle of its bounds (`flipz`, from the full model whichever LOD is drawn), so it stays in its place. Both at once are a half turn, so only one of them makes a mirror image (`mdlmirrored`). Map models get these from `mapmodelflips`, and what isn't drawing (collision, rays, bullet marks, bounds and baked shadows) goes through `mapmodelplace`, which has to put every point where the drawing does.
 - The record's rotation can't mirror, so a mirror image has a negative `size`. `mdlrecordvert` turns that into a positive size and a mirrored `modelworld`, so anything worked out from those afterwards needs nothing more. Cross products do: take them in the model's space and then transform them, as `wbitangent` does.
 - A mirror image's triangles wind the other way, so `skin::bind` reverses `glFrontFace` for it, and `endrender` puts it back. `gl_FrontFacing` stays right for two-sided skins. Never swap `glCullFace` instead.
 - The front face can't change inside an instanced draw, so the instancer gives mirror images runs of their own, sharing every buffer with the rest.
