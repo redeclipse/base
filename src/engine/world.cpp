@@ -1118,6 +1118,7 @@ int newentity(const vec &v, int type, const attrvector &attrs, bool fix, bool al
     enttoggle(idx);
     makeundoent();
     entedit(idx, e.type = type);
+    undonext = true; // what's done to the entity after this is a step of its own
     commitchanges();
     return idx;
 }
@@ -1132,6 +1133,7 @@ int newentity(int type, const attrvector &attrs, bool fix, bool alter)
     enttoggle(idx);
     makeundoent();
     entedit(idx, e.type = type);
+    undonext = true; // what's done to the entity after this is a step of its own
     commitchanges();
     return idx;
 }
