@@ -734,7 +734,7 @@ struct stainrenderer
             vec center, radius;
             float rejectradius = m->collisionbox(center, radius);
             mapmodelplace place(e);
-            if(staincenter.reject(vec(place.o).add(center.mul(place.scale)), stainradius + rejectradius*place.scale)) continue;
+            if(staincenter.reject(place.o, stainradius + rejectradius*place.scale)) continue; // which is from the model's origin, so holds however it's turned
 
             if(m->animated() || (!m->bih && !m->setBIH())) continue;
 
