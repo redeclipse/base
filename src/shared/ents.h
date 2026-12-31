@@ -186,7 +186,13 @@ enum
     MDL_AVATAR              = 1<<17,
     MDL_STATICSHADOW        = 1<<18,
     MDL_FORCEFULLBRIGHT     = 1<<19,
+    MDL_FLIPH               = 1<<20, // left and right swapped, in the model's own space
+    MDL_FLIPV               = 1<<21, // top and bottom swapped
+    MDL_FLIP                = MDL_FLIPH|MDL_FLIPV,
 };
+
+// whether the flips make a mirror image, as both at once are only a half turn
+static inline bool mdlmirrored(int flags) { return (flags&MDL_FLIP) == MDL_FLIPH || (flags&MDL_FLIP) == MDL_FLIPV; }
 
 #define MAPMODELLODSCALEMAX 10000
 

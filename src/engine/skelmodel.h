@@ -134,19 +134,27 @@ struct skelmodel : animmodel
     {
         animstate as[MAXANIMPARTS];
         float pitch;
+        vec axis, forward; // what it pitches on in the model's own space, which roll and mirroring turn, so the same pitch can bend the bones another way
         int millis;
         uchar *partmask;
         ragdolldata *ragdoll;
 
-        animcacheentry() : ragdoll(NULL)
+        animcacheentry() : axis(0, 0, 0), forward(0, 0, 0), ragdoll(NULL)
         {
             loopk(MAXANIMPARTS) as[k].cur.fr1 = as[k].prev.fr1 = -1;
+        }
+
+        #define ANIMCACHEAXISDIST 1e-8f // squared, as the axes of copies that only face different ways come out a rounding error apart
+
+        bool sameaxes(const vec &caxis, const vec &cforward) const
+        {
+            return axis.squaredist(caxis) < ANIMCACHEAXISDIST && forward.squaredist(cforward) < ANIMCACHEAXISDIST;
         }
 
         bool operator==(const animcacheentry &c) const
         {
             loopi(MAXANIMPARTS) if(as[i]!=c.as[i]) return false;
-            return pitch==c.pitch && partmask==c.partmask && ragdoll==c.ragdoll && (!ragdoll || min(millis, c.millis) >= ragdoll->lastmove);
+            return pitch==c.pitch && sameaxes(c.axis, c.forward) && partmask==c.partmask && ragdoll==c.ragdoll && (!ragdoll || min(millis, c.millis) >= ragdoll->lastmove);
         }
 
         bool operator!=(const animcacheentry &c) const
@@ -1112,7 +1120,7 @@ struct skelmodel : animmodel
             {
                 skelcacheentry &c = skelcache[i];
                 loopj(numanimparts) if(c.as[j]!=as[j]) goto mismatch;
-                if(c.pitch != pitch || c.partmask != partmask || c.ragdoll != rdata || (rdata && c.millis < rdata->lastmove)) goto mismatch;
+                if(c.pitch != pitch || !c.sameaxes(axis, forward) || c.partmask != partmask || c.ragdoll != rdata || (rdata && c.millis < rdata->lastmove)) goto mismatch;
                 match = true;
                 sc = &c;
                 break;
@@ -1124,6 +1132,8 @@ struct skelmodel : animmodel
             {
                 loopi(numanimparts) sc->as[i] = as[i];
                 sc->pitch = pitch;
+                sc->axis = axis;
+                sc->forward = forward;
                 sc->partmask = partmask;
                 sc->ragdoll = rdata;
                 if(rdata) genragdollbones(*rdata, *sc, p);

@@ -380,6 +380,7 @@ struct animmodel : model
                 if(!enablecullface) { glEnable(GL_CULL_FACE); enablecullface = true; }
             }
             else if(enablecullface) { glDisable(GL_CULL_FACE); enablecullface = false; }
+            setfrontface(mirrored);
 
             if(as->cur.anim&ANIM_NOSKIN)
             {
@@ -1229,6 +1230,7 @@ struct animmodel : model
             int oldpos = matrixpos;
             vec oaxis, oforward, oo, oray;
             matrixstack[matrixpos].transposedtransformnormal(axis, oaxis);
+            if(mirrored) oaxis.neg(); // turning is reversed inside a mirror
             float pitchamount = pitchscale*pitch + pitchoffset;
             if((pitchmin || pitchmax) && pitchmin <= pitchmax) pitchamount = clamp(pitchamount, pitchmin, pitchmax);
             if(as->cur.anim&ANIM_NOPITCH || (as->interp < 1 && as->prev.anim&ANIM_NOPITCH))
@@ -1315,9 +1317,10 @@ struct animmodel : model
         {
             r.pos = m.gettranslation();
             matrix3 rot(m);
+            if(mirrored) { rot.a.neg(); rot.b.neg(); rot.c.neg(); } // a rotation can't mirror, so the size does it by being negative
             float scale = (rot.a.magnitude() + rot.b.magnitude() + rot.c.magnitude())/3; // tags blended between frames shrink a little
             if(scale > 0) { rot.a.div(scale); rot.b.div(scale); rot.c.div(scale); }
-            r.size = resize*scale;
+            r.size = mirrored ? -resize*scale : resize*scale;
             quat q(rot);
             q.normalize();
             if(q.w < 0) q.neg();
@@ -1394,6 +1397,7 @@ struct animmodel : model
             int oldpos = matrixpos;
             vec oaxis, oforward;
             matrixstack[matrixpos].transposedtransformnormal(axis, oaxis);
+            if(mirrored) oaxis.neg(); // turning is reversed inside a mirror
             float pitchamount = pitchscale*pitch + pitchoffset;
             if(pitchmin || pitchmax) pitchamount = clamp(pitchamount, pitchmin, pitchmax);
             if(as->cur.anim&ANIM_NOPITCH || (as->interp < 1 && as->prev.anim&ANIM_NOPITCH))
@@ -1625,6 +1629,8 @@ struct animmodel : model
             matrixstack[0].transformnormal(vec(axis), axis);
             matrixstack[0].transformnormal(vec(forward), forward);
             if(state->roll && usepitch) matrixstack[0].rotate_around_y(-state->roll*RAD);
+            mirrored = mdlmirrored(state->flags);
+            if(state->flags&MDL_FLIP) matrixstack[0].scale(state->flags&MDL_FLIPH ? -1 : 1, 1, state->flags&MDL_FLIPV ? -1 : 1);
             if(offsetyaw) matrixstack[0].rotate_around_z(offsetyaw*RAD);
             if(offsetpitch) matrixstack[0].rotate_around_x(offsetpitch*RAD);
             if(offsetroll) matrixstack[0].rotate_around_y(-offsetroll*RAD);
@@ -1633,6 +1639,7 @@ struct animmodel : model
         {
             matrixstack[0].settranslation(d->ragdoll->center);
             state->pitch = 0;
+            mirrored = false;
         }
 
         sizescale = state->size;
@@ -1753,6 +1760,8 @@ struct animmodel : model
             matrixstack[0].transformnormal(vec(axis), axis);
             matrixstack[0].transformnormal(vec(forward), forward);
             if(state->roll && usepitch) matrixstack[0].rotate_around_y(-state->roll*RAD);
+            mirrored = mdlmirrored(state->flags);
+            if(state->flags&MDL_FLIP) matrixstack[0].scale(state->flags&MDL_FLIPH ? -1 : 1, 1, state->flags&MDL_FLIPV ? -1 : 1);
             if(offsetyaw) matrixstack[0].rotate_around_z(offsetyaw*RAD);
             if(offsetpitch) matrixstack[0].rotate_around_x(offsetpitch*RAD);
             if(offsetroll) matrixstack[0].rotate_around_y(-offsetroll*RAD);
@@ -1761,6 +1770,7 @@ struct animmodel : model
         {
             matrixstack[0].settranslation(d->ragdoll->center);
             state->pitch = 0;
+            mirrored = false;
         }
 
         sizescale = state->size;
@@ -1829,6 +1839,7 @@ struct animmodel : model
         if(!(anim&ANIM_NOSKIN) && envmapped()) closestenvmaptex = envmap;
         if(wind && windmodels) gle::colorf(0, 0, 0, 0); // what the wind reads of meshes without vertex colours, which records made in earlier passes or frames didn't set
         instancecount = n;
+        mirrored = mdlmirrored(state->flags);
         p->meshes->render(as, 0, vec(1, 0, 0), vec(0, 1, 0), state, d, p);
         instancecount = 1;
         if(n <= 1) return;
@@ -2280,7 +2291,16 @@ struct animmodel : model
     static Texture *lasttex, *lastdecal, *lastmasks, *lastmixer, *lastnormalmap;
     static int matrixpos, instancecount;
     static bool collecting;
+    static bool mirrored, frontflipped; // whether the model being drawn is a mirror image, and whether the front face is reversed for one
     static matrix4 matrixstack[64];
+
+    // a mirror image's triangles wind the other way, and swapping the culled side instead would leave gl_FrontFacing wrong for two-sided skins
+    static void setfrontface(bool flip)
+    {
+        if(flip == frontflipped) return;
+        glFrontFace(flip ? GL_CCW : GL_CW);
+        frontflipped = flip;
+    }
 
     void startrender()
     {
@@ -2340,6 +2360,7 @@ struct animmodel : model
     {
         if(lastvbuf || lastebuf) disablevbo();
         if(!enablecullface) glEnable(GL_CULL_FACE);
+        setfrontface(false);
     }
 
     struct lodmdl
@@ -2429,7 +2450,7 @@ GLuint animmodel::lastvbuf = 0, animmodel::lasttcbuf = 0, animmodel::lastxbuf = 
        animmodel::lastcolbuf = 0, animmodel::lastenvmaptex = 0, animmodel::closestenvmaptex = 0;
 Texture *animmodel::lasttex = NULL, *animmodel::lastdecal = NULL, *animmodel::lastmasks = NULL, *animmodel::lastmixer = NULL, *animmodel::lastnormalmap = NULL;
 int animmodel::matrixpos = 0, animmodel::instancecount = 1;
-bool animmodel::collecting = false;
+bool animmodel::collecting = false, animmodel::mirrored = false, animmodel::frontflipped = false;
 matrix4 animmodel::matrixstack[64];
 
 static inline uint hthash(const animmodel::shaderparams &k)

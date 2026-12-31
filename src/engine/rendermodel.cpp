@@ -1785,6 +1785,7 @@ static vector<modelattach> modelattached;
 #define SHADOWMME_MOVING (1<<1) // moving now, so lights can't keep the sides they've cached of it
 #define SHADOWMME_NOSHADOW (1<<2) // its LOD is alpha blended, which no shadow draws
 #define SHADOWMME_NOINSTANCE (1<<3) // drawn on its own
+#define SHADOWMME_MIRRORED (1<<6) // drawn as its mirror image
 struct shadowmapmodelentry
 {
     model *m; // with its LOD for this light
@@ -1879,6 +1880,7 @@ struct batchedinstance
     uint record;
     int sides; // the sides of a point light's shadow it's drawn into at once, or 0 for a pass that has one view
     GLenum cull; // the faces culled for those sides, or 0 where the pass leaves it alone
+    bool mirrored; // drawn as its mirror image, which takes a reversed front face
 };
 
 // a run of batched instances drawn at once
@@ -1897,13 +1899,13 @@ static inline int setshadowsides(int sides)
     return n;
 }
 
-// holds the models of a pass that can share draws, then uploads the records they lack and the lists of where each run's are at once, and draws them in runs that share a model, mixer and envmap
+// holds the models of a pass that can share draws, then uploads the records they lack and the lists of where each run's are at once, and draws them in runs that share a model, mixer, envmap and mirroring
 static struct mdlinstancer
 {
     vector<batchedinstance> pending;
     vector<instancerun> runs;
     vector<uint> lists;
-    bool shadow = false; // shadow passes bind no mixer or envmap, and get their models grouped already
+    bool shadow = false; // shadow passes bind no mixer or envmap, and get their models grouped already, by mirroring too
     model *started = NULL; // the model whose render state is set up for draws on their own, which flush and the draws it makes set up again
 
     // sets up the render state for drawing m on its own, only when a pass draws one, as the instanced runs set up their own
@@ -1922,12 +1924,13 @@ static struct mdlinstancer
         started = NULL;
     }
 
-    static bool samerun(const batchedinstance &a, const batchedinstance &b) { return a.m == b.m && a.mixer == b.mixer && a.envmap == b.envmap && a.aamask == b.aamask && a.cull == b.cull; }
+    static bool samerun(const batchedinstance &a, const batchedinstance &b) { return a.m == b.m && a.mixer == b.mixer && a.envmap == b.envmap && a.aamask == b.aamask && a.cull == b.cull && a.mirrored == b.mirrored; }
 
     static bool runless(const batchedinstance &a, const batchedinstance &b)
     {
         if(a.m != b.m) return a.m < b.m;
         if(a.aamask != b.aamask) return a.aamask < b.aamask;
+        if(a.mirrored != b.mirrored) return a.mirrored < b.mirrored;
         if(a.mixer != b.mixer) return a.mixer < b.mixer;
         return a.envmap < b.envmap;
     }
@@ -1974,6 +1977,7 @@ static struct mdlinstancer
         i.aamask = aamask;
         i.sides = sides;
         i.cull = cull;
+        i.mirrored = mdlmirrored(bm.state.flags);
         if(shadow)
         {
             i.mixer = NULL;
@@ -1985,7 +1989,7 @@ static struct mdlinstancer
     }
 
     // adds a map model a light's shadow lists, which has no batched model
-    void addmapmodel(model *m, int ent, bool noinstance, int sides, GLenum cull)
+    void addmapmodel(model *m, int ent, bool noinstance, bool mirrored, int sides, GLenum cull)
     {
         if(noinstance)
         {
@@ -2004,6 +2008,7 @@ static struct mdlinstancer
         i.aamask = -1;
         i.sides = sides;
         i.cull = cull;
+        i.mirrored = mirrored;
         i.mixer = NULL;
         i.envmap = 0;
     }
@@ -2012,7 +2017,7 @@ static struct mdlinstancer
     {
         end();
         if(pending.empty()) return;
-        // the passes add each model's instances together, so only the spans of one model whose mixer or envmap differ need sorting,
+        // the passes add each model's instances together, so only the spans of one model whose mixer, envmap or mirroring differ need sorting,
         // and shadow passes bind none of them; a model a pass has in more than one place just gets more than one run
         if(!shadow) for(int i = 0; i < pending.length();)
         {
@@ -2266,6 +2271,7 @@ void addshadowmapmodel(model *m, int ent, int visible, const vec &o, float radiu
     e.visible = visible;
     e.flags = info&(SHADOWMME_NOSHADOW|SHADOWMME_NOINSTANCE);
     if(bits&SHADOWMM_NOINSTANCE) e.flags |= SHADOWMME_NOINSTANCE;
+    if(bits&SHADOWMM_MIRRORED) e.flags |= SHADOWMME_MIRRORED;
     if(!(info&SHADOWMODEL_ANIMATED) && !(bits&SHADOWMM_FORCEDYNAMIC)) return;
     e.flags |= SHADOWMME_DYNAMIC;
     // whether it's moving now, where the wind leaves one out of its range exactly at rest, so lights can keep the shadows they've cached of it
@@ -2335,7 +2341,7 @@ struct shadowentry
     model *m;
     int bm; // the batched model, or -1 for a map model the light lists
     int ent, sides;
-    bool noinstance;
+    bool noinstance, mirrored;
 };
 static vector<shadowentry> shadowentries;
 
@@ -2354,6 +2360,7 @@ static void makeshadowentries(bool dynmodel)
         lods.setsize(0);
         batchentries.setsize(0);
         batchlods.setsize(0);
+        bool mirrors[2] = { false, false };
         for(int j = b.batched; j >= 0;)
         {
             batchedmodel &bm = batchedmodels[j];
@@ -2369,16 +2376,18 @@ static void makeshadowentries(bool dynmodel)
             e.ent = bm.ent;
             e.sides = bm.visible;
             e.noinstance = false;
+            e.mirrored = mdlmirrored(bm.state.flags);
+            mirrors[e.mirrored ? 1 : 0] = true;
             batchlods.add(lod);
         }
-        loopvk(lods) // one run per LOD the batch's models have in the shadow
+        loopvk(lods) // one run per LOD the batch's models have in the shadow, and another for its mirror images
         {
             if(!lods[k]->shadow || lods[k]->alphablended()) continue;
-            loopvj(batchentries) if(batchlods[j] == k) shadowentries.add(batchentries[j]);
+            loopi(2) if(mirrors[i]) loopvj(batchentries) if(batchlods[j] == k && batchentries[j].mirrored == (i != 0)) shadowentries.add(batchentries[j]);
         }
     }
 
-    // the map models the light lists, put together by model: count each model's, then place them after the counts before them
+    // the map models the light lists, put together by model with its mirror images after the rest: count each model's of both kinds, then place them after the counts before them
     groupgen++;
     groupcounts.setsize(0);
     int skip = SHADOWMME_NOSHADOW|(dynmodel ? 0 : SHADOWMME_DYNAMIC);
@@ -2390,9 +2399,9 @@ static void makeshadowentries(bool dynmodel)
         {
             e.m->shadowgroupgen = groupgen;
             e.m->shadowgroup = groupcounts.length();
-            groupcounts.add(0);
+            loopk(2) groupcounts.add(0);
         }
-        groupcounts[e.m->shadowgroup]++;
+        groupcounts[e.m->shadowgroup + (e.flags&SHADOWMME_MIRRORED ? 1 : 0)]++;
     }
     int next = shadowentries.length();
     loopv(groupcounts)
@@ -2407,12 +2416,14 @@ static void makeshadowentries(bool dynmodel)
     {
         shadowmapmodelentry &e = shadowmapmodelentries[i];
         if(e.flags&skip) continue;
-        shadowentry &p = placed[groupcounts[e.m->shadowgroup]++];
+        bool mirrored = (e.flags&SHADOWMME_MIRRORED) != 0;
+        shadowentry &p = placed[groupcounts[e.m->shadowgroup + (mirrored ? 1 : 0)]++];
         p.m = e.m;
         p.bm = -1;
         p.ent = e.ent;
         p.sides = e.visible;
         p.noinstance = (e.flags&SHADOWMME_NOINSTANCE) != 0;
+        p.mirrored = mirrored;
     }
 }
 
@@ -2443,7 +2454,7 @@ void rendershadowmodelbatches(bool dynmodel, int sides)
             int drawn = e.sides&groups[k];
             if(!drawn) continue;
             if(e.bm >= 0) mdlinstancer.add(e.m, batchedmodels[e.bm], -1, sides ? drawn : 0, cull);
-            else mdlinstancer.addmapmodel(e.m, e.ent, e.noinstance, sides ? drawn : 0, cull);
+            else mdlinstancer.addmapmodel(e.m, e.ent, e.noinstance, e.mirrored, sides ? drawn : 0, cull);
         }
     }
     mdlinstancer.flush();
@@ -2829,6 +2840,8 @@ model *prepmapmodel(int idx, entmodelstate &state)
     m->boundbox(state.center, bbradius);
     state.radius = bbradius.magnitude();
     state.center.mul(state.size);
+    if(state.flags&MDL_FLIPH) state.center.x = -state.center.x;
+    if(state.flags&MDL_FLIPV) state.center.z = -state.center.z;
     if(state.roll) state.center.rotate_around_y(-state.roll*RAD);
     if(state.pitch && m->pitched()) state.center.rotate_around_x(state.pitch*RAD);
     state.center.rotate_around_z(state.yaw*RAD);
@@ -2914,6 +2927,8 @@ void rendermodel(const char *mdl, modelstate &state, dynent *d)
     }
 
     state.center.mul(state.size);
+    if(state.flags&MDL_FLIPH) state.center.x = -state.center.x;
+    if(state.flags&MDL_FLIPV) state.center.z = -state.center.z;
     if(state.roll) state.center.rotate_around_y(-state.roll*RAD);
     if(state.pitch && m->pitched()) state.center.rotate_around_x(state.pitch*RAD);
     state.center.rotate_around_z(state.yaw*RAD);

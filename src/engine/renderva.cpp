@@ -1719,6 +1719,7 @@ static shadowmapmodel &getshadowmapmodel(const vector<extentity *> &ents, int n)
     if(state.flags&MDL_STATICSHADOW) s.bits |= SHADOWMM_STATICSHADOW;
     if(state.windscale > 0) s.bits |= SHADOWMM_WINDY;
     if(state.anim&(ANIM_RAGDOLL|ANIM_NORENDER) || state.flags&MDL_CULL_QUERY) s.bits |= SHADOWMM_NOINSTANCE;
+    if(mdlmirrored(state.flags)) s.bits |= SHADOWMM_MIRRORED;
     s.o = e.o;
     if(s.m)
     {

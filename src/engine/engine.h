@@ -1290,7 +1290,7 @@ extern void loadskin(const char *dir, const char *altdir, Texture *&skin, Textur
 struct mdlrecord
 {
     vec pos;             // the model's origin in the world
-    float size;          // the scale the rotation leaves out
+    float size;          // the scale the rotation leaves out, negative for a mirror image
     short rotation[4];   // the rotation as a quaternion, each snorm16
     float windphase;     // the sway's phase offset
     half fullbright;     // how much fullbright the instance asks for, where the skin doesn't set it
@@ -1341,6 +1341,7 @@ extern void addmapmodelbatch(model *m, const entmodelstate &state, int visible, 
 #define SHADOWMM_STATICSHADOW (1<<1) // can be left still in cached shadows far enough from the camera
 #define SHADOWMM_WINDY (1<<2) // sways in the wind
 #define SHADOWMM_NOINSTANCE (1<<3) // its animation keeps it from sharing a draw
+#define SHADOWMM_MIRRORED (1<<4) // drawn as its mirror image
 extern void addshadowmapmodel(model *m, int ent, int visible, const vec &o, float radius, int bits);
 extern const entmodelstate &getshadowmapmodelstate(int n);
 extern void clearbatchedmapmodels();
