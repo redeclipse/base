@@ -1186,6 +1186,7 @@ void entpaste()
         int idx;
         extentity *e = newentity(true, o, c.type, c.attrs, idx, true, false);
         if(!e) continue;
+        e->type = ET_EMPTY; // so undoing the paste removes it
         entadd(idx);
         keepents = max(keepents, idx+1);
     }
