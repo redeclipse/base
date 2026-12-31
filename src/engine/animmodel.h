@@ -1636,7 +1636,7 @@ struct animmodel : model
             {
                 float secs = lastmillis/1000.0f;
                 state->yaw += spinyaw*secs;
-                state->pitch += spinpitch*secs;
+                if(spinpitch) state->pitch = fmodf(state->pitch + spinpitch*secs, 360.0f); // parts can limit how far they pitch to a full turn
                 state->roll += spinroll*secs;
                 state->lastspin = lastmillis;
             }
@@ -1778,7 +1778,7 @@ struct animmodel : model
             {
                 float secs = lastmillis/1000.0f;
                 state->yaw += spinyaw*secs;
-                state->pitch += spinpitch*secs;
+                if(spinpitch) state->pitch = fmodf(state->pitch + spinpitch*secs, 360.0f); // parts can limit how far they pitch to a full turn
                 state->roll += spinroll*secs;
                 state->lastspin = lastmillis;
             }
