@@ -16,6 +16,7 @@ static inline uint nextanimkey() { static uint last = 0; return ++last; } // nev
 
 #define MAXPOSEBIHS 32 // poses of a model that can have triangles before those out of use lose theirs
 #define POSEBIHTIME 10000
+#define POSEFLIPPED 720 // added to the pitch of one that's upside down
 
 // the shape of a model at a pitch only some of its bones turn with
 struct modelpose
@@ -36,6 +37,9 @@ struct modelpose
         verts.shrink(0);
         numverts = 0;
     }
+
+    bool flipped() const { return pitch >= POSEFLIPPED/2; }
+    int angle() const { return flipped() ? pitch - POSEFLIPPED : pitch; }
 
     size_t memsize() const { return sizeof(modelpose) + numverts*sizeof(vec) + (bih ? bih->memsize() : 0); }
 };
@@ -133,11 +137,11 @@ struct model
     virtual void drawinstances(int anim, modelstate *state, dynent *d, int n, GLuint envmap) {}
     virtual void patchwind(mdlrecord &r, const entmodelstate *state, dynent *d) {}
 
-    // which way its pitched bones are turned at a pitch, or 0 where that doesn't change its shape
+    // which of its poses it has at a pitch, or 0 where that doesn't change its shape
     int pose(int pitch, int flips) const
     {
         pitch %= 360;
-        return pitch && !pitches() && pitchesparts() ? (flips&MDL_FLIPV ? -pitch : pitch) : 0; // turning is reversed upside down
+        return pitch && !pitches() && pitchesparts() ? (flips&MDL_FLIPV ? pitch + POSEFLIPPED : pitch) : 0;
     }
 
     modelpose &getpose(int pitch)

@@ -812,11 +812,13 @@ struct animmodel : model
 
         void genBIH(vector<skin> &skins, vector<BIH::mesh> &bih, const matrix4x3 &t, modelpose *pose = NULL)
         {
+            vec axis = t.transposedtransformnormal(vec(1, 0, 0)).normalize();
+            if(pose && pose->flipped()) axis.neg(); // turning is reversed upside down, but not what limits it
             loopv(meshes)
             {
                 int first = bih.length(), numverts = 0;
                 meshes[i]->genBIH(skins[i], bih, t);
-                vec *verts = pose ? poseverts(*meshes[i], pose->pitch, t.transposedtransformnormal(vec(1, 0, 0)).normalize(), numverts) : NULL;
+                vec *verts = pose ? poseverts(*meshes[i], pose->angle(), axis, numverts) : NULL;
                 if(!verts) continue;
                 pose->verts.add(verts);
                 pose->numverts += numverts;
