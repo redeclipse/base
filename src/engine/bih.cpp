@@ -453,6 +453,8 @@ static inline bool triboxoverlap(const vec &radius, const vec &a, const vec &b, 
     return true;
 }
 
+#define VERTICALWALL 1e-4f // a normal's z no larger than this is only rounding error
+
 template<>
 inline void BIH::tricollide<COLLIDE_ELLIPSE>(const mesh &m, int tidx, physent *d, const vec &dir, float cutoff, const vec &center, const vec &radius, const matrix4x3 &orient, bool mirrored, float &dist, const ivec &bo, const ivec &br)
 {
@@ -475,7 +477,7 @@ inline void BIH::tricollide<COLLIDE_ELLIPSE>(const mesh &m, int tidx, physent *d
     {
         if(n.dot(dir) >= -cutoff*dir.magnitude()) return;
         if(d->type==ENT_PLAYER &&
-            pdist < (dir.z*n.z < 0 ?
+            pdist < (dir.z*n.z < 0 && fabs(n.z) > VERTICALWALL ?
                2*radius.z*(d->zmargin/(d->aboveeye+d->height)-(dir.z < 0 ? 1/3.0f : 1/4.0f)) :
                (dir.x*n.x < 0 || dir.y*n.y < 0 ? -radius.x : 0)))
             return;
@@ -509,7 +511,7 @@ inline void BIH::tricollide<COLLIDE_OBB>(const mesh &m, int tidx, physent *d, co
     {
         if(n.dot(dir) >= -cutoff*dir.magnitude()) return;
         if(d->type==ENT_PLAYER &&
-            pdist < (dir.z*n.z < 0 ?
+            pdist < (dir.z*n.z < 0 && fabs(n.z) > VERTICALWALL ?
                2*radius.z*(d->zmargin/(d->aboveeye+d->height)-(dir.z < 0 ? 1/3.0f : 1/4.0f)) :
                (dir.x*n.x < 0 || dir.y*n.y < 0 ? -max(radius.x, radius.y) : 0)))
             return;
