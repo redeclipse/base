@@ -2253,6 +2253,19 @@ namespace entities
         }
     }
 
+    void flipattrs(extentity &e, int n, int axis)
+    {
+        if(e.type != MAPMODEL) return;
+        int across = axis == 2 ? 2 : 1; // pitch, or yaw
+        e.attrs[across] *= -1;
+        if(axis == 1) e.attrs[across] += 180;
+        e.attrs[3] *= -1; // roll
+        e.attrs[9+across] *= -1; // what it spins by
+        e.attrs[12] *= -1;
+        e.attrs[6] ^= 1<<(axis == 2 ? MDLF_FLIPV : MDLF_FLIPH);
+        attrflags(e);
+    }
+
     void fixentity(int n, bool recurse, bool create, bool alter)
     {
         changedmapmodels(); // it may drop links

@@ -597,12 +597,69 @@ void pasteundoents(undoblock *u, bool sendlinks)
     entities::restorelinks(group, u->links(), u->numlinks, sendlinks);
 }
 
+// the side entities are flipped across or turned on: the side of the selected cubes, or without any, the side pointed at
+static int entturnside()
+{
+    return havesel || enthover.empty() ? sel.orient : entorient;
+}
+
+// what a vertical flip turns a map model over about, the middle of its height, or the position of anything else
+static vec entpivot(const extentity &e)
+{
+    model *m = e.type == ET_MAPMODEL ? loadmapmodel(e.attrs[0]) : NULL;
+    if(!m) return e.o;
+    vec center, radius;
+    m->boundbox(center, radius);
+    mapmodelplace place(e);
+    vec up = place.orient().transform(vec(0, 0, center.z*place.scale));
+    if(place.flips&MDL_FLIPV) up.neg();
+    loopk(3) up[k] = roundf(up[k]*16)/16; // as finely as positions are sent, so flipping back returns it to where it was, for everyone
+    return up.add(e.o);
+}
+
+// twice the middle of the selected cubes, or without any, of the selected entities
+static float entgroupmid(int d, bool pivot = false)
+{
+    if(havesel) return sel.o[d]*2 + sel.s[d]*sel.grid;
+    vector<extentity *> &ents = entities::getents();
+    float lo = 1e16f, hi = -1e16f;
+    loopv(entgroup) if(ents.inrange(entgroup[i]))
+    {
+        const extentity &e = *ents[entgroup[i]];
+        float at = pivot ? entpivot(e)[d] : e.o[d];
+        lo = min(lo, at);
+        hi = max(hi, at);
+    }
+    return lo + hi;
+}
+
+static void flipent(extentity &e, int n, int d, float mid)
+{
+    if(d != 2)
+    {
+        entities::flipattrs(e, n, d);
+        e.o[d] = mid - e.o[d];
+        return;
+    }
+    vec pivot = entpivot(e);
+    pivot.z = mid - pivot.z;
+    entities::flipattrs(e, n, d);
+    e.o.add(pivot.sub(entpivot(e)));
+}
+
+static void flipents()
+{
+    if(entgroup.empty()) return;
+    int d = dimension(entturnside());
+    float mid = entgroupmid(d, d == 2);
+    groupeditundo(flipent(e, n, d, mid));
+}
+
 void entflip()
 {
     if(noentedit()) return;
-    int d = dimension(sel.orient);
-    float mid = sel.s[d]*sel.grid/2+sel.o[d];
-    groupeditundo(e.o[d] -= (e.o[d]-mid)*2);
+    if(havesel) flipents();
+    else addimplicit(flipents());
 }
 
 void entrotate(int *cw)
