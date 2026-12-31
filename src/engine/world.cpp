@@ -650,9 +650,12 @@ static void flipent(extentity &e, int n, int d, float mid)
 static void flipents()
 {
     if(entgroup.empty()) return;
+    bool step = entlooplevel <= 0;
+    if(step) undonext = true; // each is undone on its own, as it is for the cubes
     int d = dimension(entturnside());
     float mid = entgroupmid(d, d == 2);
     groupeditundo(flipent(e, n, d, mid));
+    if(step) undonext = true;
 }
 
 void entflip()
@@ -665,6 +668,8 @@ void entflip()
 static void turnents(int cw)
 {
     if(entgroup.empty()) return;
+    bool step = entlooplevel <= 0;
+    if(step) undonext = true; // each is undone on its own, as it is for the cubes
     int orient = entturnside(), d = dimension(orient), dd = (cw<0) == dimcoord(orient) ? R[d] : C[d];
     vec mid(0, 0, 0);
     float size = max(sel.s[R[d]], sel.s[C[d]])*sel.grid; // the cubes are made square first
@@ -676,6 +681,7 @@ static void turnents(int cw)
         e.o.add(mid);
         entities::turnattrs(e, n, d, dd == R[d] ? -1 : 1);
     );
+    if(step) undonext = true;
 }
 
 void entrotate(int *cw)
