@@ -1450,6 +1450,7 @@ void renderpasteents(const vec &o, int grid, const vec &colour, float blend, flo
                 e.o = camera1->o;
                 e.attrs.add(0, clamp(buf.length()-1, entities::numattrs(type), MAXENTATTRS));
                 for(int i = 1; i < buf.length(); i++) e.attrs[i-1] = parseint(buf[i]);
+                entities::attrflags(e);
                 dropentity(e);
                 addpastebox(boxes, e);
             }
@@ -1466,6 +1467,7 @@ void renderpasteents(const vec &o, int grid, const vec &colour, float blend, flo
             e.type = c.type;
             e.o = vec(c.o).mul(m).add(o);
             e.attrs.write(0, c.attrs, MAXENTATTRS);
+            entities::attrflags(e);
             addpastebox(boxes, e);
         }
     }

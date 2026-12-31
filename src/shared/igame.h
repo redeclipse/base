@@ -16,6 +16,7 @@ namespace entities
     extern void remapents(vector<int> &idxs);
     extern void initents(int mver, char *gid, int gver);
     extern float dropheight(extentity &e);
+    extern void attrflags(extentity &e); // the entity flags its attributes ask for
     extern void fixentity(int n, bool recurse = true, bool create = false, bool alter = false);
     extern bool cansee(int n);
     extern const char *entinfo(int type, attrvector &attr, bool full = false, bool icon = false);

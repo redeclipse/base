@@ -1385,6 +1385,8 @@ namespace entities
                     if(attr[6]&(1<<MDLF_NOLOD)) addentinfo("no-lod");
                     if(attr[6]&(1<<MDLF_ONLYSHADOW)) addentinfo("only-shadow");
                     if(attr[6]&(1<<MDLF_STATICSHADOW)) addentinfo("static-shadow");
+                    if(attr[6]&(1<<MDLF_FLIPH)) addentinfo("flip-horizontal");
+                    if(attr[6]&(1<<MDLF_FLIPV)) addentinfo("flip-vertical");
                 }
                 break;
             }
@@ -2236,6 +2238,17 @@ namespace entities
         }
     }
 
+    void attrflags(extentity &e)
+    {
+        if(e.type != MAPMODEL || !e.attrs.inrange(6)) return;
+        static const int mdlfmap[MDLF_MAX] = { EF_HIDE, EF_NOCOLLIDE, EF_NOSHADOW, EF_NOTRIGCOL, EF_FULLBRIGHT, EF_NOLOD, EF_ONLYSHADOW, EF_STATICSHADOW, EF_FLIPH, EF_FLIPV };
+        loopi(MDLF_MAX)
+        {
+            if(e.attrs[6]&(1<<i)) e.flags |= mdlfmap[i];
+            else e.flags &= ~mdlfmap[i];
+        }
+    }
+
     void fixentity(int n, bool recurse, bool create, bool alter)
     {
         changedmapmodels(); // it may drop links
@@ -2320,12 +2333,7 @@ namespace entities
                 if(e.attrs[6] < 0) e.attrs[6] = 0; // flags, clamp
                 e.attrs[17] = clamp(e.attrs[17], 0, MAPMODELLODSCALEMAX); // lod scale percentage, 0 is the usual 100
                 if(e.attrs[22] < 0) e.attrs[22] = -1; // wind percentage, 0 is the usual and negative is none
-                static const int mdlfmap[MDLF_MAX] = { EF_HIDE, EF_NOCOLLIDE, EF_NOSHADOW, EF_NOTRIGCOL, EF_FULLBRIGHT, EF_NOLOD, EF_ONLYSHADOW, EF_STATICSHADOW };
-                loopj(MDLF_MAX)
-                {
-                    if(e.flags&mdlfmap[j] && !(e.attrs[6]&(1<<j))) e.flags &= ~mdlfmap[j];
-                    else if(!(e.flags&mdlfmap[j]) && e.attrs[6]&(1<<j)) e.flags |= mdlfmap[j];
-                }
+                attrflags(e);
                 while(e.attrs[7] < 0) e.attrs[7] += 0x1000000; // colour
                 while(e.attrs[7] > 0xFFFFFF) e.attrs[7] -= 0x1000000; // wrap both ways
                 while(e.attrs[18] < 0) e.attrs[18] += ANIM_MAX;
