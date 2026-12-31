@@ -160,6 +160,7 @@ namespace aiman
                 ci->lasttimeplayed = totalmillis;
                 loopk(2) ci->colours[k] = rnd(0xFFFFFF);
                 ci->model = botrnd(ci, 4, PLAYERTYPES);
+                if(ci->actortype == A_BOT && botrnd(ci, 4, 100, 1) < G(botlefthanded)) ci->model |= PLAYERMODEL_LEFT;
                 setskill(ci, true);
                 copystring(ci->name, A(ci->actortype, vname), MAXNAMELEN);
                 ci->loadweap.shrink(0);
