@@ -1628,7 +1628,7 @@ struct animmodel : model
 
             matrixstack[0].settranslation(state->o);
             matrixstack[0].rotate_around_z(state->yaw*RAD);
-            bool usepitch = pitched();
+            bool usepitch = pitches(); // whatever pitches as a whole does so after it rolls, as its collision does
             if(state->roll && !usepitch) matrixstack[0].rotate_around_y(-state->roll*RAD);
             matrixstack[0].transformnormal(vec(axis), axis);
             matrixstack[0].transformnormal(vec(forward), forward);
@@ -1640,7 +1640,7 @@ struct animmodel : model
                 if(state->flags&MDL_FLIPV)
                 {
                     matrixstack[0].transformnormal(vec(0, 0, 2*state->flipz*state->size), lift);
-                    if(state->pitch && !usepitch && pitches()) lift.rotate(state->pitch*RAD, axis); // the bones do the pitching, after this goes in
+                    if(state->pitch && usepitch && !pitched()) lift.rotate(state->pitch*RAD, axis); // the bones do the pitching, after this goes in
                 }
                 matrixstack[0].scale(state->flags&MDL_FLIPH ? -1 : 1, 1, state->flags&MDL_FLIPV ? -1 : 1);
             }
@@ -1770,7 +1770,7 @@ struct animmodel : model
 
             matrixstack[0].settranslation(state->o);
             matrixstack[0].rotate_around_z(state->yaw*RAD);
-            bool usepitch = pitched();
+            bool usepitch = pitches(); // whatever pitches as a whole does so after it rolls, as its collision does
             if(state->roll && !usepitch) matrixstack[0].rotate_around_y(-state->roll*RAD);
             matrixstack[0].transformnormal(vec(axis), axis);
             matrixstack[0].transformnormal(vec(forward), forward);
@@ -1782,7 +1782,7 @@ struct animmodel : model
                 if(state->flags&MDL_FLIPV)
                 {
                     matrixstack[0].transformnormal(vec(0, 0, 2*state->flipz*state->size), lift);
-                    if(state->pitch && !usepitch && pitches()) lift.rotate(state->pitch*RAD, axis); // the bones do the pitching, after this goes in
+                    if(state->pitch && usepitch && !pitched()) lift.rotate(state->pitch*RAD, axis); // the bones do the pitching, after this goes in
                 }
                 matrixstack[0].scale(state->flags&MDL_FLIPH ? -1 : 1, 1, state->flags&MDL_FLIPV ? -1 : 1);
             }
