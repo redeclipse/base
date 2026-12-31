@@ -4613,13 +4613,13 @@ namespace game
 
         // Walk cycle animation
         trans.add(vec(dirforward).mul(side*f4 * 2.0f));
-        trans.add(vec(dirside).mul(side*f5 *lerp(2.0f, 4.0f, speedfactor*speedfactor)));
+        trans.add(vec(dirside).mul(d->handside()*side*f5 *lerp(2.0f, 4.0f, speedfactor*speedfactor)));
         trans.add(vec(swaydir).mul(-4.0f));
         trans.add(swaypush);
         trans.z += up*f2 * 1.5f;
         trans.z -= speedfactor*0.2f;
 
-        rotyaw += side*f3 * 24.0f;
+        rotyaw += d->handside()*side*f3 * 24.0f;
         rotpitch += up*f2 * -10.0f;
 
         trans.add(dirside.mul(d->rotvel.x * 0.06f));
@@ -4652,6 +4652,26 @@ namespace game
         return len;
     }
 
+    // swaps the animations that go to one side in both parts of anim, as a mirrored player seen going left has to play the one going right
+    static int swapsideanims(int anim)
+    {
+        static const int sides[][2] =
+        {
+            { ANIM_WALK_LEFT, ANIM_WALK_RIGHT }, { ANIM_RUN_LEFT, ANIM_RUN_RIGHT }, { ANIM_JUMP_LEFT, ANIM_JUMP_RIGHT }, { ANIM_BOOST_LEFT, ANIM_BOOST_RIGHT },
+            { ANIM_PARKOUR_LEFT, ANIM_PARKOUR_RIGHT }, { ANIM_CRAWL_LEFT, ANIM_CRAWL_RIGHT }, { ANIM_CROUCH_JUMP_LEFT, ANIM_CROUCH_JUMP_RIGHT }
+        };
+        loopi(2)
+        {
+            int shift = i ? ANIM_SECONDARY : 0, index = (anim>>shift)&ANIM_INDEX;
+            loopj(sizeof(sides)/sizeof(sides[0])) loopk(2) if(index == sides[j][k])
+            {
+                anim ^= (sides[j][0]^sides[j][1])<<shift;
+                break;
+            }
+        }
+        return anim;
+    }
+
     const char *getplayerstate(gameent *d, modelstate &mdl, int third, float size, int flags, modelattach *mdlattach, bool vanitypoints, int *renderedweap)
     {
         int atype = clamp(d->actortype, 0, A_MAX - 1);
@@ -4665,7 +4685,7 @@ namespace game
         if(renderedweap) *renderedweap = weap;
 
         mdl.anim = ANIM_IDLE|ANIM_LOOP;
-        mdl.flags = flags;
+        mdl.flags = flags|(actors[atype].isplayer && d->lefthanded ? MDL_FLIPH : 0);
         mdl.basetime = mdl.basetime2 = 0;
         mdl.size = size;
         mdl.o = third ? d->feetpos() : camerapos(d);
@@ -4917,7 +4937,7 @@ namespace game
                         if(off < dur) amt = off/float(dur);
                     }
                     else amt = millis/float(dur);
-                    mdl.roll = firstpersonslideroll*amt;
+                    mdl.roll = firstpersonslideroll*amt*d->handside();
                 }
                 break;
             }
@@ -4932,7 +4952,7 @@ namespace game
                 if(firstpersoncamera) break;
                 if(firstpersonbodydist) mdl.o.sub(vec(mdl.yaw*RAD, 0.f).mul(firstpersonbodydist));
                 if(firstpersonbodyoffset) mdl.o.sub(vec(mdl.yaw*RAD, 0.f).mul(firstpersonspineoffset*firstpersonbodyoffset));
-                if(firstpersonbodyside) mdl.o.sub(vec(mdl.yaw*RAD, 0.f).rotate_around_z(90*RAD).mul(firstpersonbodyside));
+                if(firstpersonbodyside) mdl.o.sub(vec(mdl.yaw*RAD, 0.f).rotate_around_z(90*RAD).mul(firstpersonbodyside*d->handside()));
                 if(firstpersonbodypitchadjust && mdl.pitch < 0) mdl.o.sub(vec(mdl.yaw*RAD, 0.f).mul(d->radius*(0-mdl.pitch)/90.f*firstpersonbodypitchadjust));
                 if(firstpersonbodypitch) mdl.pitch = mdl.pitch*firstpersonbodypitch;
                 if(d->zradius != d->height && d->physstate < PHYS_SLOPE && !physics::laddercheck(d) && !physics::liquidcheck(d) && !physics::sticktospecial(d))
@@ -5088,6 +5108,7 @@ namespace game
         }
         if(third == 1 && testanims && d == focus) mdl.yaw = 0;
         if(!((mdl.anim>>ANIM_SECONDARY)&ANIM_INDEX)) mdl.anim |= (ANIM_IDLE|ANIM_LOOP)<<ANIM_SECONDARY;
+        if(mdl.flags&MDL_FLIPH) mdl.anim = swapsideanims(mdl.anim);
         if(mdlattach && mdlattach[0].tag) mdl.attached = mdlattach;
         return mdlname;
     }

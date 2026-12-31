@@ -861,6 +861,7 @@ struct clientstate
     int playerbody() const { return model >= 0 ? min(model&PLAYERMODEL_TYPE, PLAYERTYPES-1) : 0; }
     bool chosenleft() const { return model >= 0 && model&PLAYERMODEL_LEFT; }
     void updatehand() { lefthanded = chosenleft(); }
+    int handside() const { return lefthanded ? -1 : 1; } // turns a distance or angle to one side of a right-hander to the side it's on
 
     bool setvanity(const char *v)
     {
@@ -2226,8 +2227,7 @@ struct gameent : dynent, clientstate
                 float frac = (lastmillis - weaptime[weap]) / float(weapwait[weap]), yx = yaw, px = pitch;
                 if(weapstate[weap] == W_S_PRIMARY)
                 {
-                    yx -= 90;
-                    yx += frac * 180;
+                    yx += (frac * 180 - 90) * handside();
                     if(yx >= 360) yx -= 360;
                     if(yx < 0) yx += 360;
                 }
@@ -2247,7 +2247,7 @@ struct gameent : dynent, clientstate
                 {
                     vec right;
                     vecfromyawpitch(yaw, pitch, 0, -1, right);
-                    tag[curtag] = vec(origintag(weap)).add(dir.mul(radius * 0.75f)).add(right.mul(radius * 0.6f));
+                    tag[curtag] = vec(origintag(weap)).add(dir.mul(radius * 0.75f)).add(right.mul(radius * 0.6f * handside()));
                 }
                 else tag[curtag] = vec(origintag(weap)).add(dir.mul(radius * 2));
             }
@@ -2271,7 +2271,7 @@ struct gameent : dynent, clientstate
         if(idx > 0 && tag[tnum] == vec(-1))
         {
             tag[tnum] = tag[TAG_EJECT1];
-            tag[tnum].add(vec(yaw * RAD, 0.f).rotate_around_z(90 * RAD).mul(8));
+            tag[tnum].add(vec(yaw * RAD, 0.f).rotate_around_z(90 * RAD).mul(8 * handside()));
             tag[tnum].z += 8;
         }
         return tag[tnum];
@@ -2295,7 +2295,7 @@ struct gameent : dynent, clientstate
         if(tag[TAG_JET_LEFT] == vec(-1))
         {
             vec dir;
-            vecfromyawpitch(yaw, 0, -1, -1, dir);
+            vecfromyawpitch(yaw, 0, -1, -handside(), dir);
             dir.mul(radius);
             dir.z -= height;
             tag[TAG_JET_LEFT] = vec(o).add(dir);
@@ -2308,7 +2308,7 @@ struct gameent : dynent, clientstate
         if(tag[TAG_JET_RIGHT] == vec(-1))
         {
             vec dir;
-            vecfromyawpitch(yaw, 0, -1, 1, dir);
+            vecfromyawpitch(yaw, 0, -1, handside(), dir);
             dir.mul(radius);
             dir.z -= height;
             tag[TAG_JET_RIGHT] = vec(o).add(dir);
@@ -2351,7 +2351,7 @@ struct gameent : dynent, clientstate
             float amt = millis > 250 ? (500-millis)/250.f : millis/250.f;
             vec dir, right;
             vecfromyawpitch(yaw, pitch, 1, 0, dir);
-            vecfromyawpitch(yaw, pitch, 0, idx ? 1 : -1, right);
+            vecfromyawpitch(yaw, pitch, 0, idx ? handside() : -handside(), right);
             dir.mul(radius * 0.5f);
             right.mul(radius * (!move && strafe ? amt - 0.5f : 0.5f));
             dir.z -= height * 0.6f + (height * 0.4f * (idx ? 1.f - amt : amt));
