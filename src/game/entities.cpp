@@ -2928,7 +2928,7 @@ namespace entities
                 return true;
             }
         }
-        if(verbose > 2)
+        if(verbose > 2 && ents.inrange(index) && ents.inrange(node))
             conoutf(colourred, "Entity %s (%d) and %s (%d) failed linking", enttype[ents[index]->type].name, index, enttype[ents[node]->type].name, node);
         return false;
     }
