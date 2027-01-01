@@ -364,6 +364,36 @@ void setuplightingpass()
 }
 ```
 
+### Reading Depth
+The G-buffer's depth is stored in one of several ways, set by `glineardepth`, or `msaalineardepth` with MSAA. `$gdepthformat` tells a shader which while it is being built:
+
+- `0`: raw depth, straight from the depth buffer. This is the default, which Intel and Mesa drivers normally get.
+- `1`: linear depth packed into RGB. The engine forces this at startup on NVIDIA and AMD's own driver.
+- `2` and `3`: linear depth as a 16 or 32 bit float.
+
+Linear depth is the eye space Z, so it is negative in front of the camera. `gdepthunpack` reads any of them:
+
+```cubescript
+// Just the linear depth, whatever the format
+@(gdepthunpack depth [gfetch(currentdepth, gl_FragCoord.xy)])
+
+// The world position: the first block is used for linear depth, the second for raw depth
+@(gdepthunpack depth [gfetch(currentdepth, gl_FragCoord.xy)] [
+    vec3 pos = (worldmatrix * vec4(depth*gl_FragCoord.xy, depth, 1.0)).xyz;
+] [
+    vec4 pos = worldmatrix * vec4(gl_FragCoord.xy, depth, 1.0);
+    pos.xyz /= pos.w;
+])
+```
+
+- With a second block, `depth` is the raw value in format `0`. Without one it is converted to linear depth, but then the first block is left out in that format, so put code that uses it after the `gdepthunpack`.
+- `worldmatrix` suits the format in use. `linearworldmatrix` only works with linear depth, in every format: `linearworldmatrix * vec4(depth*gl_FragCoord.xy, depth, 1.0)`, with no divide. Never give it raw depth.
+- `earlydepth`, the copy of the depth taken before transparent surfaces are drawn, is always packed linear depth, even in format `0`. Read it with `dot(gfetch(earlydepth, gl_FragCoord.xy).rgb, gdepthunpackparams)`, never with a plain `gdepthunpack`.
+- The first person weapon is drawn with its raw depth squashed towards the camera. In format `0` anything read from the G-buffer or `earlydepth` has it nearer than it is, while the linear formats have its real distance. To compare a model with either of them in format `0`, work out its depth from `gl_FragCoord.z` with `gdepthscale`, not from a `lineardepth` varying, as the aura mask does in `config/glsl/model.cfg`.
+- The minimap is drawn without perspective, so use `gdepthunpackortho` with `worldmatrix * vec4(gl_FragCoord.xy, depth, 1.0)` there.
+
+As raw depth never shows on NVIDIA or AMD's own driver, test shaders that read depth in both. Once the game has started, `glineardepth 0; msaalineardepth 0; resetgl` switches to raw depth. Both settings are saved, and their defaults are `0` and `-1`.
+
 ## Performance Optimization
 
 ### Shader Optimization Guidelines
