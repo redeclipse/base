@@ -1387,8 +1387,8 @@ struct animmodel : model
                 r.streaksharp = half(max(state->streakshape.x, 0.5f));
                 r.streakglow = half(clamp(state->streakshape.y, 0.0f, 1.0f));
             }
-            if(model->arrived && modeldissolve && (drawtex == DRAWTEX_NONE || drawtex == DRAWTEX_MODELPREVIEW))
-                r.streakcolour |= uint((1 - arrivefade(model->arrived))*255)<<24;
+            if((model->arrived || state->dissolve > 0) && modeldissolve && (drawtex == DRAWTEX_NONE || drawtex == DRAWTEX_MODELPREVIEW))
+                r.setdissolve(max(1 - arrivefade(model->arrived), state->dissolve));
             r.rimlight = 0;
             r.rimglow = half(0.0f);
             r.rimsharp = half(1.0f);

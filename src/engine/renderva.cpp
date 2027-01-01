@@ -830,7 +830,7 @@ static inline void rendermapmodelent(extentity &e, int n, bool tpass)
     if(blended != tpass) return;
     entmodelstate mdl;
     mdl.o = e.o;
-    mdl.flags = MDL_CULL_VFC|MDL_CULL_DIST;
+    mdl.flags = MDL_CULL_VFC|MDL_CULL_SIZE;
     getmapmodelstate(e, mdl);
     if(!tpass) mdl.color.a = 1;
     rendermapmodel(e.attrs[0], mdl, tpass, n);
@@ -1706,7 +1706,7 @@ static shadowmapmodel &getshadowmapmodel(const vector<extentity *> &ents, int n)
     entmodelstate &state = shadowmapmodelstates[n];
     state = entmodelstate();
     state.o = e.o;
-    state.flags = MDL_CULL_VFC|MDL_CULL_DIST;
+    state.flags = MDL_CULL_VFC|MDL_CULL_SIZE;
     getmapmodelstate(e, state);
     state.color.a = 1;
     s.m = prepmapmodel(e.attrs[0], state);

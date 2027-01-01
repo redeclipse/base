@@ -170,7 +170,7 @@ enum { MAXMDLMATERIALS = 4 };
 enum
 {
     MDL_CULL_VFC            = 1<<0,
-    MDL_CULL_DIST           = 1<<1,
+    MDL_CULL_SIZE           = 1<<1, // left out when it is small on screen, for scenery only
     MDL_CULL_OCCLUDED       = 1<<2,
     MDL_CULL_QUERY          = 1<<3,
     MDL_FULLBRIGHT          = 1<<4,
@@ -223,6 +223,7 @@ struct entmodelstate
 {
     int anim, flags, basetime, basetime2, lastspin;
     float yaw, pitch, roll, size, radius, speed, speed2, lodscale, windscale;
+    float dissolve; // how much of it is left out as it nears the size on screen it isn't drawn at
     float flipz; // the height a vertical flip turns the model over about, before its size, which is the middle of its bounds
     int blendtime; // blend into a new animation over this long, 0 for animationinterpolationtime
     vec o, center;
@@ -235,7 +236,7 @@ struct entmodelstate
     {
         size = speed = speed2 = lodscale = 1;
         anim = flags = basetime = basetime2 = lastspin = blendtime = 0;
-        yaw = pitch = roll = radius = flipz = 0;
+        yaw = pitch = roll = radius = flipz = dissolve = 0;
         windscale = 1;
         o = center = vec(0, 0, 0);
         color = vec4(1, 1, 1, 1);

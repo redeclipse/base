@@ -2057,7 +2057,8 @@ static struct mdlinstancer
             if(i + MDLPREFETCHAHEAD < pending.length()) prefetchrecords(pending[i + MDLPREFETCHAHEAD]);
             batchedinstance &inst = pending[i];
             dynent *d = inst.bm ? inst.bm->d : NULL;
-            int rec = records(inst).find(inst.m);
+            float dissolve = !shadow && inst.bm ? inst.bm->state.dissolve : 0; // one partly dissolved has a record of its own, as shadows use the same ones
+            int rec = dissolve > 0 ? -1 : records(inst).find(inst.m);
             if(rec >= 0) inst.record = rec;
             else
             {
@@ -2068,6 +2069,7 @@ static struct mdlinstancer
                 {
                     mdlrecord &r = addmdlrecord();
                     r = *held;
+                    if(dissolve > 0 && modeldissolve) r.setdissolve(dissolve);
                     if(inst.m->wind) inst.m->patchwind(r, inst.bm ? &inst.bm->state : &getshadowmapmodelstate(inst.ent), d); // the wind follows the camera and the time
                 }
                 else
@@ -2081,11 +2083,11 @@ static struct mdlinstancer
                         memset((void *)&empty, 0, sizeof(mdlrecord));
                         empty.rotation[3] = SHRT_MAX; // the identity, as shaders normalize the rotation and a zero one gives NaN positions
                     }
-                    else if(hold >= 0) mapmodelheld[inst.ent].store(inst.m, hold, mdlrecords.last());
+                    else if(hold >= 0 && dissolve <= 0) mapmodelheld[inst.ent].store(inst.m, hold, mdlrecords.last());
                 }
                 // where it'll be once uploaded, kept now so an instance a pass has more than once, like one in both a point light's cull groups, finds it
                 inst.record = first + staged++*mdlrecordtexels;
-                records(inst).store(inst.m, inst.record);
+                if(dissolve <= 0) records(inst).store(inst.m, inst.record);
             }
             if(d) d->lastrendered = lastmillis;
         }
@@ -2130,8 +2132,6 @@ static struct mdlinstancer
     }
 } mdlinstancer;
 
-VAR(0, maxmodelradiusdistance, 10, 256, 1000);
-
 static inline void enablecullmodelquery()
 {
     startbb();
@@ -2163,9 +2163,43 @@ static inline void disablecullmodelquery()
 // so it passed every test before that one
 static inline bool culledwithout(int culled, int skip) { return (culled&~skip) != 0; }
 
-static inline int cullmodel(model *m, const vec &center, float radius, int flags, dynent *d = NULL)
+FVAR(IDF_PERSIST, mdlcullpixels, 0, 4, 8); // how many pixels wide scenery has to be on screen to be drawn, 0 for any size
+FVAR(IDF_PERSIST, mdlculldissolve, 0, 0.25f, 4); // how much wider than mdlcullpixels it starts to dissolve, as a fraction of it, 0 to disappear at once
+
+// the squared pixels a unit covers at a distance of one unit, only worked out again when the view changes
+static inline float viewsqpixelscale()
 {
-    if(flags&MDL_CULL_DIST && center.dist(camera1->o)/max(radius, 1.0f) > maxmodelradiusdistance) return MDL_CULL_DIST;
+    static struct { float fovy, sqpixels; int viewh; } last = { -1, 0, -1 };
+    if(fovy != last.fovy || viewh != last.viewh)
+    {
+        last.fovy = fovy;
+        last.viewh = viewh;
+        float pixels = max(viewh, 1)/(2*tanf(fovy/2*RAD));
+        last.sqpixels = pixels*pixels;
+    }
+    return last.sqpixels;
+}
+
+// how much of some scenery is left out for how small it is on screen, where 1 isn't drawn at all. Players can't hide more of it by
+// how much detail they ask for, and only a mapper can keep it for longer
+static inline float sizedissolve(const entmodelstate &state)
+{
+    if(!(state.flags&MDL_CULL_SIZE) || state.flags&MDL_NOLOD || mdlcullpixels <= 0 || drawtex != DRAWTEX_NONE || editmode) return 0;
+    float scale = max(state.lodscale, 1.0f), sqdist = camera1->o.squaredist(state.center),
+          sqwidth = 4*state.radius*state.radius*scale*scale*viewsqpixelscale(),
+          full = mdlcullpixels*(1 + mdlculldissolve);
+    if(sqwidth >= full*full*sqdist) return 0;
+    if(sqwidth < mdlcullpixels*mdlcullpixels*sqdist) return 1;
+    return clamp((full - sqrtf(sqwidth/sqdist))/(full - mdlcullpixels), 0.0f, 1.0f);
+}
+
+static inline int cullmodel(model *m, const entmodelstate &state, float &dissolve, dynent *d = NULL)
+{
+    const vec &center = state.center;
+    float radius = state.radius;
+    int flags = state.flags;
+    dissolve = sizedissolve(state);
+    if(dissolve >= 1) return MDL_CULL_SIZE;
     if(flags&MDL_CULL_VFC && isfoggedsphere(radius, center)) return MDL_CULL_VFC;
     if(flags&MDL_CULL_OCCLUDED && modeloccluded(center, radius)) return MDL_CULL_OCCLUDED;
     else if(flags&MDL_CULL_QUERY && d->query && d->query->owner==d && checkquery(d->query)) return MDL_CULL_QUERY;
@@ -2605,7 +2639,7 @@ void rendermodelbatches()
         {
             batchedmodel &bm = batchedmodels[j];
             j = bm.next;
-            bm.culled = cullmodel(b.m, bm.state.center, bm.state.radius, bm.state.flags, bm.d);
+            bm.culled = cullmodel(b.m, bm.state, bm.state.dissolve, bm.d);
             if(bm.culled || bm.state.flags&MDL_ONLYSHADOW) continue;
             requestdrawn(b.m, bm.state, bm.attached >= 0 ? &modelattached[bm.attached] : NULL, REQUEST_BODY);
             measuredrawn(b.m, bm.state, bm.attached >= 0 ? &modelattached[bm.attached] : NULL);
@@ -2795,20 +2829,7 @@ VARF(IDF_PERSIST, lodmodelshadow, 0, 1, 2, changedshadowmeshes()); // how many L
 FVAR(IDF_PERSIST, lodmodelscale, 0.01f, 1, 100); // how large models count as on screen when choosing their LOD, higher keeps detail further away
 FVAR(IDF_PERSIST, lodmodelmargin, 0, 0.15f, 0.9f); // how much smaller than the size a model switches to a simpler LOD at it has to get first, so it doesn't flicker between the two
 
-// the squared pixels a unit covers at a distance of one unit, only worked out again when the view changes
-static inline float lodsqpixelscale()
-{
-    static struct { float fovy, scale, sqpixels; int viewh; } last = { -1, -1, 0, -1 };
-    if(fovy != last.fovy || viewh != last.viewh || lodmodelscale != last.scale)
-    {
-        last.fovy = fovy;
-        last.viewh = viewh;
-        last.scale = lodmodelscale;
-        float pixels = lodmodelscale*max(viewh, 1)/(2*tanf(fovy/2*RAD));
-        last.sqpixels = pixels*pixels;
-    }
-    return last.sqpixels;
-}
+static inline float lodsqpixelscale() { return lodmodelscale*lodmodelscale*viewsqpixelscale(); }
 
 // in a shadow pass, shadowmask has the sides the model is in, and a shadow shows no more than the texels of the finest one or the pixels it lands on
 // held remembers the LOD it was last drawn with in the main view, which shadows go by but don't change, and other views ignore
@@ -2895,6 +2916,7 @@ void addmapmodelbatch(model *m, const entmodelstate &state, int visible, bool tp
 void batchmapmodel(model *m, const entmodelstate &state, bool tpass, int ent)
 {
     int visible = 0;
+    float dissolve = 0;
     if(shadowmapping)
     {
         m = shadowmapmodellod(m, state.center, state.radius, state.lodscale, (state.flags&MDL_NOLOD) != 0, visible, ent);
@@ -2902,10 +2924,11 @@ void batchmapmodel(model *m, const entmodelstate &state, bool tpass, int ent)
     }
     else
     {
+        if(cullmodel(m, state, dissolve)) return;
         if(!(state.flags&MDL_NOLOD)) m = loadbestlod(m, state.center, state.radius*state.radius, state.lodscale, 0, mapmodelheldlod(ent));
-        if(state.flags&(MDL_CULL_VFC|MDL_CULL_DIST|MDL_CULL_OCCLUDED) && cullmodel(m, state.center, state.radius, state.flags)) return;
     }
     addmapmodelbatch(m, state, visible, tpass, ent);
+    batchedmodels.last().state.dissolve = dissolve;
 }
 
 void rendermapmodel(int idx, entmodelstate &state, bool tpass, int ent)
@@ -3031,7 +3054,7 @@ hasboundbox:
             m->endrender();
             return;
         }
-        int culled = cullmodel(m, state.center, state.radius, state.flags, d);
+        int culled = cullmodel(m, state, state.dissolve, d);
         if(culled)
         {
             if(culled&(MDL_CULL_OCCLUDED|MDL_CULL_QUERY) && state.flags&MDL_CULL_QUERY)

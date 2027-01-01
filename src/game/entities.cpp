@@ -4029,7 +4029,7 @@ namespace entities
                 modelstate mdl;
                 mdl.o = e.pos();
                 mdl.heldlod = &e.heldlod;
-                mdl.flags = MDL_CULL_VFC|MDL_CULL_DIST|MDL_CULL_OCCLUDED;
+                mdl.flags = MDL_CULL_VFC|MDL_CULL_SIZE|MDL_CULL_OCCLUDED;
                 getmapmodelstate(e, mdl);
                 if(r.animtype > 0)
                 {
@@ -4074,7 +4074,7 @@ namespace entities
             mdl.o = e.pos();
             mdl.heldlod = &e.heldlod;
             mdl.anim = ANIM_MAPMODEL|ANIM_LOOP;
-            mdl.flags = MDL_CULL_VFC|MDL_CULL_DIST|MDL_CULL_OCCLUDED;
+            mdl.flags = MDL_CULL_VFC|MDL_CULL_OCCLUDED;
 
             int colour = -1, streakmillis = -1;
             bool ontop = false;

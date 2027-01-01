@@ -2719,7 +2719,7 @@ namespace projs
             bool aura = false, auratop = false, rimlight = false;
 
             mdl.anim = ANIM_MAPMODEL|ANIM_LOOP;
-            mdl.flags = MDL_CULL_VFC|MDL_CULL_OCCLUDED|MDL_CULL_DIST;
+            mdl.flags = MDL_CULL_VFC|MDL_CULL_OCCLUDED;
             if(proj.mirrored) mdl.flags |= MDL_FLIPH;
             mdl.basetime = proj.spawntime;
             mdl.size = proj.curscale;

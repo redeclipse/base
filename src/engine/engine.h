@@ -1329,6 +1329,8 @@ struct mdlrecord
     half streakprogress, streakbright; // how far across the streak has swept, 0 to 1, and its strength
     half streaksharp, streakglow;      // how thin its line of light is and how much it glows
     half rimsharp, rimglow;            // how tightly the rim light hugs the silhouette and how much it glows
+
+    void setdissolve(float amount) { streakcolour = (streakcolour&0xFFFFFF) | (uint(clamp(amount, 0.0f, 1.0f)*255)<<24); }
 };
 static_assert(sizeof(mdlrecord)%16 == 0, "mdlrecord must be whole RGBA32UI texels");
 
