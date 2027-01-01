@@ -780,18 +780,38 @@ static const vector<vec> &modeloutline(model *m)
     orient.identity();
     m->genshadowmesh(tris, orient);
     if(tris.empty()) return m->outline;
+
+    hashset<vec> seen(1<<12); // most corners are shared by several triangles
+    vector<vec> corners;
+    loopv(tris) loopk(3)
+    {
+        const vec &v = k ? (k > 1 ? tris[i].c : tris[i].b) : tris[i].a;
+        int num = seen.numelems;
+        seen.access(v, v);
+        if(seen.numelems > num) corners.add(v);
+    }
+
+    #define RIGIDDIR(x, y, z) (((x + 2)*RIGIDDIRS + y + 2)*RIGIDDIRS + z + 2)
+    loopi(RIGIDDIRS*RIGIDDIRS*RIGIDDIRS) m->outline.add(vec(0, 0, 0));
     for(int x = -2; x <= 2; x++) for(int y = -2; y <= 2; y++) for(int z = -2; z <= 2; z++)
     {
-        vec &best = m->outline.add(vec(0, 0, 0)), dir(x, y, z);
-        if(max(abs(x), max(abs(y), abs(z))) != 2) continue;
-        float most = -1e16f;
-        loopv(tris) loopk(3)
+        int n = RIGIDDIR(x, y, z), opposite = m->outline.length() - 1 - n;
+        if(n > opposite || max(abs(x), max(abs(y), abs(z))) != 2) continue;
+        vec dir(x, y, z);
+        float most = -1e16f, least = 1e16f;
+        loopv(corners)
         {
-            const vec &v = k ? (k > 1 ? tris[i].c : tris[i].b) : tris[i].a;
-            float dist = v.dot(dir);
-            if(dist <= most) continue;
-            most = dist;
-            best = v;
+            float dist = corners[i].dot(dir);
+            if(dist > most)
+            {
+                most = dist;
+                m->outline[n] = corners[i];
+            }
+            if(dist < least)
+            {
+                least = dist;
+                m->outline[opposite] = corners[i];
+            }
         }
     }
     return m->outline;
@@ -835,7 +855,7 @@ bool rigidragdoll(dynent *d, const char *mdl, const modelstate &state)
         // straight along each side first, then its corners, then in between, as they keep others away
         if((abs(x) + abs(y) + abs(z) == 2 ? 0 : (x%2 || y%2 || z%2 ? 2 : 1)) != j) continue;
 
-        vec dir = vec(x, y, z).normalize(), best = vec(outline[((x + 2)*RIGIDDIRS + y + 2)*RIGIDDIRS + z + 2]).mul(state.size);
+        vec dir = vec(x, y, z).normalize(), best = vec(outline[RIGIDDIR(x, y, z)]).mul(state.size);
         float reach = vec(best).sub(middle).dot(dir);
         loopk(3) best[k] += clamp(middle[k] - best[k], -RIGIDVERTRADIUS, RIGIDVERTRADIUS);
         addrigidvert(*skel, rigid->verts, best, RIGIDVERTRADIUS, RIGIDVERTDIST);
