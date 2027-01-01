@@ -2777,15 +2777,15 @@ namespace projs
     };
 
 
-    #define CORPSEFALLTIME 5000 // how long after a death one without a ragdoll can still be falling
+    #define CORPSEFALLTIME 5000 // how long one without a ragdoll keeps moving after the death, or longer if it hasn't landed
 
     // what's left of someone dead stays behind as they respawn, leave or go to spectator, and has to be taken before they are reset
-    void leavebody(gameent *d)
+    projent *leavebody(gameent *d)
     {
         bool leave = game::leavesbody(d);
         int left = corpsefade - (lastmillis - d->lastdeath);
         d->corpse = false;
-        if(!leave || left <= 0 || (!d->ragdoll && game::deathanim != 1)) return; // one never seen dead has nothing to leave
+        if(!leave || left <= 0 || (!d->ragdoll && !game::diesposed(d))) return NULL; // one never seen dead has nothing to leave
 
         projent &proj = *new projent;
         (physent &)proj = *d;
@@ -2816,6 +2816,37 @@ namespace projs
 
         projs.add(&proj);
         typeprojs[PROJ_CORPSE].add(&proj);
+        return &proj;
+    }
+
+    // the body of an enemy who is still dead
+    projent *findbody(gameent *d)
+    {
+        if(d->leftbody) loopv(typeprojs[PROJ_CORPSE]) if(typeprojs[PROJ_CORPSE][i]->bodyof == d->clientnum) return typeprojs[PROJ_CORPSE][i];
+        return NULL;
+    }
+
+    // and the other way around
+    gameent *bodyowner(projent &proj)
+    {
+        gameent *d = proj.bodyof >= 0 ? game::getclient(proj.bodyof) : NULL;
+        return d && d->leftbody ? d : NULL;
+    }
+
+    // enemies leave theirs as soon as there is one, as nobody watches them die through their own eyes
+    static void leavebodies()
+    {
+        int numdyns = game::numdynents();
+        loopi(numdyns)
+        {
+            gameent *d = (gameent *)game::iterdynents(i);
+            if(!gameent::is(d) || d->actortype < A_ENEMY || !d->isnotalive() || !d->corpse || (!d->ragdoll && !game::diesposed(d))) continue;
+            projent *p = leavebody(d);
+            if(!p) continue;
+            loopvj(typeprojs[PROJ_CORPSE]) if(typeprojs[PROJ_CORPSE][j]->bodyof == d->clientnum) typeprojs[PROJ_CORPSE][j]->bodyof = -1; // from an earlier life
+            p->bodyof = d->clientnum;
+            d->leftbody = true;
+        }
     }
 
     // the oldest bodies go once there are too many
@@ -2842,9 +2873,11 @@ namespace projs
         if((proj.lifetime -= curtime) <= 0 || !game::bodyallowed()) return false;
         if(proj.value >= 0)
         {
-            if(lastmillis - proj.spawntime >= CORPSEFALLTIME) return true;
-            entities::physents(&proj);
-            physics::move(&proj, 1, false);
+            if(lastmillis - proj.spawntime < CORPSEFALLTIME || proj.physstate < PHYS_SLOPE)
+            {
+                entities::physents(&proj);
+                physics::move(&proj, 1, false);
+            }
         }
         else
         {
@@ -2862,6 +2895,7 @@ namespace projs
             }
             proj.o = proj.center();
         }
+        if(gameent *d = bodyowner(proj)) d->o.add(vec(proj.center()).sub(d->center())); // their sounds and lights go with it
         if(game::bodylost(proj.center())) proj.lifetime = min(proj.lifetime, game::bodydissolve());
         return true;
     }
@@ -2882,6 +2916,7 @@ namespace projs
             }
         }
         canremove.deletecontents();
+        leavebodies();
         limitbodies();
         findbodies();
         findlooseparts();

@@ -2074,7 +2074,7 @@ namespace entities
         bool local = false;
         if(d != game::player1 && (!gameent::is(d) || !((gameent *)d)->ai))
         {
-            if(!d->isnotalive()) return;
+            if(!d->isnotalive() || (gameent::is(d) && ((gameent *)d)->leftbody)) return; // the body does that for itself
         }
         else
         {

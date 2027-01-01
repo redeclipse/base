@@ -1448,9 +1448,9 @@ namespace physics
 
         dpos = vec(pos).sub(oldpos).add(g);
 
-        if(gameent::is(d))
+        gameent *e = gameent::is(d) ? (gameent *)d : (projent::is(d) ? projs::bodyowner(*(projent *)d) : NULL);
+        if(e)
         {
-            gameent *e = (gameent *)d;
             if(e->shocktime && e->shockfunc(lastmillis, e->shocktime)) dpos.add(vec(rnd(201)-100, rnd(201)-100, rnd(201)-100).normalize().mul(shocktwitchvel*secs));
         }
 
@@ -1882,7 +1882,7 @@ namespace physics
         }
         else if(d->state == CS_DEAD || d->state == CS_WAITING)
         {
-            if(d->brokenup) {} // stays where it was
+            if(d->brokenup || d->leftbody) {} // stays where it was, or goes with the body
             else if(d->ragdoll) moveragdoll(d);
             else if(lastmillis-d->lastpain < 2000) move(d, res, local);
         }

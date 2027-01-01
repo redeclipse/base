@@ -1382,15 +1382,28 @@ namespace game
     // whether the body they have now stays when they respawn or leave
     bool leavesbody(gameent *d)
     {
-        if(!d->corpse || !d->isnotalive() || d->obliterated || d->brokenup || !actors[clamp(d->actortype, 0, A_MAX - 1)].isplayer || !corpsefade || !bodyallowed()) return false;
+        if(!d->corpse || !d->isnotalive() || d->obliterated || d->brokenup || !corpsefade || !bodyallowed()) return false;
+        if(!actors[clamp(d->actortype, 0, A_MAX - 1)].isplayer && !(A(d->actortype, abilities)&(1<<A_A_DROPKICK))) return false;
         return !bodylost(d->center());
+    }
+
+    // whether they fall over and lie in a pose, rather than as a ragdoll
+    bool diesposed(gameent *d)
+    {
+        return deathanim == 1 || (deathanim && A(d->actortype, abilities)&(1<<A_A_DROPKICK));
+    }
+
+    static const char *thirdmodel(gameent *d)
+    {
+        const actor &a = actors[clamp(d->actortype, 0, A_MAX - 1)];
+        return a.isplayer ? playertypes[d->playerbody()][1] : a.mdl;
     }
 
     // whether they've fallen over and are lying there without a ragdoll
     bool liesdead(gameent *d)
     {
-        if(d->ragdoll || deathanim != 1 || !leavesbody(d)) return false;
-        return lastmillis - d->lastpain >= dyingtime(d, playertypes[d->playerbody()][1]);
+        if(d->ragdoll || !diesposed(d) || !leavesbody(d)) return false;
+        return lastmillis - d->lastpain >= dyingtime(d, thirdmodel(d));
     }
 
     // how much of a player or enemy there is to see as they appear and go away, which isn't see-through but missing in places
@@ -3047,7 +3060,8 @@ namespace game
         gibs.setbody(d, vel);
         spawngibs(weap, flags, corpsehealth, corpsehealth, true, false);
         emitsoundpos(S_SPLOSH, gibs.middle);
-        if(gameent::is(d)) ((gameent *)d)->brokenup = true;
+        gameent *e = gameent::is(d) ? (gameent *)d : projs::bodyowner(*(projent *)d);
+        if(e) e->brokenup = true;
     }
 
     // what someone was carrying
@@ -5570,7 +5584,7 @@ namespace game
     void copylook(gameent *d, copiedlook &look, bool whole)
     {
         const actor &a = actors[clamp(d->actortype, 0, A_MAX - 1)];
-        look.mdl = a.isplayer ? playertypes[d->playerbody()][1] : a.mdl;
+        look.mdl = thirdmodel(d);
         look.size = d->curscale;
         look.actortype = d->actortype;
         look.mirrored = a.isplayer && d->lefthanded;
@@ -5850,7 +5864,7 @@ namespace game
     void renderplayer(gameent *d, int third, float size, int flags = 0, const vec4 &color = vec4(1, 1, 1, 1), bool vanitypoints = false)
     {
         float shown = d != previewent ? shownfade(d) : 1.0f;
-        if(d->isspectator() || (!d->isalive() && (color.a <= 0 || shown <= 0)) || d->obliterated || d->brokenup) return;
+        if(d->isspectator() || (!d->isalive() && (color.a <= 0 || shown <= 0)) || d->obliterated || d->brokenup || d->leftbody) return;
 
         modelstate mdl;
         modelattach mdlattach[VANITYMAX + ATTACHMENTMAX];
@@ -5953,6 +5967,8 @@ namespace game
     void rendercheck(gameent *d, bool third)
     {
         if(d->obliterated || d->brokenup) return;
+        dynent *body = d;
+        if(d->leftbody && !(body = projs::findbody(d))) return;
 
         float blend = opacity(d, third) * shownfade(d);
 
@@ -5966,16 +5982,16 @@ namespace game
 
             loopi(2)
             {
-                vec pos = vec(d->center()).add(vec(rnd(11) - 5, rnd(11) - 5, rnd(11) - 3).mul(pc));
+                vec pos = vec(body->center()).add(vec(rnd(11) - 5, rnd(11) - 5, rnd(11) - 3).mul(pc));
                 regular_part_create(PART_FIREBALL_SOFT, i ? 150 : 300, pos, pulsehexcol(d, i ? PULSE_BURN : PULSE_FIRE, 50), d->height * intensity * blend * pc, fade * blend * pc, 0, 0, i ? -50 : -25);
             }
         }
 
         if(d->shocktime && d->shockfunc(lastmillis, d->shocktime))
         {
-            float radius = d->getradius() * (d->ragdoll ? 0.6f : 1.2f),
-                  height = d->getheight() * (d->ragdoll ? 0.9f : 0.4f);
-            vec origin = d->center(), rad = vec(radius, radius, max(radius * 0.8f, height)).mul(blend);
+            float radius = body->getradius() * (body->ragdoll ? 0.6f : 1.2f),
+                  height = body->getheight() * (body->ragdoll ? 0.9f : 0.4f);
+            vec origin = body->center(), rad = vec(radius, radius, max(radius * 0.8f, height)).mul(blend);
 
             loopi(6 + rnd(6))
             {
@@ -6016,7 +6032,7 @@ namespace game
 
             loopi(2)
             {
-                vec pos = vec(d->center()).add(vec(rnd(17) - 8, rnd(17) - 8, rnd(17) - 8).mul(pc));
+                vec pos = vec(body->center()).add(vec(rnd(17) - 8, rnd(17) - 8, rnd(17) - 8).mul(pc));
                 regular_part_create(i ? PART_BUBBLE_SOFT : PART_SPLASH_SOFT, i ? 500 : 250, pos, pulsehexcol(d, PULSE_CORRODE, i ? -1 : 50), intensity * blend * pc, fade * blend * pc, 0, 0, i ? -25 : -50);
             }
         }

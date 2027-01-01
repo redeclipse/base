@@ -1561,7 +1561,7 @@ struct gameent : dynent, clientstate
         actiontime[AC_MAX], impulse[IM_MAX], impulsetime[IM_T_MAX], smoothmillis, turnside, turnmillis[3], turntime[3], plchan[PLCHAN_MAX], wschan[WS_CHANS], sschan[2],
         lasthit, lastteamhit, lastkill, lastattacker, lastpoints, quake, wasfiring, lastfoot, lastdir, sprinttime, dropkickmillis, dropkickstart, lastdropkick, emote, emotetime, emoteend;
     float deltayaw, deltapitch, newyaw, newpitch, stunscale, stungravity, turnangle[3], lastyaw, lastpitch;
-    bool action[AC_MAX], conopen, k_up, k_down, k_left, k_right, obliterated, headless, corpse, blockedworld, brokenup; // corpse: died in a way that leaves a body; brokenup: and it has come apart since; blockedworld: slid against the world this move, not only against players
+    bool action[AC_MAX], conopen, k_up, k_down, k_left, k_right, obliterated, headless, corpse, blockedworld, brokenup, leftbody; // corpse: died in a way that leaves a body; brokenup: and it has come apart since; leftbody: and it's no longer theirs, though they're still dead; blockedworld: slid against the world this move, not only against players
     vec tag[TAG_MAX];
     vec2 rotvel;
     string hostip, name, handle, steamid, info, obit;
@@ -1590,7 +1590,7 @@ struct gameent : dynent, clientstate
     int prizecycle, prizestart; // which of the shared prize pulses was last seen, and when the one showing started
 
     gameent() : edit(NULL), ai(NULL), weapheldlod(0), team(T_NEUTRAL), clientnum(-1), privilege(PRIV_NONE), cplast(0), lastupdate(0), lastpredict(0), plag(0), ping(0),
-        totaldamage(0), smoothmillis(-1), lastattacker(-1), lastpoints(0), quake(0), wasfiring(-1), conopen(false), k_up(false), k_down(false), k_left(false), k_right(false), obliterated(false), blockedworld(false), brokenup(false),
+        totaldamage(0), smoothmillis(-1), lastattacker(-1), lastpoints(0), quake(0), wasfiring(-1), conopen(false), k_up(false), k_down(false), k_left(false), k_right(false), obliterated(false), blockedworld(false), brokenup(false), leftbody(false),
         weaponfx(NULL), impulsefx(NULL), flashlightfx(NULL), prizefx(NULL), envfx(NULL), armfx(NULL), movefx(NULL), lockfx(NULL), suckfx(NULL), fullfx(NULL), projchain(NULL),
         lastcollect(0), nextcough(0), fullsince(0), fullmillis(0), fullpos(0, 0, 0), suckdir(0, 0, -1), suckamt(0), bodydamage(0), prizecycle(-1), prizestart(0)
     {
@@ -2044,7 +2044,7 @@ struct gameent : dynent, clientstate
         lastyaw = lastpitch = 0;
         rotvel = vec2(0);
         obit[0] = '\0';
-        obliterated = headless = corpse = brokenup = false;
+        obliterated = headless = corpse = brokenup = leftbody = false;
         bodydamage = 0;
         stuns.shrink(0);
         recoils.shrink(0);
@@ -2972,7 +2972,8 @@ struct projent : dynent
     int projtype, projcollide, interacts;
     float elasticity, relativity, liquidcoast;
     int seqid, schan, id, weap, flags, fromweap, fromflags, value, collidezones,
-        headof; // whose head it is, for their death camera
+        headof, // whose head it is, for their death camera
+        bodyof; // whose body it is, while they're still dead
     gameent *owner, *target, *stick;
     physent *hit;
     const char *mdlname;
@@ -3022,7 +3023,7 @@ struct projent : dynent
         posed = false;
         effectpos = vec(-1e16f, -1e16f, -1e16f);
         addtime = lifetime = lifemillis = waittime = spawntime = fadetime = lastradial = lastgrass = lasteffect = lastbounce = lastsuck = beenused = flags = fromflags = 0;
-        seqid = schan = id = weap = fromweap = value = headof = -1;
+        seqid = schan = id = weap = fromweap = value = headof = bodyof = -1;
         movement = distance = lifespan = speedmin = speedmax = 0;
         bodydamage = 0;
         curscale = lifesize = bodysize = 1;
@@ -3182,7 +3183,9 @@ namespace projs
     extern projent *create(const vec &from, const vec &to, bool local, gameent *d, int type, int fromweap, int fromflags, int lifetime, int lifemillis, int waittime, int speed, int id = 0, int weap = -1, int value = -1, int flags = 0, float scale = 1, bool child = false, gameent *target = NULL, const copiedlook *look = NULL);
     extern void requestgibs();
     extern void removelooks();
-    extern void leavebody(gameent *d);
+    extern projent *leavebody(gameent *d);
+    extern projent *findbody(gameent *d);
+    extern gameent *bodyowner(projent &proj);
     extern void removeplayer(gameent *d);
     extern void updateattract(gameent *d, gameent *v, int weap, int flags);
     extern void destruct(gameent *d, int targ, int id, bool all = false, const vec *nearest = NULL);
@@ -3299,6 +3302,7 @@ namespace game
     extern bool bodylost(const vec &o);
     extern bool leavesbody(gameent *d);
     extern int dyingtime(gameent *d, const char *mdlname);
+    extern bool diesposed(gameent *d);
     extern float opacity(gameent *d, bool third = true);
     extern void respawn(gameent *d);
     extern void startemote(gameent *d, int emote);
