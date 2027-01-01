@@ -251,7 +251,7 @@ namespace server
 
         int gethealth(int gamemode, int mutators, bool full = false)
         {
-            if(m_insta(gamemode, mutators)) return 1;
+            if(m_insta(gamemode, mutators) && actortype != A_WORM) return 1;
     
             int hp = A(actortype, health), sweap = m_weapon(actortype, gamemode, mutators);
     
@@ -928,7 +928,7 @@ namespace server
             if(ci->actortype >= A_ENEMY)
             {
               //note: if actor spawns < enemylimit, some spawns are never used
-              if(!ci->lastdeath || ci->actortype >= A_ENVIRONMENT) return true;
+              if(!ci->lastdeath || (ci->actortype >= A_ENVIRONMENT && ci->actortype != A_WORM)) return true;
               else if(gamemillis > ci->lastdeath + G(enemyspawntime)) return true;
               else return false;
             }

@@ -3703,6 +3703,11 @@ namespace ai
             runhazard(d, b, occupied, firing, wantitem);
             return; // override
         }
+        if(worm::is(d))
+        {
+            worm::steer(d);
+            return;
+        }
 
         listen(d);
         if(m_team(game::gamemode, game::mutators)) backup(d, b);

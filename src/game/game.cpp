@@ -3057,8 +3057,10 @@ namespace game
             {
                 if(rnd(101) > gibchancepieces) continue;
 
-                projent *proj = gibs.throwpart(gibs.middle, rnd(obliterated ? 64 : 8), type, weap, flags, rnd(100) + 1, rnd(obliterated || headless ? 50 : 25) + 10);
-                gibs.carry(proj, gibs.middle);
+                gameent *o = gibs.owner;
+                vec pos = o && worm::is(o) && !o->joints.empty() ? o->joints[rnd(o->joints.length())] : gibs.middle;
+                projent *proj = gibs.throwpart(pos, rnd(obliterated ? 64 : 8), type, weap, flags, rnd(100) + 1, rnd(obliterated || headless ? 50 : 25) + 10);
+                gibs.carry(proj, pos);
 
                 if(++gibcount >= giblimit) return;
             }
@@ -3149,7 +3151,7 @@ namespace game
         d->state = CS_DEAD;
         d->obliterated = (style&FRAG_OBLITERATE) != 0 || (flags&HIT_PRIZE) != 0;
         d->headless = (style&FRAG_HEADSHOT) != 0;
-        d->corpse = !(flags&HIT_JANITOR); // one that empties itself leaves nothing
+        d->corpse = !(flags&HIT_JANITOR) && !worm::is(d); // one that empties itself leaves nothing, and a worm blows up
         spectv::killed(d, v);
 
         bool burnfunc = burn(d, weap, flags), bleedfunc = bleed(d, weap, flags), shockfunc = shock(d, weap, flags), corrodefunc = corrode(d, weap, flags);
@@ -3208,6 +3210,7 @@ namespace game
             else if(bleedfunc) obitctx = obitbleed;
             else if(shockfunc) obitctx = obitshock;
             else if(corrodefunc) obitctx = obitcorrode;
+            else if(weap == W_MELEE && worm::is(v)) obitctx = obitworm;
             else if(weap == W_MELEE && A(v->actortype, abilities)&(1<<A_A_DROPKICK)) obitctx = obitdropkick;
             else if(isweap(weap))
             {
@@ -3328,6 +3331,7 @@ namespace game
 
         if(m_bomber(gamemode)) bomber::killed(d, v);
         ai::killed(d, v);
+        if(worm::is(d)) worm::killed(d);
 
         gibs.setowner(d);
         spawngibs(weap, flags, damage, max(d->gethealth(gamemode, mutators), 1), d->obliterated, d->headless);
@@ -3487,6 +3491,7 @@ namespace game
             if(actors[i].isplayer) loopj(PLAYERTYPES) loopk(3) loadmodel(playertypes[j][k], -1, true);
             else if(rigidactor(i)) preloadrigid(actors[i].mdl);
             else loadmodel(actors[i].mdl, -1, true);
+            if(i == A_WORM) worm::preload();
         }
         weapons::askmodels(weaps);
         bool edit = m_edit(gamemode);
@@ -4707,6 +4712,7 @@ namespace game
             ai::navigate();
             projs::update();
             ai::update();
+            worm::update();
             entities::update();
 
             if(gs_playing(gamestate))
@@ -5928,6 +5934,7 @@ namespace game
             else setrimlight(mdl, rimcolour, thirdpersonrimbright, thirdpersonrimsharp, thirdpersonrimglow);
         }
 
+        if(worm::is(d)) worm::render(d, mdl);
         rendermodel(mdlname, mdl, e);
     }
 
@@ -6079,7 +6086,7 @@ namespace game
         loopi(numdyns) if((d = (gameent *)iterdynents(i)) != NULL)
         {
             if(flags&MDL_NORENDER) d->cleartags();
-            if(d->actortype == A_HAZARD) continue;
+            if(d->actortype == A_HAZARD || (worm::is(d) && !d->isalive())) continue; // a worm blows up
             renderplayer(d, 1, d->curscale, flags|(d == focus ? MDL_AVATAR|(third ? MDL_FORCESHADOW : MDL_ONLYSHADOW) : 0), vec4(1, 1, 1, opacity(d, true)));
         }
     }

@@ -4,7 +4,7 @@
 #include "engine.h"
 
 #define VERSION_GAMEID "fps"
-#define VERSION_GAME 302
+#define VERSION_GAME 303
 #define VERSION_DEMOMAGIC "RED_ECLIPSE_DEMO"
 
 #define MAXAI 256
@@ -1567,6 +1567,8 @@ struct gameent : dynent, clientstate
         brokenup, // the body has come apart since
         leftbody; // the body is no longer theirs, though they're still dead
     vec tag[TAG_MAX];
+    vector<vec> trail, joints; // where a worm's head has been, and where its body bends
+    int gape = 0; // when a worm opened its mouth
     vec2 rotvel;
     string hostip, name, handle, steamid, info, obit;
     vector<gameent *> dominator;
@@ -1624,7 +1626,7 @@ struct gameent : dynent, clientstate
 
     int gethealth(int gamemode, int mutators, bool full = false)
     {
-        if(m_insta(gamemode, mutators)) return 1;
+        if(m_insta(gamemode, mutators) && actortype != A_WORM) return 1;
 
         int hp = A(actortype, health), sweap = m_weapon(actortype, gamemode, mutators);
 
@@ -3136,6 +3138,20 @@ namespace client
     extern void saytext(gameent *f, gameent *t, int flags, char *text);
     extern void c2sinfo(bool force = false);
     extern bool haspriv(gameent *d, int priv = PRIV_NONE);
+}
+
+namespace worm
+{
+    extern bool is(physent *d);
+    extern void preload();
+    extern void steer(gameent *d);
+    extern void update();
+    extern void render(gameent *d, modelstate &mdl);
+    extern void killed(gameent *d);
+    extern float reach(gameent *d);
+    extern bool collide(physent *d, const vec &dir, gameent *e);
+    extern bool trace(const vec &from, const vec &to, float &dist, gameent *e);
+    extern float distance(const vec &o, gameent *e);
 }
 
 namespace physics

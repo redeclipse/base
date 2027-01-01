@@ -371,7 +371,8 @@ namespace projs
             else
             {
                 float dist = -1;
-                radialpush(maxdist, e->o, e->xradius, e->yradius, e->height, e->aboveeye, dist);
+                if(worm::is(e)) dist = worm::distance(proj.o, e);
+                else radialpush(maxdist, e->o, e->xradius, e->yradius, e->height, e->aboveeye, dist);
 
                 if(dist >= 0)
                 {
@@ -430,7 +431,7 @@ namespace projs
                     if(proj.collidezones&CLZ_TORSO) flags |= HIT_TORSO;
                     if(proj.collidezones&CLZ_HEAD) flags |= HIT_HEAD;
                     if(proj.collidezones&CLZ_FULL) flags |= HIT_FULL;
-                    if(flags && proj.weap == W_MELEE && proj.owner && proj.owner->dropkick) flags = HIT_FULL; // lands with the whole body, wherever it first touches
+                    if(flags && proj.weap == W_MELEE && proj.owner && (proj.owner->dropkick || worm::is(proj.owner))) flags = HIT_FULL; // lands with the whole body, wherever it first touches
                     if(flags) hitpush((gameent *)d, proj, flags|HIT_PROJ, 0, proj.lifesize, proj.curscale);
                 }
                 else if(d->type == ENT_PROJ) projpush((projent *)d);

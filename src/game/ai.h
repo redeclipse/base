@@ -67,7 +67,7 @@ namespace ai
     extern vector<oldwaypoint> oldwaypoints;
 
     extern int showwaypoints, dropwaypoints;
-    extern int closestwaypoint(const vec &pos, float mindist = CLOSEDIST, bool links = true);
+    extern int closestwaypoint(const vec &pos, float mindist = CLOSEDIST, bool links = true, bool learned = true);
     extern void findwaypointswithin(const vec &pos, float mindist, float maxdist, vector<int> &results);
     extern void inferwaypoints(gameent *d, const vec &o, const vec &v, float mindist = ai::CLOSEDIST);
     extern void delwaypoint(int n = -1);
@@ -260,7 +260,7 @@ namespace ai
         vector<aistate> state;
         vector<int> route;
         vec target, spot, views, aimpos, bottom, lookpos, alertpos, seenpos, seenvel, leaddir, throwat, steerpos, toolat;
-        float turnvel[2], trackvel[2], tracklast[2], turnleft, traits[AI_P_MAX], mood, aimmiss[2], climbdist;
+        float turnvel[2], trackvel[2], tracklast[2], turnleft, traits[AI_P_MAX], mood, aimmiss[2], climbdist, travelled;
         int moodmillis, itemgoal, itemgoalat;
         vector<int> items; // weapons this actor believes are waiting, from seeing them or hearing them announced
         int enemy, enemyseen, enemymillis, prevnodes[NUMPREVNODES], targnode, targlast, targtime, targseq,
@@ -307,7 +307,7 @@ namespace ai
             lookmillis = lookuntil = lookkind = glancemillis = dodgemillis = dodgeat = alertmillis = alertlast = alerthurt = alertcheck = seenmillis = 0;
             loopk(2) turnvel[k] = trackvel[k] = tracklast[k] = 0;
             seenvel = leaddir = vec(0, 0, 0);
-            aimmiss[0] = aimmiss[1] = climbdist = 0;
+            aimmiss[0] = aimmiss[1] = climbdist = travelled = 0;
             seencount = seennext = coursemillis = correctmillis = onmillis = 0;
             onenemy = -1;
             known.setsize(0);

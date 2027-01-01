@@ -1472,14 +1472,14 @@ namespace physics
 
         d->blocked = false;
         if(gameent::is(d)) ((gameent *)d)->blockedworld = false;
-        if(!floating) updatematerial(d, d->center(), d->feetpos(), local); // no material in editing, camera updates itself
+        if(!floating && !worm::is(d)) updatematerial(d, d->center(), d->feetpos(), local); // no material in editing or for a worm, camera updates itself
         modifyvelocity(d, local, millis);
 
         vec vel(d->vel);
         if(!floating && liquidcheck(d)) vel.mul(liquidmerge(d, 1.f, LIQUIDPHYS(speed, d->inmaterial)));
         vel.add(d->falling).mul(secs);
 
-        if(floating) d->o.add(vel); // just apply velocity
+        if(floating || worm::is(d)) d->o.add(vel); // just apply velocity, as a worm goes through the dunes
         else // apply velocity with collision
         {
             vec prevel = vec(d->vel).add(d->falling);
@@ -1689,6 +1689,7 @@ namespace physics
 
     float shotreach(physent *d, physent *e)
     { // the head and feet lie well outside the space the body takes up
+        if(worm::is(d)) return worm::reach((gameent *)d);
         if(!gameent::is(d) || (e && !projent::shot(e))) return 0;
         gameent *f = (gameent *)d;
         return f->lyingflat() ? f->radius*4 : 0;
@@ -1697,6 +1698,7 @@ namespace physics
     bool checkcollide(physent *d, const vec &dir, physent *o)
     {
         collidezones = CLZ_HEAD;
+        if(worm::is(o)) return worm::collide(d, dir, (gameent *)o);
         if(!d || !projent::shot(d) || !gameent::is(o)) return true;
         gameent *e = (gameent *)o;
         if(!actors[e->actortype].collidezones) return true;
@@ -1713,6 +1715,7 @@ namespace physics
     bool checktracecollide(physent *d, const vec &from, const vec &to, float &dist, physent *o, float x1, float x2, float y1, float y2)
     {
         collidezones = CLZ_HEAD;
+        if(worm::is(o)) return worm::trace(from, to, dist, (gameent *)o);
         if(!d || !projent::shot(d) || !gameent::is(o)) return true;
         gameent *e = (gameent *)o;
         if(!actors[e->actortype].collidezones) return true;
