@@ -269,6 +269,18 @@ struct ragdolldata
         if(v.radius != radius) v.radius = v.xradius = v.yradius = v.height = v.aboveeye = radius;
         return collide(&v, dir, 0, false);
     }
+
+    // the same for a move, which also has to look on the way when it is longer than the point is wide, or that would skip over something thin
+    static inline bool collidemove(const vert &v, const vec &from, const vec &to, float radius)
+    {
+        vec dir = vec(to).sub(from);
+        if(collidevert(to, dir, radius)) return true;
+        float dist = dir.magnitude();
+        if(v.stuck || radius <= 0 || dist <= radius*2) return false;
+        int steps = min(int(ceilf(dist/(radius*2))), 256);
+        loopi(steps - 1) if(collidevert(vec(dir).mul((i + 1)/float(steps)).add(from), dir, radius)) return true;
+        return false;
+    }
 };
 
 /*
@@ -442,7 +454,7 @@ void ragdolldata::constrain()
                 v.newpos = vec(0, 0, 0);
                 v.weight = 0;
             }
-            if(v.pos != v.undo && collidevert(v.pos, vec(v.pos).sub(v.undo), skel->verts[j].radius))
+            if(v.pos != v.undo && collidemove(v, v.undo, v.pos, skel->verts[j].radius))
             {
                 vec dir = vec(v.pos).sub(v.oldpos);
                 float facing = dir.dot(collidewall);
@@ -513,7 +525,7 @@ void ragdolldata::move(dynent *pl, int millis)
     {
         vert &v = verts[i];
         vec dir = vec(v.pos).sub(v.oldpos);
-        v.collided = collidevert(v.pos, dir, skel->verts[i].radius);
+        v.collided = collidemove(v, v.oldpos, v.pos, skel->verts[i].radius);
         if(v.collided)
         {
             v.pos = v.oldpos;
