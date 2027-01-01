@@ -1775,7 +1775,7 @@ namespace projs
         {
             if(d->ragdoll) return ragdolldist(d, o);
             vec off = vec(o).sub(middle());
-            return vec(max(off.magnitude2() - radius(), 0.f), max(fabs(off.z) - d->radius, 0.f), 0).magnitude();
+            return vec(max(off.magnitude2() - radius(), 0.f), max(fabsf(off.z) - d->radius, 0.f), 0).magnitude();
         }
 
         bool touch(const vec &from, const vec &to, float around, vec &pos) const
@@ -1966,9 +1966,9 @@ namespace projs
             loosepart &l = looseparts[i];
             float around = max(reach, proj.radius) + l.radius;
             if(l.o.reject(middle, len*0.5f + around)) continue;
-            vec near = vec(dir).mul(clamp(vec(l.o).sub(from).dot(dir), 0.f, len)).add(from), hitpos;
-            if(near.squaredist(l.o) > around*around || !l.p || !canpush(*l.p) || proj.pushed.find(l.p) >= 0) continue;
-            if(reach > proj.radius && !raycubelos(near, l.o, hitpos)) continue;
+            vec nearest = vec(dir).mul(clamp(vec(l.o).sub(from).dot(dir), 0.f, len)).add(from), hitpos;
+            if(nearest.squaredist(l.o) > around*around || !l.p || !canpush(*l.p) || proj.pushed.find(l.p) >= 0) continue;
+            if(reach > proj.radius && !raycubelos(nearest, l.o, hitpos)) continue;
             projent &p = *l.p;
             proj.pushed.add(&p);
             pushpart(p, dir, push*gibpushscale);

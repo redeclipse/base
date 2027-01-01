@@ -909,20 +909,20 @@ bool touchragdoll(dynent *d, const vec &from, const vec &to, float radius, vec &
     if(NEARESTONLINE(r.center).reject(r.center, around)) return false;
     loopv(r.skel->verts)
     {
-        vec near = NEARESTONLINE(r.verts[i].pos);
-        float dist = near.dist(r.verts[i].pos) - r.skel->verts[i].radius*r.scale;
+        vec nearest = NEARESTONLINE(r.verts[i].pos);
+        float dist = nearest.dist(r.verts[i].pos) - r.skel->verts[i].radius*r.scale;
         if(dist >= best) continue;
         best = dist;
-        pos = near;
+        pos = nearest;
     }
     if(r.rigid)
     {   // its points are only around the outside
-        vec near = NEARESTONLINE(r.center);
-        float dist = near.dist(r.center) - r.rigid->core;
+        vec nearest = NEARESTONLINE(r.center);
+        float dist = nearest.dist(r.center) - r.rigid->core;
         if(dist < best)
         {
             best = dist;
-            pos = near;
+            pos = nearest;
         }
     }
     #undef NEARESTONLINE
