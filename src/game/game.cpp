@@ -608,7 +608,11 @@ namespace game
         forgetwornshaders();
         projs::removevanities();
         loopvrev(vanities) vanities.remove(i);
-        loopv(players) if(players[i]) players[i]->vitems.shrink(0);
+        loopv(players) if(players[i])
+        {
+            players[i]->vitems.shrink(0);
+            loopvjrev(players[i]->collects) if(players[i]->collects[j].type == PROJ_VANITY) players[i]->collects.remove(j); // their names are from the list too
+        }
         player1->vitems.shrink(0);
         vanitytypetags.deletearrays();
     }
