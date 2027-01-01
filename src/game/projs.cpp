@@ -1845,6 +1845,7 @@ namespace projs
     {
         if(!corpsehealth || harm <= 0 || b.broken) return;
         bool left = projent::is(b.d);
+        if(left && ((projent *)b.d)->beenused) return; // a janitor has it
         if(lastmillis - (left ? ((projent *)b.d)->spawntime : ((gameent *)b.d)->lastdeath) < corpsegrace) return;
         float &damage = left ? ((projent *)b.d)->bodydamage : ((gameent *)b.d)->bodydamage;
         damage += harm;
@@ -1864,6 +1865,7 @@ namespace projs
             if(!projent::is(b.d)) continue;
             projent *p = (projent *)b.d;
             typeprojs[PROJ_CORPSE].removeobj(p);
+            junkprojs.removeobj(p);
             projs.removeobj(p);
             delete p;
         }
@@ -2568,6 +2570,23 @@ namespace projs
         return true;
     }
 
+    static void collectjunk(gameent *d, int type, float size, const char *name = NULL)
+    {
+        d->addcollect(type, size, name);
+        game::collecteffect(d);
+        if(!d->ai) return;
+        if(d->caughtprize())
+        {
+            d->hasprize = -1;
+            client::addmsg(N_SPHY, "ri2", d->clientnum, SPHY_PRIZE);
+        }
+        if(d->caughtfull())
+        {
+            d->collectfull();
+            client::addmsg(N_SPHY, "ri2", d->clientnum, SPHY_FULL);
+        }
+    }
+
     bool move(projent &proj, int millis)
     {
         float secs = millis/1000.f;
@@ -2678,21 +2697,7 @@ namespace projs
 
                 if(dist <= f->radius + proj.radius + 1)
                 {
-                    if(!proj.beenused) // it goes on being sucked in as it fades, but only counts once
-                    {
-                        e->addcollect(proj.projtype, proj.lifesize, proj.mdlname);
-                        game::collecteffect(e);
-                        if(e->ai && e->caughtprize())
-                        {
-                            e->hasprize = -1;
-                            client::addmsg(N_SPHY, "ri2", e->clientnum, SPHY_PRIZE);
-                        }
-                        if(e->ai && e->caughtfull())
-                        {
-                            e->collectfull();
-                            client::addmsg(N_SPHY, "ri2", e->clientnum, SPHY_FULL);
-                        }
-                    }
+                    if(!proj.beenused) collectjunk(e, proj.projtype, proj.lifesize, proj.mdlname); // it goes on being sucked in as it fades, but only counts once
                     proj.beenused = 1;
                     proj.lifetime = min(proj.lifetime, proj.fadetime);
                 }
@@ -2840,6 +2845,7 @@ namespace projs
 
         projs.add(&proj);
         typeprojs[PROJ_CORPSE].add(&proj);
+        junkprojs.add(&proj);
         return &proj;
     }
 
@@ -2892,10 +2898,40 @@ namespace projs
         }
     }
 
+    // a body is too much to drag along, so it dissolves where it is once a janitor has been at it for long enough
+    static void suckbody(projent &proj)
+    {
+        if(!proj.isjunk(m_messy(game::gamemode, game::mutators))) return;
+        gameent *nearest = NULL;
+        float bestdist = janitorsuckdist;
+        vec hitpos;
+        loopv(game::players)
+        {
+            gameent *d = game::players[i];
+            if(!d || d->actortype != A_JANITOR || !d->isalive() || d->isfull) continue;
+            float dist = d->nozzlepos().dist(proj.o);
+            if(dist >= bestdist || !raycubelos(d->nozzlepos(), proj.o, hitpos)) continue;
+            nearest = d;
+            bestdist = dist;
+        }
+        if(!nearest)
+        {
+            proj.sucktime = 0;
+            return;
+        }
+        // it moves on once it's done for whoever runs it, so anyone else, for whom the body lies a little differently, can't wait as long
+        if((proj.sucktime += curtime) < (nearest->ai ? janitorbodytime : janitorbodytime/2)) return;
+        collectjunk(nearest, A(proj.look->actortype, abilities)&(1<<A_A_LIVING) ? PROJ_GIB : PROJ_DEBRIS, 1); // without its model, or it would come back out as a tiny one
+        proj.beenused = 1;
+        proj.lifetime = min(proj.lifetime, game::bodydissolve());
+    }
+
     // returns whether there is still a body
     bool updatebody(projent &proj)
     {
         if((proj.lifetime -= curtime) <= 0 || !game::bodyallowed()) return false;
+        proj.lifespan = clamp((proj.lifemillis-proj.lifetime)/float(max(proj.lifemillis, 1)), 0.f, 1.f);
+        suckbody(proj);
         if(proj.value >= 0)
         {
             if(physics::deadmoves(&proj, lastmillis - proj.spawntime < CORPSEFALLTIME || proj.physstate < PHYS_SLOPE))
@@ -2954,6 +2990,7 @@ namespace projs
             {
                 if(updatebody(proj)) continue;
                 typeprojs[PROJ_CORPSE].removeobj(&proj);
+                junkprojs.removeobj(&proj);
                 removebody(&proj);
                 delete &proj;
                 projs.removeunordered(i--);

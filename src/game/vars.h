@@ -703,6 +703,7 @@ GFVAR(IDF_GAMEMOD, 0, janitorjunkdebris, 0, 0.125f, 1); // when gibs and debris 
 GFVAR(IDF_GAMEMOD, 0, janitorjunkmessy, 0, 0.25f, 1); // scale all junk delays by this much in messy modes
 GFVAR(IDF_GAMEMOD, 0, janitorsuckdist, 0, 64.f, FVAR_MAX); // suck distance
 GFVAR(IDF_GAMEMOD, 0, janitorsuckspeed, 0, 150.f, FVAR_MAX); // suck speed
+GVAR(IDF_GAMEMOD, 0, janitorbodytime, 0, 1000, VAR_MAX); // how long a janitor has to be within janitorsuckdist of a body to take it
 GFVAR(IDF_GAMEMOD, 0, janitorreject, 0, 128.f, FVAR_MAX); // reject distance
 GSVAR(0, PRIV_MODERATOR, janitorvanities, "");
 

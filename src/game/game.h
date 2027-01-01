@@ -2956,13 +2956,18 @@ struct copiedlook
     copiedlook() : mdl(NULL), size(1), actortype(0), mixer(-1), numworn(0), matbright(1, 1, 1, 1), mirrored(false), headless(false) {}
 };
 
+namespace game
+{
+    extern int bodydissolve();
+}
+
 struct projent : dynent
 {
     projent *prev, *next;
 
     vec from, dest, norm, inertia, sticknrm, stickpos, effectpos, trailpos, lastgood,
         poseoff; // how far what's drawn starts from where it is, to be where it was on its owner
-    int addtime, lifetime, lifemillis, waittime, spawntime, fadetime, lastradial, lastgrass, lasteffect, lastbounce, lastsuck, beenused, extinguish, stuck;
+    int addtime, lifetime, lifemillis, waittime, spawntime, fadetime, lastradial, lastgrass, lasteffect, lastbounce, lastsuck, sucktime, beenused, extinguish, stuck;
     float movement, distance, lifespan, lifesize, speedmin, speedmax, bodysize, // bodysize: of who it came off
         bodydamage; // what a body has taken
     bool local, limited, escaped, child, bounced, sized, // sized: by its model, once that's there
@@ -3011,6 +3016,7 @@ struct projent : dynent
         if((projtype == PROJ_DEBRIS || projtype == PROJ_GIB) && (scale < 0 || lifespan >= janitorjunkdebris * scale)) return true;
         if((projtype == PROJ_VANITY || projtype == PROJ_PIECE || projtype == PROJ_EJECT) && (scale < 0 || lifespan >= janitorjunktime * scale)) return true;
         if(projtype == PROJ_ENTITY && (scale < 0 || lifespan >= janitorjunkitems * scale)) return true;
+        if(projtype == PROJ_CORPSE && scale >= 0 && lifetime > game::bodydissolve() && lifespan >= janitorjunktime * scale) return true; // but have a limit of their own
         return false;
     }
 
@@ -3023,7 +3029,7 @@ struct projent : dynent
         inertia = sticknrm = stickpos = lastgood = poseoff = vec(0, 0, 0);
         posed = tumbles = false;
         effectpos = vec(-1e16f, -1e16f, -1e16f);
-        addtime = lifetime = lifemillis = waittime = spawntime = fadetime = lastradial = lastgrass = lasteffect = lastbounce = lastsuck = beenused = flags = fromflags = 0;
+        addtime = lifetime = lifemillis = waittime = spawntime = fadetime = lastradial = lastgrass = lasteffect = lastbounce = lastsuck = sucktime = beenused = flags = fromflags = 0;
         seqid = schan = id = weap = fromweap = value = headof = bodyof = -1;
         movement = distance = lifespan = speedmin = speedmax = 0;
         bodydamage = 0;
@@ -3300,7 +3306,6 @@ namespace game
     extern float shownfade(gameent *d);
     extern int deathanim, corpselimit;
     extern bool bodyallowed();
-    extern int bodydissolve();
     extern bool bodylost(const vec &o);
     extern bool leavesbody(gameent *d);
     extern int dyingtime(gameent *d, const char *mdlname);

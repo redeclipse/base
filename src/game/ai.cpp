@@ -1606,6 +1606,23 @@ namespace ai
         return false;
     }
 
+    static projent *nearbody(gameent *d, int node)
+    { // a body it has come for and can go straight to, as unlike other junk it has to stay by one
+        projent *nearest = NULL;
+        float bestdist = RETRYDIST;
+        vec hit;
+        loopv(projs::typeprojs[PROJ_CORPSE])
+        {
+            projent &proj = *projs::typeprojs[PROJ_CORPSE][i];
+            if(!proj.isjunk(m_messy(game::gamemode, game::mutators)) || proj.o.dist(waypoints[node].o) > janitorsuckdist) continue;
+            float dist = d->nozzlepos().dist(proj.o);
+            if(dist >= bestdist || !raycubelos(d->nozzlepos(), proj.o, hit)) continue;
+            nearest = &proj;
+            bestdist = dist;
+        }
+        return nearest;
+    }
+
     bool dojanitorjunk(gameent *d, aistate &b)
     {
         if(d->isfull) return false; // go home
@@ -1626,11 +1643,17 @@ namespace ai
             projent &proj = *projs::junkprojs[i];
 
             if(!proj.isjunk(m_messy(game::gamemode, game::mutators))) continue;
-            if(proj.o.squaredist(waypoints[b.target].o) > RETRYDIST*RETRYDIST) continue;
+            float dist = proj.projtype == PROJ_CORPSE ? janitorsuckdist : RETRYDIST; // a body won't come any closer
+            if(proj.o.squaredist(waypoints[b.target].o) > dist*dist) continue;
             count++;
         }
 
         if(!count) return false;
+        if(nearbody(d, b.target))
+        {
+            d->ai->route.setsize(0);
+            return true;
+        }
 
         return makeroute(d, b, waypoints[b.target].o, true, 0, janitorsuckdist);
     }
@@ -2015,6 +2038,14 @@ namespace ai
                 gameentity &e = *(gameentity *)entities::ents[b.target];
                 if(e.pos().dist(getbottom(d)) <= WAYPOINTRADIUS*2 && entities::isallowed(b.target))
                     setspot(d, e.pos());
+            }
+        }
+        else if(b.type == AI_S_INTEREST && b.targtype == AI_T_JUNK && !d->isfull && iswaypoint(b.target))
+        {
+            if(projent *p = nearbody(d, b.target))
+            {
+                setspot(d, p->o);
+                return true;
             }
         }
 
