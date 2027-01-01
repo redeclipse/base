@@ -2095,13 +2095,23 @@ namespace docs
     static void listvarpages(vector<char *> &out);
 
     static vector<char *> navpaths;
+    static hashtable<const char *, char *> navcache;
+    static hashtable<const char *, char *> crumbcache;
     static int navgen = -1;
+
+    static void clearnavcache(hashtable<const char *, char *> &cache)
+    {
+        enumeratekt(cache, const char *, k, char *, v, { delete[] k; delete[] v; });
+        cache.clear();
+    }
 
     static const vector<char *> &getnavpaths()
     {
         if(navgen != pagegen)
         {
             navpaths.deletearrays();
+            clearnavcache(navcache);
+            clearnavcache(crumbcache);
             const char *root = docrootpath();
             string dir;
             copystring(dir, root);
@@ -2137,6 +2147,7 @@ namespace docs
     static void docsentries(char *folder)
     {
         const vector<char *> &paths = getnavpaths();
+        if(char **cached = navcache.access(folder)) { result(*cached); return; }
         const char *root = docrootpath();
         int rootlen = strlen(root);
         const char *idxname = docindexname();
@@ -2270,13 +2281,17 @@ namespace docs
             subdirs.deletearrays();
         }
         out.add('\0');
-        result(out.getbuf());
+        char *val = newstring(out.getbuf());
+        navcache[newstring(folder)] = val;
+        result(val);
     }
     COMMAND(0, docsentries, "s");
 
     // returns pairs of (path label) for breadcrumbs from Docs root to the given page
     static void docsbreadcrumbs(char *path)
     {
+        getnavpaths();
+        if(char **cached = crumbcache.access(path)) { result(*cached); return; }
         const char *root = docrootpath();
         int rootlen = strlen(root);
         const char *idxname = docindexname();
@@ -2323,7 +2338,9 @@ namespace docs
             }
         }
         out.add('\0');
-        result(out.getbuf());
+        char *val = newstring(out.getbuf());
+        crumbcache[newstring(path)] = val;
+        result(val);
     }
     COMMAND(0, docsbreadcrumbs, "s");
 
