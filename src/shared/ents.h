@@ -205,12 +205,13 @@ struct modelattach
     int anim, basetime;
     float sizescale, speed;
     vec *pos;
+    const vec *center; // where it's to be measured from for its LOD, or NULL for the middle of what it's on
     model *m;
     bool noflip; // on a mirrored model it goes where the mirrored tag is, but isn't mirrored itself
 
-    modelattach() : tag(NULL), name(NULL), anim(-1), basetime(0), sizescale(-1), speed(1), pos(NULL), m(NULL), noflip(false) {}
-    modelattach(const char *tag, const char *name, int anim = -1, int basetime = 0, float sizescale = 1, float speed = 1) : tag(tag), name(name), anim(anim), basetime(basetime), sizescale(sizescale), speed(speed), pos(NULL), m(NULL), noflip(false) {}
-    modelattach(const char *tag, vec *pos) : tag(tag), name(NULL), anim(-1), basetime(0), sizescale(1), speed(1), pos(pos), m(NULL), noflip(false) {}
+    modelattach() : tag(NULL), name(NULL), anim(-1), basetime(0), sizescale(-1), speed(1), pos(NULL), center(NULL), m(NULL), noflip(false) {}
+    modelattach(const char *tag, const char *name, int anim = -1, int basetime = 0, float sizescale = 1, float speed = 1) : tag(tag), name(name), anim(anim), basetime(basetime), sizescale(sizescale), speed(speed), pos(NULL), center(NULL), m(NULL), noflip(false) {}
+    modelattach(const char *tag, vec *pos) : tag(tag), name(NULL), anim(-1), basetime(0), sizescale(1), speed(1), pos(pos), center(NULL), m(NULL), noflip(false) {}
 };
 
 struct Texture;

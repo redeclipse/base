@@ -2371,6 +2371,21 @@ struct gameent : dynent, clientstate
         return foottag(0);
     }
 
+    const vec *placetag(int idx)
+    { // where something worn by one of these tags is
+        switch(idx)
+        {
+            case TAG_CROWN: return &headtag();
+            case TAG_TORSO: return &torsotag();
+            case TAG_WAIST: return &waisttag();
+            case TAG_ORIGIN: return &origintag();
+            case TAG_JET_BACK: return &jetbacktag();
+            case TAG_TOE_LEFT: return &foottag(0);
+            case TAG_TOE_RIGHT: return &foottag(1);
+            default: return NULL;
+        }
+    }
+
     vec *gettag(int idx)
     {
         if(idx < 0 || idx >= TAG_MAX) return NULL;

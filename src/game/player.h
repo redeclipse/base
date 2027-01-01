@@ -880,12 +880,12 @@ extern vector<mixer> mixers;
 
 struct vanity
 {
-    int type, cond, style;
+    int type, cond, style, place; // place is the player's tag nearest to the one it's worn on, or -1
     char *ref, *model, *proj, *name, *tag;
     vector<char *> files;
 
-    vanity() : type(-1), cond(0), style(0), ref(NULL), model(NULL), proj(NULL), name(NULL), tag(NULL) {}
-    vanity(int t, const char *r, const char *n, const char *g, int c, int s) : type(t), cond(c), style(s), ref(newstring(r)), model(NULL), proj(NULL), name(newstring(n)), tag(newstring(g)) { setmodel(r); }
+    vanity() : type(-1), cond(0), style(0), place(-1), ref(NULL), model(NULL), proj(NULL), name(NULL), tag(NULL) {}
+    vanity(int t, const char *r, const char *n, const char *g, int c, int s) : type(t), cond(c), style(s), place(-1), ref(newstring(r)), model(NULL), proj(NULL), name(newstring(n)), tag(newstring(g)) { setmodel(r); }
     ~vanity()
     {
         if(ref) delete[] ref;

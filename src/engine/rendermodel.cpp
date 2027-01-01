@@ -2957,7 +2957,7 @@ hasboundbox:
             vec acenter, aradius;
             am->boundbox(acenter, aradius);
             float asize = state.size*max(state.attached[i].sizescale, 0.f);
-            state.attached[i].m = loadbestlod(am, state.o, aradius.squaredlen()*asize*asize, state.lodscale);
+            state.attached[i].m = loadbestlod(am, state.attached[i].center ? *state.attached[i].center : state.center, aradius.squaredlen()*asize*asize, state.lodscale);
         }
     }
 

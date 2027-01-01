@@ -621,6 +621,20 @@ namespace game
         else if(vanitytypetags.inrange(*i)) result(vanitytypetags[*i]);
     });
 
+    // the tag players keep the position of that's nearest to the one a vanity is worn on
+    static int vanityplace(const char *tag)
+    {
+        static const struct { const char *name; int place; } places[] =
+        {
+            { "tag_crown", TAG_CROWN }, { "tag_head", TAG_CROWN }, { "tag_headtop", TAG_CROWN }, { "tag_glasses", TAG_CROWN }, { "tag_eyepiece", TAG_CROWN },
+            { "tag_eyewear", TAG_CROWN }, { "tag_moustache", TAG_CROWN }, { "tag_torso", TAG_TORSO }, { "tag_chest", TAG_TORSO }, { "tag_badge", TAG_TORSO },
+            { "tag_lshoulder", TAG_TORSO }, { "tag_rshoulder", TAG_TORSO }, { "tag_back", TAG_JET_BACK }, { "tag_wings", TAG_JET_BACK }, { "tag_waist", TAG_WAIST },
+            { "tag_ltoe", TAG_TOE_LEFT }, { "tag_rtoe", TAG_TOE_RIGHT }
+        };
+        loopi(int(sizeof(places)/sizeof(places[0]))) if(!strcmp(places[i].name, tag)) return places[i].place;
+        return -1;
+    }
+
     int vanityitem(int type, const char *ref, const char *name, const char *tag, int cond, int style)
     {
         if(type < 0 || type >= VANITYMAX || !ref || !name || !tag) return -1;
@@ -631,6 +645,7 @@ namespace game
         v.setmodel(ref);
         v.name = newstring(name);
         v.tag = newstring(tag);
+        v.place = vanityplace(tag);
         v.cond = cond;
         v.style = style;
         forgetwornshaders();
@@ -4695,6 +4710,7 @@ namespace game
         if(!mdlname || !*mdlname) return NULL; // null model, bail out
 
         int weap = d->weapselect, ai = 0;
+        bool placed = !vanitypoints && !(flags&(MDL_NORENDER|MDL_ONLYSHADOW)); // otherwise the tags aren't known yet, and asking for them would leave a guess in their place
         if(renderedweap) *renderedweap = weap;
 
         mdl.anim = ANIM_IDLE|ANIM_LOOP;
@@ -4867,7 +4883,10 @@ namespace game
             {
                 const char *weapmdl = third ? weaptype[weap].vwep : weaptype[weap].hwep;
                 if(weapmdl && *weapmdl)
+                {
                     mdlattach[ai++] = modelattach("tag_weapon", weapmdl, mdl.anim, mdl.basetime, weapscale); // 0
+                    if(placed) mdlattach[ai-1].center = d->placetag(TAG_ORIGIN);
+                }
             }
         }
         if(mdlattach)
@@ -4924,11 +4943,14 @@ namespace game
                     const char *old = NULL, *file = vanitylook(d, d->vitems[k], head, old);
                     if(file)
                     {
+                        const vec *center = placed ? d->placetag(vanities[d->vitems[k]].place) : NULL;
                         mdlattach[ai++] = modelattach(vanities[d->vitems[k]].tag, file);
+                        mdlattach[ai-1].center = center;
                         mdlattach[ai-1].noflip = d->look.partnoflip[vanities[d->vitems[k]].type];
                         if(old)
                         {
                             mdlattach[ai++] = modelattach(vanities[d->vitems[k]].tag, old);
+                            mdlattach[ai-1].center = center;
                             mdlattach[ai-1].noflip = d->look.oldnoflip[vanities[d->vitems[k]].type];
                         }
                         found[vanities[d->vitems[k]].type]++;
