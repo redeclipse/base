@@ -1991,6 +1991,13 @@ bool emptymap(int scale, bool force, const char *mname, bool usecfg)    // main 
     return true;
 }
 
+// which nodes hold an entity depends on the world's size, so they're all taken out before it changes, and allchanged() puts them back
+static void takeentities()
+{
+    vector<extentity *> &ents = entities::getents();
+    loopv(ents) removeentity(i);
+}
+
 bool enlargemap(bool split, bool force)
 {
     if(!force && !editmode)
@@ -1999,7 +2006,7 @@ bool enlargemap(bool split, bool force)
         return false;
     }
     if(worldsize >= 1<<16) return false;
-    while(outsideents.length()) removeentity(outsideents.pop());
+    takeentities();
 
     worldscale++;
     worldsize *= 2;
@@ -2047,7 +2054,7 @@ void mpshrinkmap(bool local)
     if(octant < 0) return;
     if(local) client::edittrigger(sel, EDIT_SHRINKMAP);
 
-    while(outsideents.length()) removeentity(outsideents.pop());
+    takeentities();
 
     if(!worldroot[octant].children) subdividecube(worldroot[octant], false, false);
     cube *root = worldroot[octant].children;
