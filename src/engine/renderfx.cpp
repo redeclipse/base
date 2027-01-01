@@ -632,9 +632,10 @@ FVAR(IDF_PERSIST, visorglassmax, 0, 1, 1);
 
 VAR(IDF_PERSIST, visormode, 0, 1, 7); // bitwise: 1 = in-game, 2 = loading screen, 4 = while editing
 FVAR(IDF_PERSIST, visorcurve, 0, 0.08f, 0.2f); // pincushion warp, how much the centre shrinks while the corners stay put
-FVAR(IDF_PERSIST, visorglow, 0, 0.5f, 1); // how much of the HUD's light spreads around it
-FVAR(IDF_PERSIST, visorglowsize, 0, 0.016f, 0.1f); // how far the glow spreads, as a fraction of the view height
-FVAR(IDF_PERSIST, visorglowfade, 0, 0, 1); // how much the glow fades where the HUD is dense up close, like between and inside letters
+
+FVAR(IDF_PERSIST, hudglow, 0, 0.5f, 1); // how much light spreads around everything drawn over the world
+FVAR(IDF_PERSIST, hudglowsize, 0, 0.016f, 0.1f); // how far the glow spreads, as a fraction of the view height
+FVAR(IDF_PERSIST, hudglowfade, 0, 0, 1); // how much the glow fades where the HUD is dense up close, like between and inside letters
 
 ICOMMANDV(0, visorenabled, visorsurf.check() ? 1 : 0);
 
@@ -1249,6 +1250,11 @@ static int visorcurmode()
     return game::focusedent()->isediting() ? 4 : 1;
 }
 
+static bool hashudglow()
+{   // mappers judge the world by eye and SpecTV's broadcast graphics are flat, so neither has any
+    return hudglow > 0 && hudglowsize > 0 && !game::broadcastview() && !game::focusedent()->isediting();
+}
+
 bool VisorSurface::check()
 {
     return engineready && visormode&visorcurmode();
@@ -1329,8 +1335,6 @@ bool VisorSurface::render(int w, int h, GLenum f, GLenum t, int count)
         // initialise some stuff we use at different stages below
       
         bool wantblur = false; // force the blur for things like the progress screen
-        bool wantglow = wantvisor && visorglow > 0 && visorglowsize > 0;
-        int glowlevel = clamp(int(roundf(log2f(max(visorglowsize * viewh, 1.0f)))) - 2, 0, 8); // nearest mipmap, the glass copy is already quarter size
         savefbo();
 
         setcompositedblend(false);
@@ -1374,21 +1378,6 @@ bool VisorSurface::render(int w, int h, GLenum f, GLenum t, int count)
                     UI::render(progressing ? SURFACE_PROGRESS : SURFACE_VISOR);
                     hud::visorrender(vieww, viewh, wantvisor, noview);
 
-                    // the glass copy isn't needed until the world is blitted, so it holds the blurred visor for the glow first
-                    if(wantglow && bindfbo(GLASS))
-                    {
-                        glDisable(GL_BLEND);
-                        SETSHADER(hudglassdown);
-                        LOCALPARAMF(glassscale, buffers[VISOR]->width / float(buffers[GLASS]->width), buffers[VISOR]->height / float(buffers[GLASS]->height));
-                        bindtex(VISOR, 0);
-                        screenquad();
-                        glEnable(GL_BLEND);
-
-                        glBindTexture(GL_TEXTURE_2D, buffers[GLASS]->tex);
-                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, glowlevel);
-                        glGenerateMipmap_(GL_TEXTURE_2D);
-                    }
-
                     break;
                 }
                 case HUD:
@@ -1415,9 +1404,6 @@ bool VisorSurface::render(int w, int h, GLenum f, GLenum t, int count)
                         GLOBALPARAMF(visorsize, vieww, viewh, 1.0f / vieww, 1.0f / viewh); // a global, as the shaders after it read, set before the shader takes it
                         SETSHADER(hudvisor);
                         LOCALPARAMF(visorparams, visorcurve, 4.0f * visorcurve * viewh * viewh / float(vieww * vieww + viewh * viewh));
-                        LOCALPARAMF(visorglow, wantglow ? visorglow : 0.0f, glowlevel, max(buffers[GLASS]->width >> glowlevel, 1), max(buffers[GLASS]->height >> glowlevel, 1));
-                        LOCALPARAMF(visorglowfade, visorglowfade, max(glowlevel - 2, 0)); // coverage a quarter of the glow's width away
-                        bindtex(GLASS, 1);
                     }
                     else hudrectshader->set();
 
@@ -1524,6 +1510,30 @@ bool VisorSurface::render(int w, int h, GLenum f, GLenum t, int count)
         }
         
         hudquad(0, 0, vieww, viewh, 0, buffers[BLIT]->height, buffers[BLIT]->width, -buffers[BLIT]->height);
+
+        // the HUD's light goes on the world before the HUD covers it, the glass copy is free again to blur it in
+        if(engineready && hashudglow() && bindfbo(GLASS))
+        {
+            int glowlevel = clamp(int(roundf(log2f(max(hudglowsize * viewh, 1.0f)))) - 2, 0, 8); // nearest mipmap, the glass copy is already quarter size
+
+            SETSHADER(hudglassdown);
+            LOCALPARAMF(glassscale, buffers[HUD]->width / float(buffers[GLASS]->width), buffers[HUD]->height / float(buffers[GLASS]->height));
+            bindtex(HUD, 0);
+            screenquad();
+
+            glBindTexture(GL_TEXTURE_2D, buffers[GLASS]->tex);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, glowlevel);
+            glGenerateMipmap_(GL_TEXTURE_2D);
+
+            restorefbo();
+
+            glBlendFunc(GL_ONE, GL_ONE);
+            SETSHADER(hudglow);
+            LOCALPARAMF(glowparams, hudglow, glowlevel, max(buffers[GLASS]->width >> glowlevel, 1), max(buffers[GLASS]->height >> glowlevel, 1));
+            LOCALPARAMF(glowfade, hudglowfade, max(glowlevel - 2, 0)); // coverage a quarter of the glow's width away
+            bindtex(GLASS, 0);
+            hudquad(0, 0, vieww, viewh, 0, 1, 1, -1);
+        }
 
         setcompositedblend(true); // HUD buffer contains composited content
 
