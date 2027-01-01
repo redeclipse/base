@@ -1593,9 +1593,9 @@ struct gameent : dynent, clientstate
     float bodydamage; // what their body has taken since they died
     int prizecycle, prizestart; // which of the shared prize pulses was last seen, and when the one showing started
 
-    gameent() : edit(NULL), ai(NULL), weapheldlod(0), team(T_NEUTRAL), clientnum(-1), privilege(PRIV_NONE), cplast(0), lastupdate(0), lastpredict(0), plag(0), ping(0),
+    gameent() : edit(NULL), ai(NULL), team(T_NEUTRAL), clientnum(-1), privilege(PRIV_NONE), cplast(0), lastupdate(0), lastpredict(0), plag(0), ping(0),
         totaldamage(0), smoothmillis(-1), lastattacker(-1), lastpoints(0), quake(0), wasfiring(-1), conopen(false), k_up(false), k_down(false), k_left(false), k_right(false), obliterated(false), blockedworld(false), brokenup(false), leftbody(false),
-        weaponfx(NULL), impulsefx(NULL), flashlightfx(NULL), prizefx(NULL), envfx(NULL), armfx(NULL), movefx(NULL), lockfx(NULL), suckfx(NULL), fullfx(NULL), projchain(NULL),
+        weapheldlod(0), weaponfx(NULL), impulsefx(NULL), flashlightfx(NULL), prizefx(NULL), envfx(NULL), armfx(NULL), movefx(NULL), lockfx(NULL), suckfx(NULL), fullfx(NULL), projchain(NULL),
         lastcollect(0), nextcough(0), fullsince(0), fullmillis(0), fullpos(0, 0, 0), suckdir(0, 0, -1), suckamt(0), bodydamage(0), prizecycle(-1), prizestart(0)
     {
         type = ENT_PLAYER;
