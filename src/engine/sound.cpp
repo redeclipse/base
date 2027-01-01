@@ -2887,7 +2887,11 @@ ALenum soundsource::update()
 {
     if(flags&SND_TRACKED)
     {
-        if(owner) vpos = game::getplayersoundpos(owner);
+        if(owner)
+        {
+            vpos = game::getplayersoundpos(owner);
+            if(flags&SND_PLACED && vpos == &owner->o) vpos = NULL; // one heard from the camera still is
+        }
         if(vpos) pos = *vpos;
     }
     if(waiting) return wait();
@@ -2920,7 +2924,7 @@ ALenum soundsource::update()
 
     if(!(flags&SND_NOFILTER) && !(flags&SND_NOATTEN) && (soundoccluded < 1.0f || soundoccludedhf < 1.0f))
     {
-        occluded = rayoccluded(camera1->o, curpos);
+        occluded = rayoccluded(camera1->o, owner && flags&SND_PLACED ? owner->o : curpos); // the floor shouldn't muffle what's made at their feet
         if(occluded && soundoccluded < 1.0f) curgain *= soundoccluded;
     }
     else occluded = false;

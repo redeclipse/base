@@ -28,6 +28,7 @@ enum
     SND_PREVIEW  = 1<<14,   // sound is a preview
     SND_DUCKING  = 1<<15,   // sound is ducking other sounds
     SND_YIELD    = 1<<16,   // music in a match gives way to this sound by how loud it's heard
+    SND_PLACED   = 1<<17,   // has an owner, but whoever made it keeps its position up to date
     SND_MASKF    = SND_LOOP|SND_MAP,
     SND_LAST     = 7        // top N are used for entities
 };

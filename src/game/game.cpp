@@ -1880,7 +1880,7 @@ namespace game
                 float amt = clamp(mag/n, 0.f, 1.f)*(cuefocus(d) ? footstepsoundfocus : footstepsoundlevel);
                 if(onfloor && !d->sprinting() && !(d->running() && A(d->actortype, abilities)&(1<<A_A_DROPKICK))) amt *= d->running() ? footstepsoundmedium : footstepsoundlight;
                 float gain = clamp(amt*footstepsoundmaxgain, footstepsoundmingain, footstepsoundmaxgain);
-                emitsound(sound, d->gettag(TAG_TOE+curfoot), d, &d->sschan[curfoot], d != focus ? 0 : SND_PRIORITY, gain, 1, footstepsoundrolloff > 0 ? footstepsoundrolloff : -1.f, footstepsoundrefdist > 0 ? footstepsoundrefdist : -1.f);;
+                emitsound(sound, d->gettag(TAG_TOE+curfoot), d, &d->sschan[curfoot], d != focus ? SND_PLACED : SND_PLACED|SND_PRIORITY, gain, 1, footstepsoundrolloff > 0 ? footstepsoundrolloff : -1.f, footstepsoundrefdist > 0 ? footstepsoundrefdist : -1.f);;
             }
         }
     }
@@ -2145,23 +2145,19 @@ namespace game
         {
             int curfoot = d->curfoot();
             bool hassound = footstepsounds&(cuefocus(d) ? 1 : 2);
-            if(!hassound) loopi(2) if(d->sschan[i] >= 0)
+            if(hassound)
+            {
+                if(curfoot >= 0 && curfoot != d->lastfoot)
+                {
+                    footstep(d, curfoot);
+                    d->lastfoot = curfoot;
+                }
+                loopi(2) if(issound(d->sschan[i])) soundsources[d->sschan[i]].pos = d->foottag(i); // each step is heard from its foot
+            }
+            else loopi(2) if(d->sschan[i] >= 0)
             {
                 if(issound(d->sschan[i])) soundsources[d->sschan[i]].clear();
                 d->sschan[i] = -1;
-            }
-            if(curfoot >= 0)
-            {
-                if(curfoot != d->lastfoot)
-                {
-                    if(hassound)
-                    {
-                        if(d->lastfoot >= 0 && issound(d->sschan[d->lastfoot])) soundsources[d->sschan[d->lastfoot]].pos = d->foottag(d->lastfoot);
-                        footstep(d, curfoot);
-                        d->lastfoot = curfoot;
-                    }
-                }
-                else if(hassound) loopi(2) if(issound(d->sschan[i])) soundsources[d->sschan[i]].pos = d->foottag(i);
             }
         }
 
