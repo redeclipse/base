@@ -471,7 +471,7 @@ namespace projs
 
             if(projs[i]->owner == d)
             {
-                if(projs[i]->look)
+                if(projs[i]->look || projs[i]->projtype == PROJ_GIB || projs[i]->projtype == PROJ_DEBRIS)
                 { // stays as it is without them
                     projs[i]->owner = NULL;
                     continue;
