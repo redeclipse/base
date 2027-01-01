@@ -2988,7 +2988,7 @@ namespace game
     {
         d->lastregen = d->lastregenamt = 0;
         d->lastpain = lastmillis;
-        if(style&(FRAG_OBLITERATE|FRAG_HEADSHOT) || flags&HIT_PRIZE) gibposes.update(d);
+        if(giblimit && (style&(FRAG_OBLITERATE|FRAG_HEADSHOT) || flags&HIT_PRIZE)) gibposes.update(d);
         d->state = CS_DEAD;
         d->obliterated = (style&FRAG_OBLITERATE) != 0 || (flags&HIT_PRIZE) != 0;
         d->headless = (style&FRAG_HEADSHOT) != 0;
