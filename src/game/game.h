@@ -2959,7 +2959,7 @@ struct projent : dynent
 
     vec from, dest, norm, inertia, sticknrm, stickpos, effectpos, trailpos, lastgood,
         poseoff; // how far what's drawn starts from where it is, to be where it was on its owner
-    int addtime, lifetime, lifemillis, waittime, spawntime, fadetime, lastradial, lastgrass, lasteffect, lastbounce, beenused, extinguish, stuck;
+    int addtime, lifetime, lifemillis, waittime, spawntime, fadetime, lastradial, lastgrass, lasteffect, lastbounce, lastsuck, beenused, extinguish, stuck;
     float movement, distance, lifespan, lifesize, speedmin, speedmax;
     bool local, limited, escaped, child, bounced, sized, // sized: by its model, once that's there
         posed, // started where it was on its owner, so is there in full from the first
@@ -2974,7 +2974,7 @@ struct projent : dynent
     fx::emitter *effect;
     int fxtype;
     copiedlook *look; // only for the types that came off someone, see haslook
-    vector<ragdolldata *> pushed; // what a shot has passed through and pushed, which it does once each
+    vector<const void *> pushed; // what a shot has passed through and pushed, which it does once each
 
     projent() : projtype(PROJ_SHOT), seqid(-1), id(-1), collidezones(CLZ_NONE), owner(NULL), target(NULL),
         stick(NULL), hit(NULL), mdlname(NULL), effect(NULL), fxtype(FX_P_NONE), look(NULL) { reset(); }
@@ -3015,7 +3015,7 @@ struct projent : dynent
         inertia = sticknrm = stickpos = lastgood = poseoff = vec(0, 0, 0);
         posed = false;
         effectpos = vec(-1e16f, -1e16f, -1e16f);
-        addtime = lifetime = lifemillis = waittime = spawntime = fadetime = lastradial = lastgrass = lasteffect = lastbounce = beenused = flags = fromflags = 0;
+        addtime = lifetime = lifemillis = waittime = spawntime = fadetime = lastradial = lastgrass = lasteffect = lastbounce = lastsuck = beenused = flags = fromflags = 0;
         seqid = schan = id = weap = fromweap = value = -1;
         movement = distance = lifespan = speedmin = speedmax = 0;
         curscale = lifesize = 1;

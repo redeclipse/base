@@ -469,6 +469,7 @@ extern void forgetwornshaders();
 extern void resetmapmodels(int n = 0);
 
 // ragdoll
+extern float ragdollpushmax;
 extern bool validragdoll(dynent *d, int millis);
 extern void moveragdoll(dynent *d);
 extern void cleanragdoll(dynent *d);

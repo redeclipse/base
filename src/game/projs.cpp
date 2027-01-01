@@ -1749,7 +1749,18 @@ namespace projs
             doprojfx(proj, PROJ_FX_TRIPWIRE);
     }
 
-    static vector<dynent *> bodies; // what's left of everyone dead, only while projectiles are updated
+    // what's left of everyone dead, and where everything loose that came off them is, only while projectiles are updated
+    struct loosepart
+    {
+        vec o;
+        float radius;
+        projent *p;
+
+        static bool sortx(const loosepart &a, const loosepart &b) { return a.o.x < b.o.x; }
+    };
+    static vector<dynent *> bodies;
+    static vector<loosepart> looseparts; // from west to east, to look only at the ones around a shot
+    static float looseradius = 0; // of the widest
 
     static void findbodies()
     {
@@ -1764,14 +1775,65 @@ namespace projs
         }
     }
 
-    // a shot goes through a body without noticing, but pushes it
+    static void findlooseparts()
+    {
+        looseparts.setsize(0);
+        looseradius = 0;
+        if(gibpushscale <= 0) return;
+        static const int types[] = { PROJ_PIECE, PROJ_VANITY, PROJ_GIB, PROJ_DEBRIS }; // the others affect play, or are casings
+        loopi(sizeof(types)/sizeof(types[0])) loopvj(typeprojs[types[i]])
+        {
+            projent *p = typeprojs[types[i]][j];
+            loosepart &l = looseparts.add();
+            l.o = p->o;
+            l.radius = p->radius;
+            l.p = p;
+            looseradius = max(looseradius, l.radius);
+        }
+        looseparts.sort(loosepart::sortx);
+    }
+
+    // the first that is no further west than this
+    static int firstloosepart(float x)
+    {
+        int lo = 0, hi = looseparts.length();
+        while(lo < hi)
+        {
+            int mid = (lo + hi)/2;
+            if(looseparts[mid].o.x < x) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo;
+    }
+
+    // whether it can be pushed, which would only get in the way of a janitor sucking it up
+    static inline bool canpush(const projent &p)
+    {
+        return p.state != CS_DEAD && !p.beenused && p.waittime <= 0 && (!p.lastsuck || lastmillis - p.lastsuck > PHYSMILLIS);
+    }
+
+    static void pushpart(projent &p, const vec &dir, float push)
+    {
+        float limit = max(ragdollpushmax, p.vel.magnitude());
+        p.vel.add(vec(dir).mul(push));
+        if(p.lastbounce && lastmillis - p.lastbounce <= PHYSMILLIS) // lying on something, which would take most of it
+        {
+            p.vel.z = max(p.vel.z, push*gibpushlift);
+            p.falling = vec(0, 0, 0);
+        }
+        float speed = p.vel.magnitude();
+        if(speed > limit) p.vel.mul(limit/speed);
+    }
+
+    // a shot goes through bodies and loose parts without noticing, but pushes them
     static void pushbodies(projent &proj, const vec &from, const vec &to)
     {
-        if(bodies.empty() || proj.projtype != PROJ_SHOT || proj.limited) return;
-        float push = WF(WK(proj.flags), proj.weap, hitpush, WS(proj.flags))*corpsepushscale;
+        if(proj.projtype != PROJ_SHOT || proj.limited) return;
+        float push = WF(WK(proj.flags), proj.weap, hitpush, WS(proj.flags));
         vec dir = vec(to).sub(from);
-        if(push <= 0 || dir.squaredlen() <= 1e-6f) return; // one that pulls does so for as long as it lasts
-        dir.normalize();
+        float len = dir.magnitude();
+        if(push <= 0 || len <= 1e-3f) return; // one that pulls does so for as long as it lasts
+        dir.div(len);
         // flames and the like reach further than what collides
         float reach = WF(WK(proj.flags), proj.weap, radialdelay, WS(proj.flags)) ?
             WX(WK(proj.flags), proj.weap, radial, WS(proj.flags), game::gamemode, game::mutators, proj.curscale*proj.lifesize) : 0.f;
@@ -1782,15 +1844,29 @@ namespace projs
             if(!touchragdoll(d, from, to, max(reach, proj.radius), pos) || proj.pushed.find(d->ragdoll) >= 0) continue;
             if(reach > proj.radius && !raycubelos(pos, d->center(), hitpos)) continue;
             proj.pushed.add(d->ragdoll);
-            pushragdoll(d, pos, vec(dir).mul(push));
+            pushragdoll(d, pos, vec(dir).mul(push*corpsepushscale));
+        }
+        vec middle = vec(from).add(to).mul(0.5f);
+        float widest = max(reach, proj.radius) + looseradius, east = max(from.x, to.x) + widest;
+        for(int i = firstloosepart(min(from.x, to.x) - widest); i < looseparts.length() && looseparts[i].o.x <= east; i++)
+        {
+            loosepart &l = looseparts[i];
+            float around = max(reach, proj.radius) + l.radius;
+            if(l.o.reject(middle, len*0.5f + around)) continue;
+            vec near = vec(dir).mul(clamp(vec(l.o).sub(from).dot(dir), 0.f, len)).add(from), hitpos;
+            if(near.squaredist(l.o) > around*around || !l.p || !canpush(*l.p) || proj.pushed.find(l.p) >= 0) continue;
+            if(reach > proj.radius && !raycubelos(near, l.o, hitpos)) continue;
+            projent &p = *l.p;
+            proj.pushed.add(&p);
+            pushpart(p, dir, push*gibpushscale);
         }
     }
 
-    // pushes the bodies around it away, or pulls them in
+    // pushes the bodies and loose parts around it away, or pulls them in
     static void blastbodies(projent &proj, float scale)
     {
-        if(bodies.empty() || proj.limited) return;
-        float push = WF(WK(proj.flags), proj.weap, hitpush, WS(proj.flags))*corpsepushscale, wave = WF(WK(proj.flags), proj.weap, wavepush, WS(proj.flags)),
+        if(proj.limited) return;
+        float push = WF(WK(proj.flags), proj.weap, hitpush, WS(proj.flags)), wave = WF(WK(proj.flags), proj.weap, wavepush, WS(proj.flags)),
               radius = WX(WK(proj.flags), proj.weap, radial, WS(proj.flags), game::gamemode, game::mutators, scale)*(wave > 0 ? wave : 1.f);
         if(push == 0 || radius <= 0) return;
         loopv(bodies)
@@ -1798,7 +1874,20 @@ namespace projs
             dynent *d = bodies[i];
             vec middle = d->center(), hitpos;
             if(proj.o.reject(middle, radius + d->getradius()) || !raycubelos(proj.o, middle, hitpos)) continue;
-            blastragdoll(d, proj.o, radius, push);
+            blastragdoll(d, proj.o, radius, push*corpsepushscale);
+        }
+        for(int i = firstloosepart(proj.o.x - radius); i < looseparts.length() && looseparts[i].o.x <= proj.o.x + radius; i++)
+        {
+            loosepart &l = looseparts[i];
+            if(l.o.reject(proj.o, radius) || !l.p || !canpush(*l.p)) continue;
+            projent &p = *l.p;
+            vec dir = vec(l.o).sub(proj.o), hitpos;
+            float dist = dir.magnitude();
+            if(dist >= radius || !raycubelos(proj.o, l.o, hitpos)) continue;
+            if(dist > 1e-3f) dir.div(dist);
+            else dir = vec(0, 0, 1);
+            if(push > 0) pushpart(p, dir, push*gibpushscale*(1 - dist/radius));
+            else pushpart(p, dir.neg(), -push*gibpushscale);
         }
     }
 
@@ -2440,6 +2529,7 @@ namespace projs
                 float dist = ray.magnitude();
                 if(dist >= janitorsuckdist) continue;
                 ray.safenormalize();
+                proj.lastsuck = lastmillis;
 
                 if(dist <= f->radius + proj.radius + 1)
                 {
@@ -2669,6 +2759,7 @@ namespace projs
         canremove.deletecontents();
         limitbodies();
         findbodies();
+        findlooseparts();
 
         loopv(projs)
         {
@@ -2843,11 +2934,13 @@ namespace projs
             if(proj.state == CS_DEAD)
             {
                 destroy(proj);
+                if(proj.projtype != PROJ_SHOT) loopvj(looseparts) if(looseparts[j].p == &proj) looseparts[j].p = NULL;
                 delete &proj;
                 projs.removeunordered(i--);
             }
         }
         bodies.setsize(0);
+        looseparts.setsize(0);
     }
 
     // returns whether there's anything of it left to draw

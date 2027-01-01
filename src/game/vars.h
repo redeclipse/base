@@ -643,6 +643,8 @@ GVAR(IDF_GAMEMOD, 0, itemannouncespawn, 0, W_ANNOUNCE, W_MASK); // announce thes
 GVAR(IDF_GAMEMOD, 0, itemannounceuse, 0, W_ANNOUNCE, W_MASK); // announce these item uses
 GVAR(IDF_GAMEMOD, 0, itemannouncedrop, 0, W_ANNOUNCE, W_MASK); // announce these item drops
 
+GFVAR(IDF_GAMEMOD, 0, gibpushscale, 0, 1, FVAR_MAX); // of hitpush
+GFVAR(IDF_GAMEMOD, 0, gibpushlift, 0, 1.5f, FVAR_MAX); // of the push
 GFVAR(IDF_GAMEMOD, 0, gibelasticity, -10000, 0.35f, 10000);
 GFVAR(IDF_GAMEMOD, 0, gibrelativity, -10000, 0.95f, 10000);
 GFVAR(IDF_GAMEMOD, 0, gibliquidcoast, 0, 2, 10000);
