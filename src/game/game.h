@@ -2221,7 +2221,7 @@ struct gameent : dynent, clientstate
 
         if(tag[curtag] == vec(-1))
         {
-            if(curtag == TAG_MUZZLE2) return muzzletag(weap, 0);
+            if(curtag == TAG_MUZZLE2) return tag[curtag] = muzzletag(weap, 0);
 
             if(!isweap(weap)) weap = weapselect;
 
