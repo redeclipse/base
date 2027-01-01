@@ -887,6 +887,8 @@ void rendermapmodels()
 
 void rendertransparentmapmodels()
 {
+    static vector<int> drawn; // as a model can be in several nodes
+    drawn.setsize(0);
     const vector<extentity *> &ents = entities::getents();
     for(vtxarray *va = visibleva; va; va = va->next) if(va->occluded < OCCLUDE_BB && va->curvfc < VFC_FOGGED) loopv(va->mapmodels)
     {
@@ -895,10 +897,13 @@ void rendertransparentmapmodels()
         loopv(oe->mapmodels)
         {
             extentity &e = *ents[oe->mapmodels[i]];
-            if(!mapmodelvisible(e, oe->mapmodels[i]) || !mapmodeltransparent(e)) continue;
+            if(e.flags&EF_RENDER || !mapmodelvisible(e, oe->mapmodels[i]) || !mapmodeltransparent(e)) continue;
+            e.flags |= EF_RENDER;
+            drawn.add(oe->mapmodels[i]);
             rendermapmodelent(e, oe->mapmodels[i], true);
         }
     }
+    loopv(drawn) ents[drawn[i]]->flags &= ~EF_RENDER;
 }
 
 static inline bool bbinsideva(const ivec &bo, const ivec &br, vtxarray *va)
