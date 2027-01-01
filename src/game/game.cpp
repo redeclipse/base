@@ -4958,6 +4958,7 @@ namespace game
                 }
             }
         }
+                    else if(third) mdlattach[ai++] = modelattach("tag_bjet", &d->tag[TAG_JET_BACK]); // 6
         switch(third)
         {
             case 0:
