@@ -1928,6 +1928,7 @@ namespace entities
                                     projent *g = (projent *)d;
                                     g->from = g->trailpos = g->deltapos = g->o;
                                     if(g->effect) g->effect->warp();
+                                    warpragdoll(g, g->vel, vec(f.pos()).sub(e.pos()));
                                     g->dest = vec(g->o).add(g->vel);
                                     g->bounced = true;
                                     g->lastbounce = lastmillis;
@@ -2030,6 +2031,7 @@ namespace entities
                         else if(projent::is(d))
                         {
                             projent *g = (projent *)d;
+                            warpragdoll(g, g->vel);
                             g->from = g->trailpos = g->deltapos = g->o;
                             g->dest = vec(g->o).add(g->vel);
                             g->bounced = true;

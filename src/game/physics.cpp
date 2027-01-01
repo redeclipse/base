@@ -233,6 +233,7 @@ namespace physics
         if(e && projent::is(e))
         {
             projent *p = (projent *)e;
+            if(p->projtype == PROJ_CORPSE) return false;
             
             if(gameent::is(d))
             {
@@ -1804,7 +1805,7 @@ namespace physics
 
     bool entinmap(physent *d, bool avoidplayers)
     {
-        if(d->state != CS_ALIVE)
+        if(d->state != CS_ALIVE || (projent::is(d) && ((projent *)d)->projtype == PROJ_CORPSE))
         {
             d->resetinterp();
             return insideworld(d->o);

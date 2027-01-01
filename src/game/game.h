@@ -1387,7 +1387,7 @@ struct clientstate
 
 #define PROJ_ENUM(en, um) \
     en(um, Shot, SHOT) en(um, Giblet, GIB) en(um, Debris, DEBRIS) en(um, Eject, EJECT) \
-    en(um, Entity, ENTITY) en(um, Affinity, AFFINITY) en(um, Vanity, VANITY) en(um, Piece, PIECE) \
+    en(um, Entity, ENTITY) en(um, Affinity, AFFINITY) en(um, Vanity, VANITY) en(um, Piece, PIECE) en(um, Corpse, CORPSE) \
     en(um, Max, MAX)
 ENUM_DLN(PROJ);
 
@@ -1561,7 +1561,7 @@ struct gameent : dynent, clientstate
         actiontime[AC_MAX], impulse[IM_MAX], impulsetime[IM_T_MAX], smoothmillis, turnside, turnmillis[3], turntime[3], plchan[PLCHAN_MAX], wschan[WS_CHANS], sschan[2],
         lasthit, lastteamhit, lastkill, lastattacker, lastpoints, quake, wasfiring, lastfoot, lastdir, sprinttime, dropkickmillis, dropkickstart, lastdropkick, emote, emotetime, emoteend;
     float deltayaw, deltapitch, newyaw, newpitch, stunscale, stungravity, turnangle[3], lastyaw, lastpitch;
-    bool action[AC_MAX], conopen, k_up, k_down, k_left, k_right, obliterated, headless, blockedworld; // blockedworld: slid against the world this move, not only against players
+    bool action[AC_MAX], conopen, k_up, k_down, k_left, k_right, obliterated, headless, corpse, blockedworld; // corpse: died in a way that leaves a body; blockedworld: slid against the world this move, not only against players
     vec tag[TAG_MAX];
     vec2 rotvel;
     string hostip, name, handle, steamid, info, obit;
@@ -2043,7 +2043,7 @@ struct gameent : dynent, clientstate
         lastyaw = lastpitch = 0;
         rotvel = vec2(0);
         obit[0] = '\0';
-        obliterated = headless = false;
+        obliterated = headless = corpse = false;
         stuns.shrink(0);
         recoils.shrink(0);
         used.shrink(0);
@@ -2936,7 +2936,10 @@ struct copiedlook
     struct part
     {
         const char *tag, *mdl;
-        bool noflip;
+        bool noflip, head; // head: shown from any distance
+        uchar heldlod; // which LOD it was last drawn with, see modelstate
+
+        part() : tag(NULL), mdl(NULL), noflip(false), head(false), heldlod(0) {}
     };
 
     const char *mdl;
@@ -2988,7 +2991,7 @@ struct projent : dynent
 
     static bool is(int t) { return t == ENT_PROJ; }
     static bool is(physent *d) { return d && d->type == ENT_PROJ; }
-    static bool haslook(int t) { return t == PROJ_VANITY || t == PROJ_PIECE; }
+    static bool haslook(int t) { return t == PROJ_VANITY || t == PROJ_PIECE || t == PROJ_CORPSE; }
     static bool shot(int t, int w) { return t == ENT_PROJ && w == PROJ_SHOT; }
     static bool shot(physent *d) { return d && d->type == ENT_PROJ && ((projent*)d)->projtype == PROJ_SHOT; }
 
@@ -3169,6 +3172,7 @@ namespace projs
     extern projent *create(const vec &from, const vec &to, bool local, gameent *d, int type, int fromweap, int fromflags, int lifetime, int lifemillis, int waittime, int speed, int id = 0, int weap = -1, int value = -1, int flags = 0, float scale = 1, bool child = false, gameent *target = NULL);
     extern void requestgibs();
     extern void removelooks();
+    extern void leavebody(gameent *d);
     extern void removeplayer(gameent *d);
     extern void updateattract(gameent *d, gameent *v, int weap, int flags);
     extern void destruct(gameent *d, int targ, int id, bool all = false, const vec *nearest = NULL);
@@ -3279,6 +3283,12 @@ namespace game
     extern float spawnfade(gameent *d);
     extern float protectfade(gameent *d);
     extern float shownfade(gameent *d);
+    extern int deathanim, corpselimit;
+    extern bool bodyallowed();
+    extern int bodydissolve();
+    extern bool bodylost(const vec &o);
+    extern bool leavesbody(gameent *d);
+    extern int dyingtime(gameent *d, const char *mdlname);
     extern float opacity(gameent *d, bool third = true);
     extern void respawn(gameent *d);
     extern void startemote(gameent *d, int emote);
@@ -3325,6 +3335,7 @@ namespace game
     extern int mixerresolve(const char *id);
     extern void copylook(gameent *d, copiedlook &look);
     extern void setlook(const copiedlook &look, modelstate &mdl);
+    extern void renderbody(projent &proj);
     extern void getplayermixer(gameent *d, modelstate &mdl, int third = 0);
     extern void getplayermaterials(gameent *d, modelstate &mdl, int weap = -1);
     extern const char *getplayerstate(gameent *d, modelstate &mdl, int third = 1, float size = 1, int flags = 0, modelattach *mdlattach = NULL, bool vanitypoints = false, int *renderedweap = NULL);

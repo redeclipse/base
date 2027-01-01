@@ -1100,6 +1100,7 @@ namespace client
     void edittoggled(bool edit)
     {
         if(!edit && (game::maptime <= 0 || game::player1->state != CS_EDITING)) return;
+        projs::leavebody(game::player1);
         game::player1->editspawn(game::gamemode, game::mutators, game::player1->gethealth(game::gamemode, game::mutators));
         game::player1->state = edit ? CS_EDITING : (m_edit(game::gamemode) ? CS_ALIVE : CS_DEAD);
         game::player1->o = camera1->o;
@@ -3433,7 +3434,11 @@ namespace client
     {
         if(!d) { static gameent dummy; d = &dummy; }
         bool local = d == game::player1 || d->ai, reset = false;
-        if(!local || !resume) d->respawn(lastmillis, game::gamemode, game::mutators);
+        if(!local || !resume)
+        {
+            projs::leavebody(d);
+            d->respawn(lastmillis, game::gamemode, game::mutators);
+        }
         int state = getint(p);
         if(state == -1) reset = true;
         else if(!local) d->state = state;
@@ -4733,6 +4738,7 @@ namespace client
                 {
                     int val = getint(p);
                     if(!d) break;
+                    projs::leavebody(d);
                     if(val)
                     {
                         d->state = CS_EDITING;
@@ -4770,6 +4776,7 @@ namespace client
 
                     if(val)
                     {
+                        projs::leavebody(s);
                         s->state = CS_SPECTATOR;
                         s->quarantine = val == 2;
                         s->respawned = -1;
@@ -4807,7 +4814,7 @@ namespace client
                     else if(!s->ai) s->resetinterp();
                     game::waiting.removeobj(s);
                     if(s->state == CS_ALIVE) s->lastdeath = lastmillis; // so spawn delay shows properly
-                    else entities::spawnplayer(s); // so they're not nowhere
+                    else if(!game::leavesbody(s)) entities::spawnplayer(s); // so they're not nowhere
                     s->state = CS_WAITING;
                     s->quarantine = false;
                     s->weapreset(true);

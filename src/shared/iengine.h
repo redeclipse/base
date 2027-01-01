@@ -472,6 +472,8 @@ extern void resetmapmodels(int n = 0);
 extern bool validragdoll(dynent *d, int millis);
 extern void moveragdoll(dynent *d);
 extern void cleanragdoll(dynent *d);
+extern bool ragdollmoving(dynent *d);
+extern void giveragdoll(dynent *from, dynent *to);
 extern void warpragdoll(dynent *d, const vec &vel, const vec &offset = vec(0, 0, 0));
 
 // server

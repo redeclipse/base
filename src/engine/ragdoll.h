@@ -547,11 +547,35 @@ bool validragdoll(dynent *d, int millis)
     return d->ragdoll && d->ragdoll->millis >= millis;
 }
 
+// whether its ragdoll is where it is, which is only while a player is dead, and always for a body they left
+static inline bool hasragdoll(dynent *d)
+{
+    if(!d->ragdoll) return false;
+    if(d->type == ENT_PROJ) return true;
+    return (d->type == ENT_PLAYER || d->type == ENT_AI) && (d->state == CS_DEAD || d->state == CS_WAITING);
+}
+
+// whether it has yet to settle
+bool ragdollmoving(dynent *d)
+{
+    return d->ragdoll && (!d->ragdoll->collidemillis || lastmillis < d->ragdoll->collidemillis);
+}
+
+// hands it over as it is, without waking it
+void giveragdoll(dynent *from, dynent *to)
+{
+    if(from == to) return;
+    cleanragdoll(to);
+    to->ragdoll = from->ragdoll;
+    from->ragdoll = NULL;
+    if(to->ragdoll) to->ragdoll->owner = to;
+}
+
 void moveragdoll(dynent *d)
 {
-    if(!curtime || !d->ragdoll || (d->state != CS_DEAD && d->state != CS_WAITING)) return;
+    if(!curtime || !hasragdoll(d)) return;
 
-    if(!d->ragdoll->collidemillis || lastmillis < d->ragdoll->collidemillis)
+    if(ragdollmoving(d))
     {
         int lastmove = d->ragdoll->lastmove;
         while(d->ragdoll->lastmove + (lastmove == d->ragdoll->lastmove ? ragdolltimestepmin : ragdolltimestepmax) <= lastmillis)
@@ -587,37 +611,37 @@ static void dropragdolls(ragdollskel *skel)
 
 void warpragdoll(dynent *d, const vec &vel, const vec &offset)
 {
-    if(!d->ragdoll || (d->state != CS_DEAD && d->state != CS_WAITING)) return;
+    if(!hasragdoll(d)) return;
     d->ragdoll->warppos(vel, offset);
 }
 
 vec rdabove(dynent *d, float offset)
 {
-    if((d->type != ENT_PLAYER && d->type != ENT_AI) || !d->ragdoll || (d->state != CS_DEAD && d->state != CS_WAITING)) return d->physent::abovehead(offset);
+    if(!hasragdoll(d)) return d->physent::abovehead(offset);
     return vec(d->ragdoll->center).add(vec(0, 0, 1+d->aboveeye+offset+d->ragdoll->ztop));
 }
 vec rdbottom(dynent *d, float offset)
 {
-    if((d->type != ENT_PLAYER && d->type != ENT_AI) || !d->ragdoll || (d->state != CS_DEAD && d->state != CS_WAITING)) return d->physent::feetpos(offset);
+    if(!hasragdoll(d)) return d->physent::feetpos(offset);
     return vec(d->ragdoll->center).add(vec(0, 0, offset+d->ragdoll->zbottom));
 }
 vec rdtop(dynent *d, float offset)
 {
-    if((d->type != ENT_PLAYER && d->type != ENT_AI) || !d->ragdoll || (d->state != CS_DEAD && d->state != CS_WAITING)) return d->physent::headpos(offset);
+    if(!hasragdoll(d)) return d->physent::headpos(offset);
     return vec(d->ragdoll->center).add(vec(0, 0, offset+d->ragdoll->ztop));
 }
 vec rdcenter(dynent *d)
 {
-    if((d->type != ENT_PLAYER && d->type != ENT_AI) || !d->ragdoll || (d->state != CS_DEAD && d->state != CS_WAITING)) return d->physent::center();
+    if(!hasragdoll(d)) return d->physent::center();
     return d->ragdoll->center;
 }
 float rdradius(dynent *d)
 {
-    if((d->type != ENT_PLAYER && d->type != ENT_AI) || !d->ragdoll || (d->state != CS_DEAD && d->state != CS_WAITING)) return d->physent::getradius();
+    if(!hasragdoll(d)) return d->physent::getradius();
     return d->ragdoll->radius;
 }
 float rdheight(dynent *d)
 {
-    if((d->type != ENT_PLAYER && d->type != ENT_AI) || !d->ragdoll || (d->state != CS_DEAD && d->state != CS_WAITING)) return d->physent::getheight();
+    if(!hasragdoll(d)) return d->physent::getheight();
     return d->ragdoll->ztop-d->ragdoll->zbottom;
 }

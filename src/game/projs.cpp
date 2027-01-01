@@ -2502,6 +2502,94 @@ namespace projs
     };
 
 
+    #define CORPSEFALLTIME 5000 // how long after a death one without a ragdoll can still be falling
+
+    // what's left of someone dead stays behind as they respawn, leave or go to spectator, and has to be taken before they are reset
+    void leavebody(gameent *d)
+    {
+        bool leave = game::leavesbody(d);
+        int left = corpsefade - (lastmillis - d->lastdeath);
+        d->corpse = false;
+        if(!leave || left <= 0 || (!d->ragdoll && game::deathanim != 1)) return; // one never seen dead has nothing to leave
+
+        projent &proj = *new projent;
+        (physent &)proj = *d;
+        proj.type = ENT_PROJ;
+        proj.state = CS_ALIVE;
+        proj.move = proj.strafe = 0;
+        loopi(MAXANIMPARTS) proj.animinterp[i] = d->animinterp[i];
+        proj.heldlod = d->heldlod;
+
+        proj.seqid = sequenceid;
+        if(++sequenceid < 0) sequenceid = 0;
+        proj.projtype = PROJ_CORPSE;
+        proj.projcollide = 0;
+        proj.local = true;
+        proj.addtime = lastmillis;
+        proj.spawntime = d->lastpain; // its animation carries on from there
+        proj.lifemillis = corpsefade;
+        proj.lifetime = left;
+        proj.look = new copiedlook;
+        game::copylook(d, *proj.look);
+        proj.mdlname = proj.look->mdl;
+        proj.value = d->ragdoll ? -1 : game::dyingtime(d, proj.mdlname); // for one without a ragdoll, when it's done falling over
+
+        giveragdoll(d, &proj);
+        moveragdoll(&proj); // it may not have been its turn yet this frame
+        if(proj.ragdoll) proj.o = proj.center();
+
+        projs.add(&proj);
+        typeprojs[PROJ_CORPSE].add(&proj);
+    }
+
+    // the oldest bodies go once there are too many
+    void limitbodies()
+    {
+        int dissolve = game::bodydissolve(), count = 0;
+        loopv(typeprojs[PROJ_CORPSE]) if(typeprojs[PROJ_CORPSE][i]->lifetime > dissolve) count++;
+        for(; count > game::corpselimit; count--)
+        {
+            projent *oldest = NULL;
+            loopv(typeprojs[PROJ_CORPSE])
+            {
+                projent *p = typeprojs[PROJ_CORPSE][i];
+                if(p->lifetime > dissolve && (!oldest || p->spawntime < oldest->spawntime)) oldest = p;
+            }
+            if(!oldest) break;
+            oldest->lifetime = dissolve;
+        }
+    }
+
+    // returns whether there is still a body
+    bool updatebody(projent &proj)
+    {
+        if((proj.lifetime -= curtime) <= 0 || !game::bodyallowed()) return false;
+        if(proj.value >= 0)
+        {
+            if(lastmillis - proj.spawntime >= CORPSEFALLTIME) return true;
+            entities::physents(&proj);
+            physics::move(&proj, 1, false);
+        }
+        else
+        {
+            if(!proj.ragdoll) return false; // its model went
+            if(!ragdollmoving(&proj)) return true;
+            entities::physents(&proj);
+            moveragdoll(&proj);
+            proj.o = proj.center();
+            loopv(toolents)
+            {
+                toolent &t = toolents[i];
+                if(!entities::ents.inrange(t.ent) || !entities::isallowed(t.ent)) continue;
+                float dist = t.pos().dist(proj.o);
+                if(dist <= t.radius) entities::execitem(t.ent, -1, &proj, dist, false);
+            }
+            proj.o = proj.center();
+        }
+        if(game::bodylost(proj.center())) proj.lifetime = min(proj.lifetime, game::bodydissolve());
+        return true;
+    }
+
     void update()
     {
         vector<canrem *> canremove;
@@ -2518,10 +2606,20 @@ namespace projs
             }
         }
         canremove.deletecontents();
+        limitbodies();
 
         loopv(projs)
         {
             projent &proj = *projs[i];
+
+            if(proj.projtype == PROJ_CORPSE)
+            {
+                if(updatebody(proj)) continue;
+                typeprojs[PROJ_CORPSE].removeobj(&proj);
+                delete &proj;
+                projs.removeunordered(i--);
+                continue;
+            }
 
             entities::physents(&proj);
 
@@ -2726,6 +2824,11 @@ namespace projs
         {
             projent &proj = *projs[i];
             if(proj.projtype == PROJ_AFFINITY) continue;
+            if(proj.projtype == PROJ_CORPSE)
+            {
+                game::renderbody(proj);
+                continue;
+            }
             if((proj.projtype == PROJ_ENTITY && !entities::ents.inrange(proj.id)) || !projs[i]->mdlname || !*projs[i]->mdlname) continue;
 
             const char *mdlname = proj.mdlname;

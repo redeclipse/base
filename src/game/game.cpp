@@ -357,6 +357,7 @@ namespace game
 
     VAR(IDF_PERSIST, deathanim, 0, 2, 3); // 0 = hide player when dead, 1 = old death animation, 2 = ragdolls, 3 = ragdolls, but hide in duke
     VAR(IDF_PERSIST, deathfade, 0, 1, 1); // 0 = don't fade out dead players, 1 = fade them out
+    VAR(IDF_PERSIST, corpselimit, 0, 32, 1024); // how many bodies left behind there can be, 0 = none once they respawn
     VAR(IDF_PERSIST, deathfademin, 0, 1000, VAR_MAX);
     VAR(IDF_PERSIST, deathfademax, 0, 5000, VAR_MAX);
     VAR(IDF_PERSIST, deathfadekamikaze, 0, 750, VAR_MAX);
@@ -1354,10 +1355,44 @@ namespace game
         return 1;
     }
 
+    // whether the dead leave bodies behind at all
+    bool bodyallowed()
+    {
+        return corpselimit && deathanim && (deathanim != 3 || !m_duke(gamemode, mutators));
+    }
+
+    int bodydissolve()
+    {
+        return deathfade ? ragdolleffect : 0;
+    }
+
+    static float bodyshown(int left)
+    {
+        int len = bodydissolve();
+        return left < len ? clamp(left / float(len), 0.0f, 1.0f) : (left > 0 ? 1.0f : 0.0f);
+    }
+
+    // somewhere that leaves no body
+    bool bodylost(const vec &o)
+    {
+        return !insideworld(o) || o.z <= physics::getdeathplane()*worldsize || lookupmaterial(o)&MAT_DEATH;
+    }
+
+    // whether the body they have now stays when they respawn or leave
+    bool leavesbody(gameent *d)
+    {
+        if(!d->corpse || !d->isnotalive() || d->obliterated || !actors[clamp(d->actortype, 0, A_MAX - 1)].isplayer || !corpsefade || !bodyallowed()) return false;
+        return !bodylost(d->center());
+    }
+
     // how much of a player or enemy there is to see as they appear and go away, which isn't see-through but missing in places
     float shownfade(gameent *d)
     {
-        if(d->isnotalive()) return deathfade ? spawnfade(d) : 1;
+        if(d->isnotalive())
+        {
+            if(leavesbody(d)) return bodyshown(corpsefade - (lastmillis - d->lastdeath));
+            return deathfade ? spawnfade(d) : 1;
+        }
         if(!d->isalive() || !d->lastspawn || !spawnfadetime) return 1;
         if(d->lastshoot || d->lastcook || d->lastaffinity) return 1; // all at once if they act, so nobody attacks half hidden
         return clamp((lastmillis - d->lastspawn) / float(spawnfadetime), 0.0f, 1.0f);
@@ -2995,6 +3030,7 @@ namespace game
         d->state = CS_DEAD;
         d->obliterated = (style&FRAG_OBLITERATE) != 0 || (flags&HIT_PRIZE) != 0;
         d->headless = (style&FRAG_HEADSHOT) != 0;
+        d->corpse = !(flags&HIT_JANITOR); // one that empties itself leaves nothing
         spectv::killed(d, v);
 
         bool burnfunc = burn(d, weap, flags), bleedfunc = bleed(d, weap, flags), shockfunc = shock(d, weap, flags), corrodefunc = corrode(d, weap, flags);
@@ -3267,6 +3303,7 @@ namespace game
             if(e->lasthacker == cn) e->lasthacker = -1;
             if(e->ai) loopvj(e->ai->state) if(e->ai->state[j].owner == cn) e->ai->state[j].owner = -1;
         }
+        projs::leavebody(d);
         ai::leftplay(d);
         specreset(d, true);
         waiting.removeobj(d);
@@ -3379,7 +3416,11 @@ namespace game
         if(!empty) askmatch();
         gameent *d;
         int numdyns = numdynents();
-        loopi(numdyns) if((d = (gameent *)iterdynents(i)) && gameent::is(d)) d->mapchange(lastmillis, gamemode, mutators);
+        loopi(numdyns) if((d = (gameent *)iterdynents(i)) && gameent::is(d))
+        {
+            cleanragdoll(d);
+            d->mapchange(lastmillis, gamemode, mutators);
+        }
         entities::spawnplayer(player1); // prevent the player from being in the middle of nowhere
         if(showloadoutmenu && m_loadout(gamemode, mutators)) triggereventcallbacks(CMD_EVENT_GAME_LOADOUT);
         resetcamera();
@@ -4736,6 +4777,15 @@ namespace game
         return anim;
     }
 
+    // how long someone without a ragdoll takes to fall over, which one who died on the floor or barely up from it doesn't
+    int dyingtime(gameent *d, const char *mdlname)
+    {
+        if(!(A(d->actortype, abilities)&(1<<A_A_DROPKICK))) return 1000;
+        if(d->dropkick == DROPKICK_FLOORED || (d->dropkick == DROPKICK_RISE && d->lastpain - d->dropkickmillis < A(d->actortype, dropkickrise)/2)) return 0;
+        int len = modelanimlength(mdlname, ANIM_DYING, d, d->lastpain);
+        return len > 0 ? len : 1000;
+    }
+
     const char *getplayerstate(gameent *d, modelstate &mdl, int third, float size, int flags, modelattach *mdlattach, bool vanitypoints, int *renderedweap)
     {
         int atype = clamp(d->actortype, 0, A_MAX - 1);
@@ -4780,9 +4830,8 @@ namespace game
             mdl.anim = ANIM_DYING|ANIM_NOPITCH;
             mdl.basetime = d->lastpain;
             if(deathanim && A(d->actortype, abilities)&(1<<A_A_DROPKICK))
-            { // has no ragdoll, and stays down if it died on the floor or barely up from it
-                int len = modelanimlength(mdlname, ANIM_DYING, d, mdl.basetime);
-                if(d->dropkick == DROPKICK_FLOORED || (d->dropkick == DROPKICK_RISE && d->lastpain - d->dropkickmillis < A(d->actortype, dropkickrise)/2) || lastmillis - mdl.basetime >= (len > 0 ? len : 1000)) mdl.anim = ANIM_DEAD|ANIM_LOOP|ANIM_NOPITCH;
+            { // has no ragdoll
+                if(lastmillis - mdl.basetime >= dyingtime(d, mdlname)) mdl.anim = ANIM_DEAD|ANIM_LOOP|ANIM_NOPITCH;
             }
             else switch(deathanim)
             {
@@ -4794,7 +4843,7 @@ namespace game
                     if(d->ragdoll) cleanragdoll(d);
                     int t = lastmillis-mdl.basetime;
                     if(t < 0) return mdlname;
-                    if(t > 1000) mdl.anim = ANIM_DEAD|ANIM_LOOP|ANIM_NOPITCH;
+                    if(t >= dyingtime(d, mdlname)) mdl.anim = ANIM_DEAD|ANIM_LOOP|ANIM_NOPITCH;
                     break;
                 }
                 case 3: if(m_duke(gamemode, mutators))
@@ -5290,6 +5339,8 @@ namespace game
             const char *file = shown ? d->look.parts[type] : vanityfname(d, n, head);
             if(!file) continue;
             copiedlook::part &p = look.worn[look.numworn++];
+            p.head = !type;
+            p.heldlod = d->vanityheldlods[0][type];
             p.tag = vanities[n].tag;
             p.mdl = file;
             p.noflip = shown ? d->look.partnoflip[type] : !vanityflips(n);
@@ -5589,6 +5640,50 @@ namespace game
         }
 
         rendermodel(mdlname, mdl, e);
+    }
+
+    // a body someone left behind, drawn as they were when it was still theirs
+    void renderbody(projent &proj)
+    {
+        bool posed = proj.value >= 0;
+        if(!proj.look || !proj.look->mdl || (!posed && !proj.ragdoll)) return; // without its ragdoll it would stand up and fall again
+
+        copiedlook &look = *proj.look;
+        float shown = bodyshown(proj.lifetime);
+        if(shown <= 0) return;
+
+        modelstate mdl;
+        mdl.anim = posed && lastmillis - proj.spawntime >= proj.value ? ANIM_DEAD|ANIM_LOOP|ANIM_NOPITCH : ANIM_DYING|ANIM_NOPITCH;
+        if(!posed) mdl.anim |= ANIM_RAGDOLL;
+        mdl.anim |= (ANIM_IDLE|ANIM_LOOP)<<ANIM_SECONDARY;
+        mdl.basetime = proj.spawntime;
+        mdl.o = proj.feetpos();
+        mdl.yaw = proj.yaw;
+        mdl.pitch = proj.pitch;
+        mdl.size = look.size;
+        mdl.vanish = 1 - shown;
+        mdl.materialise = true;
+        mdl.flags = MDL_CULL_VFC|MDL_CULL_OCCLUDED;
+        if(look.mirrored) mdl.flags |= MDL_FLIPH;
+        if(fullbrightfocus&1) mdl.flags |= MDL_FULLBRIGHT;
+        if(playershadow < 2 || camera1->o.squaredist(proj.o) > playershadowdist*playershadowdist) mdl.flags |= MDL_NOSHADOW;
+        setlook(look, mdl);
+
+        modelattach worn[VANITYMAX + 1];
+        int count = 0;
+        bool shownear = vanitymodels && proj.o.squaredist(camera1->o) <= vanitymaxdist*vanitymaxdist;
+        loopi(look.numworn)
+        {
+            copiedlook::part &p = look.worn[i];
+            if(!p.head && !shownear) continue;
+            modelattach &a = worn[count++];
+            a = modelattach(p.tag, p.mdl);
+            a.noflip = p.noflip;
+            a.heldlod = &p.heldlod;
+        }
+        if(count) mdl.attached = worn;
+
+        rendermodel(look.mdl, mdl, &proj);
     }
 
     void rendercheck(gameent *d, bool third)
