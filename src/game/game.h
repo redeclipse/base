@@ -2971,7 +2971,8 @@ struct projent : dynent
         burst; // thrown about by someone being blown apart
     int projtype, projcollide, interacts;
     float elasticity, relativity, liquidcoast;
-    int seqid, schan, id, weap, flags, fromweap, fromflags, value, collidezones;
+    int seqid, schan, id, weap, flags, fromweap, fromflags, value, collidezones,
+        headof; // whose head it is, for their death camera
     gameent *owner, *target, *stick;
     physent *hit;
     const char *mdlname;
@@ -3021,7 +3022,7 @@ struct projent : dynent
         posed = false;
         effectpos = vec(-1e16f, -1e16f, -1e16f);
         addtime = lifetime = lifemillis = waittime = spawntime = fadetime = lastradial = lastgrass = lasteffect = lastbounce = lastsuck = beenused = flags = fromflags = 0;
-        seqid = schan = id = weap = fromweap = value = -1;
+        seqid = schan = id = weap = fromweap = value = headof = -1;
         movement = distance = lifespan = speedmin = speedmax = 0;
         bodydamage = 0;
         curscale = lifesize = bodysize = 1;
@@ -3081,6 +3082,8 @@ struct projent : dynent
 
 namespace spectv
 {
+    extern float smoothdamp(float cur, float target, float &vel, float time, float maxspeed, float dt);
+
     struct objective
     {
         vec o;

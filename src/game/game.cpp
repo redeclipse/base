@@ -295,6 +295,7 @@ namespace game
 
     VAR(IDF_PERSIST, deathcamstyle, 0, 1, 2); // 0 = no follow, 1 = follow attacker, 2 = follow self
     VAR(IDF_PERSIST, deathcamspeed, 0, 250, VAR_MAX);
+    VAR(IDF_PERSIST, deathcamfollow, 0, 100, VAR_MAX); // how far behind the body or head it trails, 0 = stays where they died
 
     VAR(IDF_PERSIST, mouseinvert, 0, 0, 1);
     FVAR(IDF_PERSIST, sensitivity, 1e-4f, 10, 10000);
@@ -2852,6 +2853,7 @@ namespace game
         gameent *owner; // NULL for a body, as whoever's it was may have moved on
         dynent *body;
         vec middle, shove;
+        int headof; // whose death camera goes with the head
 
         void setpose(dynent *d, const char *mdlname, modelstate &mdl)
         {
@@ -2887,6 +2889,7 @@ namespace game
         {
             copylook(d, look, true);
             body = owner = d;
+            headof = d->clientnum;
             middle = d->center();
             shove = vec(0, 0, 0);
         }
@@ -2903,6 +2906,7 @@ namespace game
             {
                 projent &proj = *(projent *)d;
                 look = *proj.look;
+                headof = -1;
                 if(getbodystate(proj, mdl)) mdlname = look.mdl;
                 mdl.flags |= MDL_NORENDER|MDL_NOBATCH;
             }
@@ -2910,6 +2914,7 @@ namespace game
             {
                 gameent *g = (gameent *)d;
                 copylook(g, look);
+                headof = g->clientnum;
                 mdlname = getplayerstate(g, mdl, 1, g->curscale, MDL_NORENDER|MDL_NOBATCH);
             }
             setpose(d, mdlname, mdl);
@@ -2991,6 +2996,7 @@ namespace game
                 projent *proj = gibs.throwpart(pos, rnd(obliterated ? 64 : 8), PROJ_VANITY, weap, flags, 0, rnd(50) + 10, p.vanity);
                 if(posed) projs::pose(*proj, pos, gibs.middle, yaw, pitch, roll);
                 gibs.carry(proj, pos);
+                if(!v.type) proj->headof = gibs.headof;
 
                 if(!force && ++gibcount >= giblimit) return;
             }
@@ -4155,13 +4161,160 @@ namespace game
         return pos;
     }
 
+    // who the view turns towards once someone is dead
+    static gameent *deathcamtarget(gameent *d)
+    {
+        if(!deathcamstyle) return NULL;
+        return deathcamstyle > 1 ? d : getclient(d->lastattacker);
+    }
+
+    // where the view of someone dead is from: it goes with their body, and with their head once they've been blown apart
+    static struct deathcam
+    {
+        struct trailcam : physent
+        {
+            trailcam()
+            {
+                physent::reset();
+                type = ENT_CAMERA;
+                state = CS_ALIVE;
+                height = zradius = radius = xradius = yradius = 2;
+            }
+        } c;
+
+        int cn;
+        vec middle, top, // of what it follows, or where that last was
+            trail, trailvel, offset, eye; // trails behind the top, and the view is from that far off it
+        float room, roomvel; // how much of the way there isn't blocked
+
+        deathcam() : cn(-1) {}
+
+        void reset() { cn = -1; }
+        bool active(gameent *d) const { return deathcamfollow && cn >= 0 && cn == d->clientnum; }
+
+        static projent *findhead(gameent *d)
+        {
+            loopvrev(projs::typeprojs[PROJ_VANITY])
+            {
+                projent *p = projs::typeprojs[PROJ_VANITY][i];
+                if(p->headof == d->clientnum && p->spawntime >= d->lastdeath) return p; // not one from an earlier death
+            }
+            return NULL;
+        }
+
+        bool roomat(const vec &o)
+        {
+            c.o = o;
+            return !collide(&c, vec(0, 0, 0), 0, false);
+        }
+
+        // as far as there's room to go
+        vec reach(const vec &from, const vec &to)
+        {
+            vec dir = vec(to).sub(from);
+            float dist = dir.magnitude();
+            if(dist <= 1e-3f) return to;
+            dir.div(dist);
+            if(!roomat(from))
+            { // what it follows is smaller, so can be where it has no room itself
+                float clear = raycube(from, dir, dist, RAY_CLIPMAT|RAY_POLY);
+                return clear < dist ? vec(dir).mul(max(clear - c.radius, 0.f)).add(from) : to;
+            }
+            return physics::movecamera(&c, dir, dist, 0.5f) ? to : c.o;
+        }
+
+        // above what it follows, or still where it was while that's in a corner too tight for it
+        void settop(const vec &o)
+        {
+            if(roomat(o)) top = o;
+        }
+
+        void find(gameent *d)
+        {
+            if(d->obliterated || d->brokenup)
+            {
+                projent *head = findhead(d);
+                if(!head || bodylost(head->o)) return;
+                middle = head->o;
+                settop(reach(middle, vec(middle).addz(head->radius + c.radius)));
+            }
+            else if(!bodylost(d->center()))
+            {
+                middle = d->center();
+                settop(d->ragdoll ? reach(middle, d->headpos(c.radius)) : d->headpos());
+            }
+        }
+
+        void start(gameent *d, bool cut, float yaw, float pitch)
+        {
+            bool third = thirdpersonview(true, d);
+            cn = d->clientnum;
+            middle = d->center();
+            top = d->headpos();
+            if(!roomat(top)) top = d->o;
+            find(d);
+            if(cut)
+            { // the view wasn't of them until now
+                bool self = deathcamtarget(d) == d;
+                trail = top;
+                eye = third || self ? thirdpos(top, yaw, pitch, d != player1 ? followdist : thirdpersondist, third && !self ? (d != player1 ? followside : thirdpersonside)*d->handside() : 0) : top;
+            }
+            else
+            {
+                trail = third ? d->o : camera1->o;
+                eye = camera1->o;
+            }
+            offset = vec(eye).sub(trail);
+            trailvel = vec(0, 0, 0);
+            room = 1;
+            roomvel = 0;
+        }
+
+        void update(gameent *d)
+        {
+            if(!active(d)) start(d, false, camera1->yaw, camera1->pitch);
+            find(d);
+            if(curtime > 0)
+            {
+                float secs = curtime/1000.f;
+                loopk(3) trail[k] = spectv::smoothdamp(trail[k], top[k], trailvel[k], deathcamfollow/1000.f, 0, secs);
+                room = spectv::smoothdamp(room, 1, roomvel, deathcamfollow/1000.f, 0, secs);
+            }
+            vec hit;
+            if(!roomat(trail) || !raycubelos(top, trail, hit)) trail = reach(top, trail); // round a corner it has to cut
+            if(deathcamtarget(d) == d)
+            { // has to be some way off to look at them, so is only pulled along
+                float leash = max(d != player1 ? followdist : thirdpersondist, offset.magnitude());
+                vec away = vec(eye).sub(trail);
+                float dist = away.magnitude();
+                if(dist > leash) eye = away.mul(leash/dist).add(trail);
+            }
+            else eye = vec(offset).mul(room).add(trail);
+            vec want = eye;
+            camera1->o = eye = reach(trail, want);
+            float dist = want.dist(trail), got = eye.dist(trail);
+            if(got < dist - 0.5f)
+            { // goes no further than that at once, but eases back out
+                room *= got/dist;
+                roomvel = 0;
+            }
+        }
+    } deathview;
+
+    // whether the view is of someone dead
+    static bool deadfocus()
+    {
+        return (focus->state == CS_DEAD || (focus != player1 && focus->state == CS_WAITING)) && focus->lastdeath;
+    }
+
     void deathcamyawpitch(gameent *d, float &yaw, float &pitch)
     {
-        if(!deathcamstyle) return;
-        gameent *a = deathcamstyle > 1 ? d : getclient(d->lastattacker);
+        gameent *a = deathcamtarget(d);
         if(!a) return;
         float y = 0, p = 0;
-        vec dir = vec(a->center()).sub(camera1->o).normalize();
+        vec dir = vec(a == d && deathview.active(d) ? deathview.middle : a->center()).sub(camera1->o);
+        if(dir.iszero()) return;
+        dir.normalize();
         vectoyawpitch(dir, y, p);
         fixrange(y, p);
         if(deathcamspeed > 0)
@@ -4276,7 +4429,12 @@ namespace game
         if(cam || !focus)
         {
             if(!focus) focus = player1;
-            camera1->o = camerapos(focus);
+            if(deathcamfollow && deadfocus())
+            {
+                deathview.start(focus, true, focus->yaw, focus->pitch);
+                camera1->o = deathview.eye;
+            }
+            else camera1->o = camerapos(focus);
             camera1->yaw = focus->yaw;
             camera1->pitch = focus->pitch;
             camera1->roll = calcroll(focus);
@@ -4608,10 +4766,14 @@ namespace game
 
         if(!spectv::update())
         {
-            if((focus->state == CS_DEAD || (focus != player1 && focus->state == CS_WAITING)) && focus->lastdeath)
+            if(deadfocus())
+            {
+                if(deathcamfollow) deathview.update(focus);
                 deathcamyawpitch(focus, camera1->yaw, camera1->pitch);
+            }
             else
             {
+                deathview.reset();
                 bool emoting = emotecamera();
                 physent *d = player1->state >= CS_SPECTATOR || (!gs_playing(gamestate) && focus == player1) || emoting ? camera1 : focus;
 
@@ -4638,6 +4800,7 @@ namespace game
 
             if(player1->state >= CS_SPECTATOR && focus != player1) camera1->resetinterp();
         }
+        else deathview.reset();
 
         calcangles(camera1, focus);
 

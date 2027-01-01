@@ -148,7 +148,7 @@ namespace spectv
     } aim;
 
     // critically damped: eases in and out of a move, never overshoots, and copes with a target that keeps moving
-    static float smoothdamp(float cur, float target, float &vel, float time, float maxspeed, float dt)
+    float smoothdamp(float cur, float target, float &vel, float time, float maxspeed, float dt)
     {
         float omega = 2.f/max(time, 1e-3f), x = omega*dt, decay = 1.f/(1.f + x + 0.48f*x*x + 0.235f*x*x*x),
               change = cur - target;
