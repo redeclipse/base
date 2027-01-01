@@ -2363,17 +2363,6 @@ struct gameent : dynent, clientstate
         return tag[tnum];
     }
 
-    vec &toetag(int idx)
-    {
-        switch(idx)
-        {
-            case 1: return foottag(0);
-            case 0: return foottag(1);
-            default: break;
-        }
-        return foottag(0);
-    }
-
     const vec *placetag(int idx)
     { // where something worn by one of these tags is
         switch(idx)
@@ -2410,8 +2399,8 @@ struct gameent : dynent, clientstate
             case TAG_JET_LEFT: jetlefttag(); break;
             case TAG_JET_RIGHT: jetrighttag(); break;
             case TAG_JET_BACK: jetbacktag(); break;
-            case TAG_TOE_LEFT: toetag(0); break;
-            case TAG_TOE_RIGHT: toetag(1); break;
+            case TAG_TOE_LEFT: foottag(0); break;
+            case TAG_TOE_RIGHT: foottag(1); break;
             default: return NULL;
         }
         return &tag[idx];

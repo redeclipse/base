@@ -2156,12 +2156,12 @@ namespace game
                 {
                     if(hassound)
                     {
-                        if(d->lastfoot >= 0 && issound(d->sschan[d->lastfoot])) soundsources[d->sschan[d->lastfoot]].pos = d->toetag(d->lastfoot);
+                        if(d->lastfoot >= 0 && issound(d->sschan[d->lastfoot])) soundsources[d->sschan[d->lastfoot]].pos = d->foottag(d->lastfoot);
                         footstep(d, curfoot);
                         d->lastfoot = curfoot;
                     }
                 }
-                else if(hassound) loopi(2) if(issound(d->sschan[i])) soundsources[d->sschan[i]].pos = d->toetag(i);
+                else if(hassound) loopi(2) if(issound(d->sschan[i])) soundsources[d->sschan[i]].pos = d->foottag(i);
             }
         }
 
@@ -2837,7 +2837,7 @@ namespace game
                             pos = d->jetbacktag();
                             break;
                         case 8: case 9: // feet stuff
-                            pos = d->toetag(vanities[n].type - 8);
+                            pos = d->foottag(vanities[n].type - 8);
                             break;
                         case 10: // left shoulder
                             pos = d->jetlefttag();
