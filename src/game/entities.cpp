@@ -1925,6 +1925,7 @@ namespace entities
                                 {
                                     projent *g = (projent *)d;
                                     g->from = g->trailpos = g->deltapos = g->o;
+                                    if(g->effect) g->effect->warp();
                                     g->dest = vec(g->o).add(g->vel);
                                     g->bounced = true;
                                     g->lastbounce = lastmillis;

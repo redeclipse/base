@@ -380,6 +380,7 @@ namespace fx
         bool done();
         void update();
         void stop();
+        void warp();
         bool isvalid();
         void setflag(int flag);
         void updatecullradius(float radius);

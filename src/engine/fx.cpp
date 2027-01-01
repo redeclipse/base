@@ -484,6 +484,12 @@ namespace fx
         bumpstat(FX_STAT_EMITTER_PROLONG);
     }
 
+    // moved somewhere else at once, as by a teleport, so nothing is drawn back to where it was
+    void emitter::warp()
+    {
+        for(instance *inst = firstfx; inst; inst = inst->next) loopi(FX_ITER_MAX) inst->prevfrom[i] = vec(0, 0, 0);
+    }
+
     bool emitter::done() { return lastmillis >= endmillis; }
 
     void emitter::update()
