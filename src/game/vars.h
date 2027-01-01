@@ -653,6 +653,7 @@ GVAR(IDF_GAMEMOD, 0, giblimit, 0, 25, VAR_MAX); // max in one burst
 GVAR(IDF_GAMEMOD, 0, gibpieces, 1, 10, VAR_MAX); // max pieces
 GVAR(IDF_GAMEMOD, 0, gibfade, 1, 60000, VAR_MAX); // rnd(this) + this
 GVAR(IDF_GAMEMOD, 0, corpsefade, 0, 60000, VAR_MAX); // counted from the death
+GFVAR(IDF_GAMEMOD, 0, corpsepushscale, 0, 1, FVAR_MAX); // of hitpush
 GVAR(IDF_GAMEMOD, 0, gibchancevanity, 0, 75, 100); // percentage chance
 GVAR(IDF_GAMEMOD, 0, gibchancepieces, 0, 75, 100); // percentage chance
 GVAR(IDF_GAMEMOD, 0, gibchancecollects, 0, 75, 100); // percentage chance

@@ -2,6 +2,9 @@ VAR(0, ragdolltimestepmin, 1, 10, 50);
 VAR(0, ragdolltimestepmax, 1, 20, 50);
 FVAR(0, ragdollrotfric, 0, 0.85f, 1);
 FVAR(0, ragdollrotfricstop, 0, 0.1f, 1);
+FVAR(0, ragdolltouch, 0, 2, 100); // how far outside its points something still touches it, as they don't cover all of it
+FVAR(0, ragdollpushrange, 0.1f, 6, 1000); // how far from where it was pushed the push is half of what it was there
+FVAR(0, ragdollpushmax, 0, 400, 1e4f); // the fastest a push can get it moving, so that it can't go through a wall in one step
 
 struct ragdollskel
 {
@@ -254,6 +257,8 @@ struct ragdolldata
     void applyrotfriction(float ts);
     void tryunstick(float speed);
     void warppos(const vec &vel, const vec &offset);
+    void wake();
+    void pushvert(vert &v, const vec &vel);
 
     static inline bool collidevert(const vec &pos, const vec &dir, float radius)
     {
@@ -479,6 +484,29 @@ void ragdolldata::warppos(const vec &vel, const vec &offset)
     collidemillis = 0;
 }
 
+// starts it from rest and from now if it had settled, or it would make up for all the time since
+void ragdolldata::wake()
+{
+    if(collidemillis && lastmillis >= collidemillis)
+    {
+        loopv(skel->verts) verts[i].oldpos = verts[i].pos;
+        lastmove = lastmillis;
+    }
+    collidemillis = 0;
+}
+
+// adds to how it is moving, where warppos replaces it
+void ragdolldata::pushvert(vert &v, const vec &vel)
+{
+    if(timestep <= 0) return;
+    vec cur = vec(v.pos).sub(v.oldpos).div(timestep);
+    float limit = max(ragdollpushmax, cur.magnitude());
+    cur.add(vel);
+    float speed = cur.magnitude();
+    if(speed > limit) cur.mul(limit/speed);
+    v.oldpos = vec(v.pos).sub(cur.mul(timestep));
+}
+
 void ragdolldata::updatepos()
 {
     loopv(skel->verts)
@@ -625,6 +653,61 @@ void warpragdoll(dynent *d, const vec &vel, const vec &offset)
 {
     if(!hasragdoll(d)) return;
     d->ragdoll->warppos(vel, offset);
+}
+
+// whether something that wide touches it on the way, and if so where
+bool touchragdoll(dynent *d, const vec &from, const vec &to, float radius, vec &pos)
+{
+    if(!hasragdoll(d)) return false;
+    ragdolldata &r = *d->ragdoll;
+    float reach = radius + ragdolltouch*r.scale, around = r.radius + reach + r.scale, best = 1e16f;
+    loopk(3) if(min(from[k], to[k]) > r.center[k] + around || max(from[k], to[k]) < r.center[k] - around) return false;
+    vec dir = vec(to).sub(from);
+    float len = dir.squaredlen();
+    #define NEARESTONLINE(o) vec(dir).mul(len > 0 ? clamp(vec(o).sub(from).dot(dir)/len, 0.f, 1.f) : 0.f).add(from)
+    if(NEARESTONLINE(r.center).reject(r.center, around)) return false;
+    loopv(r.skel->verts)
+    {
+        vec near = NEARESTONLINE(r.verts[i].pos);
+        float dist = near.dist(r.verts[i].pos) - r.skel->verts[i].radius*r.scale;
+        if(dist >= best) continue;
+        best = dist;
+        pos = near;
+    }
+    #undef NEARESTONLINE
+    return best <= reach;
+}
+
+// pushes it at a point, and the parts nearest to that the most, where vel is what all of it gets on average
+void pushragdoll(dynent *d, const vec &pos, const vec &vel)
+{
+    if(!hasragdoll(d)) return;
+    ragdolldata &r = *d->ragdoll;
+    float total = 0;
+    #define PUSHSHARE(o) (1/(1 + pos.squaredist(o)/(ragdollpushrange*ragdollpushrange)))
+    loopv(r.skel->verts) total += PUSHSHARE(r.verts[i].pos);
+    if(total <= 0) return;
+    r.wake();
+    loopv(r.skel->verts) r.pushvert(r.verts[i], vec(vel).mul(PUSHSHARE(r.verts[i].pos)*r.skel->verts.length()/total));
+    #undef PUSHSHARE
+}
+
+// pushes each part of it away from a point by how near it is, or pulls it in, which is as strong from anywhere in reach
+void blastragdoll(dynent *d, const vec &pos, float radius, float push)
+{
+    if(!hasragdoll(d) || radius <= 0) return;
+    ragdolldata &r = *d->ragdoll;
+    if(r.center.reject(pos, r.radius + radius)) return;
+    r.wake();
+    loopv(r.skel->verts)
+    {
+        vec dir = vec(r.verts[i].pos).sub(pos);
+        float dist = dir.magnitude();
+        if(dist >= radius) continue;
+        if(dist > 1e-3f) dir.div(dist);
+        else dir = vec(0, 0, 1);
+        r.pushvert(r.verts[i], dir.mul(push > 0 ? push*(1 - dist/radius) : push));
+    }
 }
 
 vec rdabove(dynent *d, float offset)

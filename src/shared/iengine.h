@@ -475,6 +475,9 @@ extern void cleanragdoll(dynent *d);
 extern bool ragdollmoving(dynent *d);
 extern void giveragdoll(dynent *from, dynent *to);
 extern void warpragdoll(dynent *d, const vec &vel, const vec &offset = vec(0, 0, 0));
+extern bool touchragdoll(dynent *d, const vec &from, const vec &to, float radius, vec &pos);
+extern void pushragdoll(dynent *d, const vec &pos, const vec &vel);
+extern void blastragdoll(dynent *d, const vec &pos, float radius, float push);
 
 // server
 #define MAXCLIENTS 256  // in a multiplayer game, can be arbitrarily changed

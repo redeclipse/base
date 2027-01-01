@@ -2974,6 +2974,7 @@ struct projent : dynent
     fx::emitter *effect;
     int fxtype;
     copiedlook *look; // only for the types that came off someone, see haslook
+    vector<ragdolldata *> pushed; // what a shot has passed through and pushed, which it does once each
 
     projent() : projtype(PROJ_SHOT), seqid(-1), id(-1), collidezones(CLZ_NONE), owner(NULL), target(NULL),
         stick(NULL), hit(NULL), mdlname(NULL), effect(NULL), fxtype(FX_P_NONE), look(NULL) { reset(); }

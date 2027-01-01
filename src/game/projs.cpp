@@ -1749,6 +1749,59 @@ namespace projs
             doprojfx(proj, PROJ_FX_TRIPWIRE);
     }
 
+    static vector<dynent *> bodies; // what's left of everyone dead, only while projectiles are updated
+
+    static void findbodies()
+    {
+        bodies.setsize(0);
+        if(corpsepushscale <= 0) return;
+        loopv(typeprojs[PROJ_CORPSE]) if(typeprojs[PROJ_CORPSE][i]->ragdoll) bodies.add(typeprojs[PROJ_CORPSE][i]);
+        int numdyns = game::numdynents();
+        loopi(numdyns)
+        {
+            dynent *d = game::iterdynents(i);
+            if(gameent::is(d) && d->ragdoll && ((gameent *)d)->isnotalive()) bodies.add(d);
+        }
+    }
+
+    // a shot goes through a body without noticing, but pushes it
+    static void pushbodies(projent &proj, const vec &from, const vec &to)
+    {
+        if(bodies.empty() || proj.projtype != PROJ_SHOT || proj.limited) return;
+        float push = WF(WK(proj.flags), proj.weap, hitpush, WS(proj.flags))*corpsepushscale;
+        vec dir = vec(to).sub(from);
+        if(push <= 0 || dir.squaredlen() <= 1e-6f) return; // one that pulls does so for as long as it lasts
+        dir.normalize();
+        // flames and the like reach further than what collides
+        float reach = WF(WK(proj.flags), proj.weap, radialdelay, WS(proj.flags)) ?
+            WX(WK(proj.flags), proj.weap, radial, WS(proj.flags), game::gamemode, game::mutators, proj.curscale*proj.lifesize) : 0.f;
+        loopv(bodies)
+        {
+            dynent *d = bodies[i];
+            vec pos, hitpos;
+            if(!touchragdoll(d, from, to, max(reach, proj.radius), pos) || proj.pushed.find(d->ragdoll) >= 0) continue;
+            if(reach > proj.radius && !raycubelos(pos, d->center(), hitpos)) continue;
+            proj.pushed.add(d->ragdoll);
+            pushragdoll(d, pos, vec(dir).mul(push));
+        }
+    }
+
+    // pushes the bodies around it away, or pulls them in
+    static void blastbodies(projent &proj, float scale)
+    {
+        if(bodies.empty() || proj.limited) return;
+        float push = WF(WK(proj.flags), proj.weap, hitpush, WS(proj.flags))*corpsepushscale, wave = WF(WK(proj.flags), proj.weap, wavepush, WS(proj.flags)),
+              radius = WX(WK(proj.flags), proj.weap, radial, WS(proj.flags), game::gamemode, game::mutators, scale)*(wave > 0 ? wave : 1.f);
+        if(push == 0 || radius <= 0) return;
+        loopv(bodies)
+        {
+            dynent *d = bodies[i];
+            vec middle = d->center(), hitpos;
+            if(proj.o.reject(middle, radius + d->getradius()) || !raycubelos(proj.o, middle, hitpos)) continue;
+            blastragdoll(d, proj.o, radius, push);
+        }
+    }
+
     // a shot's effect on the grass around it as it ends: an explosion flattens it, or draws it in if it pulls players in
     void grassimpact(projent &proj)
     {
@@ -1758,8 +1811,8 @@ namespace projs
         if(expl > 0) grassblast(proj.o, expl, WF(WK(proj.flags), proj.weap, hitpush, WS(proj.flags)) < 0);
     }
 
-    // a shot that pulls players in draws in the grass while it lasts, and lasting fire or acid marks it as it goes
-    void grasslinger(projent &proj)
+    // a shot that pulls players in draws in the grass and any bodies while it lasts, and lasting fire or acid marks the grass as it goes
+    void linger(projent &proj)
     {
         if(proj.projtype != PROJ_SHOT || proj.state == CS_DEAD) return;
         int delay = WF(WK(proj.flags), proj.weap, radialdelay, WS(proj.flags));
@@ -1769,8 +1822,11 @@ namespace projs
         if(element == ELEMENT_FIRE || element == ELEMENT_ACID)
             grassscorch(proj.o, WF(WK(proj.flags), proj.weap, elementradius, WS(proj.flags))*proj.curscale, element); // at its full size, as its damage tapers
         if(WF(WK(proj.flags), proj.weap, hitpush, WS(proj.flags)) < 0)
+        {
             grassblast(proj.o, WX(WK(proj.flags), proj.weap, radial, WS(proj.flags),
                 game::gamemode, game::mutators, proj.curscale), true); // at its full size, as its damage tapers
+            blastbodies(proj, proj.curscale);
+        }
     }
 
     void destroy(projent &proj)
@@ -1791,6 +1847,7 @@ namespace projs
             {
                 updatetargets(proj);
                 grassimpact(proj);
+                if(!WF(WK(proj.flags), proj.weap, radialdelay, WS(proj.flags))) blastbodies(proj, proj.curscale*proj.lifesize); // the others have been at it all along
 
                 if(proj.owner)
                 {
@@ -2134,7 +2191,7 @@ namespace projs
             {
                 case 2: blocked = true; break;
                 case 1: break;
-                case 0: return false;
+                case 0: pushbodies(proj, pos, proj.o); return false;
                 case -1: return moveproj(proj, secs, true);
             }
         }
@@ -2156,7 +2213,7 @@ namespace projs
                             blocked = true;
                             break;
                         case 1: proj.o = pos; break;
-                        case 0: return false;
+                        case 0: pushbodies(proj, pos, proj.o); return false;
                         case -1: return moveproj(proj, secs, true);
                     }
                 }
@@ -2178,12 +2235,14 @@ namespace projs
                             dir.rescale(max(dir.magnitude()-0.15f, 0.0f));
                             proj.o.add(dir);
                         }
+                        pushbodies(proj, pos, proj.o);
                         return false;
                     case -1: return moveproj(proj, secs, true);
                 }
             }
         }
 
+        pushbodies(proj, pos, proj.o);
         float dist = proj.o.dist(pos), diff = dist/float(4*RAD);
         vec vel = vec(proj.vel).add(proj.falling);
         if(!blocked) proj.movement += dist;
@@ -2466,6 +2525,7 @@ namespace projs
         if(maxdist <= 0) return 1; // not moving anywhere, so assume still alive since it was already alive
         ray.mul(1/maxdist);
         float dist = tracecollide(&proj, proj.from, ray, maxdist, RAY_CLIPMAT|RAY_ALPHAPOLY, proj.projcollide&COLLIDE_DYNENT, guardradius);
+        pushbodies(proj, proj.from, vec(ray).mul(dist >= 0 ? dist : maxdist).add(proj.from));
         if(dist >= 0)
         {
             vec dir = vec(proj.dest).sub(proj.from).safenormalize();
@@ -2607,6 +2667,7 @@ namespace projs
         }
         canremove.deletecontents();
         limitbodies();
+        findbodies();
 
         loopv(projs)
         {
@@ -2616,6 +2677,7 @@ namespace projs
             {
                 if(updatebody(proj)) continue;
                 typeprojs[PROJ_CORPSE].removeobj(&proj);
+                bodies.removeobj(&proj);
                 delete &proj;
                 projs.removeunordered(i--);
                 continue;
@@ -2690,7 +2752,7 @@ namespace projs
                 proj.escaped = true;
             }
 
-            grasslinger(proj);
+            linger(proj);
 
             if(proj.local && proj.owner && proj.projtype == PROJ_SHOT)
             {
@@ -2784,6 +2846,7 @@ namespace projs
                 projs.removeunordered(i--);
             }
         }
+        bodies.setsize(0);
     }
 
     // returns whether there's anything of it left to draw
