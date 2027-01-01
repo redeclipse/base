@@ -817,6 +817,12 @@ static const vector<vec> &modeloutline(model *m)
     return m->outline;
 }
 
+// gets a model ready to have bodies made from it, or asks for it if it isn't there yet
+void preloadrigid(const char *mdl)
+{
+    if(model *m = loadmodel(mdl, -1, true)) modeloutline(m);
+}
+
 // gives it one that keeps the shape of its model and starts from how that is drawn
 bool rigidragdoll(dynent *d, const char *mdl, const modelstate &state)
 {

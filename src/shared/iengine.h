@@ -472,6 +472,7 @@ extern void resetmapmodels(int n = 0);
 extern float ragdollpushmax;
 extern bool validragdoll(dynent *d, int millis);
 extern void moveragdoll(dynent *d);
+extern void preloadrigid(const char *mdl);
 extern bool rigidragdoll(dynent *d, const char *mdl, const modelstate &state);
 extern void cleanragdoll(dynent *d);
 extern bool ragdollmoving(dynent *d);

@@ -1382,11 +1382,13 @@ namespace game
     #define TUMBLEANIM (ANIM_IDLE|ANIM_START) // holds still, and keeps the pitch it had
 
     // whether what they leave is all in one piece and tumbles, as they have no way to fall over
-    bool diesrigid(gameent *d)
+    static bool rigidactor(int actortype)
     {
-        const actor &a = actors[clamp(d->actortype, 0, A_MAX - 1)];
-        return !a.isplayer && a.id != A_ROLLER && *a.mdl && !(A(d->actortype, abilities)&(1<<A_A_DROPKICK));
+        const actor &a = actors[clamp(actortype, 0, A_MAX - 1)];
+        return !a.isplayer && a.id != A_ROLLER && *a.mdl && !(A(a.id, abilities)&(1<<A_A_DROPKICK));
     }
+
+    bool diesrigid(gameent *d) { return rigidactor(d->actortype); }
 
     // whether the body they have now stays when they respawn or leave
     bool leavesbody(gameent *d)
@@ -3483,6 +3485,7 @@ namespace game
         loopi(A_MAX) if(acts[i])
         {
             if(actors[i].isplayer) loopj(PLAYERTYPES) loopk(3) loadmodel(playertypes[j][k], -1, true);
+            else if(rigidactor(i)) preloadrigid(actors[i].mdl);
             else loadmodel(actors[i].mdl, -1, true);
         }
         weapons::askmodels(weaps);
