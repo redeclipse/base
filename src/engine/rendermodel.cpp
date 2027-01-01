@@ -1551,7 +1551,7 @@ static struct mdlrecordstream
         return *(mdlrecord *)&staged[at];
     }
 
-    const mdlrecord &last() const { return *(const mdlrecord *)&staged[staged.length() - sizeof(mdlrecord)/sizeof(uint)]; }
+    mdlrecord &last() { return *(mdlrecord *)&staged[staged.length() - sizeof(mdlrecord)/sizeof(uint)]; }
 
     // the texel the next staged texel goes to, once room has been reserved for everything staged
     int next() const { return offset + staged.length()/4; }
@@ -2097,14 +2097,21 @@ static struct mdlinstancer
                 {
                     int before = mdlrecords.staged.length();
                     modelstate &state = inst.bm ? inst.bm->state : shadowmapmodelstate(inst.ent);
+                    float missing = state.dissolve;
+                    if(hold >= 0) state.dissolve = 0; // held without it, as it changes with the view
                     inst.m->collectinstance(batchedanim(state), &state, d);
+                    state.dissolve = missing;
                     if(mdlrecords.staged.length() == before)
                     {   // one that can't be drawn still takes its slot, so the rest stay where they're expected, and its size of 0 draws nothing
                         mdlrecord &empty = addmdlrecord();
                         memset((void *)&empty, 0, sizeof(mdlrecord));
                         empty.rotation[3] = SHRT_MAX; // the identity, as shaders normalize the rotation and a zero one gives NaN positions
                     }
-                    else if(hold >= 0 && dissolve <= 0) mapmodelheld[inst.ent].store(inst.m, hold, mdlrecords.last());
+                    else if(hold >= 0)
+                    {
+                        mapmodelheld[inst.ent].store(inst.m, hold, mdlrecords.last());
+                        if(dissolve > 0) mdlrecords.last().setdissolve(dissolve);
+                    }
                 }
                 // where it'll be once uploaded, kept now so an instance a pass has more than once, like one in both a point light's cull groups, finds it
                 inst.record = first + staged++*mdlrecordtexels;
