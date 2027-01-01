@@ -444,13 +444,13 @@ namespace projs
         return false;
     }
 
-    // when the list of vanities goes, as those dropped have the names of their models from it
-    void removevanities()
+    // when the list of vanities or mixers goes, as a copied look refers to both
+    void removelooks()
     {
-        loopvrev(projs) if(projs[i]->projtype == PROJ_VANITY)
+        loopvrev(projs) if(projs[i]->look)
         {
             junkprojs.removeobj(projs[i]);
-            typeprojs[PROJ_VANITY].removeobj(projs[i]);
+            typeprojs[projs[i]->projtype].removeobj(projs[i]);
             delete projs[i];
             projs.removeunordered(i);
         }
@@ -471,6 +471,11 @@ namespace projs
 
             if(projs[i]->owner == d)
             {
+                if(projs[i]->look)
+                { // stays as it is without them
+                    projs[i]->owner = NULL;
+                    continue;
+                }
                 if(projs[i]->isjunk()) junkprojs.removeobj(projs[i]);
                 typeprojs[projs[i]->projtype].removeobj(projs[i]);
                 if(projs[i]->projtype == PROJ_SHOT)
@@ -1378,6 +1383,12 @@ namespace projs
             case PROJ_PIECE: proj.mirrored = d && d->lefthanded; break;
             case PROJ_SHOT: proj.mirrored = d && d->lefthanded && !child && isweap(weap) && weaptype[weap].thrown[WS(flags) ? 1 : 0]; break;
             default: break;
+        }
+
+        if(d && projent::haslook(type))
+        {
+            proj.look = new copiedlook;
+            game::copylook(d, *proj.look);
         }
 
         if(proj.projtype == PROJ_AFFINITY)
@@ -2747,11 +2758,7 @@ namespace projs
                 case PROJ_PIECE: case PROJ_VANITY:
                 {
                     mdl.flags |= MDL_PITCH; // so it starts the way it was on its owner
-                    if(proj.owner)
-                    {
-                        game::getplayermixer(proj.owner, mdl, 1);
-                        game::getplayermaterials(proj.owner, mdl);
-                    }
+                    if(proj.look) game::setlook(*proj.look, mdl);
                     // fall-through
                 }
 

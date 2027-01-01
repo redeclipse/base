@@ -2929,6 +2929,27 @@ struct inanimate : dynent
     }
 };
 
+// how a player or enemy looked at one moment, for what outlasts them or comes off them, so it stays the same when they change or leave.
+// It has names from the lists of vanities and mixers, so whatever holds one goes when those lists do
+struct copiedlook
+{
+    struct part
+    {
+        const char *tag, *mdl;
+        bool noflip;
+    };
+
+    const char *mdl;
+    float size;
+    int mixer, numworn;
+    bvec material[MAXMDLMATERIALS];
+    vec4 matbright;
+    bool mirrored, headless;
+    part worn[VANITYMAX];
+
+    copiedlook() : mdl(NULL), size(1), mixer(-1), numworn(0), matbright(1, 1, 1, 1), mirrored(false), headless(false) {}
+};
+
 struct projent : dynent
 {
     projent *prev, *next;
@@ -2949,9 +2970,10 @@ struct projent : dynent
     bvec material;
     fx::emitter *effect;
     int fxtype;
+    copiedlook *look; // only for the types that came off someone, see haslook
 
     projent() : projtype(PROJ_SHOT), seqid(-1), id(-1), collidezones(CLZ_NONE), owner(NULL), target(NULL),
-        stick(NULL), hit(NULL), mdlname(NULL), effect(NULL), fxtype(FX_P_NONE) { reset(); }
+        stick(NULL), hit(NULL), mdlname(NULL), effect(NULL), fxtype(FX_P_NONE), look(NULL) { reset(); }
     ~projent()
     {
         if(owner) listremove(this, owner->projchain, prev, next);
@@ -2961,10 +2983,12 @@ struct projent : dynent
         if(issound(schan)) soundsources[schan].clear();
         if(effect) effect->unhook();
         schan = -1;
+        DELETEP(look);
     }
 
     static bool is(int t) { return t == ENT_PROJ; }
     static bool is(physent *d) { return d && d->type == ENT_PROJ; }
+    static bool haslook(int t) { return t == PROJ_VANITY || t == PROJ_PIECE; }
     static bool shot(int t, int w) { return t == ENT_PROJ && w == PROJ_SHOT; }
     static bool shot(physent *d) { return d && d->type == ENT_PROJ && ((projent*)d)->projtype == PROJ_SHOT; }
 
@@ -3001,7 +3025,7 @@ struct projent : dynent
 
     bool ready(bool used = true)
     {
-        if(owner && (!used || projtype == PROJ_SHOT || !beenused) && waittime <= 0 && state != CS_DEAD)
+        if((owner || look) && (!used || projtype == PROJ_SHOT || !beenused) && waittime <= 0 && state != CS_DEAD)
             return true;
         return false;
     }
@@ -3144,7 +3168,7 @@ namespace projs
     extern projent *findprojseq(int type, int id);
     extern projent *create(const vec &from, const vec &to, bool local, gameent *d, int type, int fromweap, int fromflags, int lifetime, int lifemillis, int waittime, int speed, int id = 0, int weap = -1, int value = -1, int flags = 0, float scale = 1, bool child = false, gameent *target = NULL);
     extern void requestgibs();
-    extern void removevanities();
+    extern void removelooks();
     extern void removeplayer(gameent *d);
     extern void updateattract(gameent *d, gameent *v, int weap, int flags);
     extern void destruct(gameent *d, int targ, int id, bool all = false, const vec *nearest = NULL);
@@ -3299,6 +3323,8 @@ namespace game
     extern void timeupdate(int state, int remain, int elapsed, int wait = 0);
     extern void footstep(gameent *d, int curfoot = -1);
     extern int mixerresolve(const char *id);
+    extern void copylook(gameent *d, copiedlook &look);
+    extern void setlook(const copiedlook &look, modelstate &mdl);
     extern void getplayermixer(gameent *d, modelstate &mdl, int third = 0);
     extern void getplayermaterials(gameent *d, modelstate &mdl, int weap = -1);
     extern const char *getplayerstate(gameent *d, modelstate &mdl, int third = 1, float size = 1, int flags = 0, modelattach *mdlattach = NULL, bool vanitypoints = false, int *renderedweap = NULL);

@@ -606,7 +606,7 @@ namespace game
     {
         vanitygen++;
         forgetwornshaders();
-        projs::removevanities();
+        projs::removelooks();
         loopvrev(vanities) vanities.remove(i);
         loopv(players) if(players[i])
         {
@@ -5195,6 +5195,7 @@ namespace game
 
     void mixerreset()
     {
+        projs::removelooks();
         loopvrev(mixers) mixers.remove(i);
     }
     ICOMMAND(0, resetmixer, "", (), mixerreset());
@@ -5251,20 +5252,55 @@ namespace game
     }
     ICOMMAND(0, getmixer, "bb", (int *t, int *v), mixerinfo(*t, *v));
 
+    static int playermixer(gameent *d)
+    {
+        return actors[clamp(d->actortype, 0, A_MAX - 1)].isplayer ? mixerresolve(d->mixer) : -1;
+    }
+
     void getplayermixer(gameent *d, modelstate &mdl, int third)
     {
-        int atype = clamp(d->actortype, 0, A_MAX - 1);
-        
-        if(actors[atype].isplayer)
-        {
-            int playermix = mixerresolve(d->mixer);
-            if(mixers.inrange(playermix))
-            {
-                mixer &m = mixers[playermix];
+        int playermix = playermixer(d);
+        if(mixers.inrange(playermix)) mdl.mixer = mixers[playermix].loadtex(third == 0);
+    }
 
-                mdl.mixer = m.loadtex(third == 0);
-            }
+    void copylook(gameent *d, copiedlook &look)
+    {
+        const actor &a = actors[clamp(d->actortype, 0, A_MAX - 1)];
+        look.mdl = a.isplayer ? playertypes[d->playerbody()][1] : a.mdl;
+        look.size = d->curscale;
+        look.mirrored = a.isplayer && d->lefthanded;
+        look.headless = d->headless;
+        look.mixer = playermixer(d);
+
+        modelstate mdl;
+        getplayermaterials(d, mdl);
+        loopi(MAXMDLMATERIALS) look.material[i] = mdl.material[i];
+        look.matbright = mdl.matbright;
+
+        int head = vanitybuild(d);
+        bool found[VANITYMAX] = {false}, drawn = d->look.gen == vanitygen;
+        look.numworn = 0;
+        loopv(d->vitems)
+        {
+            if(!vanities.inrange(d->vitems[i])) continue;
+            int n = d->vitems[i], type = vanities[n].type;
+            if(found[type] || (!type && !a.hashead) || (look.headless && vanities[n].cond&2)) continue;
+            found[type] = true;
+            bool shown = drawn && d->look.parts[type]; // what it was last drawn with, which needs no name worked out
+            const char *file = shown ? d->look.parts[type] : vanityfname(d, n, head);
+            if(!file) continue;
+            copiedlook::part &p = look.worn[look.numworn++];
+            p.tag = vanities[n].tag;
+            p.mdl = file;
+            p.noflip = shown ? d->look.partnoflip[type] : !vanityflips(n);
         }
+    }
+
+    void setlook(const copiedlook &look, modelstate &mdl)
+    {
+        if(mixers.inrange(look.mixer)) mdl.mixer = mixers[look.mixer].loadtex(false);
+        loopi(MAXMDLMATERIALS) mdl.material[i] = look.material[i];
+        mdl.matbright = look.matbright;
     }
 
     // the pulse of the streak a player shows and how far across it has swept, -1 when there isn't one, as their model and blip show it
