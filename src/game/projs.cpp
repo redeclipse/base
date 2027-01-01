@@ -2197,9 +2197,10 @@ namespace projs
         }
         else
         {
-            if(proj.projtype == PROJ_SHOT)
+            float stepdist = dir.magnitude();
+            bool loose = proj.projtype != PROJ_ENTITY && proj.projtype != PROJ_AFFINITY;
+            if(proj.projtype == PROJ_SHOT || (loose && stepdist > proj.radius)) // or it could skip over something thin
             {
-                float stepdist = dir.magnitude();
                 vec ray(dir);
                 ray.mul(1/stepdist);
                 float barrier = raycube(proj.o, ray, stepdist, RAY_CLIPMAT|RAY_POLY);
