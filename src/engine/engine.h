@@ -1264,6 +1264,7 @@ extern bool checkmapeffects(int fxlevel);
 
 // world
 extern vector<int> outsideents;
+extern vector<octaentities *> edgemms;
 extern int envmapradius;
 extern int worldscale, worldsize, _emptymap;
 extern void entcancel();

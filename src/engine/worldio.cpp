@@ -1712,7 +1712,7 @@ bool load_world(const char *mname, int crc, int variant, stream *snapmap, const 
                 e.attrs[3] = palettes;
                 e.attrs[1] = (flags&0x7FFF)|(palettes ? 1<<15 : 0);
             }
-            if(!insideworld(e.o) && e.type != ET_LIGHT && e.type != ET_LIGHTFX)
+            if(!insideworld(e.o) && e.type != ET_LIGHT && e.type != ET_LIGHTFX && e.type != ET_MAPMODEL)
                 conoutf(colourred, "WARNING: ent outside of map: enttype[%d](%s) index %d (%f, %f, %f) [%d, %d]", e.type, entities::findname(e.type), i, e.o.x, e.o.y, e.o.z, worldsize, worldscale);
 
             entities::readent(f, hdr.version, hdr.gameid, hdr.gamever, i);

@@ -195,7 +195,27 @@ void modifyoctaentity(int flags, int id, extentity &e, cube *c, const ivec &cor,
 
 VAR(0, numoctaents, 1, 0, 0);
 vector<int> outsideents;
+vector<octaentities *> edgemms; // a node of its own for each map model that reaches past the world's edge, as the octree's nodes end there
 int spotlights = 0, volumetriclights = 0, nospeclights = 0, smalphalights = 0, volumetricsmalphalights = 0;
+
+static void modifyedgemm(int flags, int id, const ivec &o, const ivec &r)
+{
+    if(!(flags&MODOE_ADD))
+    {
+        loopv(edgemms) if(edgemms[i]->mapmodels[0] == id)
+        {
+            delete edgemms.removeunordered(i);
+            break;
+        }
+        return;
+    }
+    if(min(o.x, min(o.y, o.z)) >= 0 && max(r.x, max(r.y, r.z)) <= worldsize) return;
+    octaentities *oe = new octaentities(o, max(r.x - o.x, max(r.y - o.y, r.z - o.z)));
+    oe->bbmin = o;
+    oe->bbmax = r;
+    oe->mapmodels.add(id);
+    edgemms.add(oe);
+}
 
 static bool modifyoctaent(int flags, int id, extentity &e)
 {
@@ -209,6 +229,7 @@ static bool modifyoctaent(int flags, int id, extentity &e)
     ivec o, r;
     if(!getentboundingbox(e, o, r)) return false;
 
+    if(e.type == ET_MAPMODEL) modifyedgemm(flags, id, o, r);
     if(!insideworld(e.o))
     {
         int idx = outsideents.find(id);
@@ -1931,6 +1952,7 @@ void resetmap(bool empty, int variant)
     PROGRESS(18); entities::clearents();
     PROGRESS(19);
     outsideents.setsize(0);
+    edgemms.deletecontents();
     numoctaents = 0;
     spotlights = 0;
     volumetriclights = 0;

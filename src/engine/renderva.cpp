@@ -338,6 +338,7 @@ void saveocclusion()
         s.occluded = va->occluded;
         loopvj(va->mapmodels) savedmms.add(va->mapmodels[j]->query);
     }
+    loopv(edgemms) savedmms.add(edgemms[i]->query);
 }
 
 void restoreocclusion()
@@ -354,6 +355,7 @@ void restoreocclusion()
         va->occluded = s.occluded;
         loopvj(va->mapmodels) if(savedmms.inrange(mm)) va->mapmodels[j]->query = savedmms[mm++];
     }
+    loopv(edgemms) if(savedmms.inrange(mm)) edgemms[i]->query = savedmms[mm++];
 }
 
 ///////// occlusion queries /////////////
@@ -718,6 +720,50 @@ bool mapmodelvisible(extentity &e, int n, int colvis, bool shadowpass)
     return true;
 }
 
+static void addvisiblemm(octaentities *oe, const vector<extentity *> &ents, bool doquery, octaentities *&last)
+{
+    bool occluded = doquery && oe->query && oe->query->owner == oe && checkquery(oe->query);
+    if(occluded)
+    {
+        oe->distance = -1;
+
+        oe->next = NULL;
+        *lastvisiblemms = oe;
+        lastvisiblemms = &oe->next;
+    }
+    else
+    {
+        int visible = 0;
+        loopv(oe->mapmodels)
+        {
+            extentity &e = *ents[oe->mapmodels[i]];
+            if(!mapmodelvisible(e, oe->mapmodels[i]) || mapmodeltransparent(e)) continue;
+            e.flags |= EF_RENDER;
+            ++visible;
+        }
+        if(!visible) return;
+
+        oe->distance = int(camera1->o.dist_to_bb(oe->o, oe->size));
+
+        octaentities **prev = last && oe->distance > last->distance ? &last->next : &visiblemms, *cur = *prev; // they come mostly nearest first
+        while(cur && cur->distance >= 0 && oe->distance > cur->distance)
+        {
+            prev = &cur->next;
+            cur = cur->next;
+        }
+
+        if(*prev == NULL) lastvisiblemms = &oe->next;
+        oe->next = *prev;
+        *prev = oe;
+        last = oe;
+    }
+}
+
+static inline bool edgemmvisible(const octaentities *oe) // none of what's past the edge is in the potentially visible sets
+{
+    return isvisiblebb(oe->bbmin, ivec(oe->bbmax).sub(oe->bbmin)) < VFC_FOGGED;
+}
+
 void findvisiblemms(const vector<extentity *> &ents, bool doquery)
 {
     visiblemms = NULL;
@@ -727,43 +773,9 @@ void findvisiblemms(const vector<extentity *> &ents, bool doquery)
     {
         octaentities *oe = va->mapmodels[i];
         if(isfoggedcube(oe->o, oe->size) || pvsoccluded(oe->bbmin, oe->bbmax)) continue;
-
-        bool occluded = doquery && oe->query && oe->query->owner == oe && checkquery(oe->query);
-        if(occluded)
-        {
-            oe->distance = -1;
-
-            oe->next = NULL;
-            *lastvisiblemms = oe;
-            lastvisiblemms = &oe->next;
-        }
-        else
-        {
-            int visible = 0;
-            loopv(oe->mapmodels)
-            {
-                extentity &e = *ents[oe->mapmodels[i]];
-                if(!mapmodelvisible(e, oe->mapmodels[i]) || mapmodeltransparent(e)) continue;
-                e.flags |= EF_RENDER;
-                ++visible;
-            }
-            if(!visible) continue;
-
-            oe->distance = int(camera1->o.dist_to_bb(oe->o, oe->size));
-
-            octaentities **prev = last && oe->distance > last->distance ? &last->next : &visiblemms, *cur = *prev; // they come mostly nearest first
-            while(cur && cur->distance >= 0 && oe->distance > cur->distance)
-            {
-                prev = &cur->next;
-                cur = cur->next;
-            }
-
-            if(*prev == NULL) lastvisiblemms = &oe->next;
-            oe->next = *prev;
-            *prev = oe;
-            last = oe;
-        }
+        addvisiblemm(oe, ents, doquery, last);
     }
+    loopv(edgemms) if(edgemmvisible(edgemms[i])) addvisiblemm(edgemms[i], ents, doquery, last);
 }
 
 VAR(0, oqmm, 0, 4, 8);
@@ -887,6 +899,18 @@ void rendermapmodels()
     }
 }
 
+static void rendertransparentmms(octaentities *oe, const vector<extentity *> &ents, vector<int> &drawn)
+{
+    loopv(oe->mapmodels)
+    {
+        extentity &e = *ents[oe->mapmodels[i]];
+        if(e.flags&EF_RENDER || !mapmodelvisible(e, oe->mapmodels[i]) || !mapmodeltransparent(e)) continue;
+        e.flags |= EF_RENDER;
+        drawn.add(oe->mapmodels[i]);
+        rendermapmodelent(e, oe->mapmodels[i], true);
+    }
+}
+
 void rendertransparentmapmodels()
 {
     static vector<int> drawn; // as a model can be in several nodes
@@ -896,15 +920,9 @@ void rendertransparentmapmodels()
     {
         octaentities *oe = va->mapmodels[i];
         if(isfoggedcube(oe->o, oe->size) || pvsoccluded(oe->bbmin, oe->bbmax)) continue;
-        loopv(oe->mapmodels)
-        {
-            extentity &e = *ents[oe->mapmodels[i]];
-            if(e.flags&EF_RENDER || !mapmodelvisible(e, oe->mapmodels[i]) || !mapmodeltransparent(e)) continue;
-            e.flags |= EF_RENDER;
-            drawn.add(oe->mapmodels[i]);
-            rendermapmodelent(e, oe->mapmodels[i], true);
-        }
+        rendertransparentmms(oe, ents, drawn);
     }
+    loopv(edgemms) if(edgemmvisible(edgemms[i])) rendertransparentmms(edgemms[i], ents, drawn);
     loopv(drawn) ents[drawn[i]]->flags &= ~EF_RENDER;
 }
 
@@ -1573,6 +1591,33 @@ static vector<int> shadowmmlist; // the map models of every node in shadowmms, o
 
 #define SHADOWMMNODEAHEAD 4 // nodes ahead in a vertex array whose boxes are asked for
 
+static inline void addshadowmm(octaentities *oe, octaentities **&lastmms)
+{
+    switch(shadowmapping)
+    {
+        case SM_REFLECT:
+            break;
+        case SM_CASCADE:
+            if(!calcbbcsmsplits(oe->bbmin, oe->bbmax))
+                return;
+            break;
+        case SM_CUBEMAP:
+            if(smdistcull && shadoworigin.dist_to_bb(oe->bbmin, oe->bbmax) >= shadowradius)
+                return;
+            break;
+        case SM_SPOT:
+            if(smdistcull && shadoworigin.dist_to_bb(oe->bbmin, oe->bbmax) >= shadowradius)
+                return;
+            if(smbbcull && !bbinsidespot(shadoworigin, shadowdir, shadowspot, oe->bbmin, oe->bbmax))
+                return;
+            break;
+    }
+    oe->rnext = NULL;
+    *lastmms = oe;
+    lastmms = &oe->rnext;
+    shadowmmlist.put(oe->mapmodels.getbuf(), oe->mapmodels.length());
+}
+
 void findshadowmms()
 {
     shadowmms = NULL;
@@ -1586,31 +1631,9 @@ void findshadowmms()
             PREFETCH(ahead);
             PREFETCH(ahead + sizeof(octaentities) - 1);
         }
-        octaentities *oe = va->mapmodels[j];
-        switch(shadowmapping)
-        {
-            case SM_REFLECT:
-                break;
-            case SM_CASCADE:
-                if(!calcbbcsmsplits(oe->bbmin, oe->bbmax))
-                    continue;
-                break;
-            case SM_CUBEMAP:
-                if(smdistcull && shadoworigin.dist_to_bb(oe->bbmin, oe->bbmax) >= shadowradius)
-                    continue;
-                break;
-            case SM_SPOT:
-                if(smdistcull && shadoworigin.dist_to_bb(oe->bbmin, oe->bbmax) >= shadowradius)
-                    continue;
-                if(smbbcull && !bbinsidespot(shadoworigin, shadowdir, shadowspot, oe->bbmin, oe->bbmax))
-                    continue;
-                break;
-        }
-        oe->rnext = NULL;
-        *lastmms = oe;
-        lastmms = &oe->rnext;
-        shadowmmlist.put(oe->mapmodels.getbuf(), oe->mapmodels.length());
+        addshadowmm(va->mapmodels[j], lastmms);
     }
+    if(shadowmapping != SM_REFLECT) loopv(edgemms) addshadowmm(edgemms[i], lastmms); // light only bounces within the world
 }
 
 // what every light's shadow takes of each map model: the compact part each light reads for every map model in it,

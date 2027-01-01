@@ -4768,7 +4768,11 @@ void rendershadowtransparent(int idx, int side, bool cullside = false, bool clea
 
     shadowside = side;
 
-    if(env) drawenvlayers(true, true);
+    if(env)
+    {
+        drawenvlayers(true, true);
+        if(edgemms.length()) glEnable(GL_DEPTH_CLAMP); // which the layers turn off
+    }
     if(!clear) renderalphashadow(cullside);
     if(env) drawenvlayers(false, true);
 
@@ -4872,6 +4876,7 @@ void rendercsmshadowmaps()
     }
 
     glEnable(GL_SCISSOR_TEST);
+    if(edgemms.length()) glEnable(GL_DEPTH_CLAMP); // the depth only covers the world, so what's past it towards the sun is flattened onto its near end
 
     findshadowvas(smalpha && alphashadow);
     if(shadowtransparent || envshadow) csm.rendered = 2;
@@ -4923,6 +4928,7 @@ void rendercsmshadowmaps()
 
     clearbatchedmapmodels();
 
+    if(edgemms.length()) glDisable(GL_DEPTH_CLAMP);
     glDisable(GL_SCISSOR_TEST);
 
     if(polyfactor || polyoffset) glDisable(GL_POLYGON_OFFSET_FILL);
