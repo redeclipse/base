@@ -1441,9 +1441,11 @@ namespace projs
         proj.pitch = pitch;
         proj.roll = roll;
 
-        if(!proj.owner) return;
-        vec out = vec(o).sub(proj.owner->center()).safenormalize();
-        float inward = proj.vel.dot(out);
+        if(!proj.owner || !proj.poseoff.iszero()) return; // what was moved has been sent away from what it was in
+        vec out = vec(o).sub(proj.owner->center());
+        out.z = max(out.z, 0.f); // feet can't go through the floor
+        out.safenormalize();
+        float inward = vec(proj.vel).sub(proj.inertia).dot(out); // it keeps going the way they were
         if(inward < 0) proj.vel.sub(out.mul(inward*2));
     }
 
