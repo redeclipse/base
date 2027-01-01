@@ -2305,6 +2305,7 @@ VAR(IDF_PERSIST, smstaticdist, 0, 256, VAR_MAX); // how far from the camera mode
 
 static inline bool isbatchedstaticshadow(const batchedmodel &b)
 {
+    if(b.d && b.d->ragdoll && b.state.anim&ANIM_RAGDOLL) return b.state.vanish <= 0 && !ragdollmoving(b.d); // a settled one is still from any distance
     return b.state.flags&MDL_STATICSHADOW && camera1->o.dist(b.state.o) >= smstaticdist;
 }
 
@@ -2344,7 +2345,7 @@ void addshadowmapmodel(model *m, int ent, int visible, const vec &o, float radiu
 }
 
 // what decides which sides of a light's shadow it can keep cached, in one walk of the models batched for it: the sides moving models are in, returned,
-// and a hash of the still models in each side in sides, for it to redo a cached side when they change, like a pickup being taken,
+// and a hash of the still models in each side in sides, for it to redo a cached side when they change, like a pickup being taken, a body being removed,
 // or a map model coming within the distance from the camera it casts a shadow to, or changing the LOD it casts it with
 int batchedshadowmodels(uint *sides)
 {
@@ -2356,7 +2357,7 @@ int batchedshadowmodels(uint *sides)
         if(b.state.flags&MDL_MAPMODEL) continue;
         if(!isbatchedstaticshadow(b)) { moving |= b.visible; continue; }
         if(!b.visible) continue;
-        uint hash = hthash(b.state.o);
+        uint hash = hthash(b.d && b.d->ragdoll ? b.state.center : b.state.o);
         loopj(6) if(b.visible&(1<<j)) sides[j] += hash;
     }
     loopv(shadowmapmodelentries)
