@@ -2,7 +2,7 @@
 
 #define A_ENUM(en, um) \
     en(um, player, PLAYER) en(um, bot, BOT) en(um, turret, TURRET) en(um, grunt, GRUNT) \
-    en(um, drone, DRONE) en(um, roller, ROLLER) en(um, dancer, DANCER) en(um, hazard, HAZARD) en(um, janitor, JANITOR) \
+    en(um, drone, DRONE) en(um, roller, ROLLER) en(um, dancer, DANCER) en(um, hazard, HAZARD) en(um, janitor, JANITOR) en(um, worm, WORM) \
     en(um, max, MAX)
 ENUM_DLN(A);
 ENUM_VAR(A_ENEMY, A_TURRET);
@@ -91,6 +91,7 @@ actor actors[] = {
     { "dancer",         A_DANCER,   CLZ_ALL,    2,  0,              0,                      false,  false,  false,  true,   true,   false,  false,  22.0f,      4.25f,  1.0f,   0.0f,   "actors/dancer" },
     { "hazard",         A_HAZARD,   CLZ_NONE,   0,  0,              0,                      false,  false,  false,  false,  false,  false,  false,  2.0f,       1.0f,   1.0f,   0.0f,   "" },
     { "janitor",        A_JANITOR,  CLZ_NONE,   1,  JANITORPARTS,   MDL_FORCETRANSPARENT,   false,  false,  true,   false,  false,  false,  true,   3.0f,       4.5f,   1.0f,   0.5f,   "actors/janitor" },
+    { "worm",           A_WORM,     CLZ_NONE,   0,  0,              0,                      false,  false,  false,  false,  false,  false,  false,  40.0f,      20.0f,  1.0f,   0.0f,   "actors/worm/head" },
 };
 #else
 extern actor actors[];
@@ -115,6 +116,7 @@ ENUM_VAR(A_A_TURRET, (1<<A_A_PRIMARY)|(1<<A_A_SECONDARY)|(1<<A_A_DAMAGE)|(1<<A_A
 ENUM_VAR(A_A_ROLLER, (1<<A_A_MOVE)|(1<<A_A_JUMP)|(1<<A_A_PUSHABLE)|(1<<A_A_KAMIKAZE)|(1<<A_A_DAMAGE));
 ENUM_VAR(A_A_DANCER, (1<<A_A_MOVE)|(1<<A_A_JUMP)|(1<<A_A_MELEE)|(1<<A_A_PRIMARY)|(1<<A_A_PUSHABLE)|(1<<A_A_DAMAGE)|(1<<A_A_DROPKICK));
 ENUM_VAR(A_A_HAZARD, (1<<A_A_PRIMARY)|(1<<A_A_SECONDARY));
+ENUM_VAR(A_A_WORM, (1<<A_A_MOVE)|(1<<A_A_MELEE)|(1<<A_A_PRIMARY)|(1<<A_A_DAMAGE)|(1<<A_A_FLOAT)|(1<<A_A_DROPKICK));
 ENUM_VAR(A_A_JANITOR, (1<<A_A_MOVE)|(1<<A_A_PRIMARY)|(1<<A_A_SECONDARY)|(1<<A_A_PUSHABLE)|(1<<A_A_DAMAGE)|(1<<A_A_FLOAT));
 
 #define A_C_ENUM(en, um) \
@@ -237,10 +239,10 @@ extern const actorpart janitorparts[JANITORPARTS];
 #include "playerdef.h"
 
 APSVAR(IDF_GAMEMOD, 0, vname,
-    "Player",       "Bot",          "Turret",       "Grunt",        "Drone",        "Roller",       "Dancer",       "Hazard",       "Janitor"
+    "Player",       "Bot",          "Turret",       "Grunt",        "Drone",        "Roller",       "Dancer",       "Hazard",       "Janitor",      "Worm"
 );
 APVAR(IDF_GAMEMOD, 0, abilities, 0, A_A_ALL,
-    A_A_PLAYER,     A_A_BOT,        A_A_TURRET,     A_A_GRUNT,      A_A_DRONE,      A_A_ROLLER,     A_A_DANCER,     A_A_HAZARD,     A_A_JANITOR
+    A_A_PLAYER,     A_A_BOT,        A_A_TURRET,     A_A_GRUNT,      A_A_DRONE,      A_A_ROLLER,     A_A_DANCER,     A_A_HAZARD,     A_A_JANITOR,    A_A_WORM
 );
 AIFVAR(IDF_GAMEMOD, 0, aiaggressionmax, 0, 1,
                     1,              1,              1,              1,              1,              1,              1,              1
@@ -345,7 +347,7 @@ AIVAR(IDF_GAMEMOD, 0, aiglancetime, 1, VAR_MAX,
                     600,            600,            600,            600,            600,            600,            600,            600
 );
 AIVAR(IDF_GAMEMOD, 0, aihackchance, 0, VAR_MAX,
-                    0,              0,              0,              0,              0,              0,              0,              100
+                    0,              0,              0,              0,              0,              0,              0,              100,            0
 );
 AIVAR(IDF_GAMEMOD, 0, aihacktype, 0, 15,
                     0,              0,              0,              0,              0,              0,              0,              15
@@ -633,7 +635,7 @@ APVAR(IDF_GAMEMOD, 0, collide, 0, A_C_ALL,
     A_C_ALL,        A_C_ALL,        A_C_ALL,        A_C_ALL,        A_C_ALL,        A_C_ALL,        A_C_ALL,        A_C_ALL,        A_C_ALL
 );
 APFVAR(IDF_GAMEMOD, 0, damage, 1, FVAR_MAX,
-    1.0f,           1.0f,           1.0f,           1.0f,           1.0f,           1.0f,           1.0f,           1.0f,           0.25f
+    1.0f,           1.0f,           1.0f,           1.0f,           1.0f,           1.0f,           1.0f,           1.0f,           0.25f,          5.0f
 );
 APVAR(IDF_GAMEMOD, 0, dropkickdelay, 0, VAR_MAX,
     0,              0,              0,              0,              0,              0,              1000,           0,              0
@@ -678,13 +680,13 @@ APVAR(IDF_GAMEMOD, 0, fusepulseslow, 1, VAR_MAX,
     1000,           1000,           1000,           1000,           1000,           1000,           1000,           1000,           1000
 );
 APVAR(IDF_GAMEMOD, 0, health, 1, VAR_MAX,
-    1000,           1000,           1000,           500,            500,            500,            500,            1000,           250
+    1000,           1000,           1000,           500,            500,            500,            500,            1000,           250,            5000
 );
 APFVAR(IDF_GAMEMOD, 0, hitpush, 0, FVAR_MAX,
-    1,              1,              1,              1,              1,              1,              4,              1,              1
+    1,              1,              1,              1,              1,              1,              4,              1,              1,              0
 );
 APVAR(IDF_GAMEMOD, 0, hurtstop, 0, VAR_MAX,
-    0,              0,              0,              250,            250,            250,            250,            0,              50
+    0,              0,              0,              250,            250,            250,            250,            0,              50,             0
 );
 APVAR(IDF_GAMEMOD, 0, impulse, 0, IM_T_ALL,
     IM_T_ALL,       IM_T_MVAI,      0,              IM_T_MVAI,      0,              IM_T_ROLLER,    IM_T_LSAI,      0,              0
@@ -705,28 +707,28 @@ APFVAR(IDF_GAMEMOD, 0, scale, FVAR_NONZERO, FVAR_MAX,
     1,              1,              1,              1,              1,              1,              1,              1,              1
 );
 APVAR(IDF_GAMEMOD, 0, spawndelay, DEATHMILLIS, VAR_MAX,
-    5000,           5000,           30000,          30000,          30000,          30000,          30000,          DEATHMILLIS,    DEATHMILLIS
+    5000,           5000,           30000,          30000,          30000,          30000,          30000,          DEATHMILLIS,    DEATHMILLIS,    60000
 );
 APVAR(IDF_GAMEMOD, 0, spawndelayedit, DEATHMILLIS, VAR_MAX,
-    DEATHMILLIS,    5000,           30000,          30000,          30000,          30000,          30000,          DEATHMILLIS,    DEATHMILLIS
+    DEATHMILLIS,    5000,           30000,          30000,          30000,          30000,          30000,          DEATHMILLIS,    DEATHMILLIS,    60000
 );
 APVAR(IDF_GAMEMOD, 0, spawndelaybomber, DEATHMILLIS, VAR_MAX,
-    3000,           3000,           30000,          30000,          30000,          30000,          30000,          DEATHMILLIS,    DEATHMILLIS
+    3000,           3000,           30000,          30000,          30000,          30000,          30000,          DEATHMILLIS,    DEATHMILLIS,    60000
 );
 APVAR(IDF_GAMEMOD, 0, spawndelaycapture, DEATHMILLIS, VAR_MAX,
-    5000,           5000,           30000,          30000,          30000,          30000,          30000,          DEATHMILLIS,    DEATHMILLIS
+    5000,           5000,           30000,          30000,          30000,          30000,          30000,          DEATHMILLIS,    DEATHMILLIS,    60000
 );
 APVAR(IDF_GAMEMOD, 0, spawndelaydefend, DEATHMILLIS, VAR_MAX,
-    5000,           5000,           30000,          30000,          30000,          30000,          30000,          DEATHMILLIS,    DEATHMILLIS
+    5000,           5000,           30000,          30000,          30000,          30000,          30000,          DEATHMILLIS,    DEATHMILLIS,    60000
 );
 APVAR(IDF_GAMEMOD, 0, spawndelaygauntlet, DEATHMILLIS, VAR_MAX,
-    3000,           3000,           30000,          30000,          30000,          30000,          30000,          DEATHMILLIS,    DEATHMILLIS
+    3000,           3000,           30000,          30000,          30000,          30000,          30000,          DEATHMILLIS,    DEATHMILLIS,    60000
 );
 APFVAR(IDF_GAMEMOD, 0, spawndelayinstascale, 0, FVAR_MAX,
     0.5f,           0.5f,           0.75f,          0.75f,          0.75f,          0.75f,          0.75f,          1,              1
 );
 APVAR(IDF_GAMEMOD, 0, spawndelayspeedrun, DEATHMILLIS, VAR_MAX,
-    1000,           1000,           10000,          10000,          10000,          10000,          10000,          DEATHMILLIS,    DEATHMILLIS
+    1000,           1000,           10000,          10000,          10000,          10000,          10000,          DEATHMILLIS,    DEATHMILLIS,    60000
 );
 APVAR(IDF_GAMEMOD, 0, spawngrenades, 0, 2,
     0,              0,              0,              0,              0,              0,              0,              0,              0
@@ -744,35 +746,35 @@ APVAR(IDF_GAMEMOD, 0, teamdamage, 0, A_T_ALL,
     A_T_PLAYER,     A_T_AI,         A_T_AI,         A_T_AI,         A_T_AI,         A_T_AI,         A_T_AI,         A_T_PLAYER,     A_T_PLAYER
 );
 APVAR(IDF_GAMEMOD, 0, weapondeploy, -1, W_MAX-1,
-    -1,             -1,             -1,             -1,             -1,             -1,             -1,             -1,             W_MELEE    
+    -1,             -1,             -1,             -1,             -1,             -1,             -1,             -1,             W_MELEE,        -1
 );
 APVAR(IDF_GAMEMOD, 0, weapongladiator, 0, W_MAX-1,
-    W_CLAW,         W_CLAW,         W_RIFLE,        W_SHOTGUN,      W_SMG,          W_CLAW,         W_MELEE,        W_PISTOL,       W_ZAPPER
+    W_CLAW,         W_CLAW,         W_RIFLE,        W_SHOTGUN,      W_SMG,          W_CLAW,         W_MELEE,        W_PISTOL,       W_ZAPPER,       W_MELEE
 );
 APVAR(IDF_GAMEMOD, 0, weaponinsta, 0, W_MAX-1,
-    W_RIFLE,        W_RIFLE,        W_RIFLE,        W_RIFLE,        W_RIFLE,        W_CLAW,         W_MELEE,        W_RIFLE,        W_RIFLE
+    W_RIFLE,        W_RIFLE,        W_RIFLE,        W_RIFLE,        W_RIFLE,        W_CLAW,         W_MELEE,        W_RIFLE,        W_RIFLE,        W_MELEE
 );
 APVAR(IDF_GAMEMOD, 0, weaponkaboom, 0, W_MAX-1,
-    W_GRENADE,      W_GRENADE,      W_RIFLE,        W_SHOTGUN,      W_SMG,          W_CLAW,         W_MELEE,        W_PISTOL,       W_ZAPPER
+    W_GRENADE,      W_GRENADE,      W_RIFLE,        W_SHOTGUN,      W_SMG,          W_CLAW,         W_MELEE,        W_PISTOL,       W_ZAPPER,       W_MELEE
 );
 APVAR(IDF_GAMEMOD, 0, weaponmedieval, 0, W_MAX-1,
-    W_SWORD,        W_SWORD,        W_RIFLE,        W_SHOTGUN,      W_SMG,          W_CLAW,         W_MELEE,        W_PISTOL,       W_ZAPPER
+    W_SWORD,        W_SWORD,        W_RIFLE,        W_SHOTGUN,      W_SMG,          W_CLAW,         W_MELEE,        W_PISTOL,       W_ZAPPER,       W_MELEE
 );
 APVAR(IDF_GAMEMOD, 0, weaponspeedrun, 0, W_MAX-1,
-    W_CLAW,         W_CLAW,         W_RIFLE,        W_SHOTGUN,      W_SMG,          W_CLAW,         W_MELEE,        W_PISTOL,       W_ZAPPER
+    W_CLAW,         W_CLAW,         W_RIFLE,        W_SHOTGUN,      W_SMG,          W_CLAW,         W_MELEE,        W_PISTOL,       W_ZAPPER,       W_MELEE
 );
 APVAR(IDF_GAMEMOD, 0, weaponspawn, 0, W_MAX-1,
-    W_PISTOL,       W_PISTOL,       W_RIFLE,        W_SHOTGUN,      W_SMG,          W_CLAW,         W_MELEE,        W_PISTOL,       W_ZAPPER
+    W_PISTOL,       W_PISTOL,       W_RIFLE,        W_SHOTGUN,      W_SMG,          W_CLAW,         W_MELEE,        W_PISTOL,       W_ZAPPER,       W_MELEE
 );
 APFVAR(IDF_GAMEMOD, 0, walkscale, 0, FVAR_MAX,
-    1,              1,              1,              1,              1,              1,              0.45f,          1,              1
+    1,              1,              1,              1,              1,              1,              0.45f,          1,              1,              0.8f
 );
 // these are modified by gameent::configure() et al
 APFVAR(IDF_GAMEMOD, 0, airtolerance, 0, FVAR_MAX,
     125,            125,            1000,           100,            125,            125,            125,            125,            125
 );
 APFVAR(IDF_GAMEMOD, 0, speed, 0, FVAR_MAX,
-    100,            100,            0,              100,            150,            50,             110,            150,            150
+    100,            100,            0,              100,            150,            50,             110,            150,            150,            150
 );
 APFVAR(IDF_GAMEMOD, 0, speedextra, FVAR_MIN, FVAR_MAX,
     0,              0,              0,              0,              0,              0,              0,              0,              0

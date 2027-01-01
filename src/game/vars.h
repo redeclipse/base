@@ -707,6 +707,21 @@ GVAR(IDF_GAMEMOD, 0, janitorbodytime, 0, 1000, VAR_MAX); // how long a janitor h
 GFVAR(IDF_GAMEMOD, 0, janitorreject, 0, 128.f, FVAR_MAX); // reject distance
 GSVAR(0, PRIV_MODERATOR, janitorvanities, "");
 
+GVAR(IDF_GAMEMOD, 0, wormsegments, 1, 10, 30); // pieces of body between the head and the tail
+GFVAR(IDF_GAMEMOD, 0, wormheight, 0, 18.f, FVAR_MAX); // height of its middle above the ground, lower than its width leaves it half in the sand
+GFVAR(IDF_GAMEMOD, 0, wormweave, 0, 38.f, 60); // degrees it swings to either side as it goes
+GFVAR(IDF_GAMEMOD, 0, wormburrow, 0, 60.f, FVAR_MAX); // how far down it dips between one hump and the next
+GFVAR(IDF_GAMEMOD, 0, wormdepth, 0, 80.f, FVAR_MAX); // how far under the ground it goes where there is no way over it
+GFVAR(IDF_GAMEMOD, 0, wormroam, 0, 4096.f, FVAR_MAX); // how far it goes from its entity, which also sets whether it stays out where players don't go or in where they do
+GFVAR(IDF_GAMEMOD, 0, wormclear, 1, 128.f, FVAR_MAX); // how close to a waypoint counts as where players go
+GFVAR(IDF_GAMEMOD, 0, wormroom, 1, 256.f, FVAR_MAX); // open space it needs above the ground, which keeps it out of buildings
+GVAR(IDF_GAMEMOD|IDF_HEX, 0, wormcolour, 0, 0xD9CCB4, 0xFFFFFF);
+GVAR(IDF_GAMEMOD|IDF_HEX, 0, wormcolouraccent, 0, 0xA83428, 0xFFFFFF);
+GVAR(IDF_GAMEMOD|IDF_HEX, 0, wormcolourlight, 0, 0x2864FF, 0xFFFFFF);
+GFVAR(IDF_GAMEMOD, 0, wormhunt, 0, 4096.f, FVAR_MAX); // how far off it goes after a player, 0 = never
+GVAR(IDF_GAMEMOD|IDF_HEX, 0, wormcoloursand, 0, 0xD08048, 0xFFFFFF);
+GVAR(IDF_GAMEMOD|IDF_HEX, 0, wormcoloureye, 0, 0x28E0FF, 0xFFFFFF);
+
 GFVAR(IDF_GAMEMOD, 0, movespeed, FVAR_NONZERO, 1.0f, FVAR_MAX); // speed
 GFVAR(IDF_GAMEMOD, 0, movecrawl, FVAR_NONZERO, 0.6f, FVAR_MAX); // crawl modifier
 GFVAR(IDF_GAMEMOD, 0, moverun, FVAR_NONZERO, 1.25f, FVAR_MAX); // running modifier
@@ -1084,4 +1099,5 @@ GSVAR(0, 0, obitkilled, "killed");
 GSVAR(0, 0, obitsplat, "got splatted");
 GSVAR(0, 0, obitsquish, "was crushed");
 GSVAR(0, 0, obitdropkick, "dropkicked");
+GSVAR(0, 0, obitworm, "swallowed");
 GSVAR(0, 0, obitjanitor, "disposed of their trash");

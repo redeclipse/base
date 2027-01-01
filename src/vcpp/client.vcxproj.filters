@@ -514,6 +514,9 @@
     <ClCompile Include="..\game\weapons.cpp">
       <Filter>Source Files\game</Filter>
     </ClCompile>
+    <ClCompile Include="..\game\worm.cpp">
+      <Filter>Source Files\game</Filter>
+    </ClCompile>
     <ClCompile Include="..\shared\crypto.cpp">
       <Filter>Source Files\shared</Filter>
     </ClCompile>

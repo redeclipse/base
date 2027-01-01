@@ -240,14 +240,17 @@ namespace ai
 
     vector<wpcache::node *> wpcachestack;
 
-    int closestwaypoint(const vec &pos, float mindist, bool links)
+    static int mapwaypoints = 0; // how many came with the map, before those learned from players
+
+    int closestwaypoint(const vec &pos, float mindist, bool links, bool learned)
     {
         if(waypoints.empty()) return -1;
+        int numwps = learned ? waypoints.length() : min(mapwaypoints, waypoints.length());
         if(clearedwpcaches) buildwpcache();
 
         #define CHECKCLOSEST(index) do { \
             int n = (index); \
-            if(n < waypoints.length()) \
+            if(n < numwps) \
             { \
                 waypoint &w = waypoints[n]; \
                 if(!links || w.haslinks()) \
@@ -293,7 +296,7 @@ namespace ai
             if(wpcachestack.empty()) break;
             curnode = wpcachestack.pop();
         }
-        for(int i = lastwpcache; i < waypoints.length(); i++) { CHECKCLOSEST(i); }
+        for(int i = lastwpcache; i < numwps; i++) { CHECKCLOSEST(i); }
         return closest;
     }
 
@@ -652,6 +655,7 @@ namespace ai
     void clearwaypoints(bool full)
     {
         waypoints.setsize(0);
+        mapwaypoints = 0;
         clearwpcache();
         if(full) loadedwaypoints[0] = '\0';
     }
@@ -808,6 +812,7 @@ namespace ai
         conoutf(colourwhite, "Loaded %d waypoints from %s", numwp, wptname);
 
         if(!cleanwaypoints()) clearwpcache();
+        mapwaypoints = waypoints.length();
         game::specreset();
         return true;
     }

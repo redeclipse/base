@@ -398,7 +398,8 @@ CLIENT_OBJS = \
     game/server.o \
     game/spectv.o \
     game/waypoint.o \
-    game/weapons.o
+    game/weapons.o \
+    game/worm.o
 
 # Build tests
 ifneq (,$(findstring -D_DEBUG,$(CXXFLAGS)))
@@ -1322,6 +1323,16 @@ game/weapons.o: engine/model.h engine/sound.h engine/soundenvprop.h engine/jobs.
 game/weapons.o: game/gamemode.h game/weapons.h game/weapdef.h game/player.h
 game/weapons.o: game/teamdef.h game/playerdef.h game/vars.h game/ai.h
 game/weapons.o: game/capture.h game/defend.h game/bomber.h shared/assetstats.h
+game/worm.o: game/game.h game/gamelog.h engine/engine.h engine/version.h shared/cube.h
+game/worm.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
+game/worm.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
+game/worm.o: shared/glexts.h shared/glemu.h shared/iengine.h
+game/worm.o: shared/igame.h engine/json.h engine/http.h engine/irc.h engine/world.h
+game/worm.o: engine/octa.h engine/light.h engine/texture.h engine/bih.h
+game/worm.o: engine/model.h engine/sound.h engine/soundenvprop.h engine/jobs.h
+game/worm.o: game/gamemode.h game/weapons.h game/weapdef.h game/player.h
+game/worm.o: game/teamdef.h game/playerdef.h game/vars.h game/ai.h
+game/worm.o: game/capture.h game/defend.h game/bomber.h shared/assetstats.h
 
 shared/crypto-standalone.o: shared/cube.h shared/tools.h shared/command.h
 shared/crypto-standalone.o: shared/enum.h shared/geom.h shared/prop.h
