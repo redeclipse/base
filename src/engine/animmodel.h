@@ -337,6 +337,9 @@ struct animmodel : model
             if(alphatested()) tex->maskused = true;
         }
 
+        // a part that only looks like it's spinning, which one that's stopped doesn't show
+        bool stopped(const modelstate *state) const { return state && state->flags&MDL_STILL && alphablended() && (scrollu || scrollv || spinuv); }
+
         // scenery that can be seen through isn't drawn until its skin is there, as what stands in for it would hide what's behind
         bool hidden() const
         {
@@ -1178,7 +1181,7 @@ struct animmodel : model
                 animinterpinfo &ai = d->animinterp[interp];
                 if((info.anim&(ANIM_LOOP|ANIM_CLAMP))==ANIM_CLAMP) aitime = min(aitime, int(info.range*info.speed*0.5f));
                 uint ak = meshes->animkey();
-                if(d->ragdoll && d->ragdoll->millis != lastmillis)
+                if(hasragdollpose(d))
                 {
                     ai.prev.range = ai.cur.range = 0;
                     ai.lastswitch = -1;
@@ -1653,7 +1656,7 @@ struct animmodel : model
 
         matrixpos = 0;
         matrixstack[0].identity();
-        if(!d || !d->ragdoll || d->ragdoll->millis == lastmillis)
+        if(!hasragdollpose(d))
         {
             if(!state->lastspin)
             {
@@ -1796,7 +1799,7 @@ struct animmodel : model
 
         matrixpos = 0;
         matrixstack[0].identity();
-        if(!d || !d->ragdoll || d->ragdoll->millis == lastmillis)
+        if(!hasragdollpose(d))
         {
             if(!state->lastspin)
             {
@@ -1807,7 +1810,14 @@ struct animmodel : model
                 state->lastspin = lastmillis;
             }
 
-            matrixstack[0].settranslation(state->o);
+            if(d && d->ragdoll && d->ragdoll->rigid)
+            {   // turned about its middle from how it was
+                rigidshape &r = *d->ragdoll->rigid;
+                matrixstack[0] = matrix4x3(matrix3(r.turn), d->ragdoll->center);
+                matrixstack[0].translate(vec(r.middle).neg());
+                matrixstack[0].translate(state->o);
+            }
+            else matrixstack[0].settranslation(state->o);
             matrixstack[0].rotate_around_z(state->yaw*RAD);
             bool usepitch = pitches(); // whatever pitches as a whole does so after it rolls, as its collision does
             if(!usepitch && state->pitch && state->flags&MDL_PITCH) matrixstack[0].rotate_around_x(state->pitch*RAD);

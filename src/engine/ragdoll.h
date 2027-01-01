@@ -6,6 +6,8 @@ FVAR(0, ragdolltouch, 0, 2, 100); // how far outside its points something still 
 FVAR(0, ragdollpushrange, 0.1f, 6, 1000); // how far from where it was pushed the push is half of what it was there
 FVAR(0, ragdollpushmax, 0, 400, 1e4f); // the fastest a push can get it moving, so that it can't go through a wall in one step
 
+FVAR(0, ragdollrigidelasticity, 0, 0.4f, 1); // how much of its speed a rigid one keeps as it bounces
+
 struct ragdollskel
 {
     struct vert
@@ -127,6 +129,19 @@ struct ragdollskel
     }
 };
 
+// what makes one rigid, for a model without a skeleton for it: its points keep their places around the middle, and all of the model turns with them
+struct rigidshape
+{
+    vector<vec> verts; // around the middle, as they were at the start
+    vec middle, o;
+    float yaw, pitch, roll, core; // core: how far the nearest side of it is from the middle
+    quat turn; // since the start
+
+    rigidshape() : middle(0, 0, 0), o(0, 0, 0), yaw(0), pitch(0), roll(0), core(0), turn(0, 0, 0, 1) {}
+
+    vec turned(int i) const { return turn.rotate(verts[i]); }
+};
+
 struct ragdolldata
 {
     struct vert
@@ -149,6 +164,7 @@ struct ragdolldata
     matrix3 *tris;
     matrix4x3 *animjoints;
     dualquat *reljoints;
+    rigidshape *rigid; // has a skeleton of its own with nothing but points
     bool mirrored; // of a model drawn as its mirror image
 
     ragdolldata(ragdollskel *skel, dynent *owner, float scale = 1, bool mirrored = false)
@@ -167,6 +183,7 @@ struct ragdolldata
           tris(new matrix3[skel->tris.length()]),
           animjoints(!skel->animjoints || skel->joints.empty() ? NULL : new matrix4x3[skel->joints.length()]),
           reljoints(skel->reljoints.empty() ? NULL : new dualquat[skel->reljoints.length()]),
+          rigid(NULL),
           mirrored(mirrored)
     {
         all.add(this);
@@ -179,6 +196,11 @@ struct ragdolldata
         delete[] tris;
         if(animjoints) delete[] animjoints;
         if(reljoints) delete[] reljoints;
+        if(rigid)
+        {
+            delete rigid;
+            delete skel;
+        }
     }
 
     void calcanimjoint(int i, const matrix4x3 &anim)
@@ -250,6 +272,11 @@ struct ragdolldata
     void move(dynent *pl, int millis);
     void updatepos();
     void constrain();
+    void matchshape();
+    void constrainrigid();
+    void returnrigid();
+    void blockrigid(const vec &from);
+    void unstickrigid(float speed);
     void constraindist();
     void applyrotlimit(ragdollskel::tri &t1, ragdollskel::tri &t2, float angle, const vec &axis);
     void constrainrot();
@@ -431,9 +458,120 @@ void ragdolldata::tryunstick(float speed)
     }
 }
 
+// turns it to fit where its points have got to best
+void ragdolldata::matchshape()
+{
+    center = vec(0, 0, 0);
+    loopv(skel->verts) center.add(verts[i].pos);
+    center.div(skel->verts.length());
+    matrix3 fit(vec(0, 0, 0), vec(0, 0, 0), vec(0, 0, 0));
+    loopv(skel->verts)
+    {
+        vec off = vec(verts[i].pos).sub(center);
+        const vec &v = rigid->verts[i];
+        fit.a.madd(off, v.x);
+        fit.b.madd(off, v.y);
+        fit.c.madd(off, v.z);
+    }
+    loopi(20)
+    {
+        matrix3 cur(rigid->turn);
+        vec axis = vec().cross(cur.a, fit.a).add(vec().cross(cur.b, fit.b)).add(vec().cross(cur.c, fit.c));
+        axis.div(fabs(cur.a.dot(fit.a) + cur.b.dot(fit.b) + cur.c.dot(fit.c)) + 1e-9f);
+        float angle = axis.magnitude();
+        if(angle < 1e-6f) break;
+        rigid->turn.mul(quat(axis.div(angle), angle), quat(rigid->turn));
+        rigid->turn.normalize();
+    }
+}
+
+#define RIGIDVERTRADIUS 0.5f // of each of its outer points, which are that far inside it
+
+// its points could each end up on the far side of something thin, but the middle can't get there
+void ragdolldata::blockrigid(const vec &from)
+{
+    vec dir = vec(center).sub(from);
+    float dist = dir.magnitude();
+    if(dist <= 1e-3f) return;
+    float reach = dist + RIGIDVERTRADIUS, hit = raycube(from, vec(dir).div(dist), reach, RAY_CLIPMAT|RAY_POLY);
+    if(hit <= 0 || hit >= reach) return;
+    loopv(skel->verts)
+    {
+        verts[i].pos.sub(dir);
+        verts[i].oldpos = verts[i].pos;
+    }
+    center = from;
+}
+
+// any of its points that something has come between and the middle come back to this side of it, without that counting as speed
+void ragdolldata::returnrigid()
+{
+    loopv(skel->verts)
+    {
+        vert &v = verts[i];
+        vec dir = vec(v.pos).sub(center);
+        float dist = dir.magnitude();
+        if(dist <= RIGIDVERTRADIUS) continue;
+        dir.div(dist);
+        float hit = raycube(center, dir, dist, RAY_CLIPMAT|RAY_POLY);
+        if(hit <= 0 || hit >= dist) continue;
+        float depth = (dist - hit)*-dir.dot(hitsurface); // straight through it, however it got there
+        if(depth <= RIGIDVERTRADIUS) continue;
+        dir = vec(hitsurface).mul(depth);
+        v.pos.add(dir);
+        v.oldpos.add(dir);
+    }
+}
+
+void ragdolldata::constrainrigid()
+{
+    returnrigid();
+    loopk(4)
+    {
+        matchshape();
+        loopv(skel->verts)
+        {
+            vert &v = verts[i];
+            vec pos = rigid->turned(i).add(center);
+            if(!v.stuck && collidemove(v, v.pos, pos, skel->verts[i].radius))
+                v.collided = true; // and stays, as what puts it back in place isn't speed to bounce with
+            else v.pos = pos;
+        }
+    }
+    matchshape();
+}
+
+// what of it is in something can't hold on to it, so all of it goes the way the rest is, if there's room
+void ragdolldata::unstickrigid(float speed)
+{
+    vec in(0, 0, 0), out(0, 0, 0);
+    unsticks = 0;
+    loopv(skel->verts)
+    {
+        vert &v = verts[i];
+        if(v.stuck) v.stuck = collidevert(v.pos, vec(0, 0, 0), skel->verts[i].radius);
+        (v.stuck ? in : out).add(v.pos);
+        if(v.stuck) unsticks++;
+    }
+    int total = skel->verts.length();
+    if(!unsticks || unsticks >= total) return;
+    vec shift = out.div(total - unsticks).sub(in.div(unsticks)).rescale(speed);
+    loopv(skel->verts) if(!verts[i].stuck && collidevert(vec(verts[i].pos).add(shift), shift, skel->verts[i].radius)) return;
+    loopv(skel->verts)
+    {
+        verts[i].pos.add(shift);
+        verts[i].oldpos.add(shift);
+    }
+}
+
 VAR(0, ragdollconstrain, 1, 7, 100);
 void ragdolldata::constrain()
 {
+    if(rigid)
+    {
+        constrainrigid();
+        return;
+    }
     loopi(ragdollconstrain)
     {
         constraindist();
@@ -532,6 +670,9 @@ FVAR(0, ragdollelasticity, 0, 1, 1000);
 FVAR(0, ragdollunstick, 0, 10, 1e3f);
 VAR(0, ragdollexpireoffset, 0, 5000, 30000);
 
+#define RIGIDRESTSPEED 5 // the fastest a rigid one can be going and settle
+#define RIGIDRESTTIME 500 // and for how long it can't be any faster
+
 void ragdolldata::move(dynent *pl, int millis)
 {
     if(collidemillis && lastmillis > collidemillis) return;
@@ -553,16 +694,21 @@ void ragdolldata::move(dynent *pl, int millis)
     {
         vert &v = verts[i];
         vec dir = vec(v.pos).sub(v.oldpos);
-        v.collided = collidemove(v, v.oldpos, v.pos, skel->verts[i].radius);
+        v.collided = (!rigid || !v.stuck) && collidemove(v, v.oldpos, v.pos, skel->verts[i].radius);
         if(v.collided)
         {
             v.pos = v.oldpos;
-            v.oldpos.sub(dir.reflect(collidewall).mul(ragdollelasticity));
+            if(rigid) v.oldpos.sub(dir.msub(collidewall, min(dir.dot(collidewall), 0.f)*(1 + ragdollrigidelasticity)));
+            else v.oldpos.sub(dir.reflect(collidewall).mul(ragdollelasticity));
             collisions++;
         }
     }
 
-    if(unsticks && ragdollunstick) tryunstick(ts*ragdollunstick);
+    if(unsticks && ragdollunstick)
+    {
+        if(rigid) unstickrigid(ts*ragdollunstick);
+        else tryunstick(ts*ragdollunstick);
+    }
 
     timestep = ts;
     if(collisions)
@@ -572,9 +718,12 @@ void ragdolldata::move(dynent *pl, int millis)
     }
     else if(++floating > 1 && lastmillis < collidemillis) collidemillis = 0;
 
+    vec oldcenter = center;
     constrain();
+    if(rigid) blockrigid(oldcenter);
     calctris();
     calcboundsphere();
+    if(rigid && collidemillis && center.dist(oldcenter) > RIGIDRESTSPEED*ts) collidemillis = max(collidemillis, lastmillis + RIGIDRESTTIME); // still rolling
 }
 
 #if 0
@@ -595,10 +744,102 @@ static inline bool hasragdoll(dynent *d)
     return (d->type == ENT_PLAYER || d->type == ENT_AI) && (d->state == CS_DEAD || d->state == CS_WAITING);
 }
 
+// whether its bones are where that puts them, which takes until the frame after it starts, and never happens with a rigid one
+static inline bool hasragdollpose(dynent *d)
+{
+    return d && d->ragdoll && !d->ragdoll->rigid && d->ragdoll->millis != lastmillis;
+}
+
 // whether it has yet to settle
 bool ragdollmoving(dynent *d)
 {
     return d->ragdoll && (!d->ragdoll->collidemillis || lastmillis < d->ragdoll->collidemillis);
+}
+
+#define RIGIDVERTDIST 1.25f // how close together they can be
+#define RIGIDCOREFILL 0.7f // how much of its thickness the inner ones fill, as they collide like boxes and their corners would stick out
+
+static void addrigidvert(ragdollskel &skel, vector<vec> &verts, const vec &pos, float radius, float apart)
+{
+    loopv(verts) if(skel.verts[i].radius == radius && verts[i].squaredist(pos) < apart*apart) return;
+    verts.add(pos);
+    ragdollskel::vert &v = skel.verts.add();
+    v.pos = pos;
+    v.radius = radius;
+    v.weight = 0;
+}
+
+// gives it one that keeps the shape of its model and starts from how that is drawn
+bool rigidragdoll(dynent *d, const char *mdl, const modelstate &state)
+{
+    model *m = loadmodel(mdl);
+    if(!m) return false;
+    vec middle, size;
+    m->boundbox(middle, size);
+    vector<triangle> tris;
+    matrix4x3 orient;
+    orient.identity();
+    m->genshadowmesh(tris, orient);
+    if(tris.empty()) return false;
+
+    rigidshape *rigid = new rigidshape;
+    ragdollskel *skel = new ragdollskel;
+    rigid->core = max(min(size.x, min(size.y, size.z))*state.size, RIGIDVERTRADIUS);
+    rigid->o = state.o;
+    rigid->yaw = state.yaw;
+    rigid->pitch = state.pitch;
+    rigid->roll = state.roll;
+    orient.settranslation(state.o);
+    orient.rotate_around_z(state.yaw*RAD);
+    orient.rotate_around_y(-state.roll*RAD);
+    if(m->pitches()) orient.rotate_around_x(state.pitch*RAD);
+    else if(m->pitchesparts())
+    {
+        vec pivot = vec(middle).mul(state.size);
+        orient.translate(pivot);
+        orient.rotate_around_x(state.pitch*RAD);
+        orient.translate(pivot.neg());
+    }
+
+    middle.mul(state.size);
+    size.mul(state.size);
+    loopj(3) for(int x = -2; x <= 2; x++) for(int y = -2; y <= 2; y++) for(int z = -2; z <= 2; z++) if(max(abs(x), max(abs(y), abs(z))) == 2)
+    {
+        // straight along each side first, then its corners, then in between, as they keep others away
+        if((abs(x) + abs(y) + abs(z) == 2 ? 0 : (x%2 || y%2 || z%2 ? 2 : 1)) != j) continue;
+
+        // the furthest out of it that way
+        vec dir = vec(x, y, z).normalize(), best(0, 0, 0);
+        float most = -1e16f;
+        loopv(tris) loopk(3)
+        {
+            const vec &v = k ? (k > 1 ? tris[i].c : tris[i].b) : tris[i].a;
+            float dist = v.dot(dir);
+            if(dist <= most) continue;
+            most = dist;
+            best = v;
+        }
+        best.mul(state.size);
+        float reach = vec(best).sub(middle).dot(dir);
+        loopk(3) best[k] += clamp(middle[k] - best[k], -RIGIDVERTRADIUS, RIGIDVERTRADIUS);
+        addrigidvert(*skel, rigid->verts, best, RIGIDVERTRADIUS, RIGIDVERTDIST);
+
+        // and what fills it, which keeps edges from getting in between those
+        vec inner = vec(dir).mul(max(reach - rigid->core, 0.f));
+        loopk(3) inner[k] = clamp(inner[k], min(rigid->core - size[k], 0.f), max(size[k] - rigid->core, 0.f));
+        addrigidvert(*skel, rigid->verts, inner.add(middle), max(rigid->core*RIGIDCOREFILL, RIGIDVERTRADIUS), rigid->core);
+    }
+    skel->loaded = true;
+
+    cleanragdoll(d);
+    ragdolldata &r = *new ragdolldata(skel, d);
+    r.rigid = rigid;
+    loopv(rigid->verts) r.verts[i].pos = orient.transform(rigid->verts[i]);
+    r.init(d);
+    rigid->middle = r.center;
+    loopv(rigid->verts) rigid->verts[i] = vec(r.verts[i].pos).sub(r.center);
+    d->ragdoll = &r;
+    return true;
 }
 
 // hands it over as it is, without waking it
@@ -674,6 +915,16 @@ bool touchragdoll(dynent *d, const vec &from, const vec &to, float radius, vec &
         best = dist;
         pos = near;
     }
+    if(r.rigid)
+    {   // its points are only around the outside
+        vec near = NEARESTONLINE(r.center);
+        float dist = near.dist(r.center) - r.rigid->core;
+        if(dist < best)
+        {
+            best = dist;
+            pos = near;
+        }
+    }
     #undef NEARESTONLINE
     return best <= reach;
 }
@@ -717,6 +968,7 @@ float ragdolldist(dynent *d, const vec &pos)
     ragdolldata &r = *d->ragdoll;
     float best = 1e16f;
     loopv(r.skel->verts) best = min(best, pos.dist(r.verts[i].pos) - r.skel->verts[i].radius*r.scale);
+    if(r.rigid) best = min(best, pos.dist(r.center) - r.rigid->core);
     return max(best, 0.f);
 }
 

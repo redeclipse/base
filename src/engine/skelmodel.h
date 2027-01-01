@@ -1652,7 +1652,7 @@ struct skelmodel : animmodel
                     bindvbo(as, p, *vbocache);
                     looprendermeshes(skelmesh, m,
                     {
-                        if(p->skins[i].hidden()) continue;
+                        if(p->skins[i].hidden() || p->skins[i].stopped(state)) continue;
                         p->skins[i].bind(m, as, state);
                         m.render(as, p->skins[i], *vbocache);
                     });
@@ -1696,7 +1696,7 @@ struct skelmodel : animmodel
 
                 looprendermeshes(skelmesh, m,
                 {
-                    if(p->skins[i].hidden()) continue;
+                    if(p->skins[i].hidden() || p->skins[i].stopped(state)) continue;
                     p->skins[i].bind(m, as, state);
                     if(skel->usegpuskel) skel->setgpubones(sc, bc, vblends);
                     m.render(as, p->skins[i], vc);

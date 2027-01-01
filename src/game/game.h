@@ -2966,6 +2966,7 @@ struct projent : dynent
     float movement, distance, lifespan, lifesize, speedmin, speedmax, bodysize, // bodysize: of who it came off
         bodydamage; // what a body has taken
     bool local, limited, escaped, child, bounced, sized, // sized: by its model, once that's there
+        tumbles, // a body that's all in one piece
         posed, // started where it was on its owner, so is there in full from the first
         mirrored, // part of a left-hander, or thrown by one
         burst; // thrown about by someone being blown apart
@@ -3020,7 +3021,7 @@ struct projent : dynent
         state = CS_ALIVE;
         norm = vec(0, 0, 1);
         inertia = sticknrm = stickpos = lastgood = poseoff = vec(0, 0, 0);
-        posed = false;
+        posed = tumbles = false;
         effectpos = vec(-1e16f, -1e16f, -1e16f);
         addtime = lifetime = lifemillis = waittime = spawntime = fadetime = lastradial = lastgrass = lasteffect = lastbounce = lastsuck = beenused = flags = fromflags = 0;
         seqid = schan = id = weap = fromweap = value = headof = bodyof = -1;
@@ -3304,6 +3305,8 @@ namespace game
     extern bool leavesbody(gameent *d);
     extern int dyingtime(gameent *d, const char *mdlname);
     extern bool diesposed(gameent *d);
+    extern bool diesrigid(gameent *d);
+    extern bool tumblebody(gameent *d);
     extern float opacity(gameent *d, bool third = true);
     extern void respawn(gameent *d);
     extern void startemote(gameent *d, int emote);

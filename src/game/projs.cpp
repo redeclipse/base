@@ -2831,6 +2831,9 @@ namespace projs
         proj.mdlname = proj.look->mdl;
         proj.value = d->ragdoll ? -1 : game::dyingtime(d, proj.mdlname); // for one without a ragdoll, when it's done falling over
 
+        proj.tumbles = d->ragdoll && game::diesrigid(d);
+        proj.lastrendered = d->lastrendered;
+
         giveragdoll(d, &proj);
         moveragdoll(&proj); // it may not have been its turn yet this frame
         if(proj.ragdoll) proj.o = proj.center();
@@ -2861,7 +2864,8 @@ namespace projs
         loopi(numdyns)
         {
             gameent *d = (gameent *)game::iterdynents(i);
-            if(!gameent::is(d) || d->actortype < A_ENEMY || !d->isnotalive() || !d->corpse || (!d->ragdoll && !game::diesposed(d))) continue;
+            if(!gameent::is(d) || d->actortype < A_ENEMY || !d->isnotalive() || !d->corpse) continue;
+            if(!d->ragdoll && !game::diesposed(d) && !(game::leavesbody(d) && game::diesrigid(d) && game::tumblebody(d))) continue;
             projent *p = leavebody(d);
             if(!p) continue;
             loopvj(typeprojs[PROJ_CORPSE]) if(typeprojs[PROJ_CORPSE][j]->bodyof == d->clientnum) typeprojs[PROJ_CORPSE][j]->bodyof = -1; // from an earlier life

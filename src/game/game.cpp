@@ -1379,18 +1379,27 @@ namespace game
         return !insideworld(o) || o.z <= physics::getdeathplane()*worldsize || lookupmaterial(o)&MAT_DEATH;
     }
 
+    #define TUMBLEANIM (ANIM_IDLE|ANIM_START) // holds still, and keeps the pitch it had
+
+    // whether what they leave is all in one piece and tumbles, as they have no way to fall over
+    bool diesrigid(gameent *d)
+    {
+        const actor &a = actors[clamp(d->actortype, 0, A_MAX - 1)];
+        return !a.isplayer && a.id != A_ROLLER && *a.mdl && !(A(d->actortype, abilities)&(1<<A_A_DROPKICK));
+    }
+
     // whether the body they have now stays when they respawn or leave
     bool leavesbody(gameent *d)
     {
         if(!d->corpse || !d->isnotalive() || d->obliterated || d->brokenup || !corpsefade || !bodyallowed()) return false;
-        if(!actors[clamp(d->actortype, 0, A_MAX - 1)].isplayer && !(A(d->actortype, abilities)&(1<<A_A_DROPKICK))) return false;
+        if(!actors[clamp(d->actortype, 0, A_MAX - 1)].isplayer && !(A(d->actortype, abilities)&(1<<A_A_DROPKICK)) && !diesrigid(d)) return false;
         return !bodylost(d->center());
     }
 
     // whether they fall over and lie in a pose, rather than as a ragdoll
     bool diesposed(gameent *d)
     {
-        return deathanim == 1 || (deathanim && A(d->actortype, abilities)&(1<<A_A_DROPKICK));
+        return !diesrigid(d) && (deathanim == 1 || (deathanim && A(d->actortype, abilities)&(1<<A_A_DROPKICK)));
     }
 
     static const char *thirdmodel(gameent *d)
@@ -5097,7 +5106,12 @@ namespace game
         {
             mdl.anim = ANIM_DYING|ANIM_NOPITCH;
             mdl.basetime = d->lastpain;
-            if(deathanim && A(d->actortype, abilities)&(1<<A_A_DROPKICK))
+            if(diesrigid(d) && leavesbody(d))
+            { // as its body is going to be
+                mdl.anim = TUMBLEANIM;
+                mdl.flags |= MDL_STILL;
+            }
+            else if(deathanim && A(d->actortype, abilities)&(1<<A_A_DROPKICK))
             { // has no ragdoll
                 if(lastmillis - mdl.basetime >= dyingtime(d, mdlname)) mdl.anim = ANIM_DEAD|ANIM_LOOP|ANIM_NOPITCH;
             }
@@ -5914,6 +5928,16 @@ namespace game
         rendermodel(mdlname, mdl, e);
     }
 
+    // gives an enemy that has no way to fall over a body that starts exactly as it's drawn, returning whether its model was there to do so
+    bool tumblebody(gameent *d)
+    {
+        const char *mdlname = thirdmodel(d);
+        if(modelready(mdlname) <= 0) return false;
+        modelstate mdl;
+        getplayerstate(d, mdl, 1, d->curscale, 0);
+        return rigidragdoll(d, mdlname, mdl);
+    }
+
     // how a body someone left behind lies, returning whether there is one
     static bool getbodystate(projent &proj, modelstate &mdl)
     {
@@ -5923,6 +5947,11 @@ namespace game
         mdl.anim = posed && lastmillis - proj.spawntime >= proj.value ? ANIM_DEAD|ANIM_LOOP|ANIM_NOPITCH : ANIM_DYING|ANIM_NOPITCH;
         if(!posed) mdl.anim |= ANIM_RAGDOLL;
         mdl.anim |= (ANIM_IDLE|ANIM_LOOP)<<ANIM_SECONDARY;
+        if(proj.tumbles)
+        {
+            mdl.anim = TUMBLEANIM;
+            mdl.flags |= MDL_STILL;
+        }
         mdl.basetime = proj.spawntime;
         mdl.o = proj.feetpos();
         mdl.yaw = proj.yaw;
@@ -5945,6 +5974,7 @@ namespace game
         mdl.flags |= MDL_CULL_VFC|MDL_CULL_OCCLUDED;
         if(fullbrightfocus&1) mdl.flags |= MDL_FULLBRIGHT;
         if(playershadow < 2 || camera1->o.squaredist(proj.o) > playershadowdist*playershadowdist) mdl.flags |= MDL_NOSHADOW;
+        mdl.flags |= actors[look.actortype].mdlflags;
         setlook(look, mdl);
 
         modelattach worn[VANITYMAX + 1];

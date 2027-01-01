@@ -2305,7 +2305,7 @@ VAR(IDF_PERSIST, smstaticdist, 0, 256, VAR_MAX); // how far from the camera mode
 
 static inline bool isbatchedstaticshadow(const batchedmodel &b)
 {
-    if(b.d && b.d->ragdoll && b.state.anim&ANIM_RAGDOLL) return b.state.vanish <= 0 && !ragdollmoving(b.d); // a settled one is still from any distance
+    if(b.d && b.d->ragdoll && (b.d->ragdoll->rigid || b.state.anim&ANIM_RAGDOLL)) return b.state.vanish <= 0 && !ragdollmoving(b.d); // a settled one is still from any distance
     return b.state.flags&MDL_STATICSHADOW && camera1->o.dist(b.state.o) >= smstaticdist;
 }
 
@@ -3028,6 +3028,16 @@ void rendermodel(const char *mdl, modelstate &state, dynent *d)
     {
         if(d->ragdoll)
         {
+            if(rigidshape *rigid = d->ragdoll->rigid)
+            {
+                state.o = rigid->o;
+                state.yaw = rigid->yaw;
+                state.pitch = rigid->pitch;
+                state.roll = rigid->roll;
+                state.center = d->ragdoll->center;
+                state.radius = max(state.radius, d->ragdoll->radius);
+                goto hasboundbox;
+            }
             if(state.anim&ANIM_RAGDOLL && d->ragdoll->millis >= state.basetime)
             {
                 state.radius = max(state.radius, d->ragdoll->radius);

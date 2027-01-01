@@ -191,6 +191,7 @@ enum
     MDL_FORCEFULLBRIGHT     = 1<<19,
     MDL_FLIPH               = 1<<20, // left and right swapped, in the model's own space
     MDL_FLIPV               = 1<<21, // top and bottom swapped, keeping to the same height
+    MDL_STILL               = 1<<22, // without what only looks like it's spinning
     MDL_FLIP                = MDL_FLIPH|MDL_FLIPV,
 };
 
