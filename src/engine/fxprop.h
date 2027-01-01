@@ -397,6 +397,36 @@ namespace fx
             PROP_FLOAT,
             -PART_HAZE_SCROLL_MAX, PART_HAZE_SCROLLY, PART_HAZE_SCROLL_MAX,
             BIT(FX_MOD_RAND) | BIT(FX_MOD_LERP) | BIT(FX_MOD_PARAM)
+        ),
+        fxpropertydef(
+            "tracercore",
+            PROP_FLOAT,
+            0.0f, PART_TRACER_CORE, 1.0f,
+            BIT(FX_MOD_RAND) | BIT(FX_MOD_LERP) | BIT(FX_MOD_PARAM)
+        ),
+        fxpropertydef(
+            "tracersoft",
+            PROP_FLOAT,
+            0.0f, PART_TRACER_SOFT, 1.0f,
+            BIT(FX_MOD_RAND) | BIT(FX_MOD_LERP) | BIT(FX_MOD_PARAM)
+        ),
+        fxpropertydef(
+            "tracereven",
+            PROP_FLOAT,
+            0.0f, PART_TRACER_EVEN, 1.0f,
+            BIT(FX_MOD_RAND) | BIT(FX_MOD_LERP) | BIT(FX_MOD_PARAM)
+        ),
+        fxpropertydef(
+            "tracerglow",
+            PROP_FLOAT,
+            0.0f, PART_TRACER_GLOW, 1.0f,
+            BIT(FX_MOD_RAND) | BIT(FX_MOD_LERP) | BIT(FX_MOD_PARAM)
+        ),
+        fxpropertydef(
+            "tracercolour",
+            PROP_COLOR,
+            bvec(0, 0, 0), bvec(255, 255, 255), bvec(255, 255, 255),
+            BIT(FX_MOD_RAND) | BIT(FX_MOD_LERP) | BIT(FX_MOD_PARAM)
         )
     };
 

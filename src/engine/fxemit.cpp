@@ -70,6 +70,8 @@ namespace fx
 
         setparticlehaze(inst.getextprop<float>(FX_PART_HAZEREFRACT), inst.getextprop<float>(FX_PART_HAZESCALE),
             inst.getextprop<float>(FX_PART_HAZESCROLLX), inst.getextprop<float>(FX_PART_HAZESCROLLY));
+        setparticletracer(inst.getextprop<float>(FX_PART_TRACERCORE), inst.getextprop<float>(FX_PART_TRACERSOFT),
+            inst.getextprop<float>(FX_PART_TRACEREVEN), inst.getextprop<float>(FX_PART_TRACERGLOW), inst.getextprop<bvec>(FX_PART_TRACERCOLOR).tohexcolor());
 
         switch(inst.getextprop<int>(FX_PART_TYPE))
         {

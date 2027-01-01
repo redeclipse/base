@@ -96,6 +96,11 @@ namespace fx
         FX_PART_HAZESCALE,
         FX_PART_HAZESCROLLX,
         FX_PART_HAZESCROLLY,
+        FX_PART_TRACERCORE,
+        FX_PART_TRACERSOFT,
+        FX_PART_TRACEREVEN,
+        FX_PART_TRACERGLOW,
+        FX_PART_TRACERCOLOR,
 
         FX_PART_PROPS
     };
@@ -226,7 +231,7 @@ namespace fx
 
     #define FX_PARAMS 4
 
-    #define FX_EXT_PROPS 24 // room for the most properties any FX type has
+    #define FX_EXT_PROPS 29 // room for the most properties any FX type has
     #define FX_EXT_PROP(idx) (idx + FX_STD_PROPS)
     static_assert(FX_PART_PROPS <= FX_EXT_PROPS && FX_LIGHT_PROPS <= FX_EXT_PROPS && FX_SOUND_PROPS <= FX_EXT_PROPS &&
         FX_WIND_PROPS <= FX_EXT_PROPS && FX_STAIN_PROPS <= FX_EXT_PROPS, "an FX type has more properties than FX_EXT_PROPS holds");

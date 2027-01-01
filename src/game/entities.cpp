@@ -962,7 +962,8 @@ namespace entities
             case 18:
             case 20:
             case 21:
-            case 22: switch(attr) { case 0: break; case 1: attrname = "dir"; break; case 2: attrname = "length"; break; case 3: attrname = "colour"; break; case 4: attrname = "fade"; break; case 5: attrname = "size"; break; case 6: attrname = "palette"; break; case 7: attrname = "palindex"; break; case 11: attrname = "blend"; break; default: attrname = ""; break; } break;
+            case 22:
+            case 26: switch(attr) { case 0: break; case 1: attrname = "dir"; break; case 2: attrname = "length"; break; case 3: attrname = "colour"; break; case 4: attrname = "fade"; break; case 5: attrname = "size"; break; case 6: attrname = "palette"; break; case 7: attrname = "palindex"; break; case 11: attrname = "blend"; break; default: attrname = ""; break; } break;
             case 8:
             case 9:
             case 10:
@@ -1213,6 +1214,7 @@ namespace entities
                     case 16: addentinfo("haze"); break;
                     case 17: addentinfo("haze-flame"); break;
                     case 18: addentinfo("haze-tape"); break;
+                    case 26: addentinfo("tracer"); break;
                     case 6: addentinfo("progress-vs"); break;
                     case 5: addentinfo("progress"); break;
                     case 32: addentinfo("lensflare-plain"); break;
@@ -1223,7 +1225,7 @@ namespace entities
                 }
                 switch(attr[0])
                 {
-                    case 4: case 7: case 8: case 9: case 10: case 11: case 12: case 13: case 16: case 17:
+                    case 4: case 7: case 8: case 9: case 10: case 11: case 12: case 13: case 16: case 17: case 26:
                     {
                         if(attr[1] >= 256)
                         {

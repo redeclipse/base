@@ -3,7 +3,7 @@
 #include "engine.h"
 
 Shader *particleshader = NULL, *particlenotextureshader = NULL, *particletextshader = NULL, *particleenvshader = NULL, *particlesoftshader = NULL,
-       *particlehazeshader = NULL, *particlemulshader = NULL;
+       *particlehazeshader = NULL, *particlemulshader = NULL, *particletracershader = NULL;
 
 VAR(IDF_PERSIST, particlelayers, 0, 1, 1);
 VAR(IDF_PERSIST, particletext, 0, 1, 1);
@@ -54,6 +54,29 @@ struct ParticleHazeState
 void setparticlehaze(float refract, float scale, float scrollx, float scrolly)
 {
     parthaze.set(refract, scale, scrollx, scrolly);
+}
+
+// how the tracers made next look, packed as they go to the vertices
+struct ParticleTracerState
+{
+    bvec4 packed;
+    bvec color;
+
+    ParticleTracerState() { set(); }
+
+    void set(float core = PART_TRACER_CORE, float soft = PART_TRACER_SOFT, float even = PART_TRACER_EVEN, float glow = PART_TRACER_GLOW, int corecolor = 0xFFFFFF)
+    {
+        packed.x = uchar(clamp(core, 0.0f, 1.0f)*255 + 0.5f);
+        packed.y = uchar(clamp(soft, 0.0f, 1.0f)*255 + 0.5f);
+        packed.z = uchar(clamp(even, 0.0f, 1.0f)*255 + 0.5f);
+        packed.w = uchar(clamp(glow, 0.0f, 1.0f)*255 + 0.5f);
+        color = bvec::hexcolor(corecolor);
+    }
+} parttracer;
+
+void setparticletracer(float core, float soft, float even, float glow, int corecolor)
+{
+    parttracer.set(core, soft, even, glow, corecolor);
 }
 
 VARR(numenvparts, 0);
@@ -1139,6 +1162,119 @@ typedef varenderer<PT_PART> quadrenderer;
 typedef varenderer<PT_TAPE> taperenderer;
 typedef varenderer<PT_TRAIL> trailrenderer;
 
+struct tracervert
+{
+    vec start;
+    float size;
+    vec end;
+    bvec4 color, shape;
+    bvec corecolor;
+    vec2 corner;
+};
+
+// a glowing line with round ends, whose brightness the shader works out from how near each pixel's view passes to the line
+struct tracerrenderer : taperenderer
+{
+    tracervert *tracerverts;
+
+    tracerrenderer() : taperenderer(NULL, PT_TAPE|PT_BRIGHT|PT_SHADER), tracerverts(NULL) {}
+
+    void init(int n)
+    {
+        taperenderer::init(n);
+        DELETEA(verts); // has its own
+        DELETEA(tracerverts);
+        tracerverts = new tracervert[n*4];
+    }
+
+    particle *addpart(const vec &o, const vec &d, int fade, int color, float size, float blend = 1, int hintcolor = 0, float hintblend = 0, float gravity = 0, int collide = 0, float val = 0, physent *pl = NULL, int envcolor = 0xFFFFFF, float envblend = 0.5f)
+    {
+        particle *p = taperenderer::addpart(o, d, fade, color, size, blend, hintcolor, hintblend, gravity, collide, val, pl, envcolor, envblend);
+        p->haze = parttracer.packed;
+        p->hintcolor = parttracer.color;
+        return p;
+    }
+
+    void gentracerverts()
+    {
+        static const vec2 corners[4] = { vec2(-1, 1), vec2(1, 1), vec2(1, -1), vec2(-1, -1) };
+        loopi(numparts)
+        {
+            while(parts[i].fade < 0)
+            {
+                if(--numparts <= i) return;
+                parts[i] = parts[numparts];
+            }
+            particle *p = &parts[i];
+            int blend = 255, ts = 1;
+            float size = 1;
+            calc(p, blend, ts, size);
+            if(blend <= 1 || p->fade <= 5) p->fade = -1; // mark to remove on next pass (i.e. after render)
+
+            loopj(4)
+            {
+                tracervert &v = tracerverts[i*4 + j];
+                v.start = p->o;
+                v.size = max(size, 0.0f);
+                v.end = p->d;
+                v.color = bvec4(p->color, uchar(p->blend*blend));
+                v.shape = p->haze;
+                v.corecolor = p->hintcolor;
+                v.corner = corners[j];
+            }
+        }
+    }
+
+    void render()
+    {
+        if(lastmillis != lastupdate || !vbo)
+        {
+            lastupdate = lastmillis;
+            gentracerverts();
+
+            assetowner owner(ASSET_PARTICLE);
+            if(!vbo) glGenBuffers_(1, &vbo);
+            gle::bindvbo(vbo);
+            glBufferData_(GL_ARRAY_BUFFER, maxparts*4*sizeof(tracervert), NULL, GL_STREAM_DRAW);
+            glBufferSubData_(GL_ARRAY_BUFFER, 0, numparts*4*sizeof(tracervert), tracerverts);
+        }
+        else gle::bindvbo(vbo);
+
+        float colorscale = ldrscale*particlebright, pixelsize = 2.0f/(viewh*projmatrix.b.y);
+        GLOBALPARAM(linearworldmatrix, linearworldmatrix); // before the shader is set, which is when it takes it
+        particletracershader->set();
+        LOCALPARAMF(colorscale, colorscale, colorscale, colorscale, 1);
+        LOCALPARAMF(tracerview, projmatrix.a.x, projmatrix.b.y, nearplane*1.01f);
+        LOCALPARAMF(tracerpixel, pixelsize, pixelsize*PART_TRACER_MINSIZE);
+
+        const tracervert *ptr = 0;
+        gle::vertexpointer(sizeof(tracervert), ptr->start.v, GL_FLOAT, 4);
+        gle::texcoord0pointer(sizeof(tracervert), ptr->end.v, GL_FLOAT, 3);
+        gle::colorpointer(sizeof(tracervert), ptr->color.v);
+        gle::texcoord1pointer(sizeof(tracervert), ptr->shape.v, GL_UNSIGNED_BYTE, 4, GL_TRUE);
+        gle::hintcolorpointer(sizeof(tracervert), ptr->corecolor.v);
+        gle::hintblendpointer(sizeof(tracervert), ptr->corner.v);
+        gle::enablevertex();
+        gle::enabletexcoord0();
+        gle::enablecolor();
+        gle::enabletexcoord1();
+        gle::enablehintcolor();
+        gle::enablehintblend();
+        gle::enablequads();
+
+        gle::drawquads(0, numparts);
+
+        gle::disablequads();
+        gle::disablevertex();
+        gle::disabletexcoord0();
+        gle::disablecolor();
+        gle::disabletexcoord1();
+        gle::disablehintcolor();
+        gle::disablehintblend();
+        gle::clearvbo();
+    }
+};
+
 #include "explosion.h"
 #include "lensflare.h"
 #include "lightning.h"
@@ -1437,6 +1573,7 @@ static partrenderer *parts[] =
     new quadrenderer("<comp:1,1,2>bubble", PT_SOFT|PT_PART|PT_RND4|PT_FLIP|PT_MATERIAL),
     new quadrenderer("<comp:0,0.25,2>ring", PT_SOFT|PT_PART|PT_BRIGHT),
     new quadrenderer("<comp:0,0.25,2>ring", PT_PART|PT_BRIGHT),
+    new tracerrenderer,
     &texts, &textontop,
     &explosions, &shockwaves, &shockballs, &glimmerballs, &lightnings, &lightzaps,
     &flares // must be done last!
@@ -1462,6 +1599,7 @@ void initparticles()
     if(!particlesoftshader) particlesoftshader = lookupshaderbyname("particlesoft");
     if(!particlehazeshader) particlehazeshader = lookupshaderbyname("particlehaze");
     if(!particlemulshader) particlemulshader = lookupshaderbyname("particlemul");
+    if(!particletracershader) particletracershader = lookupshaderbyname("particletracer");
     loopi(sizeof(parts)/sizeof(parts[0])) parts[i]->init(parts[i]->type&PT_FEW ? min(fewparticles, maxparticles) : maxparticles);
     loopi(sizeof(parts)/sizeof(parts[0]))
     {
@@ -1995,6 +2133,7 @@ void part_weather()
     int part = getweatherdroppart();
     if(part < PART_FIREBALL_LERP || part > PART_LAST) return;
     bool istape = (parts[part]->type&PT_TAPE) != 0;
+    setparticletracer();
 
     int collide = getweatherdropcollide(), fade = getweatherdropfade(),
         gravity = getweatherdropgravity(), color = getweatherdropcolour(),
@@ -2278,10 +2417,11 @@ void makeparticle(const vec &o, attrvector &attr)
         case 23: // bubble
         case 24: // splash
         case 25: // material bubble
+        case 26: // tracer
         {
-            const int typemap[] =        { PART_FLARE,   -1,     -1,     PART_LIGHTNING, PART_FIREBALL,  PART_SMOKE, PART_ELECTRIC,  PART_PLASMA,    PART_SNOW,  PART_SPARK,     -1,     -1,     PART_HAZE,  PART_FLAME_HAZE,    PART_TAPE_HAZE, PART_RAIN,     PART_CLEAN_FLARE,   PART_NOISY_FLARE,   PART_MUZZLE_FLARE,  PART_BUBBLE_SOFT,   PART_SPLASH_SOFT,   PART_BUBBLE_MATERIAL };
-            const bool tapemap[] =       { true,         false,  false,  true,           false,          false,      false,          false,          false,      false,          false,  false,  false,      false,              true,           false,         true,               true,               true,               false,              false,              false };
-            const float sizemap[] =      { 0.28f,        0.0f,   0.0f,   0.25f,          4.f,            2.f,        0.6f,           4.f,            0.5f,       0.2f,           0.0f,   0.0f,   8.0f,       8.0f,               1.0f,           1.0f,          0.25f,              0.25f,              0.25f,              0.25f,              0.25f,              0.25f };
+            const int typemap[] =        { PART_FLARE,   -1,     -1,     PART_LIGHTNING, PART_FIREBALL,  PART_SMOKE, PART_ELECTRIC,  PART_PLASMA,    PART_SNOW,  PART_SPARK,     -1,     -1,     PART_HAZE,  PART_FLAME_HAZE,    PART_TAPE_HAZE, PART_RAIN,     PART_CLEAN_FLARE,   PART_NOISY_FLARE,   PART_MUZZLE_FLARE,  PART_BUBBLE_SOFT,   PART_SPLASH_SOFT,   PART_BUBBLE_MATERIAL,   PART_TRACER };
+            const bool tapemap[] =       { true,         false,  false,  true,           false,          false,      false,          false,          false,      false,          false,  false,  false,      false,              true,           false,         true,               true,               true,               false,              false,              false,                  true };
+            const float sizemap[] =      { 0.28f,        0.0f,   0.0f,   0.25f,          4.f,            2.f,        0.6f,           4.f,            0.5f,       0.2f,           0.0f,   0.0f,   8.0f,       8.0f,               1.0f,           1.0f,          0.25f,              0.25f,              0.25f,              0.25f,              0.25f,              0.25f,                  0.25f };
 
             int mapped = attr[0] - 4, type = typemap[mapped];
             bool istape = tapemap[mapped], ishaze = type == PART_HAZE || type == PART_FLAME_HAZE || type == PART_TAPE_HAZE;
@@ -2295,9 +2435,13 @@ void makeparticle(const vec &o, attrvector &attr)
             // haze in hundredths, or the default where 0: bend strength, ripple size and ripple drift a second
             if(ishaze) setparticlehaze(attr[19] ? attr[19]/100.f : PART_HAZE_REFRACT, attr[20] ? attr[20]/100.f : PART_HAZE_SCALE,
                 attr[21] ? attr[21]/100.f : PART_HAZE_SCROLLX, attr[22] ? attr[22]/100.f : PART_HAZE_SCROLLY);
+            // a tracer's core, softness and glow in hundredths, or the default where 0, how even its width is, and its core's colour, white where 0
+            if(type == PART_TRACER) setparticletracer(attr[19] > 0 ? attr[19]/100.f : PART_TRACER_CORE, attr[20] > 0 ? attr[20]/100.f : PART_TRACER_SOFT,
+                attr[21]/100.f, attr[22] > 0 ? attr[22]/100.f : PART_TRACER_GLOW, attr[17] > 0 ? attr[17] : 0xFFFFFF);
             if(attr[1] >= 256) regularshape(type, max(1+attr[2], 1), color, attr[1]-256, 5, fade, o, size, blend, hintcolor, hintblend, gravity, stain, vel);
             else newparticle(o, vec(offsetvec(!istape ? vec(0, 0, 0) : o, attr[1], max(1+attr[2], 0))).mul(vel), fade, type, color, size, blend, hintcolor, hintblend, gravity, stain);
             if(ishaze) setparticlehaze();
+            if(type == PART_TRACER) setparticletracer();
             break;
         }
         case 14: // flames <radius> <height> <rgb>

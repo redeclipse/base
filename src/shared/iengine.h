@@ -313,6 +313,7 @@ enum
     en(um, Splash Soft, SPLASH_SOFT) en(um, Splash, SPLASH) \
     en(um, Bubble Haze, BUBBLE_HAZE) en(um, Bubble Material, BUBBLE_MATERIAL) \
     en(um, Ring Soft, RING_SOFT) en(um, Ring, RING) \
+    en(um, Tracer, TRACER) \
     en(um, Text, TEXT) en(um, Text Ontop, TEXT_ONTOP) \
     en(um, Explosion, EXPLOSION) en(um, Shockwave, SHOCKWAVE) en(um, Shockball, SHOCKBALL) en(um, Glimmery, GLIMMERY) \
     en(um, Lightning, LIGHTNING) en(um, Lightzap, LIGHTZAP) \
@@ -320,6 +321,15 @@ enum
     en(um, Max, MAX)
 ENUM_DLN(PART);
 ENUM_VAR(PART_LAST, PART_TEXT - 1);
+
+// how a tracer looks unless it sets its own: how much of its width is the core, how much of its glow fades out towards the edge,
+// how even its width is drawn from end to end, from 0 in true perspective to 1 as wide on screen all along, and how bright the
+// glow is next to the core
+#define PART_TRACER_CORE        0.35f
+#define PART_TRACER_SOFT        1.0f
+#define PART_TRACER_EVEN        0.0f
+#define PART_TRACER_GLOW        1.0f
+#define PART_TRACER_MINSIZE     1.0f // smallest half width in pixels, so those far away don't flicker, and no setting, so nobody sees shots better than another
 
 // how a haze particle bends what lies behind it unless it sets its own: how strongly, how large its ripple is and how fast
 // the ripple drifts, as a fraction of the haze texture a second; each can be set up to its limit
@@ -335,7 +345,7 @@ struct particle
 {
     vec o, d, m, prev;
     int collide, fade, gravity, millis, inmaterial;
-    bvec4 haze; // the bend of a haze particle, packed as a vertex attribute
+    bvec4 haze; // the bend of a haze particle or the shape of a tracer, packed as a vertex attribute
     bvec color, hintcolor, envcolor;
     uchar flags;
     windprobe wind;
@@ -355,6 +365,7 @@ struct particle
 };
 
 extern void setparticlehaze(float refract = PART_HAZE_REFRACT, float scale = PART_HAZE_SCALE, float scrollx = PART_HAZE_SCROLLX, float scrolly = PART_HAZE_SCROLLY);
+extern void setparticletracer(float core = PART_TRACER_CORE, float soft = PART_TRACER_SOFT, float even = PART_TRACER_EVEN, float glow = PART_TRACER_GLOW, int corecolor = 0xFFFFFF);
 extern void removetrackedparticles(physent *pl = NULL);
 extern int particletext, maxparticledistance, flarelights;
 
