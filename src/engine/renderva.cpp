@@ -722,6 +722,7 @@ void findvisiblemms(const vector<extentity *> &ents, bool doquery)
 {
     visiblemms = NULL;
     lastvisiblemms = &visiblemms;
+    octaentities *last = NULL;
     for(vtxarray *va = visibleva; va; va = va->next) if(va->occluded < OCCLUDE_BB && va->curvfc < VFC_FOGGED) loopv(va->mapmodels)
     {
         octaentities *oe = va->mapmodels[i];
@@ -750,7 +751,7 @@ void findvisiblemms(const vector<extentity *> &ents, bool doquery)
 
             oe->distance = int(camera1->o.dist_to_bb(oe->o, oe->size));
 
-            octaentities **prev = &visiblemms, *cur = visiblemms;
+            octaentities **prev = last && oe->distance > last->distance ? &last->next : &visiblemms, *cur = *prev; // they come mostly nearest first
             while(cur && cur->distance >= 0 && oe->distance > cur->distance)
             {
                 prev = &cur->next;
@@ -760,6 +761,7 @@ void findvisiblemms(const vector<extentity *> &ents, bool doquery)
             if(*prev == NULL) lastvisiblemms = &oe->next;
             oe->next = *prev;
             *prev = oe;
+            last = oe;
         }
     }
 }
