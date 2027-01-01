@@ -76,6 +76,7 @@ struct model
     BIH *bih;
     vector<modelpose *> poses;
     vec bbcenter, bbradius, bbextend, collidecenter, collideradius;
+    vector<vec> outline; // the furthest out it goes each way, for a body made from it
     float rejectradius, height, collidexyradius, collideheight;
     char *collidemodel;
     int collide, batch;
@@ -192,6 +193,7 @@ struct model
     void resetshape()
     {
         bbradius = collideradius = vec(-1, -1, -1);
+        outline.shrink(0);
         DELETEP(bih);
         poses.deletecontents();
     }

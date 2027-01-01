@@ -769,6 +769,34 @@ static void addrigidvert(ragdollskel &skel, vector<vec> &verts, const vec &pos, 
     v.weight = 0;
 }
 
+#define RIGIDDIRS 5 // steps along each side of the cube of directions it looks for the outside in
+
+// the furthest out the model goes each way, which is only worked out once, as it means going through all of it
+static const vector<vec> &modeloutline(model *m)
+{
+    if(!m->outline.empty()) return m->outline;
+    vector<triangle> tris;
+    matrix4x3 orient;
+    orient.identity();
+    m->genshadowmesh(tris, orient);
+    if(tris.empty()) return m->outline;
+    for(int x = -2; x <= 2; x++) for(int y = -2; y <= 2; y++) for(int z = -2; z <= 2; z++)
+    {
+        vec &best = m->outline.add(vec(0, 0, 0)), dir(x, y, z);
+        if(max(abs(x), max(abs(y), abs(z))) != 2) continue;
+        float most = -1e16f;
+        loopv(tris) loopk(3)
+        {
+            const vec &v = k ? (k > 1 ? tris[i].c : tris[i].b) : tris[i].a;
+            float dist = v.dot(dir);
+            if(dist <= most) continue;
+            most = dist;
+            best = v;
+        }
+    }
+    return m->outline;
+}
+
 // gives it one that keeps the shape of its model and starts from how that is drawn
 bool rigidragdoll(dynent *d, const char *mdl, const modelstate &state)
 {
@@ -776,11 +804,8 @@ bool rigidragdoll(dynent *d, const char *mdl, const modelstate &state)
     if(!m) return false;
     vec middle, size;
     m->boundbox(middle, size);
-    vector<triangle> tris;
-    matrix4x3 orient;
-    orient.identity();
-    m->genshadowmesh(tris, orient);
-    if(tris.empty()) return false;
+    const vector<vec> &outline = modeloutline(m);
+    if(outline.empty()) return false;
 
     rigidshape *rigid = new rigidshape;
     ragdollskel *skel = new ragdollskel;
@@ -789,6 +814,8 @@ bool rigidragdoll(dynent *d, const char *mdl, const modelstate &state)
     rigid->yaw = state.yaw;
     rigid->pitch = state.pitch;
     rigid->roll = state.roll;
+    matrix4x3 orient;
+    orient.identity();
     orient.settranslation(state.o);
     orient.rotate_around_z(state.yaw*RAD);
     orient.rotate_around_y(-state.roll*RAD);
@@ -808,18 +835,7 @@ bool rigidragdoll(dynent *d, const char *mdl, const modelstate &state)
         // straight along each side first, then its corners, then in between, as they keep others away
         if((abs(x) + abs(y) + abs(z) == 2 ? 0 : (x%2 || y%2 || z%2 ? 2 : 1)) != j) continue;
 
-        // the furthest out of it that way
-        vec dir = vec(x, y, z).normalize(), best(0, 0, 0);
-        float most = -1e16f;
-        loopv(tris) loopk(3)
-        {
-            const vec &v = k ? (k > 1 ? tris[i].c : tris[i].b) : tris[i].a;
-            float dist = v.dot(dir);
-            if(dist <= most) continue;
-            most = dist;
-            best = v;
-        }
-        best.mul(state.size);
+        vec dir = vec(x, y, z).normalize(), best = vec(outline[((x + 2)*RIGIDDIRS + y + 2)*RIGIDDIRS + z + 2]).mul(state.size);
         float reach = vec(best).sub(middle).dot(dir);
         loopk(3) best[k] += clamp(middle[k] - best[k], -RIGIDVERTRADIUS, RIGIDVERTRADIUS);
         addrigidvert(*skel, rigid->verts, best, RIGIDVERTRADIUS, RIGIDVERTDIST);
