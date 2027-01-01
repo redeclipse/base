@@ -51,7 +51,7 @@ inline bool BIH::traverse(const mesh &m, const vec &o, const vec &ray, const vec
 {
     traversestate stack[128];
     int stacksize = 0;
-    ivec order(ray.x>0 ? 0 : 1, ray.y>0 ? 0 : 1, ray.z>0 ? 0 : 1);
+    ivec order(ray.x>=0 ? 0 : 1, ray.y>=0 ? 0 : 1, ray.z>=0 ? 0 : 1); // one not moving along an axis has its invray above 0
     vec mo = m.invxform.transform(o), mray = m.invxformnorm.transform(ray);
     for(;;)
     {
@@ -60,9 +60,9 @@ inline bool BIH::traverse(const mesh &m, const vec &o, const vec &ray, const vec
         float nearsplit = (curnode->split[nearidx] - o[axis])*invray[axis],
               farsplit = (curnode->split[faridx] - o[axis])*invray[axis];
 
-        if(nearsplit <= tmin)
+        if(nearsplit < tmin) // a flat triangle can be right on the edge of the box
         {
-            if(farsplit < tmax)
+            if(farsplit <= tmax)
             {
                 if(!curnode->isleaf(faridx))
                 {
@@ -76,7 +76,7 @@ inline bool BIH::traverse(const mesh &m, const vec &o, const vec &ray, const vec
         else if(curnode->isleaf(nearidx))
         {
             if(triintersect(m, curnode->childindex(nearidx), mo, mray, maxdist, dist, mode)) return true;
-            if(farsplit < tmax)
+            if(farsplit <= tmax)
             {
                 if(!curnode->isleaf(faridx))
                 {
@@ -89,7 +89,7 @@ inline bool BIH::traverse(const mesh &m, const vec &o, const vec &ray, const vec
         }
         else
         {
-            if(farsplit < tmax)
+            if(farsplit <= tmax)
             {
                 if(!curnode->isleaf(faridx))
                 {
