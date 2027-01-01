@@ -1561,7 +1561,11 @@ struct gameent : dynent, clientstate
         actiontime[AC_MAX], impulse[IM_MAX], impulsetime[IM_T_MAX], smoothmillis, turnside, turnmillis[3], turntime[3], plchan[PLCHAN_MAX], wschan[WS_CHANS], sschan[2],
         lasthit, lastteamhit, lastkill, lastattacker, lastpoints, quake, wasfiring, lastfoot, lastdir, sprinttime, dropkickmillis, dropkickstart, lastdropkick, emote, emotetime, emoteend;
     float deltayaw, deltapitch, newyaw, newpitch, stunscale, stungravity, turnangle[3], lastyaw, lastpitch;
-    bool action[AC_MAX], conopen, k_up, k_down, k_left, k_right, obliterated, headless, corpse, blockedworld, brokenup, leftbody; // corpse: died in a way that leaves a body; brokenup: and it has come apart since; leftbody: and it's no longer theirs, though they're still dead; blockedworld: slid against the world this move, not only against players
+    bool action[AC_MAX], conopen, k_up, k_down, k_left, k_right, obliterated, headless,
+        corpse, // died in a way that leaves a body
+        blockedworld, // slid against the world this move, not only against players
+        brokenup, // the body has come apart since
+        leftbody; // the body is no longer theirs, though they're still dead
     vec tag[TAG_MAX];
     vec2 rotvel;
     string hostip, name, handle, steamid, info, obit;
