@@ -5482,7 +5482,7 @@ namespace game
         getplayerstreak(d, mdl, third);
 
         if(actors[d->actortype].mdlflags > 0) mdl.flags |= actors[d->actortype].mdlflags;
-        if(d == focus) mdl.flags |= MDL_NOLOD; // always near the camera, where a change of detail would be seen
+        if(d == focus) mdl.flags |= MDL_NOLOD; // the one being looked at, usually from close enough to see a change of detail
 
         if(DRAWTEX_GAME&(1<<drawtex))
         {
