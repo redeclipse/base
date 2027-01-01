@@ -7328,7 +7328,6 @@ namespace UI
         {
             if(!interact) return;
             float rx = (cx - x) / w, ry = (cy - y) / h;
-            if(rx < 0 || rx > 1 || ry < 0 || ry > 1) return;
             if(!dragging || rx != offsetx || ry != offsety)
             {
                 if(dragging)
