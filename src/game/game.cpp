@@ -3738,7 +3738,7 @@ namespace game
             case ENT_POS_DIR:    pos.add(vec(posent->yaw*RAD, posent->pitch*RAD)); break;
             case ENT_POS_MUZZLE:
                 if(gameent::is(posent))
-                    pos = ((gameent *)posent)->muzzletag(tag);
+                    pos = ((gameent *)posent)->muzzletag();
                 else pos = posent->o;
                 break;
             case ENT_POS_TAG:
