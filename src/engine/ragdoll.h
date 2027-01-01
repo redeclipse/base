@@ -710,6 +710,33 @@ void blastragdoll(dynent *d, const vec &pos, float radius, float push)
     }
 }
 
+// how far the nearest part of it is from a point
+float ragdolldist(dynent *d, const vec &pos)
+{
+    if(!hasragdoll(d)) return 1e16f;
+    ragdolldata &r = *d->ragdoll;
+    float best = 1e16f;
+    loopv(r.skel->verts) best = min(best, pos.dist(r.verts[i].pos) - r.skel->verts[i].radius*r.scale);
+    return max(best, 0.f);
+}
+
+// how fast the part of it nearest to a point is moving
+vec ragdollspeed(dynent *d, const vec &pos)
+{
+    vec vel(0, 0, 0);
+    if(!hasragdoll(d) || d->ragdoll->timestep <= 0) return vel;
+    ragdolldata &r = *d->ragdoll;
+    float best = 1e16f;
+    loopv(r.skel->verts)
+    {
+        float dist = pos.squaredist(r.verts[i].pos);
+        if(dist >= best) continue;
+        best = dist;
+        vel = vec(r.verts[i].pos).sub(r.verts[i].oldpos).div(r.timestep);
+    }
+    return vel;
+}
+
 vec rdabove(dynent *d, float offset)
 {
     if(!hasragdoll(d)) return d->physent::abovehead(offset);

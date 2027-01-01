@@ -4409,7 +4409,8 @@ namespace ai
 
         if(d->state == CS_DEAD || d->state == CS_WAITING)
         {
-            if(d->ragdoll) moveragdoll(d);
+            if(d->brokenup) {} // stays where it was
+            else if(d->ragdoll) moveragdoll(d);
             else if(lastmillis-d->lastpain < 5000)
                 physics::move(d, 1, false);
         }

@@ -1882,7 +1882,8 @@ namespace physics
         }
         else if(d->state == CS_DEAD || d->state == CS_WAITING)
         {
-            if(d->ragdoll) moveragdoll(d);
+            if(d->brokenup) {} // stays where it was
+            else if(d->ragdoll) moveragdoll(d);
             else if(lastmillis-d->lastpain < 2000) move(d, res, local);
         }
     }

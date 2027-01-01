@@ -1561,7 +1561,7 @@ struct gameent : dynent, clientstate
         actiontime[AC_MAX], impulse[IM_MAX], impulsetime[IM_T_MAX], smoothmillis, turnside, turnmillis[3], turntime[3], plchan[PLCHAN_MAX], wschan[WS_CHANS], sschan[2],
         lasthit, lastteamhit, lastkill, lastattacker, lastpoints, quake, wasfiring, lastfoot, lastdir, sprinttime, dropkickmillis, dropkickstart, lastdropkick, emote, emotetime, emoteend;
     float deltayaw, deltapitch, newyaw, newpitch, stunscale, stungravity, turnangle[3], lastyaw, lastpitch;
-    bool action[AC_MAX], conopen, k_up, k_down, k_left, k_right, obliterated, headless, corpse, blockedworld; // corpse: died in a way that leaves a body; blockedworld: slid against the world this move, not only against players
+    bool action[AC_MAX], conopen, k_up, k_down, k_left, k_right, obliterated, headless, corpse, blockedworld, brokenup; // corpse: died in a way that leaves a body; brokenup: and it has come apart since; blockedworld: slid against the world this move, not only against players
     vec tag[TAG_MAX];
     vec2 rotvel;
     string hostip, name, handle, steamid, info, obit;
@@ -1586,12 +1586,13 @@ struct gameent : dynent, clientstate
     vec fullpos; // and where that was
     vec suckdir; // which way a janitor's suction reaches
     float suckamt; // and how strong it is
+    float bodydamage; // what their body has taken since they died
     int prizecycle, prizestart; // which of the shared prize pulses was last seen, and when the one showing started
 
     gameent() : edit(NULL), ai(NULL), weapheldlod(0), team(T_NEUTRAL), clientnum(-1), privilege(PRIV_NONE), cplast(0), lastupdate(0), lastpredict(0), plag(0), ping(0),
-        totaldamage(0), smoothmillis(-1), lastattacker(-1), lastpoints(0), quake(0), wasfiring(-1), conopen(false), k_up(false), k_down(false), k_left(false), k_right(false), obliterated(false), blockedworld(false),
+        totaldamage(0), smoothmillis(-1), lastattacker(-1), lastpoints(0), quake(0), wasfiring(-1), conopen(false), k_up(false), k_down(false), k_left(false), k_right(false), obliterated(false), blockedworld(false), brokenup(false),
         weaponfx(NULL), impulsefx(NULL), flashlightfx(NULL), prizefx(NULL), envfx(NULL), armfx(NULL), movefx(NULL), lockfx(NULL), suckfx(NULL), fullfx(NULL), projchain(NULL),
-        lastcollect(0), nextcough(0), fullsince(0), fullmillis(0), fullpos(0, 0, 0), suckdir(0, 0, -1), suckamt(0), prizecycle(-1), prizestart(0)
+        lastcollect(0), nextcough(0), fullsince(0), fullmillis(0), fullpos(0, 0, 0), suckdir(0, 0, -1), suckamt(0), bodydamage(0), prizecycle(-1), prizestart(0)
     {
         type = ENT_PLAYER;
         memset(vanityheldlods, 0, sizeof(vanityheldlods));
@@ -2043,7 +2044,8 @@ struct gameent : dynent, clientstate
         lastyaw = lastpitch = 0;
         rotvel = vec2(0);
         obit[0] = '\0';
-        obliterated = headless = corpse = false;
+        obliterated = headless = corpse = brokenup = false;
+        bodydamage = 0;
         stuns.shrink(0);
         recoils.shrink(0);
         used.shrink(0);
@@ -2935,22 +2937,23 @@ struct copiedlook
 {
     struct part
     {
-        const char *tag, *mdl;
+        const char *tag, *mdl, *loose; // loose: once it's come off
+        int vanity;
         bool noflip, head; // head: shown from any distance
         uchar heldlod; // which LOD it was last drawn with, see modelstate
 
-        part() : tag(NULL), mdl(NULL), noflip(false), head(false), heldlod(0) {}
+        part() : tag(NULL), mdl(NULL), loose(NULL), vanity(-1), noflip(false), head(false), heldlod(0) {}
     };
 
     const char *mdl;
     float size;
-    int mixer, numworn;
+    int actortype, mixer, numworn;
     bvec material[MAXMDLMATERIALS];
     vec4 matbright;
     bool mirrored, headless;
     part worn[VANITYMAX];
 
-    copiedlook() : mdl(NULL), size(1), mixer(-1), numworn(0), matbright(1, 1, 1, 1), mirrored(false), headless(false) {}
+    copiedlook() : mdl(NULL), size(1), actortype(0), mixer(-1), numworn(0), matbright(1, 1, 1, 1), mirrored(false), headless(false) {}
 };
 
 struct projent : dynent
@@ -2960,10 +2963,12 @@ struct projent : dynent
     vec from, dest, norm, inertia, sticknrm, stickpos, effectpos, trailpos, lastgood,
         poseoff; // how far what's drawn starts from where it is, to be where it was on its owner
     int addtime, lifetime, lifemillis, waittime, spawntime, fadetime, lastradial, lastgrass, lasteffect, lastbounce, lastsuck, beenused, extinguish, stuck;
-    float movement, distance, lifespan, lifesize, speedmin, speedmax;
+    float movement, distance, lifespan, lifesize, speedmin, speedmax, bodysize, // bodysize: of who it came off
+        bodydamage; // what a body has taken
     bool local, limited, escaped, child, bounced, sized, // sized: by its model, once that's there
         posed, // started where it was on its owner, so is there in full from the first
-        mirrored; // part of a left-hander, or thrown by one
+        mirrored, // part of a left-hander, or thrown by one
+        burst; // thrown about by someone being blown apart
     int projtype, projcollide, interacts;
     float elasticity, relativity, liquidcoast;
     int seqid, schan, id, weap, flags, fromweap, fromflags, value, collidezones;
@@ -3018,9 +3023,10 @@ struct projent : dynent
         addtime = lifetime = lifemillis = waittime = spawntime = fadetime = lastradial = lastgrass = lasteffect = lastbounce = lastsuck = beenused = flags = fromflags = 0;
         seqid = schan = id = weap = fromweap = value = -1;
         movement = distance = lifespan = speedmin = speedmax = 0;
-        curscale = lifesize = 1;
+        bodydamage = 0;
+        curscale = lifesize = bodysize = 1;
         extinguish = stuck = interacts = 0;
-        limited = escaped = child = bounced = sized = mirrored = false;
+        limited = escaped = child = bounced = sized = mirrored = burst = false;
         projcollide = BOUNCE_GEOM|BOUNCE_PLAYER;
         material = bvec(255, 255, 255);
         if(effect) effect->unhook();
@@ -3029,7 +3035,7 @@ struct projent : dynent
 
     bool ready(bool used = true)
     {
-        if((owner || look) && (!used || projtype == PROJ_SHOT || !beenused) && waittime <= 0 && state != CS_DEAD)
+        if((owner || look || projtype == PROJ_GIB || projtype == PROJ_DEBRIS) && (!used || projtype == PROJ_SHOT || !beenused) && waittime <= 0 && state != CS_DEAD)
             return true;
         return false;
     }
@@ -3170,7 +3176,7 @@ namespace projs
     extern void reset();
     extern void update();
     extern projent *findprojseq(int type, int id);
-    extern projent *create(const vec &from, const vec &to, bool local, gameent *d, int type, int fromweap, int fromflags, int lifetime, int lifemillis, int waittime, int speed, int id = 0, int weap = -1, int value = -1, int flags = 0, float scale = 1, bool child = false, gameent *target = NULL);
+    extern projent *create(const vec &from, const vec &to, bool local, gameent *d, int type, int fromweap, int fromflags, int lifetime, int lifemillis, int waittime, int speed, int id = 0, int weap = -1, int value = -1, int flags = 0, float scale = 1, bool child = false, gameent *target = NULL, const copiedlook *look = NULL);
     extern void requestgibs();
     extern void removelooks();
     extern void leavebody(gameent *d);
@@ -3180,7 +3186,7 @@ namespace projs
     extern void sticky(gameent *d, int id, vec &norm, vec &pos, gameent *f = NULL);
     extern void shootv(int weap, int flags, int sub, int offset, float scale, vec &from, vec &dest, vector<shotmsg> &shots, gameent *d, bool local, gameent *v = NULL);
     extern void drop(gameent *d, int weap, int ent, int ammo = -1, bool local = true, int targ = -1, int index = 0, int count = 1, gameent *target = NULL);
-    extern void pose(projent &proj, const vec &o, float yaw, float pitch, float roll);
+    extern void pose(projent &proj, const vec &o, const vec &middle, float yaw, float pitch, float roll);
     extern projent *dropat(gameent *d, int weap, int ent, int ammo, bool local, const vec &pos, const vec &vel);
     extern void render();
 }
@@ -3334,7 +3340,10 @@ namespace game
     extern void timeupdate(int state, int remain, int elapsed, int wait = 0);
     extern void footstep(gameent *d, int curfoot = -1);
     extern int mixerresolve(const char *id);
-    extern void copylook(gameent *d, copiedlook &look);
+    extern void copylook(gameent *d, copiedlook &look, bool whole = false);
+    extern const actorpart *partlist(int actortype);
+    extern bool liesdead(gameent *d);
+    extern void breakbody(dynent *d, const vec &vel, int weap, int flags);
     extern void setlook(const copiedlook &look, modelstate &mdl);
     extern void renderbody(projent &proj);
     extern void getplayermixer(gameent *d, modelstate &mdl, int third = 0);

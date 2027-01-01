@@ -1381,8 +1381,15 @@ namespace game
     // whether the body they have now stays when they respawn or leave
     bool leavesbody(gameent *d)
     {
-        if(!d->corpse || !d->isnotalive() || d->obliterated || !actors[clamp(d->actortype, 0, A_MAX - 1)].isplayer || !corpsefade || !bodyallowed()) return false;
+        if(!d->corpse || !d->isnotalive() || d->obliterated || d->brokenup || !actors[clamp(d->actortype, 0, A_MAX - 1)].isplayer || !corpsefade || !bodyallowed()) return false;
         return !bodylost(d->center());
+    }
+
+    // whether they've fallen over and are lying there without a ragdoll
+    bool liesdead(gameent *d)
+    {
+        if(d->ragdoll || deathanim != 1 || !leavesbody(d)) return false;
+        return lastmillis - d->lastpain >= dyingtime(d, playertypes[d->playerbody()][1]);
     }
 
     // how much of a player or enemy there is to see as they appear and go away, which isn't see-through but missing in places
@@ -2817,8 +2824,20 @@ namespace game
         hiteffect(weap, flags, fromweap, fromflags, damage, d, v, dir, vel, dist, v == player1 || v->ai);
     }
 
-    // where the parts of a body and what it wears are, taken as it's blown apart so they come off from there
-    struct gibposes
+    const actorpart *partlist(int actortype)
+    {
+        switch(actortype)
+        {
+            case A_PLAYER: case A_BOT: return playerparts;
+            case A_JANITOR: return janitorparts;
+            default: return NULL;
+        }
+    }
+
+    static bool getbodystate(projent &proj, modelstate &mdl);
+
+    // someone coming apart as they die, or a body doing so later: how it looks, where the parts of it and what it wears are, and how they move
+    static struct gibsource
     {
         struct gibpose
         {
@@ -2829,160 +2848,227 @@ namespace game
             bool found() const { return !tag.a.iszero(); }
         } parts[MAXACTORPARTS], worn[VANITYMAX];
 
-        static const actorpart *partlist(gameent *d)
-        {
-            switch(d->actortype)
-            {
-                case A_PLAYER: case A_BOT: return playerparts;
-                case A_JANITOR: return janitorparts;
-                default: return NULL;
-            }
-        }
+        copiedlook look;
+        gameent *owner; // NULL for a body, as whoever's it was may have moved on
+        dynent *body;
+        vec middle, shove;
 
-        // has to be before they're dead, which changes how their model is posed
-        void update(gameent *d)
+        void setpose(dynent *d, const char *mdlname, modelstate &mdl)
         {
             loopi(MAXACTORPARTS) parts[i].reset();
             loopi(VANITYMAX) worn[i].reset();
+            if(!mdlname || !*mdlname) return;
 
             modelattach attached[MAXACTORPARTS + VANITYMAX + 1];
             int count = 0;
-            const actorpart *list = partlist(d);
-            if(list) loopi(actors[d->actortype].parts) attached[count++] = modelattach(list[i].tag, &parts[i].pos, &parts[i].tag);
-
-            vanitybuild(d);
-            bool found[VANITYMAX] = {false};
-            loopv(d->vitems) if(vanities.inrange(d->vitems[i]))
+            const actorpart *list = partlist(look.actortype);
+            if(list) loopi(actors[look.actortype].parts) attached[count++] = modelattach(list[i].tag, &parts[i].pos, &parts[i].tag);
+            loopi(look.numworn)
             {
-                vanity &v = vanities[d->vitems[i]];
-                if(found[v.type]) continue;
-                found[v.type] = true;
-                attached[count++] = modelattach(v.tag, &worn[v.type].pos, &worn[v.type].tag);
+                gibpose &p = worn[vanities[look.worn[i].vanity].type];
+                attached[count++] = modelattach(look.worn[i].tag, &p.pos, &p.tag);
             }
             if(!count) return;
-
-            modelstate mdl;
-            const char *mdlname = getplayerstate(d, mdl, 1, d->curscale, MDL_NORENDER|MDL_NOBATCH);
-            if(!mdlname || !*mdlname) return;
-            if(d == focus) mdl.flags |= MDL_NOLOD; // as it's drawn
             mdl.attached = attached;
             rendermodel(mdlname, mdl, d);
         }
 
-        // where a part is when the model can't say
-        static vec partpos(gameent *d, int n)
+        // where everything on someone is, which has to be before they're dead as that changes how their model is posed
+        void setpose(gameent *d)
         {
-            const actorpart *list = partlist(d);
-            if(!list || n < 0 || n >= actors[d->actortype].parts) return d->center();
+            copylook(d, look, true);
+            modelstate mdl;
+            const char *mdlname = getplayerstate(d, mdl, 1, d->curscale, MDL_NORENDER|MDL_NOBATCH);
+            if(d == focus) mdl.flags |= MDL_NOLOD; // as it's drawn
+            setpose(d, mdlname, mdl);
+        }
+
+        void setowner(gameent *d)
+        {
+            copylook(d, look, true);
+            body = owner = d;
+            middle = d->center();
+            shove = vec(0, 0, 0);
+        }
+
+        void setbody(dynent *d, const vec &vel)
+        {
+            body = d;
+            owner = NULL;
+            middle = d->ragdoll ? d->center() : d->feetpos(d->radius);
+            shove = vel;
+            modelstate mdl;
+            const char *mdlname = NULL;
+            if(projent::is(d))
+            {
+                projent &proj = *(projent *)d;
+                look = *proj.look;
+                if(getbodystate(proj, mdl)) mdlname = look.mdl;
+                mdl.flags |= MDL_NORENDER|MDL_NOBATCH;
+            }
+            else
+            {
+                gameent *g = (gameent *)d;
+                copylook(g, look);
+                mdlname = getplayerstate(g, mdl, 1, g->curscale, MDL_NORENDER|MDL_NOBATCH);
+            }
+            setpose(d, mdlname, mdl);
+        }
+
+        bool shownear() const
+        {
+            return vanitymodels && (body == focus || middle.squaredist(camera1->o) <= vanitymaxdist*vanitymaxdist);
+        }
+
+        // where a part is when the model can't say
+        vec partpos(int n) const
+        {
+            const actorpart *list = partlist(look.actortype);
+            if(!owner || !list || n < 0 || n >= actors[look.actortype].parts) return middle;
 
             vec left, ahead;
-            vecfromyawpitch(d->yaw, 0, 0, d->handside(), left);
-            vecfromyawpitch(d->yaw, 0, 1, 0, ahead);
-            return d->feetpos(list[n].z*d->height).add(left.mul(list[n].x*d->height)).add(ahead.mul(list[n].y*d->height));
+            vecfromyawpitch(owner->yaw, 0, 0, owner->handside(), left);
+            vecfromyawpitch(owner->yaw, 0, 1, 0, ahead);
+            return owner->feetpos(list[n].z*owner->height).add(left.mul(list[n].x*owner->height)).add(ahead.mul(list[n].y*owner->height));
         }
-    } gibposes;
 
-    // what: 1 vanities, 2 body pieces, gibs and debris, 4 carried items; force drops every matching vanity, past the chance, distance and limit
-    void spawngibs(int weap, int flags, int damage, gameent *d, gameent *v, vector<gameent *> &assist, int style, int material, int what = 7, bool force = false)
+        vec wornpos(const vanity &v) const
+        {
+            const vec *tag = owner ? owner->placetag(v.place) : NULL;
+            return tag ? *tag : middle;
+        }
+
+        projent *throwpart(const vec &pos, float up, int type, int weap, int flags, int wait, int speed, int id = 0, int head = -1) const
+        {
+            vec from = pos;
+            if(!owner)
+            {   // what came off someone is kept on their side of a wall already
+                vec dir = vec(pos).sub(middle);
+                float dist = dir.magnitude();
+                if(dist > 1e-3f)
+                {
+                    dir.div(dist);
+                    float blocked = raycube(middle, dir, dist, RAY_CLIPMAT|RAY_ALPHAPOLY);
+                    if(blocked < dist) from = vec(dir).mul(max(blocked - 1, 0.f)).add(middle);
+                }
+            }
+            return projs::create(from, vec(from).addz(up), true, owner, type, weap, flags, rnd(gibfade) + gibfade, 0, wait, speed, -1, id, head, 0, 1, false, NULL, &look);
+        }
+
+        // keeps it going the way that part of the body was
+        void carry(projent *p, const vec &pos) const
+        {
+            if(!owner) p->vel.add(body->ragdoll ? ragdollspeed(body, pos) : shove);
+        }
+    } gibs;
+
+    // what comes off what gibs was last set to. what: 1 vanities, 2 body pieces, gibs and debris; force drops every matching vanity, past the chance, distance and limit
+    static void spawngibs(int weap, int flags, int damage, int health, bool obliterated, bool headless, int what = 3, bool force = false)
     {
-        if(giblimit || force)
+        if(!giblimit && !force) return;
+
+        const copiedlook &look = gibs.look;
+        int gibcount = 0, missed = 0;
+        if(what&1 && (gibchancevanity || force) && (headless || obliterated))
         {
-            int gibcount = 0, missed = 0;
-            if(what&1 && (gibchancevanity || force) && (d->headless || d->obliterated))
+            bool check = force ? vanitymodels != 0 : gibs.shownear();
+            loopi(look.numworn)
             {
-                int head = vanitybuild(d), found[VANITYMAX] = {0};
-                bool check = force ? vanitymodels != 0 : vanitycheck(d);
-                loopvk(d->vitems)
+                const copiedlook::part &p = look.worn[i];
+                const vanity &v = vanities[p.vanity];
+                if(!(v.cond&(obliterated ? 4 : 2))) continue;
+                if(v.type && (!check || (!force && rnd(101) > gibchancevanity)))
                 {
-                    int n = d->vitems[k];
-                    if(!vanities.inrange(n)) continue;
-
-                    if(found[vanities[n].type]) continue; // skip ignored vanities
-                    found[vanities[n].type]++;
-
-                    if(!(vanities[n].cond&(d->obliterated ? 4 : 2))) continue;
-                    if(vanities[n].type ? !check || (!force && rnd(101) > gibchancevanity) : !actors[d->actortype].hashead)
-                    {
-                        missed++;
-                        continue;
-                    }
-
-                    const gibposes::gibpose &worn = gibposes.worn[vanities[n].type];
-                    const vec *tag = d->placetag(vanities[n].place);
-                    vec pos = tag ? *tag : d->center();
-                    float yaw = 0, pitch = 0, roll = 0;
-                    bool posed = worn.found() && loosepose(vanityfname(d, n, head, true), vanityfname(d, n, head), worn.tag, d->curscale, d->lefthanded, !vanityflips(n), pos, yaw, pitch, roll);
-
-                    projent *p = projs::create(pos, vec(pos).addz(rnd(d->obliterated ? 64 : 8)), true, d, PROJ_VANITY, weap, flags, rnd(gibfade) + gibfade, 0, 0, rnd(50) + 10, -1, n, head);
-                    if(posed) projs::pose(*p, pos, yaw, pitch, roll);
-
-                    if(!force && ++gibcount >= giblimit) return;
+                    missed++;
+                    continue;
                 }
-            }
 
-            if(what&2 && giblimit && gibchancepieces)
-            {
-                if(d->obliterated && actors[d->actortype].parts)
-                {
-                    loopi(actors[d->actortype].parts)
-                    {
-                        if(rnd(101) > gibchancepieces)
-                        {
-                            missed++;
-                            continue;
-                        }
+                const gibsource::gibpose &worn = gibs.worn[v.type];
+                vec pos = gibs.wornpos(v);
+                float yaw = 0, pitch = 0, roll = 0;
+                bool posed = worn.found() && loosepose(p.loose, p.mdl, worn.tag, look.size, look.mirrored, p.noflip, pos, yaw, pitch, roll);
 
-                        const gibposes::gibpose &part = gibposes.parts[i];
-                        vec pos = gibposes.partpos(d, i);
-                        float yaw = 0, pitch = 0, roll = 0;
-                        bool posed = part.found() && loosepose(NULL, NULL, part.tag, d->curscale, d->lefthanded, false, pos, yaw, pitch, roll);
+                projent *proj = gibs.throwpart(pos, rnd(obliterated ? 64 : 8), PROJ_VANITY, weap, flags, 0, rnd(50) + 10, p.vanity);
+                if(posed) projs::pose(*proj, pos, gibs.middle, yaw, pitch, roll);
+                gibs.carry(proj, pos);
 
-                        projent *p = projs::create(pos, vec(pos).addz(rnd(64)), true, d, PROJ_PIECE, weap, flags, rnd(gibfade) + gibfade, 0, 0, rnd(50) + 10, -1, i);
-                        if(posed) projs::pose(*p, pos, yaw, pitch, roll);
-
-                        if(++gibcount >= giblimit) return;
-                    }
-                }
-                else missed += actors[d->actortype].parts;
-
-                int hp = max(d->gethealth(gamemode, mutators), 1), divisor = int(ceilf(d->obliterated ? hp * gibobliterated : (d->headless ? hp * gibheadless : hp * gibdamage))),
-                    count = max(int(ceilf(damage / float(divisor))), 1), amt = clamp(rnd(count) + count + missed, 1, gibpieces);
-
-                loopi(amt)
-                {
-                    if(rnd(101) > gibchancepieces) continue;
-
-                    vec pos = d->center();
-                    projs::create(pos, vec(pos).addz(rnd(d->obliterated ? 64 : 8)), true, d, A(d->actortype, abilities)&(1<<A_A_LIVING) ? PROJ_GIB : PROJ_DEBRIS, weap, flags, rnd(gibfade) + gibfade, 0, rnd(100) + 1, rnd(d->obliterated || d->headless ? 50 : 25) + 10);
-
-                    if(++gibcount >= giblimit) return;
-                }
+                if(!force && ++gibcount >= giblimit) return;
             }
         }
 
-        if(what&4 && gibchancecollects)
+        if(what&2 && giblimit && gibchancepieces)
         {
-            int count = 0, limit = max(giblimit, 5);
-
-            while(!d->collects.empty())
+            int numparts = actors[look.actortype].parts;
+            if(obliterated) loopi(numparts)
             {
-                int n = rnd(d->collects.length());
-                if(rnd(101) > gibchancecollects)
+                if(rnd(101) > gibchancepieces)
                 {
-                    d->collects.remove(n);
-                    continue; // let's just say it gets destroyed
+                    missed++;
+                    continue;
                 }
 
-                projent *p = projs::create(d->o, vec(d->o).add(vec(rnd(21)-10, rnd(21)-10, rnd(61)-10)), true, d, d->collects[n].type, weap, flags, (rnd(gibfade) + gibfade) / 4, 0, rnd(500) + 1, rnd(d->obliterated ? 50 : 25) + 10);
-                if(p)
-                {
-                    p->mdlname = d->collects[n].name;
-                    p->lifesize = clamp((d->collects[n].size * 0.25f) + ((rnd(31) - 10) / 100.f), 0.05f, 0.25f);
-                }
+                const gibsource::gibpose &part = gibs.parts[i];
+                vec pos = gibs.partpos(i);
+                float yaw = 0, pitch = 0, roll = 0;
+                bool posed = part.found() && loosepose(NULL, NULL, part.tag, look.size, look.mirrored, false, pos, yaw, pitch, roll);
 
-                d->collects.remove(n);
-                if(++count >= limit) return;
+                projent *proj = gibs.throwpart(pos, rnd(64), PROJ_PIECE, weap, flags, 0, rnd(50) + 10, i);
+                if(posed) projs::pose(*proj, pos, gibs.middle, yaw, pitch, roll);
+                gibs.carry(proj, pos);
+
+                if(++gibcount >= giblimit) return;
             }
+            else missed += numparts;
+
+            int divisor = int(ceilf(health*(obliterated ? gibobliterated : (headless ? gibheadless : gibdamage)))),
+                count = max(int(ceilf(damage / float(divisor))), 1), amt = clamp(rnd(count) + count + missed, 1, gibpieces),
+                type = A(look.actortype, abilities)&(1<<A_A_LIVING) ? PROJ_GIB : PROJ_DEBRIS;
+            loopi(amt)
+            {
+                if(rnd(101) > gibchancepieces) continue;
+
+                projent *proj = gibs.throwpart(gibs.middle, rnd(obliterated ? 64 : 8), type, weap, flags, rnd(100) + 1, rnd(obliterated || headless ? 50 : 25) + 10);
+                gibs.carry(proj, gibs.middle);
+
+                if(++gibcount >= giblimit) return;
+            }
+        }
+    }
+
+    // a body that has taken too much comes apart as its owner would have
+    void breakbody(dynent *d, const vec &vel, int weap, int flags)
+    {
+        gibs.setbody(d, vel);
+        spawngibs(weap, flags, corpsehealth, corpsehealth, true, false);
+        emitsoundpos(S_SPLOSH, gibs.middle);
+        if(gameent::is(d)) ((gameent *)d)->brokenup = true;
+    }
+
+    // what someone was carrying
+    static void spawncollects(int weap, int flags, gameent *d)
+    {
+        if(!gibchancecollects) return;
+
+        int count = 0, limit = max(giblimit, 5);
+
+        while(!d->collects.empty())
+        {
+            int n = rnd(d->collects.length());
+            if(rnd(101) > gibchancecollects)
+            {
+                d->collects.remove(n);
+                continue; // let's just say it gets destroyed
+            }
+
+            projent *p = projs::create(d->o, vec(d->o).add(vec(rnd(21)-10, rnd(21)-10, rnd(61)-10)), true, d, d->collects[n].type, weap, flags, (rnd(gibfade) + gibfade) / 4, 0, rnd(500) + 1, rnd(d->obliterated ? 50 : 25) + 10);
+            if(p)
+            {
+                p->mdlname = d->collects[n].name;
+                p->lifesize = clamp((d->collects[n].size * 0.25f) + ((rnd(31) - 10) / 100.f), 0.05f, 0.25f);
+            }
+
+            d->collects.remove(n);
+            if(++count >= limit) return;
         }
     }
 
@@ -3001,7 +3087,7 @@ namespace game
             return;
         }
 
-        gibposes.update(d);
+        gibs.setpose(d);
 
         bool obliterated = d->obliterated, headless = d->headless;
         static vector<gameent::collectlist> collects;
@@ -3010,10 +3096,12 @@ namespace game
 
         d->obliterated = (style&2) != 0;
         d->headless = (style&1) != 0;
-        static vector<gameent *> assist;
-        assist.setsize(0);
         // HIT_JANITOR keeps the pieces from being junk a janitor collects toward a prize
-        spawngibs(-1, HIT_JANITOR, d->gethealth(gamemode, mutators), d, d, assist, d->obliterated ? FRAG_OBLITERATE : FRAG_HEADSHOT, 0, what == INT_MIN ? 1 : what, true);
+        if(what == INT_MIN) what = 1;
+        int health = max(d->gethealth(gamemode, mutators), 1);
+        gibs.setowner(d);
+        spawngibs(-1, HIT_JANITOR, health, health, d->obliterated, d->headless, what, true);
+        if(what&4) spawncollects(-1, HIT_JANITOR, d);
 
         d->obliterated = obliterated;
         d->headless = headless;
@@ -3026,7 +3114,7 @@ namespace game
     {
         d->lastregen = d->lastregenamt = 0;
         d->lastpain = lastmillis;
-        if(giblimit && (style&(FRAG_OBLITERATE|FRAG_HEADSHOT) || flags&HIT_PRIZE)) gibposes.update(d);
+        if(giblimit && (style&(FRAG_OBLITERATE|FRAG_HEADSHOT) || flags&HIT_PRIZE)) gibs.setpose(d);
         d->state = CS_DEAD;
         d->obliterated = (style&FRAG_OBLITERATE) != 0 || (flags&HIT_PRIZE) != 0;
         d->headless = (style&FRAG_HEADSHOT) != 0;
@@ -3210,7 +3298,9 @@ namespace game
         if(m_bomber(gamemode)) bomber::killed(d, v);
         ai::killed(d, v);
 
-        spawngibs(weap, flags, damage, d, v, assist, style, material);
+        gibs.setowner(d);
+        spawngibs(weap, flags, damage, max(d->gethealth(gamemode, mutators), 1), d->obliterated, d->headless);
+        spawncollects(weap, flags, d);
         emitsound(d->actortype >= A_ENEMY || d->obliterated ? S_SPLOSH : S_DEATH, getplayersoundpos(d), d, &d->plchan[PLCHAN_VOICE]);
     }
 
@@ -4453,7 +4543,8 @@ namespace game
             checkcamera();
             if(player1->isnotalive())
             {
-                if(player1->ragdoll) moveragdoll(player1);
+                if(player1->brokenup) {} // stays where it was, as the camera is there
+                else if(player1->ragdoll) moveragdoll(player1);
                 else if(lastmillis-player1->lastpain < 5000)
                     physics::move(player1, 10, true);
             }
@@ -5312,11 +5403,13 @@ namespace game
         if(mixers.inrange(playermix)) mdl.mixer = mixers[playermix].loadtex(third == 0);
     }
 
-    void copylook(gameent *d, copiedlook &look)
+    // whole: with what is about to come off as well
+    void copylook(gameent *d, copiedlook &look, bool whole)
     {
         const actor &a = actors[clamp(d->actortype, 0, A_MAX - 1)];
         look.mdl = a.isplayer ? playertypes[d->playerbody()][1] : a.mdl;
         look.size = d->curscale;
+        look.actortype = d->actortype;
         look.mirrored = a.isplayer && d->lefthanded;
         look.headless = d->headless;
         look.mixer = playermixer(d);
@@ -5333,7 +5426,7 @@ namespace game
         {
             if(!vanities.inrange(d->vitems[i])) continue;
             int n = d->vitems[i], type = vanities[n].type;
-            if(found[type] || (!type && !a.hashead) || (look.headless && vanities[n].cond&2)) continue;
+            if(found[type] || (!type && !a.hashead) || (look.headless && !whole && vanities[n].cond&2)) continue;
             found[type] = true;
             bool shown = drawn && d->look.parts[type]; // what it was last drawn with, which needs no name worked out
             const char *file = shown ? d->look.parts[type] : vanityfname(d, n, head);
@@ -5343,6 +5436,8 @@ namespace game
             p.heldlod = d->vanityheldlods[0][type];
             p.tag = vanities[n].tag;
             p.mdl = file;
+            p.loose = vanities[n].cond&6 ? vanityfname(d, n, head, true) : NULL;
+            p.vanity = n;
             p.noflip = shown ? d->look.partnoflip[type] : !vanityflips(n);
         }
     }
@@ -5592,7 +5687,7 @@ namespace game
     void renderplayer(gameent *d, int third, float size, int flags = 0, const vec4 &color = vec4(1, 1, 1, 1), bool vanitypoints = false)
     {
         float shown = d != previewent ? shownfade(d) : 1.0f;
-        if(d->isspectator() || (!d->isalive() && (color.a <= 0 || shown <= 0)) || d->obliterated) return;
+        if(d->isspectator() || (!d->isalive() && (color.a <= 0 || shown <= 0)) || d->obliterated || d->brokenup) return;
 
         modelstate mdl;
         modelattach mdlattach[VANITYMAX + ATTACHMENTMAX];
@@ -5642,17 +5737,12 @@ namespace game
         rendermodel(mdlname, mdl, e);
     }
 
-    // a body someone left behind, drawn as they were when it was still theirs
-    void renderbody(projent &proj)
+    // how a body someone left behind lies, returning whether there is one
+    static bool getbodystate(projent &proj, modelstate &mdl)
     {
         bool posed = proj.value >= 0;
-        if(!proj.look || !proj.look->mdl || (!posed && !proj.ragdoll)) return; // without its ragdoll it would stand up and fall again
+        if(!proj.look || !proj.look->mdl || (!posed && !proj.ragdoll)) return false; // without its ragdoll it would stand up and fall again
 
-        copiedlook &look = *proj.look;
-        float shown = bodyshown(proj.lifetime);
-        if(shown <= 0) return;
-
-        modelstate mdl;
         mdl.anim = posed && lastmillis - proj.spawntime >= proj.value ? ANIM_DEAD|ANIM_LOOP|ANIM_NOPITCH : ANIM_DYING|ANIM_NOPITCH;
         if(!posed) mdl.anim |= ANIM_RAGDOLL;
         mdl.anim |= (ANIM_IDLE|ANIM_LOOP)<<ANIM_SECONDARY;
@@ -5660,11 +5750,22 @@ namespace game
         mdl.o = proj.feetpos();
         mdl.yaw = proj.yaw;
         mdl.pitch = proj.pitch;
-        mdl.size = look.size;
+        mdl.size = proj.look->size;
+        if(proj.look->mirrored) mdl.flags |= MDL_FLIPH;
+        return true;
+    }
+
+    // drawn as they were when it was still theirs
+    void renderbody(projent &proj)
+    {
+        float shown = bodyshown(proj.lifetime);
+        modelstate mdl;
+        if(shown <= 0 || !getbodystate(proj, mdl)) return;
+
+        copiedlook &look = *proj.look;
         mdl.vanish = 1 - shown;
         mdl.materialise = true;
-        mdl.flags = MDL_CULL_VFC|MDL_CULL_OCCLUDED;
-        if(look.mirrored) mdl.flags |= MDL_FLIPH;
+        mdl.flags |= MDL_CULL_VFC|MDL_CULL_OCCLUDED;
         if(fullbrightfocus&1) mdl.flags |= MDL_FULLBRIGHT;
         if(playershadow < 2 || camera1->o.squaredist(proj.o) > playershadowdist*playershadowdist) mdl.flags |= MDL_NOSHADOW;
         setlook(look, mdl);
@@ -5688,7 +5789,7 @@ namespace game
 
     void rendercheck(gameent *d, bool third)
     {
-        if(d->obliterated) return;
+        if(d->obliterated || d->brokenup) return;
 
         float blend = opacity(d, third) * shownfade(d);
 

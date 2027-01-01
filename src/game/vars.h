@@ -655,6 +655,9 @@ GVAR(IDF_GAMEMOD, 0, giblimit, 0, 25, VAR_MAX); // max in one burst
 GVAR(IDF_GAMEMOD, 0, gibpieces, 1, 10, VAR_MAX); // max pieces
 GVAR(IDF_GAMEMOD, 0, gibfade, 1, 60000, VAR_MAX); // rnd(this) + this
 GVAR(IDF_GAMEMOD, 0, corpsefade, 0, 60000, VAR_MAX); // counted from the death
+GVAR(IDF_GAMEMOD, 0, corpsehealth, 0, 3000, VAR_MAX); // damage a body takes before it breaks up, 0 = it never does
+GFVAR(IDF_GAMEMOD, 0, corpseblastscale, 0, 4, FVAR_MAX); // of the damage of explosions
+GVAR(IDF_GAMEMOD, 0, corpsegrace, 0, 1000, VAR_MAX); // time after the death in which it takes none
 GFVAR(IDF_GAMEMOD, 0, corpsepushscale, 0, 1, FVAR_MAX); // of hitpush
 GVAR(IDF_GAMEMOD, 0, gibchancevanity, 0, 75, 100); // percentage chance
 GVAR(IDF_GAMEMOD, 0, gibchancepieces, 0, 75, 100); // percentage chance

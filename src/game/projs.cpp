@@ -1077,9 +1077,9 @@ namespace projs
                             }
                             // proj.o = proj.owner->headtag();
                             // proj.o.z -= proj.owner->zradius*0.125f;
-                            proj.lifesize *= proj.owner->curscale;
                         }
-                        proj.vel.add(vec(rnd(101)-50, rnd(101)-50, rnd(101)-50).mul((proj.speed / 100.f) * (proj.owner && proj.owner->obliterated ? 8 : 1)));
+                        proj.lifesize *= proj.bodysize;
+                        proj.vel.add(vec(rnd(101)-50, rnd(101)-50, rnd(101)-50).mul((proj.speed / 100.f) * (proj.burst ? 8 : 1)));
                     }
 
                     float buoy = gibbuoyancymax;
@@ -1115,8 +1115,8 @@ namespace projs
                         case 1: proj.mdlname = "projectiles/debris/debris02"; break;
                         case 0: default: proj.mdlname = "projectiles/debris/debris01"; break;
                     }
-                    if(proj.owner) proj.lifesize *= proj.owner->curscale;
-                    proj.vel.add(vec(rnd(101)-50, rnd(101)-50, rnd(101)-50).mul((proj.speed / 100.f) * (proj.owner && proj.owner->obliterated ? 8 : 1)));
+                    proj.lifesize *= proj.bodysize;
+                    proj.vel.add(vec(rnd(101)-50, rnd(101)-50, rnd(101)-50).mul((proj.speed / 100.f) * (proj.burst ? 8 : 1)));
                 }
                 proj.relativity = 0.f;
                 proj.elasticity = debriselasticity;
@@ -1244,15 +1244,13 @@ namespace projs
                 {
                     switch(proj.projtype)
                     {
-                        case PROJ_VANITY: proj.mdlname = game::vanityfname(proj.owner, proj.weap, proj.value, true); break;
+                        case PROJ_VANITY:
+                            if(proj.look) loopi(proj.look->numworn) if(proj.look->worn[i].vanity == proj.weap) proj.mdlname = proj.look->worn[i].loose;
+                            break;
                         case PROJ_PIECE:
                         {
-                            if(proj.owner) switch(proj.owner->actortype)
-                            {
-                                case A_PLAYER: case A_BOT: proj.mdlname = playerparts[clamp(proj.weap, 0, PLAYERPARTS-1)].filename; break;
-                                case A_JANITOR: proj.mdlname = janitorparts[clamp(proj.weap, 0, JANITORPARTS-1)].filename; break;
-                                default: break;
-                            }
+                            const actorpart *list = proj.look ? game::partlist(proj.look->actortype) : NULL;
+                            if(list) proj.mdlname = list[clamp(proj.weap, 0, actors[proj.look->actortype].parts-1)].filename;
                             if(proj.mdlname && *proj.mdlname) break;
                             // otherwise fall through
                         }
@@ -1271,8 +1269,8 @@ namespace projs
                             break;
                         }
                     }
-                    if(proj.owner) proj.lifesize = proj.owner->curscale;
-                    proj.vel.add(vec(rnd(101)-50, rnd(101)-50, rnd(101)-50).mul((proj.speed / 100.f) * (proj.owner && proj.owner->obliterated ? 8 : 1)));
+                    proj.lifesize = proj.bodysize;
+                    proj.vel.add(vec(rnd(101)-50, rnd(101)-50, rnd(101)-50).mul((proj.speed / 100.f) * (proj.burst ? 8 : 1)));
                 }
                 proj.elasticity = vanityelasticity;
                 proj.relativity = vanityrelativity;
@@ -1355,7 +1353,7 @@ namespace projs
         return NULL;
     }
 
-    projent *create(const vec &from, const vec &dest, bool local, gameent *d, int type, int fromweap, int fromflags, int lifetime, int lifemillis, int waittime, int speed, int id, int weap, int value, int flags, float scale, bool child, gameent *target)
+    projent *create(const vec &from, const vec &dest, bool local, gameent *d, int type, int fromweap, int fromflags, int lifetime, int lifemillis, int waittime, int speed, int id, int weap, int value, int flags, float scale, bool child, gameent *target, const copiedlook *look)
     {
         projent &proj = *new projent;
 
@@ -1379,17 +1377,19 @@ namespace projs
         proj.prev = proj.next = NULL;
         switch(proj.projtype)
         {
-            case PROJ_VANITY: proj.mirrored = d && d->lefthanded && game::vanityflips(weap); break;
-            case PROJ_PIECE: proj.mirrored = d && d->lefthanded; break;
             case PROJ_SHOT: proj.mirrored = d && d->lefthanded && !child && isweap(weap) && weaptype[weap].thrown[WS(flags) ? 1 : 0]; break;
             default: break;
         }
 
-        if(d && projent::haslook(type))
+        if((d || look) && projent::haslook(type))
         {
             proj.look = new copiedlook;
-            game::copylook(d, *proj.look);
+            if(look) *proj.look = *look;
+            else game::copylook(d, *proj.look);
+            proj.mirrored = proj.look->mirrored && (type != PROJ_VANITY || game::vanityflips(weap));
         }
+        proj.bodysize = look ? look->size : (d ? d->curscale : 1.f);
+        proj.burst = d ? d->obliterated : look != NULL;
 
         if(proj.projtype == PROJ_AFFINITY)
         {
@@ -1444,7 +1444,7 @@ namespace projs
     }
 
     // starts something come off its owner from exactly where it was on them, flying away from the middle of them
-    void pose(projent &proj, const vec &o, float yaw, float pitch, float roll)
+    void pose(projent &proj, const vec &o, const vec &middle, float yaw, float pitch, float roll)
     {
         proj.posed = proj.owner != game::focus || game::thirdpersonview(true); // those of someone seen from their own eyes fade in, or they'd cover the view
         proj.poseoff = vec(o).sub(proj.o); // it may have been moved out of the world
@@ -1452,8 +1452,8 @@ namespace projs
         proj.pitch = pitch;
         proj.roll = roll;
 
-        if(!proj.owner || !proj.poseoff.iszero()) return; // what was moved has been sent away from what it was in
-        vec out = vec(o).sub(proj.owner->center());
+        if(!proj.poseoff.iszero()) return; // what was moved has been sent away from what it was in
+        vec out = vec(o).sub(middle);
         out.z = max(out.z, 0.f); // feet can't go through the floor
         out.safenormalize();
         float inward = vec(proj.vel).sub(proj.inertia).dot(out); // it keeps going the way they were
@@ -1758,21 +1758,116 @@ namespace projs
 
         static bool sortx(const loosepart &a, const loosepart &b) { return a.o.x < b.o.x; }
     };
-    static vector<dynent *> bodies;
+    struct deadbody
+    {
+        dynent *d;
+        vec shove; // how hard what broke it up pushed, for one with nothing to say how it's moving
+        int weap, flags;
+        bool broken;
+
+        const void *id() const { return d->ragdoll ? (const void *)d->ragdoll : (const void *)d; } // the ragdoll stays the same when its owner goes
+
+        // one without a ragdoll lies flat on the ground, about as far each way as it was tall
+        vec middle() const { return d->ragdoll ? d->center() : d->feetpos(d->radius); }
+        float radius() const { return d->ragdoll ? d->getradius() : d->height*0.5f; }
+
+        float dist(const vec &o) const
+        {
+            if(d->ragdoll) return ragdolldist(d, o);
+            vec off = vec(o).sub(middle());
+            return vec(max(off.magnitude2() - radius(), 0.f), max(fabs(off.z) - d->radius, 0.f), 0).magnitude();
+        }
+
+        bool touch(const vec &from, const vec &to, float around, vec &pos) const
+        {
+            if(d->ragdoll) return touchragdoll(d, from, to, around, pos);
+            vec dir = vec(to).sub(from);
+            pos = vec(dir).mul(clamp(middle().sub(from).dot(dir)/max(dir.squaredlen(), 1e-6f), 0.f, 1.f)).add(from);
+            return dist(pos) <= around;
+        }
+    };
+    static vector<deadbody> bodies;
     static vector<loosepart> looseparts; // from west to east, to look only at the ones around a shot
     static float looseradius = 0; // of the widest
+
+    static void addbody(dynent *d)
+    {
+        deadbody &b = bodies.add();
+        b.d = d;
+        b.shove = vec(0, 0, 0);
+        b.weap = -1;
+        b.flags = 0;
+        b.broken = false;
+    }
 
     static void findbodies()
     {
         bodies.setsize(0);
-        if(corpsepushscale <= 0) return;
-        loopv(typeprojs[PROJ_CORPSE]) if(typeprojs[PROJ_CORPSE][i]->ragdoll) bodies.add(typeprojs[PROJ_CORPSE][i]);
+        if(corpsepushscale <= 0 && !corpsehealth) return;
+        loopv(typeprojs[PROJ_CORPSE])
+        {
+            projent *p = typeprojs[PROJ_CORPSE][i];
+            if(p->ragdoll || (p->value >= 0 && lastmillis - p->spawntime >= p->value)) addbody(p);
+        }
         int numdyns = game::numdynents();
         loopi(numdyns)
         {
-            dynent *d = game::iterdynents(i);
-            if(gameent::is(d) && d->ragdoll && ((gameent *)d)->isnotalive()) bodies.add(d);
+            gameent *d = (gameent *)game::iterdynents(i);
+            if(gameent::is(d) && d->isnotalive() && !d->brokenup && (d->ragdoll || game::liesdead(d))) addbody(d);
         }
+    }
+
+    static void removebody(dynent *d)
+    {
+        loopvrev(bodies) if(bodies[i].d == d) bodies.remove(i);
+    }
+
+    // what a shot does to a body at face value, as to a player without any of what protects one
+    static float bodyharm(const projent &proj)
+    {
+        float harm = WF(WK(proj.flags), proj.weap, damage, WS(proj.flags))*clamp(proj.curscale, 0.f, 1.f)*damagescale;
+        if(proj.owner) harm *= A(proj.owner->actortype, damage);
+        return max(harm, 0.f);
+    }
+
+    // and by going through it, where one that does damage all along does none by that
+    static float passharm(const projent &proj)
+    {
+        if(WF(WK(proj.flags), proj.weap, radialdelay, WS(proj.flags))) return 0;
+        float harm = bodyharm(proj);
+        if(WF(WK(proj.flags), proj.weap, taper, WS(proj.flags)))
+            harm *= clamp(proj.lifesize, WF(WK(proj.flags), proj.weap, tapermin, WS(proj.flags)), WF(WK(proj.flags), proj.weap, tapermax, WS(proj.flags)));
+        return harm;
+    }
+
+    // adds up until there's enough to break it up, once everything else has moved
+    static void hurtbody(deadbody &b, const projent &proj, float harm, const vec &shove)
+    {
+        if(!corpsehealth || harm <= 0 || b.broken) return;
+        bool left = projent::is(b.d);
+        if(lastmillis - (left ? ((projent *)b.d)->spawntime : ((gameent *)b.d)->lastdeath) < corpsegrace) return;
+        float &damage = left ? ((projent *)b.d)->bodydamage : ((gameent *)b.d)->bodydamage;
+        damage += harm;
+        if(damage < corpsehealth) return;
+        b.broken = true;
+        b.shove = shove;
+        b.weap = proj.weap;
+        b.flags = proj.flags;
+    }
+
+    static void breakbodies()
+    {
+        loopv(bodies) if(bodies[i].broken)
+        {
+            deadbody &b = bodies[i];
+            game::breakbody(b.d, b.shove, b.weap, b.flags);
+            if(!projent::is(b.d)) continue;
+            projent *p = (projent *)b.d;
+            typeprojs[PROJ_CORPSE].removeobj(p);
+            projs.removeobj(p);
+            delete p;
+        }
+        bodies.setsize(0);
     }
 
     static void findlooseparts()
@@ -1825,27 +1920,30 @@ namespace projs
         if(speed > limit) p.vel.mul(limit/speed);
     }
 
-    // a shot goes through bodies and loose parts without noticing, but pushes them
+    // a shot goes through bodies and loose parts without noticing, but pushes them, and bodies only take so much of it
     static void pushbodies(projent &proj, const vec &from, const vec &to)
     {
         if(proj.projtype != PROJ_SHOT || proj.limited) return;
-        float push = WF(WK(proj.flags), proj.weap, hitpush, WS(proj.flags));
+        float push = max(WF(WK(proj.flags), proj.weap, hitpush, WS(proj.flags)), 0.f), harm = passharm(proj); // one that pulls does so for as long as it lasts
         vec dir = vec(to).sub(from);
         float len = dir.magnitude();
-        if(push <= 0 || len <= 1e-3f) return; // one that pulls does so for as long as it lasts
+        if((push <= 0 && harm <= 0) || len <= 1e-3f) return;
         dir.div(len);
         // flames and the like reach further than what collides
         float reach = WF(WK(proj.flags), proj.weap, radialdelay, WS(proj.flags)) ?
             WX(WK(proj.flags), proj.weap, radial, WS(proj.flags), game::gamemode, game::mutators, proj.curscale*proj.lifesize) : 0.f;
         loopv(bodies)
         {
-            dynent *d = bodies[i];
+            deadbody &b = bodies[i];
             vec pos, hitpos;
-            if(!touchragdoll(d, from, to, max(reach, proj.radius), pos) || proj.pushed.find(d->ragdoll) >= 0) continue;
-            if(reach > proj.radius && !raycubelos(pos, d->center(), hitpos)) continue;
-            proj.pushed.add(d->ragdoll);
-            pushragdoll(d, pos, vec(dir).mul(push*corpsepushscale));
+            if(!b.touch(from, to, max(reach, proj.radius), pos) || proj.pushed.find(b.id()) >= 0) continue;
+            if(reach > proj.radius && !raycubelos(pos, b.middle(), hitpos)) continue;
+            proj.pushed.add(b.id());
+            vec shove = vec(dir).mul(push*corpsepushscale);
+            if(!shove.iszero()) pushragdoll(b.d, pos, shove);
+            hurtbody(b, proj, harm, shove);
         }
+        if(push <= 0) return;
         vec middle = vec(from).add(to).mul(0.5f);
         float widest = max(reach, proj.radius) + looseradius, east = max(from.x, to.x) + widest;
         for(int i = firstloosepart(min(from.x, to.x) - widest); i < looseparts.length() && looseparts[i].o.x <= east; i++)
@@ -1863,19 +1961,27 @@ namespace projs
     }
 
     // pushes the bodies and loose parts around it away, or pulls them in
-    static void blastbodies(projent &proj, float scale)
+    static void blastbodies(projent &proj, float scale, bool explode)
     {
         if(proj.limited) return;
         float push = WF(WK(proj.flags), proj.weap, hitpush, WS(proj.flags)), wave = WF(WK(proj.flags), proj.weap, wavepush, WS(proj.flags)),
-              radius = WX(WK(proj.flags), proj.weap, radial, WS(proj.flags), game::gamemode, game::mutators, scale)*(wave > 0 ? wave : 1.f);
-        if(push == 0 || radius <= 0) return;
+              expl = WX(WK(proj.flags), proj.weap, radial, WS(proj.flags), game::gamemode, game::mutators, scale), radius = expl*(wave > 0 ? wave : 1.f),
+              harm = explode ? bodyharm(proj) : 0.f;
+        if((push == 0 && harm <= 0) || expl <= 0) return;
         loopv(bodies)
         {
-            dynent *d = bodies[i];
-            vec middle = d->center(), hitpos;
-            if(proj.o.reject(middle, radius + d->getradius()) || !raycubelos(proj.o, middle, hitpos)) continue;
-            blastragdoll(d, proj.o, radius, push*corpsepushscale);
+            deadbody &b = bodies[i];
+            vec middle = b.middle(), hitpos;
+            if(proj.o.reject(middle, max(radius, expl) + b.radius()) || !raycubelos(proj.o, middle, hitpos)) continue;
+            if(push != 0 && corpsepushscale > 0) blastragdoll(b.d, proj.o, radius, push*corpsepushscale);
+            float dist = harm > 0 ? b.dist(proj.o) : expl;
+            if(dist >= expl) continue;
+            float blast = harm*(1 - dist/expl);
+            if(expl > b.radius()) blast *= corpseblastscale; // a smaller one is only how a shot lands
+            if(proj.pushed.find(b.id()) >= 0) blast -= passharm(proj); // went through it on the way, and only the worse of the two counts
+            hurtbody(b, proj, blast, middle.sub(proj.o).safenormalize().mul(push*corpsepushscale*(1 - dist/expl)));
         }
+        if(push == 0) return;
         for(int i = firstloosepart(proj.o.x - radius); i < looseparts.length() && looseparts[i].o.x <= proj.o.x + radius; i++)
         {
             loosepart &l = looseparts[i];
@@ -1891,6 +1997,23 @@ namespace projs
         }
     }
 
+    // what lasts does damage all along instead, a little at a time
+    static void scorchbodies(projent &proj)
+    {
+        if(proj.limited) return;
+        float expl = WX(WK(proj.flags), proj.weap, radial, WS(proj.flags), game::gamemode, game::mutators, proj.curscale*proj.lifesize), harm = bodyharm(proj);
+        if(expl <= 0 || harm <= 0) return;
+        loopv(bodies)
+        {
+            deadbody &b = bodies[i];
+            vec middle = b.middle(), hitpos;
+            if(proj.o.reject(middle, expl + b.radius())) continue;
+            float dist = b.dist(proj.o);
+            if(dist >= expl || !raycubelos(proj.o, middle, hitpos)) continue;
+            hurtbody(b, proj, harm*(1 - dist/expl), vec(0, 0, 0));
+        }
+    }
+
     // a shot's effect on the grass around it as it ends: an explosion flattens it, or draws it in if it pulls players in
     void grassimpact(projent &proj)
     {
@@ -1900,7 +2023,7 @@ namespace projs
         if(expl > 0) grassblast(proj.o, expl, WF(WK(proj.flags), proj.weap, hitpush, WS(proj.flags)) < 0);
     }
 
-    // a shot that pulls players in draws in the grass and any bodies while it lasts, and lasting fire or acid marks the grass as it goes
+    // a shot that pulls players in draws in the grass and any bodies while it lasts, lasting fire or acid marks the grass as it goes, and all of them wear bodies down
     void linger(projent &proj)
     {
         if(proj.projtype != PROJ_SHOT || proj.state == CS_DEAD) return;
@@ -1914,8 +2037,9 @@ namespace projs
         {
             grassblast(proj.o, WX(WK(proj.flags), proj.weap, radial, WS(proj.flags),
                 game::gamemode, game::mutators, proj.curscale), true); // at its full size, as its damage tapers
-            blastbodies(proj, proj.curscale);
+            blastbodies(proj, proj.curscale, false);
         }
+        scorchbodies(proj);
     }
 
     void destroy(projent &proj)
@@ -1936,7 +2060,7 @@ namespace projs
             {
                 updatetargets(proj);
                 grassimpact(proj);
-                if(!WF(WK(proj.flags), proj.weap, radialdelay, WS(proj.flags))) blastbodies(proj, proj.curscale*proj.lifesize); // the others have been at it all along
+                if(!WF(WK(proj.flags), proj.weap, radialdelay, WS(proj.flags))) blastbodies(proj, proj.curscale*proj.lifesize, true); // the others have been at it all along
 
                 if(proj.owner)
                 {
@@ -2682,6 +2806,7 @@ namespace projs
         proj.lifetime = left;
         proj.look = new copiedlook;
         game::copylook(d, *proj.look);
+        proj.bodydamage = d->bodydamage;
         proj.mdlname = proj.look->mdl;
         proj.value = d->ragdoll ? -1 : game::dyingtime(d, proj.mdlname); // for one without a ragdoll, when it's done falling over
 
@@ -2769,7 +2894,7 @@ namespace projs
             {
                 if(updatebody(proj)) continue;
                 typeprojs[PROJ_CORPSE].removeobj(&proj);
-                bodies.removeobj(&proj);
+                removebody(&proj);
                 delete &proj;
                 projs.removeunordered(i--);
                 continue;
@@ -2939,7 +3064,7 @@ namespace projs
                 projs.removeunordered(i--);
             }
         }
-        bodies.setsize(0);
+        breakbodies();
         looseparts.setsize(0);
     }
 
