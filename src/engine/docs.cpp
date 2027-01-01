@@ -2061,6 +2061,12 @@ namespace docs
     }
     COMMAND(0, docstitle, "s");
 
+    static bool skipdocfile(const char *name)
+    {
+        return !name || !name[0] || name[0] == '_' ||
+            !strcasecmp(name, "Readme") || !strcasecmp(name, "AGENTS") || !strcasecmp(name, "CLAUDE");
+    }
+
     // every page under the docs root, from the home directory, the working directory and the package directories
     static void listpages(const char *dir, vector<char *> &out, int depth = 0)
     {
@@ -2069,6 +2075,8 @@ namespace docs
         listfiles(dir, "md", files, LIST_FILES);
         loopv(files)
         {
+            if(depth == 0 && skipdocfile(files[i])) continue;
+            if(files[i][0] == '_') continue;
             defformatstring(path, "%s/%s.md", dir, files[i]);
             bool dupe = false;
             loopvj(out) if(!strcmp(out[j], path)) { dupe = true; break; }
@@ -2085,6 +2093,273 @@ namespace docs
     }
 
     static void listvarpages(vector<char *> &out);
+
+    static vector<char *> navpaths;
+    static int navgen = -1;
+
+    static const vector<char *> &getnavpaths()
+    {
+        if(navgen != pagegen)
+        {
+            navpaths.deletearrays();
+            const char *root = docrootpath();
+            string dir;
+            copystring(dir, root);
+            int len = strlen(dir);
+            while(len > 1 && dir[len-1] == '/') dir[--len] = '\0';
+            listpages(dir, navpaths);
+            listvarpages(navpaths);
+            navpaths.sort();
+            navgen = pagegen;
+        }
+        return navpaths;
+    }
+
+    static void formatlabel(const char *s, vector<char> &out, bool capwords)
+    {
+        bool word = true;
+        for(; *s; s++)
+        {
+            if(*s == '-' || *s == '_') { out.add(' '); word = true; }
+            else { out.add(capwords && word ? cubeupper(*s) : *s); word = false; }
+        }
+    }
+
+    static void putescaped(vector<char> &out, const char *s)
+    {
+        if(out.length()) out.add(' ');
+        const char *esc = escapestring(s);
+        out.put(esc, strlen(esc));
+    }
+
+    // lists direct entries of a docs folder as 4-tuples: kind ("dir"|"page"), key, target path, label
+    // folder "" lists top-level sections ("_general" + top-level dirs); "_general" lists root pages
+    static void docsentries(char *folder)
+    {
+        const vector<char *> &paths = getnavpaths();
+        const char *root = docrootpath();
+        int rootlen = strlen(root);
+        const char *idxname = docindexname();
+        vector<char> out;
+
+        if(!folder[0])
+        {
+            bool hasgeneral = false;
+            vector<char *> dirs;
+            loopv(paths)
+            {
+                const char *rel = strncmp(paths[i], root, rootlen) ? paths[i] : paths[i] + rootlen;
+                const char *slash = strchr(rel, '/');
+                if(!slash)
+                {
+                    string stem;
+                    copystring(stem, rel);
+                    char *ext = strrchr(stem, '.');
+                    if(ext) *ext = '\0';
+                    if(strcmp(stem, idxname)) hasgeneral = true;
+                }
+                else
+                {
+                    string d;
+                    copystring(d, rel, min(int(slash - rel) + 1, int(sizeof(d))));
+                    bool seen = false;
+                    loopvj(dirs) if(!strcmp(dirs[j], d)) { seen = true; break; }
+                    if(!seen) dirs.add(newstring(d));
+                }
+            }
+            dirs.sort();
+            if(hasgeneral)
+            {
+                defformatstring(idx, "%s%s.md", root, idxname);
+                putescaped(out, "dir");
+                putescaped(out, "_general");
+                putescaped(out, idx);
+                putescaped(out, "General");
+            }
+            loopv(dirs)
+            {
+                defformatstring(idx, "%s%s/%s.md", root, dirs[i], idxname);
+                vector<char> lbl;
+                formatlabel(dirs[i], lbl, true);
+                lbl.add('\0');
+                putescaped(out, "dir");
+                putescaped(out, dirs[i]);
+                putescaped(out, idx);
+                putescaped(out, lbl.getbuf());
+            }
+            dirs.deletearrays();
+        }
+        else if(!strcmp(folder, "_general"))
+        {
+            loopv(paths)
+            {
+                const char *rel = strncmp(paths[i], root, rootlen) ? paths[i] : paths[i] + rootlen;
+                if(strchr(rel, '/')) continue;
+                string stem;
+                copystring(stem, rel);
+                char *ext = strrchr(stem, '.');
+                if(ext) *ext = '\0';
+                if(!strcmp(stem, idxname)) continue;
+                vector<char> lbl;
+                formatlabel(stem, lbl, false);
+                lbl.add('\0');
+                putescaped(out, "page");
+                putescaped(out, paths[i]);
+                putescaped(out, paths[i]);
+                putescaped(out, lbl.getbuf());
+            }
+        }
+        else
+        {
+            defformatstring(prefix, "%s/", folder);
+            int plen = strlen(prefix);
+            vector<char *> subdirs;
+            vector<int> pageidxs;
+            loopv(paths)
+            {
+                const char *rel = strncmp(paths[i], root, rootlen) ? paths[i] : paths[i] + rootlen;
+                if(strncmp(rel, prefix, plen)) continue;
+                const char *rest = rel + plen;
+                const char *slash = strchr(rest, '/');
+                if(slash)
+                {
+                    string sub;
+                    copystring(sub, rest, min(int(slash - rest) + 1, int(sizeof(sub))));
+                    bool seen = false;
+                    loopvj(subdirs) if(!strcmp(subdirs[j], sub)) { seen = true; break; }
+                    if(!seen) subdirs.add(newstring(sub));
+                }
+                else
+                {
+                    string stem;
+                    copystring(stem, rest);
+                    char *ext = strrchr(stem, '.');
+                    if(ext) *ext = '\0';
+                    if(strcmp(stem, idxname)) pageidxs.add(i);
+                }
+            }
+            subdirs.sort();
+            loopv(subdirs)
+            {
+                defformatstring(key, "%s/%s", folder, subdirs[i]);
+                defformatstring(idx, "%s%s/%s.md", root, key, idxname);
+                vector<char> lbl;
+                formatlabel(subdirs[i], lbl, true);
+                lbl.add('\0');
+                putescaped(out, "dir");
+                putescaped(out, key);
+                putescaped(out, idx);
+                putescaped(out, lbl.getbuf());
+            }
+            loopv(pageidxs)
+            {
+                const char *p = paths[pageidxs[i]];
+                const char *rel = strncmp(p, root, rootlen) ? p : p + rootlen;
+                string stem;
+                copystring(stem, rel + plen);
+                char *ext = strrchr(stem, '.');
+                if(ext) *ext = '\0';
+                vector<char> lbl;
+                formatlabel(stem, lbl, false);
+                lbl.add('\0');
+                putescaped(out, "page");
+                putescaped(out, p);
+                putescaped(out, p);
+                putescaped(out, lbl.getbuf());
+            }
+            subdirs.deletearrays();
+        }
+        out.add('\0');
+        result(out.getbuf());
+    }
+    COMMAND(0, docsentries, "s");
+
+    // returns pairs of (path label) for breadcrumbs from Docs root to the given page
+    static void docsbreadcrumbs(char *path)
+    {
+        const char *root = docrootpath();
+        int rootlen = strlen(root);
+        const char *idxname = docindexname();
+        vector<char> out;
+        defformatstring(home, "%s%s.md", root, idxname);
+        putescaped(out, home);
+        putescaped(out, "Docs");
+        if(path[0] && strcmp(path, home))
+        {
+            string rel;
+            copystring(rel, strncmp(path, root, rootlen) ? path : path + rootlen);
+            char *ext = strrchr(rel, '.');
+            if(ext) *ext = '\0';
+            string accum = "";
+            char *p = rel;
+            while(*p)
+            {
+                char *slash = strchr(p, '/');
+                if(slash)
+                {
+                    *slash = '\0';
+                    if(accum[0]) concatstring(accum, "/");
+                    concatstring(accum, p);
+                    defformatstring(idx, "%s%s/%s.md", root, accum, idxname);
+                    vector<char> lbl;
+                    formatlabel(p, lbl, true);
+                    lbl.add('\0');
+                    putescaped(out, idx);
+                    putescaped(out, lbl.getbuf());
+                    p = slash + 1;
+                }
+                else
+                {
+                    if(strcmp(p, idxname))
+                    {
+                        vector<char> lbl;
+                        formatlabel(p, lbl, false);
+                        lbl.add('\0');
+                        putescaped(out, path);
+                        putescaped(out, lbl.getbuf());
+                    }
+                    break;
+                }
+            }
+        }
+        out.add('\0');
+        result(out.getbuf());
+    }
+    COMMAND(0, docsbreadcrumbs, "s");
+
+    // returns ancestor section keys to auto-expand in the sidebar for the given page
+    static void docsancestors(char *path)
+    {
+        const char *root = docrootpath();
+        int rootlen = strlen(root);
+        vector<char> out;
+        if(path[0])
+        {
+            string rel;
+            copystring(rel, strncmp(path, root, rootlen) ? path : path + rootlen);
+            char *slash = strchr(rel, '/');
+            if(!slash)
+            {
+                putescaped(out, "_general");
+            }
+            else
+            {
+                string accum = "";
+                char *p = rel;
+                while(char *s = strchr(p, '/'))
+                {
+                    *s = '\0';
+                    if(accum[0]) concatstring(accum, "/");
+                    concatstring(accum, p);
+                    putescaped(out, accum);
+                    p = s + 1;
+                }
+            }
+        }
+        out.add('\0');
+        result(out.getbuf());
+    }
+    COMMAND(0, docsancestors, "s");
 
     // the words of a run of items, as plain text in the engine's charset
     static void itemtext(page *p, int start, int end, vector<char> &out)
