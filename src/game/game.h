@@ -2286,8 +2286,8 @@ struct gameent : dynent, clientstate
         {
             vec dir;
             vecfromyawpitch(yaw, 0, -1, 0, dir);
-            dir.mul(radius * 1.6f);
-            dir.z -= height * 0.5f;
+            dir.mul(radius * 0.8f);
+            dir.z -= height * 0.63f;
             tag[TAG_WAIST] = vec(o).add(dir);
         }
         return tag[TAG_WAIST];
@@ -2299,8 +2299,8 @@ struct gameent : dynent, clientstate
         {
             vec dir;
             vecfromyawpitch(yaw, 0, -1, handside(), dir);
-            dir.mul(radius);
-            dir.z -= height;
+            dir.mul(radius * 0.65f);
+            dir.z -= height * 0.75f;
             tag[TAG_JET_LEFT] = vec(o).add(dir);
         }
         return tag[TAG_JET_LEFT];
@@ -2312,8 +2312,8 @@ struct gameent : dynent, clientstate
         {
             vec dir;
             vecfromyawpitch(yaw, 0, -1, -handside(), dir);
-            dir.mul(radius);
-            dir.z -= height;
+            dir.mul(radius * 0.65f);
+            dir.z -= height * 0.75f;
             tag[TAG_JET_RIGHT] = vec(o).add(dir);
         }
         return tag[TAG_JET_RIGHT];
@@ -2325,8 +2325,8 @@ struct gameent : dynent, clientstate
         {
             vec dir;
             vecfromyawpitch(yaw, 0, -1, 0, dir);
-            dir.mul(radius * 1.25f);
-            dir.z -= height * 0.35f;
+            dir.mul(radius * 0.5f);
+            dir.z -= height * 0.37f;
             tag[TAG_JET_BACK] = vec(o).add(dir);
         }
         return tag[TAG_JET_BACK];
