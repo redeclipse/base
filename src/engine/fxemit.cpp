@@ -290,15 +290,13 @@ namespace fx
     {
         bool onplayer = inst.getextprop<int>(FX_SOUND_ONPLAYER) && inst.e->pl;
         float gain = inst.getextprop<float>(FX_SOUND_GAIN) * getblend(inst);
-        int sound = inst.soundhook;
+        int sound = inst.soundhook, flags = inst.getextprop<int>(FX_SOUND_FLAGS);
 
-        if(!inst.emitted) // first emission
+        if(!inst.emitted || (flags&SND_LOOP && !issound(sound))) // first emission, or a loop that was cut off such as by a sound reset
         {
             fxdef &def = inst.fxhandle.get();
 
             int extraflags = 0;
-            int flags = inst.getextprop<int>(FX_SOUND_FLAGS);
-
             int soundindex = def.sound.getindex();
             int weap = inst.getprop<int>(FX_PROP_WEAPON);
             int weapsound = inst.getextprop<int>(FX_SOUND_WEAPONSOUND);
