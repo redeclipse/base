@@ -424,6 +424,7 @@ template<class T> static inline bool overlapsbb(const T &bbmin1, const T &bbmax1
 
 // rendermodel
 extern void rendermodel(const char *mdl, modelstate &state, dynent *d = NULL);
+extern bool loosepose(const char *loose, const char *worn, const matrix4x3 &tag, float size, bool mirror, bool noflip, vec &o, float &yaw, float &pitch, float &roll);
 extern int intersectmodel(const char *mdl, modelstate &state, const vec &o, const vec &ray, float &dist, int mode = 0, dynent *d = NULL);
 extern void abovemodel(vec &o, const char *mdl);
 extern void interpolateorientation(dynent *d, float &interpyaw, float &interppitch);

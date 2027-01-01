@@ -948,10 +948,11 @@ struct animmodel : model
         float size, speed;
         vec translate, rotate;
         vec *pos;
+        matrix4x3 *pose;
         bool noflip; // turned back from the mirror image of what it's on, about its own middle
         matrix4 matrix;
 
-        linkedpart() : p(NULL), tag(-1), anim(-1), basetime(0), size(1), speed(1), translate(0, 0, 0), rotate(0, 0, 0), pos(NULL), noflip(false) {}
+        linkedpart() : p(NULL), tag(-1), anim(-1), basetime(0), size(1), speed(1), translate(0, 0, 0), rotate(0, 0, 0), pos(NULL), pose(NULL), noflip(false) {}
     };
 
     struct part
@@ -1028,12 +1029,12 @@ struct animmodel : model
             }
         }
 
-        bool link(part *p, const char *tag, const vec &translate = vec(0, 0, 0), const vec &rotate = vec(0, 0, 0), int anim = -1, int basetime = 0, float size = 1, float speed = 1, vec *pos = NULL, bool noflip = false)
+        bool link(part *p, const char *tag, const vec &translate = vec(0, 0, 0), const vec &rotate = vec(0, 0, 0), int anim = -1, int basetime = 0, float size = 1, float speed = 1, vec *pos = NULL, bool noflip = false, matrix4x3 *pose = NULL)
         {
             int i = meshes ? meshes->findtag(tag) : -1;
             if(i<0)
             {
-                loopv(links) if(links[i].p && links[i].p->link(p, tag, translate, rotate, anim, basetime, size, speed, pos, noflip)) return true;
+                loopv(links) if(links[i].p && links[i].p->link(p, tag, translate, rotate, anim, basetime, size, speed, pos, noflip, pose)) return true;
                 return false;
             }
             linkedpart &l = links.add();
@@ -1047,6 +1048,7 @@ struct animmodel : model
             l.rotate = rotate;
             l.pos = pos;
             l.noflip = noflip;
+            l.pose = pose;
             return true;
         }
 
@@ -1482,6 +1484,7 @@ struct animmodel : model
                     matrixstack[matrixpos].mul(matrixstack[matrixpos-1], link.matrix);
 
                     if(link.pos) *link.pos = matrixstack[matrixpos].gettranslation();
+                    if(link.pose) *link.pose = matrix4x3(matrixstack[matrixpos]);
 
                     if(!link.p)
                     {
@@ -1717,7 +1720,7 @@ struct animmodel : model
                 animmodel *m = (animmodel *)state->attached[i].m;
                 if(!m)
                 {
-                    if(state->attached[i].pos) link(NULL, state->attached[i].tag, vec(0, 0, 0), vec(0, 0, 0), 0, 0, state->attached[i].sizescale, state->attached[i].speed, state->attached[i].pos);
+                    if(state->attached[i].pos) link(NULL, state->attached[i].tag, vec(0, 0, 0), vec(0, 0, 0), 0, 0, state->attached[i].sizescale, state->attached[i].speed, state->attached[i].pos, false, state->attached[i].pose);
                     continue;
                 }
                 part *p = m->parts[0];
@@ -1806,6 +1809,7 @@ struct animmodel : model
             matrixstack[0].settranslation(state->o);
             matrixstack[0].rotate_around_z(state->yaw*RAD);
             bool usepitch = pitches(); // whatever pitches as a whole does so after it rolls, as its collision does
+            if(!usepitch && state->pitch && state->flags&MDL_PITCH) matrixstack[0].rotate_around_x(state->pitch*RAD);
             if(state->roll && !usepitch) matrixstack[0].rotate_around_y(-state->roll*RAD);
             matrixstack[0].transformnormal(vec(axis), axis);
             matrixstack[0].transformnormal(vec(forward), forward);
@@ -2024,10 +2028,10 @@ struct animmodel : model
         p.clear();
     }
 
-    bool link(part *p, const char *tag, const vec &translate = vec(0, 0, 0), const vec &rotate = vec(0, 0, 0), int anim = -1, int basetime = 0, float size = 1, float speed = 1, vec *pos = NULL, bool noflip = false)
+    bool link(part *p, const char *tag, const vec &translate = vec(0, 0, 0), const vec &rotate = vec(0, 0, 0), int anim = -1, int basetime = 0, float size = 1, float speed = 1, vec *pos = NULL, bool noflip = false, matrix4x3 *pose = NULL)
     {
         if(parts.empty()) return false;
-        return parts[0]->link(p, tag, translate, rotate, anim, basetime, size, speed, pos, noflip);
+        return parts[0]->link(p, tag, translate, rotate, anim, basetime, size, speed, pos, noflip, pose);
     }
 
     bool unlink(part *p)

@@ -2779,24 +2779,70 @@ namespace game
         hiteffect(weap, flags, fromweap, fromflags, damage, d, v, dir, vel, dist, v == player1 || v->ai);
     }
 
-    vec gibpos(gameent *d, int n)
+    // where the parts of a body and what it wears are, taken as it's blown apart so they come off from there
+    struct gibposes
     {
-        if(!d) return vec(0);
-        if(n < 0 || n >= actors[d->actortype].parts) return d->center();
-
-        const vec *tag = NULL;
-        vec p = vec(0, 0, 0);
-        switch(d->actortype)
+        struct gibpose
         {
-            case A_PLAYER: case A_BOT: tag = d->gettag(playerparts[n].tag); p = vec(playerparts[n].x, playerparts[n].y, playerparts[n].z); break;
-            case A_JANITOR: tag = d->gettag(janitorparts[n].tag); p = vec(janitorparts[n].x, janitorparts[n].y, janitorparts[n].z); break;
-            default: break;
+            vec pos;
+            matrix4x3 tag;
+
+            void reset() { tag.a = vec(0, 0, 0); }
+            bool found() const { return !tag.a.iszero(); }
+        } parts[MAXACTORPARTS], worn[VANITYMAX];
+
+        static const actorpart *partlist(gameent *d)
+        {
+            switch(d->actortype)
+            {
+                case A_PLAYER: case A_BOT: return playerparts;
+                case A_JANITOR: return janitorparts;
+                default: return NULL;
+            }
         }
 
-        if(!tag) return d->center();
+        // has to be before they're dead, which changes how their model is posed
+        void update(gameent *d)
+        {
+            loopi(MAXACTORPARTS) parts[i].reset();
+            loopi(VANITYMAX) worn[i].reset();
 
-        return vec(*tag).add(vec(d->yaw * RAD, 0.f).mul(vec(p.x, p.y, 0.f).mul(d->radius))).addz(p.z * d->zradius);
-    }
+            modelattach attached[MAXACTORPARTS + VANITYMAX + 1];
+            int count = 0;
+            const actorpart *list = partlist(d);
+            if(list) loopi(actors[d->actortype].parts) attached[count++] = modelattach(list[i].tag, &parts[i].pos, &parts[i].tag);
+
+            vanitybuild(d);
+            bool found[VANITYMAX] = {false};
+            loopv(d->vitems) if(vanities.inrange(d->vitems[i]))
+            {
+                vanity &v = vanities[d->vitems[i]];
+                if(found[v.type]) continue;
+                found[v.type] = true;
+                attached[count++] = modelattach(v.tag, &worn[v.type].pos, &worn[v.type].tag);
+            }
+            if(!count) return;
+
+            modelstate mdl;
+            const char *mdlname = getplayerstate(d, mdl, 1, d->curscale, MDL_NORENDER|MDL_NOBATCH);
+            if(!mdlname || !*mdlname) return;
+            if(d == focus) mdl.flags |= MDL_NOLOD; // as it's drawn
+            mdl.attached = attached;
+            rendermodel(mdlname, mdl, d);
+        }
+
+        // where a part is when the model can't say
+        static vec partpos(gameent *d, int n)
+        {
+            const actorpart *list = partlist(d);
+            if(!list || n < 0 || n >= actors[d->actortype].parts) return d->center();
+
+            vec left, ahead;
+            vecfromyawpitch(d->yaw, 0, 0, d->handside(), left);
+            vecfromyawpitch(d->yaw, 0, 1, 0, ahead);
+            return d->feetpos(list[n].z*d->height).add(left.mul(list[n].x*d->height)).add(ahead.mul(list[n].y*d->height));
+        }
+    } gibposes;
 
     // what: 1 vanities, 2 body pieces, gibs and debris, 4 carried items; force drops every matching vanity, past the chance, distance and limit
     void spawngibs(int weap, int flags, int damage, gameent *d, gameent *v, vector<gameent *> &assist, int style, int material, int what = 7, bool force = false)
@@ -2823,31 +2869,14 @@ namespace game
                         continue;
                     }
 
-                    vec pos = d->center();
-                    switch(vanities[n].type)
-                    {
-                        case 0: case 2: case 3: case 4: case 5: case 6: // lots of head stuff
-                            pos = d->headtag();
-                            break;
-                        case 7: // back stuff
-                            pos = d->jetbacktag();
-                            break;
-                        case 8: case 9: // feet stuff
-                            pos = d->foottag(vanities[n].type - 8);
-                            break;
-                        case 10: // left shoulder
-                            pos = d->jetlefttag();
-                            break;
-                        case 11: // right shoulder
-                            pos = d->jetrighttag();
-                            break;
-                        case 12: // tail
-                            pos = d->waisttag();
-                            break;
-                        case 1: default: break; // central stuff
-                    }
+                    const gibposes::gibpose &worn = gibposes.worn[vanities[n].type];
+                    const vec *tag = d->placetag(vanities[n].place);
+                    vec pos = tag ? *tag : d->center();
+                    float yaw = 0, pitch = 0, roll = 0;
+                    bool posed = worn.found() && loosepose(vanityfname(d, n, head, true), vanityfname(d, n, head), worn.tag, d->curscale, d->lefthanded, !vanityflips(n), pos, yaw, pitch, roll);
 
-                    projs::create(pos, vec(pos).addz(rnd(d->obliterated ? 64 : 8)), true, d, PROJ_VANITY, weap, flags, rnd(gibfade) + gibfade, 0, 0, rnd(50) + 10, -1, n, head);
+                    projent *p = projs::create(pos, vec(pos).addz(rnd(d->obliterated ? 64 : 8)), true, d, PROJ_VANITY, weap, flags, rnd(gibfade) + gibfade, 0, 0, rnd(50) + 10, -1, n, head);
+                    if(posed) projs::pose(*p, pos, yaw, pitch, roll);
 
                     if(!force && ++gibcount >= giblimit) return;
                 }
@@ -2865,8 +2894,13 @@ namespace game
                             continue;
                         }
 
-                        vec pos = gibpos(d, i);
-                        projs::create(pos, vec(pos).addz(rnd(64)), true, d, PROJ_PIECE, weap, flags, rnd(gibfade) + gibfade, 0, 0, rnd(50) + 10, -1, i);
+                        const gibposes::gibpose &part = gibposes.parts[i];
+                        vec pos = gibposes.partpos(d, i);
+                        float yaw = 0, pitch = 0, roll = 0;
+                        bool posed = part.found() && loosepose(NULL, NULL, part.tag, d->curscale, d->lefthanded, false, pos, yaw, pitch, roll);
+
+                        projent *p = projs::create(pos, vec(pos).addz(rnd(64)), true, d, PROJ_PIECE, weap, flags, rnd(gibfade) + gibfade, 0, 0, rnd(50) + 10, -1, i);
+                        if(posed) projs::pose(*p, pos, yaw, pitch, roll);
 
                         if(++gibcount >= giblimit) return;
                     }
@@ -2880,7 +2914,7 @@ namespace game
                 {
                     if(rnd(101) > gibchancepieces) continue;
 
-                    vec pos = gibpos(d, -1);
+                    vec pos = d->center();
                     projs::create(pos, vec(pos).addz(rnd(d->obliterated ? 64 : 8)), true, d, A(d->actortype, abilities)&(1<<A_A_LIVING) ? PROJ_GIB : PROJ_DEBRIS, weap, flags, rnd(gibfade) + gibfade, 0, rnd(100) + 1, rnd(d->obliterated || d->headless ? 50 : 25) + 10);
 
                     if(++gibcount >= giblimit) return;
@@ -2929,6 +2963,8 @@ namespace game
             return;
         }
 
+        gibposes.update(d);
+
         bool obliterated = d->obliterated, headless = d->headless;
         static vector<gameent::collectlist> collects;
         collects.setsize(0);
@@ -2952,6 +2988,7 @@ namespace game
     {
         d->lastregen = d->lastregenamt = 0;
         d->lastpain = lastmillis;
+        if(style&(FRAG_OBLITERATE|FRAG_HEADSHOT) || flags&HIT_PRIZE) gibposes.update(d);
         d->state = CS_DEAD;
         d->obliterated = (style&FRAG_OBLITERATE) != 0 || (flags&HIT_PRIZE) != 0;
         d->headless = (style&FRAG_HEADSHOT) != 0;
@@ -4921,6 +4958,7 @@ namespace game
                         mdlattach[ai++] = modelattach("tag_ltoe", &d->tag[TAG_TOE_LEFT]); // 13
                         mdlattach[ai++] = modelattach("tag_rtoe", &d->tag[TAG_TOE_RIGHT]); // 14
                     }
+                    else if(third) mdlattach[ai++] = modelattach("tag_bjet", &d->tag[TAG_JET_BACK]); // 6
                 }
             }
 
@@ -4958,7 +4996,6 @@ namespace game
                 }
             }
         }
-                    else if(third) mdlattach[ai++] = modelattach("tag_bjet", &d->tag[TAG_JET_BACK]); // 6
         switch(third)
         {
             case 0:

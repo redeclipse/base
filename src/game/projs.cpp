@@ -1432,6 +1432,21 @@ namespace projs
         return &proj;
     }
 
+    // starts something come off its owner from exactly where it was on them, flying away from the middle of them
+    void pose(projent &proj, const vec &o, float yaw, float pitch, float roll)
+    {
+        proj.posed = true;
+        proj.poseoff = vec(o).sub(proj.o); // it may have been moved out of the world
+        proj.yaw = yaw < 0 ? yaw + 360 : yaw;
+        proj.pitch = pitch;
+        proj.roll = roll;
+
+        if(!proj.owner) return;
+        vec out = vec(o).sub(proj.owner->center()).safenormalize();
+        float inward = proj.vel.dot(out);
+        if(inward < 0) proj.vel.sub(out.mul(inward*2));
+    }
+
     void drop(gameent *d, int weap, int ent, int ammo, bool local, int targ, int index, int count, gameent *target)
     {
         if(isweap(weap) && weap >= W_OFFSET && weap < W_ALL)
@@ -2672,7 +2687,7 @@ namespace projs
                 size *= amt;
                 trans *= amt;
             }
-            else if(proj.projtype != PROJ_EJECT && proj.lifemillis > interval)
+            else if(proj.projtype != PROJ_EJECT && !proj.posed && proj.lifemillis > interval)
             {
                 int offmillis = proj.lifemillis - proj.lifetime;
                 interval = min(proj.lifemillis - interval, proj.fadetime);
@@ -2710,6 +2725,7 @@ namespace projs
             mdl.pitch = proj.pitch;
             mdl.roll = proj.roll;
             mdl.o = proj.o;
+            if(proj.posed && lastmillis-proj.spawntime < proj.fadetime) mdl.o.add(vec(proj.poseoff).mul(1 - (lastmillis-proj.spawntime)/float(proj.fadetime)));
             mdl.material[0] = proj.material;
 
             switch(proj.projtype)
@@ -2726,6 +2742,7 @@ namespace projs
 
                 case PROJ_PIECE: case PROJ_VANITY:
                 {
+                    mdl.flags |= MDL_PITCH; // so it starts the way it was on its owner
                     if(proj.owner)
                     {
                         game::getplayermixer(proj.owner, mdl, 1);

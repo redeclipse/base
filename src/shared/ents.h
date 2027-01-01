@@ -185,6 +185,7 @@ enum
     MDL_FORCEDYNAMIC        = 1<<13,
     MDL_AURA_TOP            = 1<<14,
     MDL_NOLOD               = 1<<15,
+    MDL_PITCH               = 1<<16, // all of it turns with its pitch, even if it isn't made to
     MDL_AVATAR              = 1<<17,
     MDL_STATICSHADOW        = 1<<18,
     MDL_FORCEFULLBRIGHT     = 1<<19,
@@ -205,14 +206,15 @@ struct modelattach
     int anim, basetime;
     float sizescale, speed;
     vec *pos;
+    matrix4x3 *pose; // where the tag is and which way it faces, mirrored on a mirrored model
     uchar *heldlod; // as a modelstate's
     const vec *center; // where it's to be measured from for its LOD, or NULL for the middle of what it's on
     model *m;
     bool noflip; // on a mirrored model it goes where the mirrored tag is, but isn't mirrored itself
 
-    modelattach() : tag(NULL), name(NULL), anim(-1), basetime(0), sizescale(-1), speed(1), pos(NULL), heldlod(NULL), center(NULL), m(NULL), noflip(false) {}
-    modelattach(const char *tag, const char *name, int anim = -1, int basetime = 0, float sizescale = 1, float speed = 1) : tag(tag), name(name), anim(anim), basetime(basetime), sizescale(sizescale), speed(speed), pos(NULL), heldlod(NULL), center(NULL), m(NULL), noflip(false) {}
-    modelattach(const char *tag, vec *pos) : tag(tag), name(NULL), anim(-1), basetime(0), sizescale(1), speed(1), pos(pos), heldlod(NULL), center(NULL), m(NULL), noflip(false) {}
+    modelattach() : tag(NULL), name(NULL), anim(-1), basetime(0), sizescale(-1), speed(1), pos(NULL), pose(NULL), heldlod(NULL), center(NULL), m(NULL), noflip(false) {}
+    modelattach(const char *tag, const char *name, int anim = -1, int basetime = 0, float sizescale = 1, float speed = 1) : tag(tag), name(name), anim(anim), basetime(basetime), sizescale(sizescale), speed(speed), pos(NULL), pose(NULL), heldlod(NULL), center(NULL), m(NULL), noflip(false) {}
+    modelattach(const char *tag, vec *pos, matrix4x3 *pose = NULL) : tag(tag), name(NULL), anim(-1), basetime(0), sizescale(1), speed(1), pos(pos), pose(pose), heldlod(NULL), center(NULL), m(NULL), noflip(false) {}
 };
 
 struct Texture;

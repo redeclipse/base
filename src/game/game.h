@@ -2932,10 +2932,12 @@ struct projent : dynent
 {
     projent *prev, *next;
 
-    vec from, dest, norm, inertia, sticknrm, stickpos, effectpos, trailpos, lastgood;
+    vec from, dest, norm, inertia, sticknrm, stickpos, effectpos, trailpos, lastgood,
+        poseoff; // how far what's drawn starts from where it is, to be where it was on its owner
     int addtime, lifetime, lifemillis, waittime, spawntime, fadetime, lastradial, lastgrass, lasteffect, lastbounce, beenused, extinguish, stuck;
     float movement, distance, lifespan, lifesize, speedmin, speedmax;
     bool local, limited, escaped, child, bounced, sized, // sized: by its model, once that's there
+        posed, // started where it was on its owner
         mirrored; // part of a left-hander, or thrown by one
     int projtype, projcollide, interacts;
     float elasticity, relativity, liquidcoast;
@@ -2981,7 +2983,8 @@ struct projent : dynent
         type = ENT_PROJ;
         state = CS_ALIVE;
         norm = vec(0, 0, 1);
-        inertia = sticknrm = stickpos = lastgood = vec(0, 0, 0);
+        inertia = sticknrm = stickpos = lastgood = poseoff = vec(0, 0, 0);
+        posed = false;
         effectpos = vec(-1e16f, -1e16f, -1e16f);
         addtime = lifetime = lifemillis = waittime = spawntime = fadetime = lastradial = lastgrass = lasteffect = lastbounce = beenused = flags = fromflags = 0;
         seqid = schan = id = weap = fromweap = value = -1;
@@ -3147,6 +3150,7 @@ namespace projs
     extern void sticky(gameent *d, int id, vec &norm, vec &pos, gameent *f = NULL);
     extern void shootv(int weap, int flags, int sub, int offset, float scale, vec &from, vec &dest, vector<shotmsg> &shots, gameent *d, bool local, gameent *v = NULL);
     extern void drop(gameent *d, int weap, int ent, int ammo = -1, bool local = true, int targ = -1, int index = 0, int count = 1, gameent *target = NULL);
+    extern void pose(projent &proj, const vec &o, float yaw, float pitch, float roll);
     extern projent *dropat(gameent *d, int weap, int ent, int ammo, bool local, const vec &pos, const vec &vel);
     extern void render();
 }

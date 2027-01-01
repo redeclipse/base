@@ -78,6 +78,7 @@ ENUM_VAR(PLAYERMODEL_TYPE, 0xFF); // the body in a player model value, the rest 
 ENUM_VAR(PLAYERMODEL_LEFT, 1<<8); // left-handed, the whole player mirrored
 #define PLAYERPARTS 14
 #define JANITORPARTS 7
+#define MAXACTORPARTS PLAYERPARTS // the most any actor has
 
 #ifdef CPP_GAME_SERVER
 actor actors[] = {
@@ -192,9 +193,8 @@ ENUM_VAR(TAG_N_TOE, 2);
 
 struct actorpart
 {
-    const char *filename;
-    int tag;
-    float x, y, z;
+    const char *filename, *tag; // the tag is where the model has this part, and the way it faces there
+    float x, y, z; // left, ahead and up from the feet as a share of the height, for when the model isn't there to ask
 };
 
 #ifdef CPP_GAME_SERVER
@@ -204,29 +204,29 @@ extern const char * const playertypes[PLAYERTYPES][7] = {
 };
 
 extern const actorpart playerparts[PLAYERPARTS] = {
-    { "projectiles/parts/player/torso/lower",      TAG_WAIST,          0,      0,      0.1f },
-    { "projectiles/parts/player/torso/upper",      TAG_WAIST,          0,      0,      0.25f },
-    { "projectiles/parts/player/foot/left",        TAG_TOE_LEFT,       0,      0,      0 },
-    { "projectiles/parts/player/foot/right",       TAG_TOE_RIGHT,      0,      0,      0 },
-    { "projectiles/parts/player/calf/left",        TAG_TOE_LEFT,       0,      0,      0.125f },
-    { "projectiles/parts/player/calf/right",       TAG_TOE_RIGHT,      0,      0,      0.125f },
-    { "projectiles/parts/player/thigh/left",       TAG_TOE_LEFT,       0,      0,      0.25f },
-    { "projectiles/parts/player/thigh/right",      TAG_TOE_RIGHT,      0,      0,      0.25f },
-    { "projectiles/parts/player/hand/left",        TAG_JET_LEFT,       0.5f,   0.5f,   -0.125f },
-    { "projectiles/parts/player/hand/right",       TAG_JET_RIGHT,      0.5f,   0.5f,   -0.125f },
-    { "projectiles/parts/player/forearm/left",     TAG_JET_LEFT,       0.25f,  0.25f,  -0.1f },
-    { "projectiles/parts/player/forearm/right",    TAG_JET_RIGHT,      0.25f,  0.25f,  -0.1f },
-    { "projectiles/parts/player/upperarm/left",    TAG_JET_LEFT,       0.125f, 0.125f, -0.075f },
-    { "projectiles/parts/player/upperarm/right",   TAG_JET_RIGHT,      0.125f, 0.125f, -0.075f },
+    { "projectiles/parts/player/torso/lower",            "tag_part_torso_lower",          0,        -0.007f,  0.646f  },
+    { "projectiles/parts/player/torso/upper",            "tag_part_torso_upper",          0,        -0.036f,  0.822f  },
+    { "projectiles/parts/player/foot/left",              "tag_part_foot_left",            0.086f,   -0.034f,  0.072f  },
+    { "projectiles/parts/player/foot/right",             "tag_part_foot_right",           -0.086f,  -0.034f,  0.072f  },
+    { "projectiles/parts/player/calf/left",              "tag_part_calf_left",            0.072f,   -0.064f,  0.254f  },
+    { "projectiles/parts/player/calf/right",             "tag_part_calf_right",           -0.072f,  -0.064f,  0.254f  },
+    { "projectiles/parts/player/thigh/left",             "tag_part_thigh_left",           0.055f,   -0.035f,  0.445f  },
+    { "projectiles/parts/player/thigh/right",            "tag_part_thigh_right",          -0.055f,  -0.035f,  0.445f  },
+    { "projectiles/parts/player/hand/left",              "tag_part_hand_left",            0.430f,   -0.009f,  0.678f  },
+    { "projectiles/parts/player/hand/right",             "tag_part_hand_right",           -0.430f,  -0.009f,  0.678f  },
+    { "projectiles/parts/player/forearm/left",           "tag_part_forearm_left",         0.303f,   -0.029f,  0.756f  },
+    { "projectiles/parts/player/forearm/right",          "tag_part_forearm_right",        -0.303f,  -0.029f,  0.756f  },
+    { "projectiles/parts/player/upperarm/left",          "tag_part_upperarm_left",        0.177f,   -0.041f,  0.840f  },
+    { "projectiles/parts/player/upperarm/right",         "tag_part_upperarm_right",       -0.177f,  -0.041f,  0.840f  },
 };
 extern const actorpart janitorparts[JANITORPARTS] = {
-    { "projectiles/parts/janitor/armlower",         TAG_TORSO,          0,      0,      -0.5f },
-    { "projectiles/parts/janitor/armupper",         TAG_TORSO,          0,      0,      -0.3f },
-    { "projectiles/parts/janitor/bladeslower",      TAG_TORSO,          0,      0,      -0.1f },
-    { "projectiles/parts/janitor/bladesupper",      TAG_TORSO,          0,      0,      0.1f },
-    { "projectiles/parts/janitor/centre",           TAG_TORSO,          0,      0,      0 },
-    { "projectiles/parts/janitor/flap",             TAG_TORSO,          0,      0,      0 },
-    { "projectiles/parts/janitor/ring",             TAG_TORSO,          0,      0,      0 },
+    { "projectiles/parts/janitor/armlower",              "tag_part_armlower",             0,        0,        0.732f  },
+    { "projectiles/parts/janitor/armupper",              "tag_part_armupper",             0,        0,        0.618f  },
+    { "projectiles/parts/janitor/bladeslower",           "tag_part_bladeslower",          0,        0,        0.753f  },
+    { "projectiles/parts/janitor/bladesupper",           "tag_part_bladesupper",          0,        0,        1.212f  },
+    { "projectiles/parts/janitor/centre",                "tag_part_centre",               0,        0,        0.771f  },
+    { "projectiles/parts/janitor/flap",                  "tag_part_flap",                 0,        0,        0.096f  },
+    { "projectiles/parts/janitor/ring",                  "tag_part_ring",                 0,        0,        0.771f  },
 };
 #else
 extern const char * const playertypes[PLAYERTYPES][7];

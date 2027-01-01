@@ -2922,6 +2922,40 @@ static model *drawnlod(model *m, const vec &center, float sqradius, const models
     return lm ? lm : m;
 }
 
+// where a model on its own has to be, and which way it has to face, to take the place of the worn one on a tag, or to be on it itself without one
+bool loosepose(const char *loose, const char *worn, const matrix4x3 &tag, float size, bool mirror, bool noflip, vec &o, float &yaw, float &pitch, float &roll)
+{
+    matrix4x3 m = tag;
+    if(worn && *worn)
+    {
+        model *w = loadmodel(worn), *l = loose && *loose ? loadmodel(loose) : NULL;
+        if(!w || !l) return false;
+
+        // turned as what's on a tag is, which isn't in the same order as what's on its own
+        if(w->offsetyaw) m.rotate_around_z(w->offsetyaw*RAD);
+        if(w->offsetroll) m.rotate_around_x(-w->offsetroll*RAD);
+        if(w->offsetpitch) m.rotate_around_y(w->offsetpitch*RAD);
+        if(mirror && noflip) m.scale(-1, 1, 1);
+        m.translate(w->translate, w->scale*size);
+
+        matrix4x3 own;
+        own.identity();
+        if(l->offsetyaw) own.rotate_around_z(l->offsetyaw*RAD);
+        if(l->offsetpitch) own.rotate_around_x(l->offsetpitch*RAD);
+        if(l->offsetroll) own.rotate_around_y(-l->offsetroll*RAD);
+        own.translate(l->translate, l->scale*size);
+        own.invert();
+        m.mul(own);
+    }
+    if(mirror && !noflip) m.scale(-1, 1, 1); // it's mirrored again when it's drawn
+
+    o = m.d;
+    yaw = atan2f(-m.b.x, m.b.y)/RAD;
+    pitch = asinf(clamp(m.b.z, -1.f, 1.f))/RAD;
+    roll = atan2f(m.a.z, m.c.z)/RAD;
+    return true;
+}
+
 void rendermodel(const char *mdl, modelstate &state, dynent *d)
 {
     model *m = loadmodel(mdl);
@@ -2956,7 +2990,7 @@ void rendermodel(const char *mdl, modelstate &state, dynent *d)
     state.center.mul(state.size);
     if(state.flags&MDL_FLIPH) state.center.x = -state.center.x;
     if(state.roll) state.center.rotate_around_y(-state.roll*RAD);
-    if(state.pitch && m->pitches()) state.center.rotate_around_x(state.pitch*RAD);
+    if(state.pitch && (state.flags&MDL_PITCH || m->pitches())) state.center.rotate_around_x(state.pitch*RAD);
     state.center.rotate_around_z(state.yaw*RAD);
     state.center.add(state.o);
 hasboundbox:
