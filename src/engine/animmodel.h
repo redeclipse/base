@@ -2498,10 +2498,12 @@ struct animmodel : model
     // works out the sizes that come from how far each LOD's shape is from the model's, where nobody wrote one
     void sizelods()
     {
+        float last = 1e16f;
         loopv(lod) if(!lod[i].written)
         {
             float pixels = lod[i].error > 0 ? lodmodelerror/lod[i].error : 0;
-            lod[i].sqpixels = pixels*pixels;
+            lod[i].sqpixels = min(pixels*pixels, last); // each is simpler than the one before, so it can't be used sooner even where it measures better
+            if(pixels > 0) last = lod[i].sqpixels;
         }
     }
 
@@ -2525,7 +2527,7 @@ struct animmodel : model
     // what's held stays until the size is under keep of the one that switches to a simpler LOD, and goes back to more detail at that size itself
     model *bestlod(float sqpixels, int shift, uchar *held, float keep)
     {
-        int curid = -1;
+        int curid = -1; // of those with the same size, the last is the simplest
         float curpixels = 0,
               heldpixels = !held || !*held ? 0 : (lod.inrange(*held - 2) ? lod[*held - 2].sqpixels : 1e16f); // LODs for this size or larger have been switched to
 
@@ -2533,7 +2535,7 @@ struct animmodel : model
         {
             float switchpixels = lod[i].sqpixels;
             if(switchpixels < heldpixels) switchpixels *= keep;
-            if(sqpixels < switchpixels && (curid < 0 || lod[i].sqpixels < curpixels))
+            if(sqpixels < switchpixels && (curid < 0 || lod[i].sqpixels <= curpixels))
             {
                 curid = i;
                 curpixels = lod[i].sqpixels;
@@ -2544,7 +2546,7 @@ struct animmodel : model
         loopj(shift) // that many levels simpler again, if it has them
         {
             int nextid = -1;
-            loopv(lod) if(lod[i].sqpixels > 0 && (curid < 0 || lod[i].sqpixels < curpixels) && (nextid < 0 || lod[i].sqpixels > lod[nextid].sqpixels)) nextid = i;
+            loopv(lod) if(lod[i].sqpixels > 0 && (curid < 0 || lod[i].sqpixels < curpixels) && (nextid < 0 || lod[i].sqpixels >= lod[nextid].sqpixels)) nextid = i;
             if(nextid < 0) break;
             curid = nextid;
             curpixels = lod[curid].sqpixels;

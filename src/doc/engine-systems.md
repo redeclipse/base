@@ -376,6 +376,7 @@ screen (`src/engine/modellod.cpp`, `animmodel::bestlod`).
   what it writes to `lods/` in the home folder over the originals. It adds how far the version's surface is from the model's, as
   a fraction of the model's width, and a checksum of both meshes. The version is used once that comes to `lodmodelerror` pixels
   or less, and never above 500 pixels wide at the default of 1. One that hasn't been measured isn't used, and says so.
+  List them from the most detailed to the simplest, as where two come to the same size the last is used.
 - `mdllodpixels lod1 64` gives the width in pixels by hand, and is used even where there is a `mdlloderror`. It's needed where
   the shape says too little, which `modellodwrite` refuses to measure: skins with holes such as leaves, versions that cover over
   10% more or less of the view, and those without a shadow where the model has one. It doesn't notice different shading.
