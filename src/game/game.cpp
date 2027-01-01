@@ -1350,11 +1350,11 @@ namespace game
         return 1;
     }
 
-    // how much of a player there is to see as they appear and go away, which isn't see-through but missing in places
+    // how much of a player or enemy there is to see as they appear and go away, which isn't see-through but missing in places
     float shownfade(gameent *d)
     {
         if(d->isnotalive()) return deathfade ? spawnfade(d) : 1;
-        if(!d->isalive() || d->actortype >= A_ENEMY || !d->lastspawn || !spawnfadetime) return 1;
+        if(!d->isalive() || !d->lastspawn || !spawnfadetime) return 1;
         if(d->lastshoot || d->lastcook || d->lastaffinity) return 1; // all at once if they act, so nobody attacks half hidden
         return clamp((lastmillis - d->lastspawn) / float(spawnfadetime), 0.0f, 1.0f);
     }

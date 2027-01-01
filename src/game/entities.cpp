@@ -4119,12 +4119,9 @@ namespace entities
                 if(span < 1.0f) mdl.o.z += entityspawnheight * (1.0f - span);
                 else if(enttype[e.type].usetype == EU_ITEM && !e.dynamic()) mdl.flags |= MDL_STATICSHADOW; // settled in place, unlike anything on a rail
 
+                if(span < 1.0f) mdl.vanish = 1.0f - span;
                 if(entitystreak && enttype[e.type].usetype == EU_ITEM) streakmillis = millis;
-                else if(span < 1.0f)
-                {
-                    mdl.size = span;
-                    mdl.vanish = 1.0f - span;
-                }
+                else if(span < 1.0f) mdl.size = span;
             }
             else if(e.lastemit)
             {

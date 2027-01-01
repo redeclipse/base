@@ -279,7 +279,7 @@ GFVAR(0, PRIV_MODERATOR, maxalivethreshold, 0, 0, FVAR_MAX); // .. or this perce
 
 GVAR(IDF_GAMEMOD, 0, spawnrotate, 0, 2, 2); // 0 = let client decide, 1 = sequence, 2 = random
 GVAR(IDF_GAMEMOD, 0, spawnprotect, 0, 3000, VAR_MAX); // delay before damage can be dealt to spawning player
-GVAR(IDF_GAMEMOD, 0, spawnfadetime, 0, 500, 5000); // how long a player takes to appear once they've spawned
+GVAR(IDF_GAMEMOD, 0, spawnfadetime, 0, 500, 5000); // how long a player or enemy takes to appear once they've spawned
 GVAR(IDF_GAMEMOD, 0, duelprotect, 0, 3000, VAR_MAX); // .. in duel/survivor matches
 GVAR(IDF_GAMEMOD, 0, survivorprotect, 0, 5000, VAR_MAX); // .. in duel/survivor matches
 GVAR(IDF_GAMEMOD, 0, instaprotect, 0, 3000, VAR_MAX); // .. in instagib matches
