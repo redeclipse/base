@@ -1511,33 +1511,34 @@ bool VisorSurface::render(int w, int h, GLenum f, GLenum t, int count)
         
         hudquad(0, 0, vieww, viewh, 0, buffers[BLIT]->height, buffers[BLIT]->width, -buffers[BLIT]->height);
 
-        // the HUD's light goes on the world before the HUD covers it, the glass copy is free again to blur it in
-        if(engineready && hashudglow() && bindfbo(GLASS))
+        // the glass copy is free again, so the HUD is blurred into it for the glow
+        bool wantglow = engineready && hashudglow() && bindfbo(GLASS);
+        int glowlevel = 0;
+        if(wantglow)
         {
-            int glowlevel = clamp(int(roundf(log2f(max(hudglowsize * buffers[HUD]->height, 1.0f)))) - 2, 0, 8); // nearest mipmap, the glass copy is already quarter size
-
             SETSHADER(hudglassdown);
             LOCALPARAMF(glassscale, buffers[HUD]->width / float(buffers[GLASS]->width), buffers[HUD]->height / float(buffers[GLASS]->height));
             bindtex(HUD, 0);
             screenquad();
 
+            glowlevel = clamp(int(roundf(log2f(max(hudglowsize * buffers[HUD]->height, 1.0f)))) - 2, 0, 8); // nearest mipmap, the copy is already quarter size
             glBindTexture(GL_TEXTURE_2D, buffers[GLASS]->tex);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, glowlevel);
             glGenerateMipmap_(GL_TEXTURE_2D);
 
             restorefbo();
-
-            glBlendFunc(GL_ONE, GL_ONE);
-            SETSHADER(hudglow);
-            LOCALPARAMF(glowparams, hudglow, glowlevel, max(buffers[GLASS]->width >> glowlevel, 1), max(buffers[GLASS]->height >> glowlevel, 1));
-            LOCALPARAMF(glowfade, hudglowfade, max(glowlevel - 2, 0)); // coverage a quarter of the glow's width away
-            bindtex(GLASS, 0);
-            hudquad(0, 0, vieww, viewh, 0, 1, 1, -1);
         }
 
         setcompositedblend(true); // HUD buffer contains composited content
 
-        if(visormode&visorcurmode() && !hud::hasinput(true))
+        if(wantglow)
+        {
+            SETSHADER(hudglow);
+            LOCALPARAMF(glowparams, hudglow, glowlevel, max(buffers[GLASS]->width >> glowlevel, 1), max(buffers[GLASS]->height >> glowlevel, 1));
+            LOCALPARAMF(glowfade, hudglowfade, max(glowlevel - 2, 0)); // coverage a quarter of the glow's width away
+            bindtex(GLASS, 1);
+        }
+        else if(visormode&visorcurmode() && !hud::hasinput(true))
             SETSHADER(hudrender);
         else hudrectshader->set();
 
