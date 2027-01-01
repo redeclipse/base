@@ -1514,7 +1514,7 @@ bool VisorSurface::render(int w, int h, GLenum f, GLenum t, int count)
         // the HUD's light goes on the world before the HUD covers it, the glass copy is free again to blur it in
         if(engineready && hashudglow() && bindfbo(GLASS))
         {
-            int glowlevel = clamp(int(roundf(log2f(max(hudglowsize * viewh, 1.0f)))) - 2, 0, 8); // nearest mipmap, the glass copy is already quarter size
+            int glowlevel = clamp(int(roundf(log2f(max(hudglowsize * buffers[HUD]->height, 1.0f)))) - 2, 0, 8); // nearest mipmap, the glass copy is already quarter size
 
             SETSHADER(hudglassdown);
             LOCALPARAMF(glassscale, buffers[HUD]->width / float(buffers[GLASS]->width), buffers[HUD]->height / float(buffers[GLASS]->height));
