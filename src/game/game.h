@@ -2267,7 +2267,7 @@ struct gameent : dynent, clientstate
         {
             vec dir = vec(muzzletag(weap)).sub(origintag(weap));
             float mag = dir.magnitude();
-            tag[TAG_EJECT1] = vec(origintag(weap)).add(dir.normalize().mul(mag * 0.5f));
+            tag[TAG_EJECT1] = vec(origintag(weap)).add(dir.safenormalize().mul(mag * 0.5f));
         }
 
         int tnum = TAG_EJECT + idx;
