@@ -5849,7 +5849,7 @@ namespace client
     CLCOMMAND(yaw, floatret(d->yaw));
     CLCOMMAND(pitch, floatret(d->pitch));
     CLCOMMAND(roll, floatret(d->roll));
-    CLCOMMAND(opacity, floatret(game::opacity(d)));
+    CLCOMMAND(opacity, floatret(game::opacity(d) * game::shownfade(d)));
 
     CLCOMMANDM(radarallow, "sb", (char *who, int *self),
     {

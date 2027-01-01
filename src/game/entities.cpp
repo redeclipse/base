@@ -4075,6 +4075,7 @@ namespace entities
             mdl.heldlod = &e.heldlod;
             mdl.anim = ANIM_MAPMODEL|ANIM_LOOP;
             mdl.flags = MDL_CULL_VFC|MDL_CULL_OCCLUDED;
+            mdl.materialise = true;
 
             int colour = -1, streakmillis = -1;
             bool ontop = false;
@@ -4119,12 +4120,20 @@ namespace entities
                 else if(enttype[e.type].usetype == EU_ITEM && !e.dynamic()) mdl.flags |= MDL_STATICSHADOW; // settled in place, unlike anything on a rail
 
                 if(entitystreak && enttype[e.type].usetype == EU_ITEM) streakmillis = millis;
-                else if(span < 1.0f) mdl.size = mdl.color.a = span;
+                else if(span < 1.0f)
+                {
+                    mdl.size = span;
+                    mdl.vanish = 1.0f - span;
+                }
             }
             else if(e.lastemit)
             {
                 int millis = lastmillis - e.lastemit;
-                if(millis < entityfadetime) mdl.size = mdl.color.a = 1.f - (millis / float(entityfadetime));
+                if(millis < entityfadetime)
+                {
+                    mdl.vanish = millis / float(entityfadetime);
+                    mdl.size = 1.f - mdl.vanish;
+                }
             }
 
             if(e.type == WEAPON)
@@ -4134,12 +4143,18 @@ namespace entities
                 {
                     colour = W(attr, colour);
 
-                    if(e.spawned() && (game::viewall() || game::focus->canuse(game::gamemode, game::mutators, e.type, attr, e.attrs, sweap, lastmillis, W_S_ALL, !showentfull)))
+                    if(!cansee && !e.spawned()) mdl.color.a *= e.seenblend;
+                    else if(e.spawned() && (game::viewall() || game::focus->canuse(game::gamemode, game::mutators, e.type, attr, e.attrs, sweap, lastmillis, W_S_ALL, !showentfull)))
                     {
                         if(attr >= W_SUPER && attr < W_ALL) ontop = true;
                         mdl.color.a *= showentavailable;
+                        e.seenblend = showentavailable;
                     }
-                    else mdl.color.a *= showentunavailable;
+                    else
+                    {
+                        mdl.color.a *= showentunavailable;
+                        e.seenblend = showentunavailable;
+                    }
                 }
                 else if(!cansee) continue;
             }

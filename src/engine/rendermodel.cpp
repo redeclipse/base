@@ -1389,7 +1389,11 @@ void reloadmapmodels()
     finishshaders();
 }
 
-VARF(0, modeldissolve, 0, 1, 1, initwarning("model setup", INIT_LOAD, CHANGE_SHADERS)); // models that arrive during play dissolve in
+// how players, items and objectives dissolve as they appear and go away
+VAR(IDF_PERSIST, materialise, 0, 1, 1); // 0 = evenly, as other models do, 1 = in patches with a glowing edge
+FVAR(IDF_PERSIST, materialisesize, 0.1f, 1.25f, 16); // how big the patches are
+FVAR(IDF_PERSIST, materialiseedge, 0, 0.2f, 1); // how wide the edge is, 0 turns it off
+FVAR(IDF_PERSIST, materialiseglow, 0, 0.65f, 1); // how much the edge glows, too much and it blooms to white
 
 model *loadmodel(const char *name, int i, bool msg, model *parent)
 {
@@ -1452,7 +1456,7 @@ model *loadmodel(const char *name, int i, bool msg, model *parent)
         }
         models.access(m->name, m);
         m->wanted = assetworld;
-        if(modeldissolve && !assetsync && !assetsloading.scopes) m->arrived = max(int(getclockticks()), 1);
+        if(!assetsync && !assetsloading.scopes) m->arrived = max(int(getclockticks()), 1);
         m->loadlods(msg);
         loadingnow--;
     }
@@ -2086,7 +2090,7 @@ static struct mdlinstancer
                 {
                     mdlrecord &r = addmdlrecord();
                     r = *held;
-                    if(dissolve > 0 && modeldissolve) r.setdissolve(dissolve);
+                    if(dissolve > 0) r.setdissolve(dissolve);
                     if(inst.m->wind) inst.m->patchwind(r, inst.bm ? &inst.bm->state : &getshadowmapmodelstate(inst.ent), d); // the wind follows the camera and the time
                 }
                 else
@@ -2283,7 +2287,7 @@ void shadowmaskbatchedmodels(bool dynshadow, bool noavatar)
             j = b.next;
             if(b.state.flags&(MDL_MAPMODEL|MDL_NOSHADOW)) continue;
             bool isavatar = (b.state.flags&MDL_AVATAR) != 0;
-            b.visible = dynshadow && (!noavatar || !isavatar) && (b.state.color.a >= 1 || isavatar) ? shadowmaskmodel(b.state.center, b.state.radius) : 0;
+            b.visible = dynshadow && (!noavatar || !isavatar) && (b.state.color.a >= 1 || isavatar) && b.state.vanish <= 0.5f ? shadowmaskmodel(b.state.center, b.state.radius) : 0;
             if(b.visible && shadowculled(b.state.center, b.state.radius, b.visible)) b.visible = 0;
             b.shadowm = b.visible ? shadowbatchedlod(mb.m, b) : NULL;
         }

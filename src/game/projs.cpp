@@ -2677,17 +2677,19 @@ namespace projs
         }
     }
 
-    void fadeproj(projent &proj, float &trans, float &size)
+    // returns whether there's anything of it left to draw
+    bool fadeproj(projent &proj, modelstate &mdl)
     {
-        if(proj.projtype == PROJ_SHOT && proj.owner && physics::isghost(proj.owner, game::focus, true)) trans *= 0.5f;
+        float shown = 1;
+        if(proj.projtype == PROJ_SHOT && proj.owner && physics::isghost(proj.owner, game::focus, true)) mdl.color.a *= 0.5f;
         if(proj.fadetime && proj.lifemillis)
         {
             int interval = min(proj.lifemillis, proj.fadetime);
             if(proj.lifetime < interval)
             {
                 float amt = float(proj.lifetime) / float(interval);
-                size *= amt;
-                trans *= amt;
+                mdl.size *= amt;
+                shown = amt;
             }
             else if(proj.projtype != PROJ_EJECT && !proj.posed && proj.lifemillis > interval)
             {
@@ -2697,11 +2699,13 @@ namespace projs
                 if(offmillis < interval)
                 {
                     float amt = offmillis / float(interval);
-                    size *= amt;
-                    trans *= amt;
+                    mdl.size *= amt;
+                    shown = amt;
                 }
             }
         }
+        mdl.vanish = 1 - shown;
+        return mdl.color.a > 0 && shown > 0;
     }
 
     void render()
@@ -2735,9 +2739,7 @@ namespace projs
                 case PROJ_DEBRIS:
                 {
                     mdl.size *= proj.lifesize;
-                    fadeproj(proj, mdl.color.a, mdl.size);
-
-                    if(mdl.color.a <= 0) continue;
+                    if(!fadeproj(proj, mdl)) continue;
 
                     break;
                 }
@@ -2756,9 +2758,7 @@ namespace projs
                 case PROJ_GIB: case PROJ_EJECT:
                 {
                     mdl.size *= proj.lifesize;
-                    fadeproj(proj, mdl.color.a, mdl.size);
-
-                    if(mdl.color.a <= 0) continue;
+                    if(!fadeproj(proj, mdl)) continue;
 
                     break;
                 }
@@ -2789,7 +2789,8 @@ namespace projs
 
                     gameentity &e = *(gameentity *)entities::ents[proj.id];
                     mdlname = entities::entmdlname(e.type, e.attrs);
-                    fadeproj(proj, mdl.color.a, mdl.size);
+                    if(!fadeproj(proj, mdl)) continue;
+                    mdl.materialise = true;
 
                     int colour = 0;
                     if(e.type == WEAPON)
@@ -2800,12 +2801,18 @@ namespace projs
                             colour = W(attr, colour);
                             if(enttype[e.type].usetype == EU_ITEM) entities::setitemstreak(mdl, proj.lifemillis - proj.lifetime, colour);
 
-                            if(game::viewall() || game::focus->canuse(game::gamemode, game::mutators, e.type, attr, e.attrs, sweap, lastmillis, W_S_ALL, !entities::showentfull))
+                            if(proj.lifemillis && proj.lifetime < min(proj.lifemillis, proj.fadetime)) mdl.color.a *= e.seenblend;
+                            else if(game::viewall() || game::focus->canuse(game::gamemode, game::mutators, e.type, attr, e.attrs, sweap, lastmillis, W_S_ALL, !entities::showentfull))
                             {
                                 if(attr >= W_SUPER && attr < W_ALL) auratop = true;
                                 mdl.color.a *= entities::showentavailable;
+                                e.seenblend = entities::showentavailable;
                             }
-                            else mdl.color.a *= entities::showentunavailable;
+                            else
+                            {
+                                mdl.color.a *= entities::showentunavailable;
+                                e.seenblend = entities::showentunavailable;
+                            }
                         }
                         else continue;
                     }

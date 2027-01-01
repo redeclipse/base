@@ -1350,24 +1350,23 @@ namespace game
         return 1;
     }
 
-    float opacity(gameent *d, bool third, bool effect)
+    // how much of a player there is to see as they appear and go away, which isn't see-through but missing in places
+    float shownfade(gameent *d)
+    {
+        if(d->isnotalive()) return deathfade ? spawnfade(d) : 1;
+        if(!d->isalive() || d->actortype >= A_ENEMY || !d->lastspawn || !spawnfadetime) return 1;
+        if(d->lastshoot || d->lastcook || d->lastaffinity) return 1; // all at once if they act, so nobody attacks half hidden
+        return clamp((lastmillis - d->lastspawn) / float(spawnfadetime), 0.0f, 1.0f);
+    }
+
+    float opacity(gameent *d, bool third)
     {
         if(d->isnotalive() && !deathanim) return 0;
 
         float total = d == focus ? (third ? (d != player1 ? followblend : thirdpersonblend) : 1.f) : playerblend;
-        if(d->isnotalive())
-        {
-            if(deathfade)
-            {
-                float amt = spawnfade(d);
-                if(!effect || amt == 0.0f) total *= amt;
-            }
-        }
-        else if(d->isalive())
+        if(d->isalive())
         {
             if(d == focus && third) total *= min(camera1->o.dist(d->o)/(d != player1 ? followdist : thirdpersondist), 1.0f);
-            float amt = protectfade(d);
-            if(!effect || amt == 0.0f) total *= amt;
         }
         else if(d->isediting()) total *= playereditblend;
 
@@ -1525,7 +1524,7 @@ namespace game
         static fx::FxHandle flashlight_emit = fx::getfxhandle("FX_PLAYER_FLASHLIGHT_EMIT");
         static fx::FxHandle flashlight_beam = fx::getfxhandle("FX_PLAYER_FLASHLIGHT_BEAM");
 
-        if(d->isalive()) color.mul(protectfade(d));
+        if(d->isalive()) color.mul(shownfade(d));
 
         fx::createfx(d == focus ? flashlight_emit : flashlight_beam, &d->flashlightfx)
             .setentity(d)
@@ -5361,7 +5360,7 @@ namespace game
     {
         if(drawtex != DRAWTEX_NONE) return;
 
-        float alpha = clamp(hud::radardepth(o, auradist), 0.0f, 1.0f) * mdl.color.a * blend;
+        float alpha = clamp(hud::radardepth(o, auradist), 0.0f, 1.0f) * mdl.color.a * (1 - mdl.vanish) * blend;
         if(alpha <= 0) return;
 
         mdl.aura = vec4(colour, alpha);
@@ -5501,7 +5500,8 @@ namespace game
 
     void renderplayer(gameent *d, int third, float size, int flags = 0, const vec4 &color = vec4(1, 1, 1, 1), bool vanitypoints = false)
     {
-        if(d->isspectator() || (!d->isalive() && color.a <= 0) || d->obliterated) return;
+        float shown = d != previewent ? shownfade(d) : 1.0f;
+        if(d->isspectator() || (!d->isalive() && (color.a <= 0 || shown <= 0)) || d->obliterated) return;
 
         modelstate mdl;
         modelattach mdlattach[VANITYMAX + ATTACHMENTMAX];
@@ -5511,6 +5511,8 @@ namespace game
         if(!mdlname || !*mdlname) return;
 
         mdl.color = color;
+        mdl.vanish = 1 - shown;
+        mdl.materialise = true;
         getplayermixer(d, mdl, third);
         getplayermaterials(d, mdl, weap);
         getplayerstreak(d, mdl, third);
@@ -5521,8 +5523,8 @@ namespace game
         if(DRAWTEX_GAME&(1<<drawtex))
         {
             if(d != focus && !d->ai)
-            {
-                if(!(mdl.anim&ANIM_RAGDOLL)) mdl.flags |= MDL_CULL_VFC | MDL_CULL_OCCLUDED | ((drawtex && !isoqstate()) ? 0 : MDL_CULL_QUERY);
+            {   // too few pixels of one that's mostly dissolved would pass a query
+                if(!(mdl.anim&ANIM_RAGDOLL)) mdl.flags |= MDL_CULL_VFC | MDL_CULL_OCCLUDED | ((drawtex && !isoqstate()) || mdl.vanish > 0 ? 0 : MDL_CULL_QUERY);
             }
 
             if(d != focus || (d != player1 ? fullbrightfocus&1 : fullbrightfocus&2)) mdl.flags |= MDL_FULLBRIGHT;
@@ -5553,7 +5555,7 @@ namespace game
     {
         if(d->obliterated) return;
 
-        float blend = opacity(d, third);
+        float blend = opacity(d, third) * shownfade(d);
 
         if(d->burntime && d->burnfunc(lastmillis, d->burntime))
         {
@@ -5673,7 +5675,7 @@ namespace game
         if(thirdpersonview() || focus->obliterated) return;
 
         flags |= MDL_NOBATCH;
-        vec4 color = vec4(1, 1, 1, opacity(focus, false, false));
+        vec4 color = vec4(1, 1, 1, opacity(focus, false));
         if(firstpersoncamera) renderplayer(focus, 2, focus->curscale, flags, color);
         else if(firstpersonmodel)
         {

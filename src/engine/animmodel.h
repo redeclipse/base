@@ -1387,8 +1387,9 @@ struct animmodel : model
                 r.streaksharp = half(max(state->streakshape.x, 0.5f));
                 r.streakglow = half(clamp(state->streakshape.y, 0.0f, 1.0f));
             }
-            if((model->arrived || state->dissolve > 0) && modeldissolve && (drawtex == DRAWTEX_NONE || drawtex == DRAWTEX_MODELPREVIEW))
-                r.setdissolve(max(1 - arrivefade(model->arrived), state->dissolve));
+            float shown = (1 - state->dissolve)*(1 - state->vanish);
+            if(model->arrived) shown *= arrivefade(model->arrived);
+            if(shown < 1 && (drawtex == DRAWTEX_NONE || drawtex == DRAWTEX_MODELPREVIEW)) r.setdissolve(1 - shown, state->materialise && materialise);
             r.rimlight = 0;
             r.rimglow = half(0.0f);
             r.rimsharp = half(1.0f);
@@ -2403,9 +2404,11 @@ struct animmodel : model
         shaderparamskey::invalidate();
         // set only when they change, as setting a global makes every shader that uses it upload it again
         extern GlobalShaderParamState *getglobalparam(const char *name);
-        static GlobalShaderParamState *camparam = getglobalparam("camera"), *streakparam = getglobalparam("streakright");
+        static GlobalShaderParamState *camparam = getglobalparam("camera"), *streakparam = getglobalparam("streakright"), *materialiseparam = getglobalparam("materialiseparams");
         if(memcmp(camparam->fval, camera1->o.v, sizeof(camera1->o.v))) GLOBALPARAM(camera, camera1->o); // model shaders find the camera from it in each instance's own space
         if(memcmp(streakparam->fval, camright.v, sizeof(camright.v))) GLOBALPARAM(streakright, camright); // the streak sweeps across from the camera's left
+        vec4 params(1/materialisesize, materialiseedge, materialiseglow, materialisesize*viewh/(2*tanf(fovy/2*RAD))); // the last is how many pixels a patch covers at a distance of 1
+        if(memcmp(materialiseparam->fval, params.v, sizeof(params.v))) GLOBALPARAM(materialiseparams, params);
     }
 
     static void disablebones()

@@ -250,6 +250,8 @@ struct modelstate : entmodelstate
     vec rimparams; // the rim light's strength, sharpness and glow
     vec2 streakshape; // the streak's sharpness and glow
     float streakprogress; // how far across the streak has swept, 0 to 1
+    float vanish; // how much of it is missing, 0 to 1, while it appears or goes away
+    bool materialise; // whether it dissolves in patches with a glowing edge, rather than evenly
     Texture *mixer;
     modelattach *attached;
     uchar *heldlod; // remembers which LOD it was last drawn with, so it doesn't flicker between two at the size they switch at, or NULL to use the dynent's
@@ -262,7 +264,8 @@ struct modelstate : entmodelstate
 
         matbright = vec4(1, 1, 1, 1);
         aura = rimlight = streak = vec4(0, 0, 0, 0);
-        streakprogress = 0;
+        streakprogress = vanish = 0;
+        materialise = false;
         rimparams = vec(0, 3, 0.75f);
         streakshape = vec2(3, 1);
         mixer = NULL;

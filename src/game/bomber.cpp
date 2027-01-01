@@ -288,25 +288,27 @@ namespace bomber
             bool aura = auraallow(camera1->o, i);
             bool rimlight = rimlightallow(camera1->o, i);
             vec basecolour(1, 1, 1);
-            float trans = 1.0f;
+            float shown = 1.0f;
             int millis = lastmillis - f.displaytime;
-            if(millis <= affinityfadetime) trans *= float(millis) / affinityfadetime;
+            if(millis <= affinityfadetime) shown = clamp(float(millis) / affinityfadetime, 0.0f, 1.0f);
+            mdl.vanish = basemdl.vanish = 1.0f - shown;
+            mdl.materialise = basemdl.materialise = true;
 
             if(!f.enabled)
             {
-                basemdl.color.a = trans * 0.5f;
-                basecolour.mul(trans * 0.5f);
+                basemdl.color.a = 0.5f;
+                basecolour.mul(0.5f);
                 loopk(MAXMDLMATERIALS) basemdl.material[k] = bvec::fromcolor(basecolour);
             }
             else if(isbomberaffinity(f))
             {
                 vec above(f.pos(true, true));
-                if(!f.owner && !f.droptime) above.z += enttype[AFFINITY].radius * 0.25f * trans;
+                if(!f.owner && !f.droptime) above.z += enttype[AFFINITY].radius * 0.25f * shown;
 
                 mdl.anim = ANIM_MAPMODEL|ANIM_LOOP;
                 mdl.flags = MDL_CULL_VFC|MDL_CULL_OCCLUDED;
                 mdl.o = above;
-                mdl.size = trans;
+                mdl.size = shown;
                 mdl.yaw = !f.owner && f.proj ? f.proj->yaw : (lastmillis / 4) % 360;
                 mdl.pitch = !f.owner && f.proj ? f.proj->pitch : 0;
                 mdl.roll = !f.owner && f.proj ? f.proj->roll : 0;
@@ -322,14 +324,11 @@ namespace bomber
 
                 basecolour = effect;
                 loopk(MAXMDLMATERIALS) basemdl.material[k] = mdl.material[k] = bvec::fromcolor(effect);
-                basemdl.color.a *= trans;
 
                 if(f.owner != game::focus || game::thirdpersonview(true))
                 {
                     if(f.owner == game::focus && !game::tvmode()) // SpecTV's Subject is watched, not followed
-                        trans *= game::focus != game::player1 ? game::affinityfollowblend : game::affinitythirdblend;
-                    mdl.color.a *= trans;
-
+                        mdl.color.a *= game::focus != game::player1 ? game::affinityfollowblend : game::affinitythirdblend;
                     if(aura) game::setaura(mdl, mdl.o, effect, true);
                     if(rimlight) game::setrimlight(mdl, effect, game::affinityrimbright, game::affinityrimsharp, game::affinityrimglow);
                     if(f.owner || f.droptime) game::setaffinitystreak(mdl, effect, f.owner ? f.taketime : f.droptime, true); // again and again while it's taken or dropped
@@ -341,15 +340,15 @@ namespace bomber
             }
             else if(!m_bb_hold(game::gamemode, game::mutators))
             {
-                vec effect = vec::fromcolor(TEAM(f.team, colour)).mul(trans);
+                vec effect = vec::fromcolor(TEAM(f.team, colour));
                 basecolour = effect;
                 loopk(MAXMDLMATERIALS) basemdl.material[k] = mdl.material[k] = bvec::fromcolor(effect);
-                basemdl.color.a *= trans;
+                effect.mul(shown);
 
                 int pcolour = effect.tohexcolor();
                 float blend = camera1->o.distrange(f.spawnloc, game::affinityfadeat, game::affinityfadecut);
-                part_explosion(f.spawnloc, 3, PART_GLIMMERY, 1, pcolour, 1, trans * blend);
-                part_create(PART_HINT_SOFT, 1, f.spawnloc, pcolour, 6, trans * blend);
+                part_explosion(f.spawnloc, 3, PART_GLIMMERY, 1, pcolour, 1, shown * blend);
+                part_create(PART_HINT_SOFT, 1, f.spawnloc, pcolour, 6, shown * blend);
 
                 // where the bomb is scored and where the base buffs its team, as the server tests them from the feet
                 bool buffs = bomberbuffing&1 && !m_insta(game::gamemode, game::mutators);
