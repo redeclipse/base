@@ -1875,7 +1875,7 @@ namespace game
                 int sound = -1;
 
                 if(liquid && (!onfloor || rnd(4))) sound = S_SWIMSTEP;
-                else sound = curfoot ? S_FOOTSTEP_L : S_FOOTSTEP_R;
+                else sound = (curfoot != 0) != d->lefthanded ? S_FOOTSTEP_R : S_FOOTSTEP_L; // a left-hander's left foot is the model's right one
 
                 float amt = clamp(mag/n, 0.f, 1.f)*(cuefocus(d) ? footstepsoundfocus : footstepsoundlevel);
                 if(onfloor && !d->sprinting() && !(d->running() && A(d->actortype, abilities)&(1<<A_A_DROPKICK))) amt *= d->running() ? footstepsoundmedium : footstepsoundlight;
