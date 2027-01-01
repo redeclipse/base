@@ -328,6 +328,9 @@
     <ClCompile Include="..\engine\imagecolour.cpp">
       <Filter>Source Files\engine</Filter>
     </ClCompile>
+    <ClCompile Include="..\engine\modellod.cpp">
+      <Filter>Source Files\engine</Filter>
+    </ClCompile>
     <ClCompile Include="..\engine\jobs.cpp">
       <Filter>Source Files\engine</Filter>
     </ClCompile>

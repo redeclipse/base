@@ -2455,29 +2455,58 @@ struct animmodel : model
         setfrontface(false);
     }
 
-    struct lodmdl
-    {
-        char *name;
-        float sqpixels, dist;
-        model *m;
-
-        lodmdl() : name(NULL), sqpixels(0), dist(0), m(NULL) {}
-        ~lodmdl() { DELETEA(name); }
-    };
     vector<lodmdl> lod;
+
+    lodmdl &findlod(const char *str)
+    {
+        defformatstring(s, "%s/%s", name, str);
+        loopv(lod) if(!strcmp(lod[i].name, s)) return lod[i];
+        lodmdl &lm = lod.add();
+        lm.name = newstring(s);
+        return lm;
+    }
 
     void addlod(const char *str, float pixels, float dist)
     {
         if(!str || !*str || (pixels <= 0 && dist <= 0)) return;
 
         float sqpixels = pixels * pixels;
-        loopv(lod) if(!strcmp(lod[i].name, str) || (pixels > 0 && lod[i].sqpixels == sqpixels)) return;
+        loopv(lod) if(pixels > 0 && lod[i].written && lod[i].sqpixels == sqpixels) return;
 
-        defformatstring(s, "%s/%s", name, str);
-        lodmdl &lm = lod.add();
-        lm.name = newstring(s);
+        lodmdl &lm = findlod(str);
+        if(lm.written) return;
+        lm.written = true;
         lm.sqpixels = sqpixels;
         lm.dist = dist;
+    }
+
+    void addloderror(const char *str, float error, uint checksum)
+    {
+        if(!str || !*str) return;
+
+        lodmdl &lm = findlod(str);
+        lm.measured = true;
+        lm.error = max(error, 0.0f);
+        lm.checksum = checksum;
+    }
+
+    vector<lodmdl> *getlods() { return &lod; }
+
+    // works out the sizes that come from how far each LOD's shape is from the model's, where nobody wrote one
+    void sizelods()
+    {
+        loopv(lod) if(!lod[i].written)
+        {
+            float pixels = lod[i].error > 0 ? lodmodelerror/lod[i].error : 0;
+            lod[i].sqpixels = pixels*pixels;
+        }
+    }
+
+    void measuremeshes(vector<BIH::mesh> &meshes) { genBIH(meshes); }
+
+    void meshfiles(vector<const char *> &files)
+    {
+        loopv(parts) if(parts[i]->meshes && parts[i]->meshes->name) files.add(parts[i]->meshes->name);
     }
 
     model *lodmodel(int id)
@@ -2512,7 +2541,7 @@ struct animmodel : model
         loopj(shift) // that many levels simpler again, if it has them
         {
             int nextid = -1;
-            loopv(lod) if((curid < 0 || lod[i].sqpixels < curpixels) && (nextid < 0 || lod[i].sqpixels > lod[nextid].sqpixels)) nextid = i;
+            loopv(lod) if(lod[i].sqpixels > 0 && (curid < 0 || lod[i].sqpixels < curpixels) && (nextid < 0 || lod[i].sqpixels > lod[nextid].sqpixels)) nextid = i;
             if(nextid < 0) break;
             curid = nextid;
             curpixels = lod[curid].sqpixels;
@@ -2525,8 +2554,14 @@ struct animmodel : model
     {
         vec center, radius;
         boundbox(center, radius);
+        sizelods();
         loopv(lod)
         {
+            if(lod[i].unmeasured())
+            {
+                conoutf(colouryellow, "Not using %s until modellodwrite has measured it", lod[i].name);
+                continue;
+            }
             if(lod[i].dist > 0) // a distance from mdllod is the width the model has there at the reference view
             {
                 float pixels = 2*radius.magnitude()/(lod[i].dist*MDLLODREFPIXEL);

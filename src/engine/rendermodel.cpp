@@ -294,6 +294,14 @@ void mdllodpixels(char *name, float *pixels)
 }
 COMMAND(0, mdllodpixels, "sf");
 
+void mdlloderror(char *name, float *error, int *checksum)
+{
+    if(notedmodel) { notelod(name); return; }
+    checkmdl;
+    loadingmodel->addloderror(name, *error, uint(*checksum));
+}
+COMMAND(0, mdlloderror, "sfi");
+
 void mdlparenttag(char *name, float *tx, float *ty, float *tz, float *rx, float *ry, float *rz)
 {
     checkmdl;
@@ -528,7 +536,7 @@ static void modelmissing(const char *name)
 #define MODELSCRIPTBATCH 32 // models each job looks for those of, as opening one takes far longer than reading it
 #define MODELSCRIPTBYTES (1<<16) // about what those come to
 
-static const char * const modelformats[NUMMODELTYPES] = { "md2", "md3", "md5", "obj", "smd", "iqm" };
+const char * const modelformats[NUMMODELTYPES] = { "md2", "md3", "md5", "obj", "smd", "iqm" };
 
 static struct modelscriptcache
 {
@@ -1449,6 +1457,15 @@ model *loadmodel(const char *name, int i, bool msg, model *parent)
         loadingnow--;
     }
     if(mapmodels.inrange(i) && !mapmodels[i].m) bindmapmodel(i, m);
+    return m;
+}
+
+// loads a model at once, with its LODs, for what can't wait for it
+model *loadmodelnow(const char *name, model *parent)
+{
+    loadingnow++;
+    model *m = loadmodel(name, -1, false, parent);
+    loadingnow--;
     return m;
 }
 
@@ -2827,6 +2844,7 @@ void clearbatchedmapmodels()
 VARF(IDF_PERSIST, lodmodels, 0, 1, 1, changedshadowmeshes());
 VARF(IDF_PERSIST, lodmodelshadow, 0, 1, 2, changedshadowmeshes()); // how many LODs simpler models are in shadows than their size in its texels or on screen gives
 FVAR(IDF_PERSIST, lodmodelscale, 0.01f, 1, 100); // how large models count as on screen when choosing their LOD, higher keeps detail further away
+FVARF(IDF_PERSIST, lodmodelerror, 0.1f, 1, 10, enumerate(models, model *, m, m->sizelods())); // how many pixels the shape of a model can be out by on screen for a simpler LOD to be used
 FVAR(IDF_PERSIST, lodmodelmargin, 0, 0.15f, 0.9f); // how much smaller than the size a model switches to a simpler LOD at it has to get first, so it doesn't flicker between the two
 
 static inline float lodsqpixelscale() { return lodmodelscale*lodmodelscale*viewsqpixelscale(); }

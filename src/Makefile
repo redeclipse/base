@@ -343,6 +343,7 @@ CLIENT_OBJS = \
     engine/main.o \
     engine/material.o \
     engine/mcube.o \
+    engine/modellod.o \
     engine/menus.o \
     engine/movie.o \
     engine/normal.o \
@@ -797,6 +798,14 @@ engine/imagecolour.o: shared/igame.h engine/json.h engine/http.h engine/irc.h en
 engine/imagecolour.o: engine/octa.h engine/light.h engine/texture.h engine/bih.h
 engine/imagecolour.o: engine/model.h engine/sound.h engine/soundenvprop.h engine/jobs.h
 engine/imagecolour.o: shared/assetstats.h
+engine/modellod.o: engine/engine.h engine/version.h shared/cube.h
+engine/modellod.o: shared/tools.h shared/command.h shared/enum.h shared/geom.h
+engine/modellod.o: shared/prop.h shared/ents.h engine/wind.h engine/fx.h
+engine/modellod.o: shared/glexts.h shared/glemu.h shared/iengine.h
+engine/modellod.o: shared/igame.h engine/json.h engine/http.h engine/irc.h engine/world.h
+engine/modellod.o: engine/octa.h engine/light.h engine/texture.h engine/bih.h
+engine/modellod.o: engine/model.h engine/sound.h engine/soundenvprop.h engine/jobs.h
+engine/modellod.o: shared/assetstats.h
 engine/jobs.o: shared/cube.h shared/tools.h shared/command.h shared/enum.h
 engine/jobs.o: shared/geom.h shared/prop.h shared/ents.h engine/wind.h engine/fx.h
 engine/jobs.o: shared/glexts.h shared/glemu.h shared/iengine.h shared/igame.h

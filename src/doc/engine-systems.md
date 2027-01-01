@@ -367,6 +367,26 @@ imagecolour "misc/example/leaf.png" 0x4A6B2F 0x5F6E7D8C 97     // with the avera
   `imagecolourwarn 1` prints the line for each image loaded that needs one.
 - Sizes aren't listed: `texload::getsize` reads an image's header and works out what its commands make of it.
 
+## Model Detail Levels
+
+A model's config names simpler versions of it, each in a folder of its own, and when to use them by how wide the model is on
+screen (`src/engine/modellod.cpp`, `animmodel::bestlod`).
+
+- `mdlloderror lod1` is for most models. Write the line with only the folder, run `modellodwrite <model or folder>`, and copy
+  what it writes to `lods/` in the home folder over the originals. It adds how far the version's surface is from the model's, as
+  a fraction of the model's width, and a checksum of both meshes. The version is used once that comes to `lodmodelerror` pixels
+  or less, and never above 500 pixels wide at the default of 1. One that hasn't been measured isn't used, and says so.
+- `mdllodpixels lod1 64` gives the width in pixels by hand, and is used even where there is a `mdlloderror`. It's needed where
+  the shape says too little, which `modellodwrite` refuses to measure: skins with holes such as leaves, versions that cover over
+  10% more or less of the view, and those without a shadow where the model has one. It doesn't notice different shading.
+- `modellodcheck` lists what needs measuring again after a mesh changes. Do it in the same commit as the mesh.
+- `modellodreport` measures every version and changes nothing, to compare with the sizes written by hand.
+- Skinned models are measured at rest, so look at them moving too.
+
+Scenery narrower than `mdlcullpixels` isn't drawn, and dissolves as it gets near. Only what has `MDL_CULL_SIZE` is left out:
+never give it to players, enemies, weapons, items, projectiles or objectives, as it would hide them from some players and not
+others. A map model's `lodscale` above 100 keeps it for longer and its `no-lod` flag keeps it always. Shadows go by `smcullsize`.
+
 ## Memory Management Patterns
 
 ### Safe String Operations

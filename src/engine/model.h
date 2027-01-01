@@ -44,6 +44,27 @@ struct modelpose
     size_t memsize() const { return sizeof(modelpose) + numverts*sizeof(vec) + (bih ? bih->memsize() : 0); }
 };
 
+// a simpler version of a model, used when it's narrower on screen than a size
+struct lodmdl
+{
+    char *name;
+    float sqpixels, dist;
+    bool written, measured; // somebody wrote its size or distance, and it has a line for its shape error
+    float error; // how far its surface is from the model's, as a fraction of the model's width, or 0 if that isn't known
+    uint checksum; // of the meshes that was measured with
+    model *m;
+
+    lodmdl() : name(NULL), sqpixels(0), dist(0), written(false), measured(false), error(0), checksum(0), m(NULL) {}
+    ~lodmdl() { DELETEA(name); }
+
+    bool unmeasured() const { return !written && error <= 0; } // so there's no telling when to use it
+};
+
+struct model;
+extern float lodmodelerror;
+extern const char * const modelformats[NUMMODELTYPES];
+extern model *loadmodelnow(const char *name, model *parent = NULL);
+
 struct model
 {
     char *name;
@@ -240,6 +261,11 @@ struct model
     }
 
     virtual void addlod(const char *str, float pixels, float dist) {}
+    virtual void addloderror(const char *str, float error, uint checksum) {}
+    virtual vector<lodmdl> *getlods() { return NULL; }
+    virtual void sizelods() {}
+    virtual void measuremeshes(vector<BIH::mesh> &meshes) {} // the triangles it has at rest
+    virtual void meshfiles(vector<const char *> &files) {} // where they come from
     virtual model *bestlod(float sqpixels, int shift, uchar *held = NULL, float keep = 1) { return NULL; }
     virtual model *getheldlod(uchar held) { return NULL; }
     virtual void loadlods(bool msg) {}
