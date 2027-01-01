@@ -16,6 +16,7 @@ struct defendstate
         bool hasflag;
         int lasthad, changetime; // changetime is when it last changed hands
         vec render;
+        uchar heldlod = 0; // which LOD its point was last drawn with, see modelstate
 #endif
         int owners, enemies, converted, points;
 

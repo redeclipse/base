@@ -4886,6 +4886,7 @@ namespace game
                 {
                     mdlattach[ai++] = modelattach("tag_weapon", weapmdl, mdl.anim, mdl.basetime, weapscale); // 0
                     if(placed) mdlattach[ai-1].center = d->placetag(TAG_ORIGIN);
+                    if(third) mdlattach[ai-1].heldlod = &d->weapheldlod;
                 }
             }
         }
@@ -4946,11 +4947,13 @@ namespace game
                         const vec *center = placed ? d->placetag(vanities[d->vitems[k]].place) : NULL;
                         mdlattach[ai++] = modelattach(vanities[d->vitems[k]].tag, file);
                         mdlattach[ai-1].center = center;
+                        mdlattach[ai-1].heldlod = &d->vanityheldlods[0][vanities[d->vitems[k]].type];
                         mdlattach[ai-1].noflip = d->look.partnoflip[vanities[d->vitems[k]].type];
                         if(old)
                         {
                             mdlattach[ai++] = modelattach(vanities[d->vitems[k]].tag, old);
                             mdlattach[ai-1].center = center;
+                            mdlattach[ai-1].heldlod = &d->vanityheldlods[1][vanities[d->vitems[k]].type];
                             mdlattach[ai-1].noflip = d->look.oldnoflip[vanities[d->vitems[k]].type];
                         }
                         found[vanities[d->vitems[k]].type]++;

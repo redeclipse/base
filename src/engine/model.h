@@ -240,7 +240,8 @@ struct model
     }
 
     virtual void addlod(const char *str, float pixels, float dist) {}
-    virtual model *bestlod(float sqpixels, int shift) { return NULL; }
+    virtual model *bestlod(float sqpixels, int shift, uchar *held = NULL, float keep = 1) { return NULL; }
+    virtual model *getheldlod(uchar held) { return NULL; }
     virtual void loadlods(bool msg) {}
     virtual void forgetlod(model *m) {}
     virtual bool haslod() const { return false; }

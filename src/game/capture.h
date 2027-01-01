@@ -22,6 +22,7 @@ struct capturestate
         int displaytime, movetime, viewtime, interptime;
         vec viewpos, interppos, render;
         modelstate mdl, basemdl;
+        uchar heldlod = 0; // which LOD its point was last drawn with, see modelstate
 #endif
 
         flag() { reset(); }

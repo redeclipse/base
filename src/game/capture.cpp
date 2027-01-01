@@ -308,6 +308,7 @@ namespace capture
             basemdl.anim = ANIM_MAPMODEL|ANIM_LOOP;
             basemdl.flags = MDL_CULL_VFC|MDL_CULL_OCCLUDED;
             basemdl.o = f.render;
+            basemdl.heldlod = &f.heldlod;
 
             if(aura) game::setaura(basemdl, basemdl.o, effect, true);
             if(rimlight) game::setrimlight(basemdl, effect, game::affinityrimbright, game::affinityrimsharp, game::affinityrimglow);

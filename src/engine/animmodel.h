@@ -2476,19 +2476,34 @@ struct animmodel : model
         lm.dist = dist;
     }
 
-    model *bestlod(float sqpixels, int shift)
+    model *lodmodel(int id)
+    {
+        if(!lod.inrange(id)) return NULL;
+        if(!lod[id].m) lod[id].m = loadmodel(lod[id].name, -1, false, this); // cleared since this model loaded
+        return lod[id].m;
+    }
+
+    // what's held is 0 when it isn't known what it was last drawn with, 1 for the model itself, then its LODs
+    model *getheldlod(uchar held) { return lodmodel(held - 2); }
+
+    // what's held stays until the size is under keep of the one that switches to a simpler LOD, and goes back to more detail at that size itself
+    model *bestlod(float sqpixels, int shift, uchar *held, float keep)
     {
         int curid = -1;
-        float curpixels = 0;
+        float curpixels = 0,
+              heldpixels = !held || !*held ? 0 : (lod.inrange(*held - 2) ? lod[*held - 2].sqpixels : 1e16f); // LODs for this size or larger have been switched to
 
         loopv(lod)
         {
-            if(sqpixels < lod[i].sqpixels && (curid < 0 || lod[i].sqpixels < curpixels))
+            float switchpixels = lod[i].sqpixels;
+            if(switchpixels < heldpixels) switchpixels *= keep;
+            if(sqpixels < switchpixels && (curid < 0 || lod[i].sqpixels < curpixels))
             {
                 curid = i;
                 curpixels = lod[i].sqpixels;
             }
         }
+        if(held) *held = min(curid + 2, 255);
 
         loopj(shift) // that many levels simpler again, if it has them
         {
@@ -2499,9 +2514,7 @@ struct animmodel : model
             curpixels = lod[curid].sqpixels;
         }
 
-        if(!lod.inrange(curid)) return NULL;
-        if(!lod[curid].m) lod[curid].m = loadmodel(lod[curid].name, -1, false, this); // cleared since this model loaded
-        return lod[curid].m;
+        return lodmodel(curid);
     }
 
     void loadlods(bool msg)

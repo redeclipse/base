@@ -25,6 +25,7 @@ struct bomberstate
         int displaytime, movetime, inittime, viewtime, rendertime, interptime;
         vec viewpos, renderpos, interppos, render;
         modelstate mdl, basemdl;
+        uchar heldlod = 0; // which LOD its point was last drawn with, see modelstate
         fx::emitter *effect;
 #endif
 

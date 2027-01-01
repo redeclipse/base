@@ -1359,7 +1359,7 @@ extern int mapmodelhold(int n);
 extern void forgetmapmodelrecords(int ent);
 extern model *prepmapmodel(int idx, entmodelstate &state);
 extern void batchmapmodel(model *m, const entmodelstate &state, bool tpass = false, int ent = -1);
-extern model *shadowmapmodellod(model *m, const vec &center, float radius, float lodscale, bool nolod, int &visible);
+extern model *shadowmapmodellod(model *m, const vec &center, float radius, float lodscale, bool nolod, int &visible, int ent = -1);
 extern void addmapmodelbatch(model *m, const entmodelstate &state, int visible, bool tpass = false, int ent = -1);
 // what a light's gathering knows of a map model, so drawing its shadow needn't look at its state
 #define SHADOWMM_FORCEDYNAMIC (1<<0) // spins with the time

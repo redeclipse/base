@@ -1455,8 +1455,9 @@ struct gameentity : extentity
     linkvector kin;
     vec offset, thirdpos, curpos;
     float yaw, pitch;
+    uchar heldlod; // which LOD it was last drawn with, see modelstate
 
-    gameentity() : schan(-1), affinity(-1), lastspawn(0), nextemit(0), lastthirdpos(0), spawndelay(0), emitent(-1), looped(0), offset(0, 0, 0), yaw(0), pitch(0) {}
+    gameentity() : schan(-1), affinity(-1), lastspawn(0), nextemit(0), lastthirdpos(0), spawndelay(0), emitent(-1), looped(0), offset(0, 0, 0), yaw(0), pitch(0), heldlod(0) {}
     ~gameentity()
     {
         if(issound(schan)) soundsources[schan].clear();
@@ -1569,6 +1570,7 @@ struct gameent : dynent, clientstate
     vector<recoilevent> recoils;
     vector<int> vitems;
     playerlook look;
+    uchar weapheldlod, vanityheldlods[2][VANITYMAX]; // which LODs what it holds and wears were last drawn with, and the vanities being replaced, see modelstate
     fx::emitter *weaponfx, *impulsefx, *flashlightfx, *prizefx, *envfx, *armfx, *movefx, *lockfx, *suckfx, *fullfx;
     projent *projchain;
 
@@ -1585,12 +1587,13 @@ struct gameent : dynent, clientstate
     float suckamt; // and how strong it is
     int prizecycle, prizestart; // which of the shared prize pulses was last seen, and when the one showing started
 
-    gameent() : edit(NULL), ai(NULL), team(T_NEUTRAL), clientnum(-1), privilege(PRIV_NONE), cplast(0), lastupdate(0), lastpredict(0), plag(0), ping(0),
+    gameent() : edit(NULL), ai(NULL), weapheldlod(0), team(T_NEUTRAL), clientnum(-1), privilege(PRIV_NONE), cplast(0), lastupdate(0), lastpredict(0), plag(0), ping(0),
         totaldamage(0), smoothmillis(-1), lastattacker(-1), lastpoints(0), quake(0), wasfiring(-1), conopen(false), k_up(false), k_down(false), k_left(false), k_right(false), obliterated(false), blockedworld(false),
         weaponfx(NULL), impulsefx(NULL), flashlightfx(NULL), prizefx(NULL), envfx(NULL), armfx(NULL), movefx(NULL), lockfx(NULL), suckfx(NULL), fullfx(NULL), projchain(NULL),
         lastcollect(0), nextcough(0), fullsince(0), fullmillis(0), fullpos(0, 0, 0), suckdir(0, 0, -1), suckamt(0), prizecycle(-1), prizestart(0)
     {
         type = ENT_PLAYER;
+        memset(vanityheldlods, 0, sizeof(vanityheldlods));
         loopi(SEQ_MAX) seqid[i] = 0;
         copystring(hostip, "0.0.0.0");
         name[0] = handle[0] = steamid[0] = info[0] = obit[0] = '\0';

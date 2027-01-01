@@ -1752,7 +1752,7 @@ void batchshadowmapmodels(bool skipmesh)
         s.stamp = stamp;
         if(s.maxdist > 0 && camera1->o.squaredist(s.o) > s.maxdist) continue;
         int visible = 0;
-        model *m = shadowmapmodellod(s.m, s.center, s.radius, s.lodscale, s.nolod, visible);
+        model *m = shadowmapmodellod(s.m, s.center, s.radius, s.lodscale, s.nolod, visible, n);
         if(m) addshadowmapmodel(m, n, visible, s.o, s.radius, s.bits);
     }
 }

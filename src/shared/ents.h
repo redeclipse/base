@@ -205,13 +205,14 @@ struct modelattach
     int anim, basetime;
     float sizescale, speed;
     vec *pos;
+    uchar *heldlod; // as a modelstate's
     const vec *center; // where it's to be measured from for its LOD, or NULL for the middle of what it's on
     model *m;
     bool noflip; // on a mirrored model it goes where the mirrored tag is, but isn't mirrored itself
 
-    modelattach() : tag(NULL), name(NULL), anim(-1), basetime(0), sizescale(-1), speed(1), pos(NULL), center(NULL), m(NULL), noflip(false) {}
-    modelattach(const char *tag, const char *name, int anim = -1, int basetime = 0, float sizescale = 1, float speed = 1) : tag(tag), name(name), anim(anim), basetime(basetime), sizescale(sizescale), speed(speed), pos(NULL), center(NULL), m(NULL), noflip(false) {}
-    modelattach(const char *tag, vec *pos) : tag(tag), name(NULL), anim(-1), basetime(0), sizescale(1), speed(1), pos(pos), center(NULL), m(NULL), noflip(false) {}
+    modelattach() : tag(NULL), name(NULL), anim(-1), basetime(0), sizescale(-1), speed(1), pos(NULL), heldlod(NULL), center(NULL), m(NULL), noflip(false) {}
+    modelattach(const char *tag, const char *name, int anim = -1, int basetime = 0, float sizescale = 1, float speed = 1) : tag(tag), name(name), anim(anim), basetime(basetime), sizescale(sizescale), speed(speed), pos(NULL), heldlod(NULL), center(NULL), m(NULL), noflip(false) {}
+    modelattach(const char *tag, vec *pos) : tag(tag), name(NULL), anim(-1), basetime(0), sizescale(1), speed(1), pos(pos), heldlod(NULL), center(NULL), m(NULL), noflip(false) {}
 };
 
 struct Texture;
@@ -248,6 +249,7 @@ struct modelstate : entmodelstate
     float streakprogress; // how far across the streak has swept, 0 to 1
     Texture *mixer;
     modelattach *attached;
+    uchar *heldlod; // remembers which LOD it was last drawn with, so it doesn't flicker between two at the size they switch at, or NULL to use the dynent's
 
     modelstate() { reset(); }
 
@@ -262,6 +264,7 @@ struct modelstate : entmodelstate
         streakshape = vec2(3, 1);
         mixer = NULL;
         attached = NULL;
+        heldlod = NULL;
     }
 };
 
@@ -540,10 +543,11 @@ struct dynent : physent                         // animated characters, or chara
     ragdolldata *ragdoll;
     occludequery *query;
     int lastrendered, lastactitem;
+    uchar heldlod; // which LOD it was last drawn with, see modelstate
     vector<usedent> used;
     vector<actitem> actitems;
 
-    dynent() : ragdoll(NULL), query(NULL), lastrendered(0), lastactitem(0)
+    dynent() : ragdoll(NULL), query(NULL), lastrendered(0), lastactitem(0), heldlod(0)
     {
         reset();
     }

@@ -191,6 +191,7 @@ namespace defend
             mdl.flags = MDL_CULL_VFC|MDL_CULL_OCCLUDED;
             mdl.yaw = b.yaw;
             mdl.o = b.render;
+            mdl.heldlod = &b.heldlod;
 
             if(auraallow(camera1->o, i)) game::setaura(mdl, mdl.o, effect, true);
             if(rimlightallow(camera1->o, i)) game::setrimlight(mdl, effect, game::affinityrimbright, game::affinityrimsharp, game::affinityrimglow);

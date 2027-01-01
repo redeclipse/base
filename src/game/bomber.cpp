@@ -361,6 +361,7 @@ namespace bomber
                 basemdl.anim = ANIM_MAPMODEL|ANIM_LOOP;
                 basemdl.flags = MDL_CULL_VFC|MDL_CULL_OCCLUDED;
                 basemdl.o = f.render;
+                basemdl.heldlod = &f.heldlod;
                 basemdl.yaw = f.yaw;
 
                 if(aura) game::setaura(basemdl, basemdl.o, basecolour, true);

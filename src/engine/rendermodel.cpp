@@ -2198,7 +2198,7 @@ static inline int shadowmaskmodel(const vec &center, float radius)
     return 0;
 }
 
-model *loadbestlod(model *m, const vec &center, float sqradius, float scale, int shadowmask = 0);
+model *loadbestlod(model *m, const vec &center, float sqradius, float scale, int shadowmask = 0, uchar *held = NULL);
 
 FVAR(IDF_PERSIST, smcullsize, 0, 1, 16); // how many texels wide a model has to be in a shadow to cast one, 0 for any size
 
@@ -2214,7 +2214,7 @@ bool shadowculled(const vec &center, float radius, int shadowmask)
 static model *shadowbatchedlod(model *m, const batchedmodel &b)
 {
     if(b.state.flags&MDL_NOLOD) return NULL;
-    model *lm = loadbestlod(m->parentlod ? m->parentlod : m, b.state.center, b.state.radius*b.state.radius, b.state.lodscale, b.visible);
+    model *lm = loadbestlod(m->parentlod ? m->parentlod : m, b.state.center, b.state.radius*b.state.radius, b.state.lodscale, b.visible, b.state.heldlod);
     if(lm == m || (b.d && lm->animkey() != m->animkey())) return NULL; // one with its own skeleton would restart the dynent's animation blending every frame
     return lm;
 }
@@ -2793,6 +2793,7 @@ void clearbatchedmapmodels()
 VARF(IDF_PERSIST, lodmodels, 0, 1, 1, changedshadowmeshes());
 VARF(IDF_PERSIST, lodmodelshadow, 0, 1, 2, changedshadowmeshes()); // how many LODs simpler models are in shadows than their size in its texels or on screen gives
 FVAR(IDF_PERSIST, lodmodelscale, 0.01f, 1, 100); // how large models count as on screen when choosing their LOD, higher keeps detail further away
+FVAR(IDF_PERSIST, lodmodelmargin, 0, 0.15f, 0.9f); // how much smaller than the size a model switches to a simpler LOD at it has to get first, so it doesn't flicker between the two
 
 // the squared pixels a unit covers at a distance of one unit, only worked out again when the view changes
 static inline float lodsqpixelscale()
@@ -2810,7 +2811,8 @@ static inline float lodsqpixelscale()
 }
 
 // in a shadow pass, shadowmask has the sides the model is in, and a shadow shows no more than the texels of the finest one or the pixels it lands on
-model *loadbestlod(model *m, const vec &center, float sqradius, float scale, int shadowmask)
+// held remembers the LOD it was last drawn with in the main view, which shadows go by but don't change, and other views ignore
+model *loadbestlod(model *m, const vec &center, float sqradius, float scale, int shadowmask, uchar *held)
 {
     if(!lodmodels || !m || !m->haslod() || drawtex == DRAWTEX_ENVMAP) return m; // environment maps are small and kept, so their pixels don't say what's seen
 
@@ -2821,7 +2823,9 @@ model *loadbestlod(model *m, const vec &center, float sqradius, float scale, int
           texels = shadowmapping ? shadowtexelscale(center, shadowmask) : 0;
     if(texels > 0) sqpixels = min(sqpixels, 4*sqradius*scale*scale*texels*texels); // and in shadow texels
 
-    model *lm = m->bestlod(sqpixels, shadowmapping ? lodmodelshadow : 0);
+    uchar cur = held && !drawtex ? *held : 0;
+    model *lm = m->bestlod(sqpixels, shadowmapping ? lodmodelshadow : 0, &cur, (1-lodmodelmargin)*(1-lodmodelmargin));
+    if(held && !drawtex && !shadowmapping) *held = cur;
     return lm ? lm : m;
 }
 
@@ -2855,12 +2859,21 @@ model *prepmapmodel(int idx, entmodelstate &state)
     return m;
 }
 
+// what remembers the LOD a map model entity was last drawn with
+static inline uchar *mapmodelheldlod(int ent)
+{
+    static vector<uchar> held;
+    if(ent < 0) return NULL;
+    while(held.length() <= ent) held.add(0);
+    return &held[ent];
+}
+
 // the LOD a map model casts the shadow being drawn with, and the sides of it, or NULL where it casts none
-model *shadowmapmodellod(model *m, const vec &center, float radius, float lodscale, bool nolod, int &visible)
+model *shadowmapmodellod(model *m, const vec &center, float radius, float lodscale, bool nolod, int &visible, int ent)
 {
     visible = shadowmaskmodel(center, radius);
     if(!visible || shadowculled(center, radius, visible)) return NULL;
-    if(!nolod) m = loadbestlod(m, center, radius*radius, lodscale, visible);
+    if(!nolod) m = loadbestlod(m, center, radius*radius, lodscale, visible, mapmodelheldlod(ent));
     return m->shadow ? m : NULL;
 }
 
@@ -2884,12 +2897,12 @@ void batchmapmodel(model *m, const entmodelstate &state, bool tpass, int ent)
     int visible = 0;
     if(shadowmapping)
     {
-        m = shadowmapmodellod(m, state.center, state.radius, state.lodscale, (state.flags&MDL_NOLOD) != 0, visible);
+        m = shadowmapmodellod(m, state.center, state.radius, state.lodscale, (state.flags&MDL_NOLOD) != 0, visible, ent);
         if(!m) return;
     }
     else
     {
-        if(!(state.flags&MDL_NOLOD)) m = loadbestlod(m, state.center, state.radius*state.radius, state.lodscale);
+        if(!(state.flags&MDL_NOLOD)) m = loadbestlod(m, state.center, state.radius*state.radius, state.lodscale, 0, mapmodelheldlod(ent));
         if(state.flags&(MDL_CULL_VFC|MDL_CULL_DIST|MDL_CULL_OCCLUDED) && cullmodel(m, state.center, state.radius, state.flags)) return;
     }
     addmapmodelbatch(m, state, visible, tpass, ent);
@@ -2899,6 +2912,14 @@ void rendermapmodel(int idx, entmodelstate &state, bool tpass, int ent)
 {
     model *m = prepmapmodel(idx, state);
     if(m) batchmapmodel(m, state, tpass, ent);
+}
+
+// the LOD to draw a model with, or to only animate, which goes by the one it was last drawn with so its tags are where they'll be seen
+static model *drawnlod(model *m, const vec &center, float sqradius, const modelstate &state, uchar *held)
+{
+    if(!(state.flags&MDL_NORENDER) || !held || !*held || !lodmodels) return loadbestlod(m, center, sqradius, state.lodscale, 0, state.flags&MDL_NORENDER ? NULL : held);
+    model *lm = m->getheldlod(*held);
+    return lm ? lm : m;
 }
 
 void rendermodel(const char *mdl, modelstate &state, dynent *d)
@@ -2944,8 +2965,9 @@ hasboundbox:
     if(drawtex == DRAWTEX_NONE && state.aura.a > 0 && !(state.flags&(MDL_NORENDER|MDL_ONLYSHADOW)))
         aurasurf.add(state.center, state.radius);
 
-    if(!(state.flags&MDL_NOLOD))
-        m = loadbestlod(m, state.center, state.radius*state.radius, state.lodscale);
+    if(state.flags&MDL_ONLYSHADOW) state.heldlod = NULL; // isn't what's seen, which another draw of the same dynent can be
+    else if(!state.heldlod && d) state.heldlod = &d->heldlod;
+    if(!(state.flags&MDL_NOLOD)) m = drawnlod(m, state.center, state.radius*state.radius, state, state.heldlod);
 
     if(state.flags&MDL_NORENDER) state.anim |= ANIM_NORENDER;
 
@@ -2957,7 +2979,7 @@ hasboundbox:
             vec acenter, aradius;
             am->boundbox(acenter, aradius);
             float asize = state.size*max(state.attached[i].sizescale, 0.f);
-            state.attached[i].m = loadbestlod(am, state.attached[i].center ? *state.attached[i].center : state.center, aradius.squaredlen()*asize*asize, state.lodscale);
+            state.attached[i].m = drawnlod(am, state.attached[i].center ? *state.attached[i].center : state.center, aradius.squaredlen()*asize*asize, state, state.flags&MDL_ONLYSHADOW ? NULL : state.attached[i].heldlod);
         }
     }
 

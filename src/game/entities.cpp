@@ -4025,6 +4025,7 @@ namespace entities
                 if(!mdlname || !*mdlname) continue;
                 modelstate mdl;
                 mdl.o = e.pos();
+                mdl.heldlod = &e.heldlod;
                 mdl.flags = MDL_CULL_VFC|MDL_CULL_DIST|MDL_CULL_OCCLUDED;
                 getmapmodelstate(e, mdl);
                 if(r.animtype > 0)
@@ -4068,6 +4069,7 @@ namespace entities
 
             modelstate mdl;
             mdl.o = e.pos();
+            mdl.heldlod = &e.heldlod;
             mdl.anim = ANIM_MAPMODEL|ANIM_LOOP;
             mdl.flags = MDL_CULL_VFC|MDL_CULL_DIST|MDL_CULL_OCCLUDED;
 
