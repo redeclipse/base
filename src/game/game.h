@@ -2298,7 +2298,7 @@ struct gameent : dynent, clientstate
         if(tag[TAG_JET_LEFT] == vec(-1))
         {
             vec dir;
-            vecfromyawpitch(yaw, 0, -1, -handside(), dir);
+            vecfromyawpitch(yaw, 0, -1, handside(), dir);
             dir.mul(radius);
             dir.z -= height;
             tag[TAG_JET_LEFT] = vec(o).add(dir);
@@ -2311,7 +2311,7 @@ struct gameent : dynent, clientstate
         if(tag[TAG_JET_RIGHT] == vec(-1))
         {
             vec dir;
-            vecfromyawpitch(yaw, 0, -1, handside(), dir);
+            vecfromyawpitch(yaw, 0, -1, -handside(), dir);
             dir.mul(radius);
             dir.z -= height;
             tag[TAG_JET_RIGHT] = vec(o).add(dir);
@@ -2354,7 +2354,7 @@ struct gameent : dynent, clientstate
             float amt = millis > 250 ? (500-millis)/250.f : millis/250.f;
             vec dir, right;
             vecfromyawpitch(yaw, pitch, 1, 0, dir);
-            vecfromyawpitch(yaw, pitch, 0, idx ? handside() : -handside(), right);
+            vecfromyawpitch(yaw, pitch, 0, idx ? -handside() : handside(), right); // a strafe of 1 is to the left
             dir.mul(radius * 0.5f);
             right.mul(radius * (!move && strafe ? amt - 0.5f : 0.5f));
             dir.z -= height * 0.6f + (height * 0.4f * (idx ? 1.f - amt : amt));
