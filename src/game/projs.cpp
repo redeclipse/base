@@ -1435,7 +1435,7 @@ namespace projs
     // starts something come off its owner from exactly where it was on them, flying away from the middle of them
     void pose(projent &proj, const vec &o, float yaw, float pitch, float roll)
     {
-        proj.posed = true;
+        proj.posed = proj.owner != game::focus || game::thirdpersonview(true); // those of someone seen from their own eyes fade in, or they'd cover the view
         proj.poseoff = vec(o).sub(proj.o); // it may have been moved out of the world
         proj.yaw = yaw < 0 ? yaw + 360 : yaw;
         proj.pitch = pitch;
@@ -2725,7 +2725,7 @@ namespace projs
             mdl.pitch = proj.pitch;
             mdl.roll = proj.roll;
             mdl.o = proj.o;
-            if(proj.posed && lastmillis-proj.spawntime < proj.fadetime) mdl.o.add(vec(proj.poseoff).mul(1 - (lastmillis-proj.spawntime)/float(proj.fadetime)));
+            if(!proj.poseoff.iszero() && lastmillis-proj.spawntime < proj.fadetime) mdl.o.add(vec(proj.poseoff).mul(1 - (lastmillis-proj.spawntime)/float(proj.fadetime)));
             mdl.material[0] = proj.material;
 
             switch(proj.projtype)

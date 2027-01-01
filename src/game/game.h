@@ -2937,7 +2937,7 @@ struct projent : dynent
     int addtime, lifetime, lifemillis, waittime, spawntime, fadetime, lastradial, lastgrass, lasteffect, lastbounce, beenused, extinguish, stuck;
     float movement, distance, lifespan, lifesize, speedmin, speedmax;
     bool local, limited, escaped, child, bounced, sized, // sized: by its model, once that's there
-        posed, // started where it was on its owner
+        posed, // started where it was on its owner, so is there in full from the first
         mirrored; // part of a left-hander, or thrown by one
     int projtype, projcollide, interacts;
     float elasticity, relativity, liquidcoast;
