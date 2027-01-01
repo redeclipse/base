@@ -4411,7 +4411,7 @@ namespace ai
         {
             if(d->brokenup || d->leftbody) {} // stays where it was, or goes with the body
             else if(d->ragdoll) moveragdoll(d);
-            else if(lastmillis-d->lastpain < 5000)
+            else if(physics::deadmoves(d, lastmillis-d->lastpain < 5000))
                 physics::move(d, 1, false);
         }
         else

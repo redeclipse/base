@@ -4717,7 +4717,7 @@ namespace game
             {
                 if(player1->brokenup) {} // stays where it was, as the camera is there
                 else if(player1->ragdoll) moveragdoll(player1);
-                else if(lastmillis-player1->lastpain < 5000)
+                else if(physics::deadmoves(player1, lastmillis-player1->lastpain < 5000))
                     physics::move(player1, 10, true);
             }
             else

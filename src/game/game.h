@@ -3131,6 +3131,7 @@ namespace physics
 {
     extern int smoothmove, smoothdist, physframetime, grabstyle, grabplayerstyle;
     extern float getdeathplane();
+    extern bool deadmoves(physent *d, bool falling);
     extern bool isghost(gameent *d, gameent *e, bool proj = false, bool team = true);
     extern bool douses(gameent *d, gameent *e, int weap, int flags);
     extern bool sticktospecial(physent *d, bool parkour = true);

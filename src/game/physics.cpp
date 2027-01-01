@@ -1873,6 +1873,12 @@ namespace physics
         }
     }
 
+    // whether someone dead without a ragdoll has to be moved, which is for a while after they die, and whenever they're pushed
+    bool deadmoves(physent *d, bool falling)
+    {
+        return falling || d->vel.squaredlen() >= 1;
+    }
+
     void smoothplayer(gameent *d, int res, bool local)
     {
         if(d->state == CS_ALIVE || d->state == CS_EDITING)
@@ -1884,7 +1890,7 @@ namespace physics
         {
             if(d->brokenup || d->leftbody) {} // stays where it was, or goes with the body
             else if(d->ragdoll) moveragdoll(d);
-            else if(lastmillis-d->lastpain < 2000) move(d, res, local);
+            else if(deadmoves(d, lastmillis-d->lastpain < 2000)) move(d, res, local);
         }
     }
 

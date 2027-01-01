@@ -1920,6 +1920,15 @@ namespace projs
         if(speed > limit) p.vel.mul(limit/speed);
     }
 
+    // one lying in a pose slides or is thrown as it is
+    static void pushposed(dynent *d, const vec &vel)
+    {
+        float limit = max(ragdollpushmax, d->vel.magnitude());
+        d->vel.add(vel);
+        float speed = d->vel.magnitude();
+        if(speed > limit) d->vel.mul(limit/speed);
+    }
+
     // a shot goes through bodies and loose parts without noticing, but pushes them, and bodies only take so much of it
     static void pushbodies(projent &proj, const vec &from, const vec &to)
     {
@@ -1940,7 +1949,11 @@ namespace projs
             if(reach > proj.radius && !raycubelos(pos, b.middle(), hitpos)) continue;
             proj.pushed.add(b.id());
             vec shove = vec(dir).mul(push*corpsepushscale);
-            if(!shove.iszero()) pushragdoll(b.d, pos, shove);
+            if(!shove.iszero())
+            {
+                if(b.d->ragdoll) pushragdoll(b.d, pos, shove);
+                else pushposed(b.d, shove);
+            }
             hurtbody(b, proj, harm, shove);
         }
         if(push <= 0) return;
@@ -1973,7 +1986,15 @@ namespace projs
             deadbody &b = bodies[i];
             vec middle = b.middle(), hitpos;
             if(proj.o.reject(middle, max(radius, expl) + b.radius()) || !raycubelos(proj.o, middle, hitpos)) continue;
-            if(push != 0 && corpsepushscale > 0) blastragdoll(b.d, proj.o, radius, push*corpsepushscale);
+            if(push != 0 && corpsepushscale > 0)
+            {
+                if(b.d->ragdoll) blastragdoll(b.d, proj.o, radius, push*corpsepushscale);
+                else
+                {
+                    float away = b.dist(proj.o);
+                    if(away < radius) pushposed(b.d, vec(middle).sub(proj.o).safenormalize().mul(push*corpsepushscale*(push > 0 ? 1 - away/radius : 1)));
+                }
+            }
             float dist = harm > 0 ? b.dist(proj.o) : expl;
             if(dist >= expl) continue;
             float blast = harm*(1 - dist/expl);
@@ -2873,7 +2894,7 @@ namespace projs
         if((proj.lifetime -= curtime) <= 0 || !game::bodyallowed()) return false;
         if(proj.value >= 0)
         {
-            if(lastmillis - proj.spawntime < CORPSEFALLTIME || proj.physstate < PHYS_SLOPE)
+            if(physics::deadmoves(&proj, lastmillis - proj.spawntime < CORPSEFALLTIME || proj.physstate < PHYS_SLOPE))
             {
                 entities::physents(&proj);
                 physics::move(&proj, 1, false);
