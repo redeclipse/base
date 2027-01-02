@@ -515,6 +515,12 @@ namespace aiman
 
     void checkenemies()
     {
+        loopvrev(clients) if(clients[i]->actortype >= A_ENEMY && clients[i]->spawnpoint >= 0)
+        { // goes when its entity is deleted or changed to another actor
+            int n = clients[i]->spawnpoint;
+            if(!sents.inrange(n) || sents[n].type != ACTOR || sents[n].attrs[0] + A_ENEMY != clients[i]->actortype) deleteai(clients[i]);
+        }
+
         loopvj(sents) if(sents[j].type == ACTOR)
         {
             if(!servermapvariant(sents[j].attrs[enttype[sents[j].type].mvattr])) continue;
